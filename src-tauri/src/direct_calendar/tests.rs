@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 
 #[derive(Default)]
 struct Script {
+    used_fresh: Mutex<Vec<bool>>,
     responses: Mutex<VecDeque<(u16, Value)>>,
     urls: Mutex<Vec<String>>,
     forms: Mutex<Vec<Vec<(String, String)>>>,
@@ -27,8 +28,9 @@ impl Script {
     }
 }
 impl Transport for Arc<Script> {
-    fn get(&self, p: Provider, url: &str, _key: &str) -> Result<Response, Error> {
-        oauth::allowed_api(p, url)?;
+    fn get(&self, p: Provider, url: &str, key: &str) -> Result<Response, Error> {
+        let api = oauth::allowed_api(p, url)?;
+        self.used_fresh.lock().unwrap().push(key == "fresh");
         self.urls.lock().unwrap().push(url.into());
         let (status, body) = self
             .responses
@@ -36,6 +38,14 @@ impl Transport for Arc<Script> {
             .unwrap()
             .pop_front()
             .ok_or(Error::Network)?;
+        if status == 403 {
+            return Ok(oauth::failed_response(
+                Some(&api),
+                status,
+                &body.to_string(),
+                None,
+            ));
+        }
         Ok(Response {
             status,
             body,
@@ -716,7 +726,15 @@ struct Held {
     calls: std::sync::atomic::AtomicUsize,
 }
 impl Transport for Arc<Held> {
-    fn get(&self, _p: Provider, _url: &str, _key: &str) -> Result<Response, Error> {
+    fn get(&self, _p: Provider, _url: &str, key: &str) -> Result<Response, Error> {
+        // Hold the refresh POST, whether proactive or after a rejected GET.
+        if self.refresh && !self.quota && key == "fictional-access" {
+            return Ok(Response {
+                status: 401,
+                body: Value::Null,
+                retry_after: None,
+            });
+        }
         self.calls.fetch_add(1, Ordering::SeqCst);
         if let Some(tx) = self.entered.lock().unwrap().take() {
             tx.send(()).unwrap();
@@ -795,17 +813,21 @@ fn held_sync_then_deselect_cannot_publish_or_clear_new_intent() {
 }
 #[test]
 fn held_refresh_then_disconnect_cannot_restore_rotated_tokens() {
-    let (h, store, entered, release) = held_fixture(true);
-    let id = connected(&h, Provider::Google, "one");
-    let worker = h.clone();
-    let target = id.clone();
-    let task = std::thread::spawn(move || worker.sync(&target, 4_000_000));
-    entered.recv().unwrap();
-    h.disconnect(&id).unwrap();
-    release.send(()).unwrap();
-    assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
-    assert!(store.values.lock().unwrap().is_empty());
-    assert!(h.status().unwrap().accounts.is_empty());
+    for now in [0, 4_000_000] {
+        let (h, store, entered, release) = held_fixture(true);
+        let id = connected(&h, Provider::Google, "one");
+        let worker = h.clone();
+        let target = id.clone();
+        let task = std::thread::spawn(move || worker.sync(&target, now));
+        entered
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        h.disconnect(&id).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(task.join().unwrap(), Err(Error::Cancelled));
+        assert!(store.values.lock().unwrap().is_empty());
+        assert!(h.status().unwrap().accounts.is_empty());
+    }
 }
 
 #[test]
@@ -1761,6 +1783,179 @@ fn google_disconnect_revokes_with_the_refresh_token_only_and_leaves_no_account_o
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn google_cached_access_401_refreshes_once_and_replays_only_the_rejected_page() {
+    for on_list in [true, false] {
+        let mut pages = vec![];
+        if !on_list {
+            pages.push((200, google_calendars()));
+        }
+        pages.extend([
+            (401, Value::Null),
+            (200, json!({"token_type":"Bearer","access_token":"fresh","refresh_token":"rotated","expires_in":3600})),
+            (200, json!({"sub":"fictional-subject"})),
+        ]);
+        if on_list {
+            pages.push((200, google_calendars()));
+        }
+        pages.push((200, json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"first"})));
+        let script = scripted(pages);
+        let (h, store, _) = fixture(script.clone());
+        let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+        h.sync_auto(&id, PREPARE_AT).unwrap();
+        assert_eq!(script.posts.lock().unwrap().len(), 1);
+        assert_eq!(store.values.lock().unwrap()[&id], "rotated");
+        let urls = script.urls.lock().unwrap();
+        let failed = usize::from(!on_list);
+        assert_eq!(urls.len(), 4);
+        let fresh = script.used_fresh.lock().unwrap();
+        assert!(fresh[..=failed].iter().all(|used| !used));
+        assert!(fresh[failed + 1..].iter().all(|used| *used));
+        assert_eq!(urls[failed], urls[failed + 2]);
+        assert!(urls[failed + 1].contains("/userinfo"));
+        assert_eq!(h.status().unwrap().events.len(), 1);
+        assert_eq!(h.due(PREPARE_AT + 300_000).unwrap(), vec![id]);
+    }
+}
+
+#[test]
+fn google_sync_does_not_loop_on_failed_refresh_or_retry() {
+    let refreshed = (
+        200,
+        json!({"token_type":"Bearer","access_token":"fresh","refresh_token":"rotated","expires_in":3600}),
+    );
+    let identity = (200, json!({"sub":"fictional-subject"}));
+    let denied = (401, Value::Null);
+    for (expired, pages) in [
+        (
+            false,
+            vec![denied.clone(), (400, json!({"error":"invalid_grant"}))],
+        ),
+        (
+            false,
+            vec![
+                denied.clone(),
+                refreshed.clone(),
+                (200, json!({"sub":"other"})),
+            ],
+        ),
+        (
+            false,
+            vec![
+                denied.clone(),
+                refreshed.clone(),
+                identity.clone(),
+                denied.clone(),
+            ],
+        ),
+        (true, vec![refreshed, identity, denied]),
+    ] {
+        let count = pages.len();
+        let script = scripted(pages);
+        let (h, _, _) = fixture(script.clone());
+        let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+        let now = PREPARE_AT + if expired { 4_000_000 } else { 0 };
+        assert_eq!(h.sync(&id, now), Err(Error::Authentication));
+        assert_eq!(script.posts.lock().unwrap().len(), 1);
+        assert_eq!(script.urls.lock().unwrap().len(), count - 1);
+        let status = h.status().unwrap();
+        assert!(!status.accounts[0].auto_sync_enabled);
+        assert_eq!(
+            serde_json::to_value(status.accounts[0].state).unwrap(),
+            "reconnectRequired"
+        );
+    }
+}
+
+#[test]
+fn only_google_calendar_quota_reasons_use_retry_after() {
+    let api = oauth::allowed_api(
+        Provider::Google,
+        "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+    )
+    .unwrap();
+    let profile = oauth::allowed_api(
+        Provider::Google,
+        "https://www.googleapis.com/oauth2/v3/userinfo",
+    )
+    .unwrap();
+    let graph = oauth::allowed_api(
+        Provider::Microsoft,
+        "https://graph.microsoft.com/v1.0/me/calendars",
+    )
+    .unwrap();
+    let limit =
+        json!({"domain":"usageLimits","reason":"rateLimitExceeded","message":"fictional detail"});
+    let body = json!({"error":{"errors":[limit]}}).to_string();
+    let reply = oauth::failed_response(Some(&api), 403, &body, Some(120));
+    assert_eq!(reply.body, Value::Null);
+    assert_eq!(oauth::success(reply), Err(Error::RateLimited(120)));
+    for url in [None, Some(&profile), Some(&graph)] {
+        assert_eq!(
+            oauth::success(oauth::failed_response(url, 403, &body, None)),
+            Err(Error::Authentication)
+        );
+    }
+    for errors in [
+        json!([]),
+        json!([limit,{"reason":"forbidden"}]),
+        json!([{"domain":"global","reason":"rateLimitExceeded"}]),
+    ] {
+        let body = json!({"error":{"errors":errors}}).to_string();
+        assert_eq!(
+            oauth::success(oauth::failed_response(Some(&api), 403, &body, None)),
+            Err(Error::Authentication)
+        );
+    }
+}
+
+#[test]
+fn google_calendar_quota_403_preserves_sync_and_recovers_without_sign_in() {
+    for reason in [
+        "rateLimitExceeded",
+        "userRateLimitExceeded",
+        "quotaExceeded",
+    ] {
+        let script = scripted(vec![
+            (200, google_calendars()),
+            (
+                200,
+                json!({"items":[google_event("evt-1","Fictional orchard review")],"nextSyncToken":"first"}),
+            ),
+            (200, google_calendars()),
+            (
+                403,
+                json!({"error":{"code":403,"errors":[{"domain":"usageLimits","reason":reason}]}}),
+            ),
+            (200, google_calendars()),
+            (200, json!({"items":[],"nextSyncToken":"second"})),
+        ]);
+        let (h, _, _) = fixture(script.clone());
+        let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+        h.sync(&id, PREPARE_AT).unwrap();
+        let now = PREPARE_AT + 300_000;
+        assert_eq!(h.sync_auto(&id, now), Err(Error::RateLimited(60)));
+        let stale = h.status().unwrap();
+        assert_eq!(
+            serde_json::to_value(stale.accounts[0].state).unwrap(),
+            "stale"
+        );
+        assert_eq!(stale.events.len(), 1);
+        assert!(matches!(h.sync(&id, now + 1), Err(Error::RateLimited(_))));
+        assert_eq!(script.urls.lock().unwrap().len(), 4);
+        let later = now + 300_000;
+        assert_eq!(h.due(later).unwrap(), vec![id.clone()]);
+        h.sync_auto(&id, later).unwrap();
+        let recovered = h.status().unwrap();
+        assert_eq!(
+            serde_json::to_value(recovered.accounts[0].state).unwrap(),
+            "ready"
+        );
+        assert_eq!(recovered.events.len(), 1);
+        assert!(script.posts.lock().unwrap().is_empty());
+    }
 }
 
 #[test]

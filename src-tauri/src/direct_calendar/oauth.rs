@@ -73,7 +73,52 @@ pub fn allowed_api(provider: Provider, value: &str) -> Result<Url, Error> {
     }
     Ok(u)
 }
-fn response(mut r: ureq::http::Response<ureq::Body>) -> Result<Response, Error> {
+fn google_calendar_limit(text: &str) -> bool {
+    let Ok(body) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    let Some(errors) = body.pointer("/error/errors").and_then(Value::as_array) else {
+        return false;
+    };
+    !errors.is_empty()
+        && errors.iter().all(|entry| {
+            entry["domain"] == "usageLimits"
+                && matches!(
+                    entry["reason"].as_str(),
+                    Some("rateLimitExceeded" | "userRateLimitExceeded" | "quotaExceeded")
+                )
+        })
+}
+
+/// Google reports some Calendar throttles as 403. Normalize only those
+/// documented reasons before the cancellation and provider cooldown checks.
+/// No Calendar error message or account detail survives this boundary.
+pub(super) fn failed_response(
+    api: Option<&Url>,
+    status: u16,
+    text: &str,
+    retry_after: Option<u64>,
+) -> Response {
+    if status == 403
+        && api.is_some_and(|u| {
+            u.host_str() == Some("www.googleapis.com") && u.path().starts_with("/calendar/v3/")
+        })
+        && google_calendar_limit(text)
+    {
+        return Response {
+            status: 429,
+            body: Value::Null,
+            retry_after,
+        };
+    }
+    Response {
+        status,
+        body: error_fields(text),
+        retry_after,
+    }
+}
+
+fn response(mut r: ureq::http::Response<ureq::Body>, api: Option<&Url>) -> Result<Response, Error> {
     let status = r.status().as_u16();
     let retry_after = r
         .headers()
@@ -89,13 +134,12 @@ fn response(mut r: ureq::http::Response<ureq::Body>) -> Result<Response, Error> 
             .read_to_string()
             .map(Zeroizing::new)
             .ok();
-        return Ok(Response {
+        return Ok(failed_response(
+            api,
             status,
-            body: text
-                .as_deref()
-                .map_or(Value::Null, |t| error_fields(t.as_str())),
+            text.as_ref().map_or("", |t| t.as_str()),
             retry_after,
-        });
+        ));
     }
 
     let s = Zeroizing::new(
@@ -143,7 +187,7 @@ pub fn valid_zone(zone: &str) -> bool {
         && !zone.starts_with("tzone:")
 }
 fn get_with_zone(p: Provider, url: &str, bearer: &str, zone: &str) -> Result<Response, Error> {
-    allowed_api(p, url)?;
+    let api = allowed_api(p, url)?;
     if !valid_zone(zone) {
         return Err(Error::Invalid);
     }
@@ -154,7 +198,7 @@ fn get_with_zone(p: Provider, url: &str, bearer: &str, zone: &str) -> Result<Res
     if p == Provider::Microsoft {
         request = request.header("Prefer", format!("outlook.timezone=\"{zone}\""));
     }
-    response(request.call().map_err(|_| Error::Network)?)
+    response(request.call().map_err(|_| Error::Network)?, Some(&api))
 }
 /// One budget includes refresh, metadata, pagination, reset and original-zone rereads.
 pub struct Bounded<'a> {
@@ -256,6 +300,7 @@ impl Transport for Network {
                 .post(url)
                 .send_form(pairs.iter().copied())
                 .map_err(|_| Error::Network)?,
+            None,
         )
     }
 }

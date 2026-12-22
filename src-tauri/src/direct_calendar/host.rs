@@ -189,6 +189,53 @@ struct Operation {
     provider: Provider,
     cancel: Cancel,
 }
+
+/// Only for Google calendar pages loaded with previously cached access.
+/// Refresh and identity calls go through the original bounded transport.
+struct CachedGoogleReads<'a> {
+    host: &'a Host,
+    op: &'a Operation,
+    transport: &'a dyn Transport,
+    now: u64,
+    renewed: std::sync::OnceLock<Result<Tokens, Error>>,
+}
+
+impl Transport for CachedGoogleReads<'_> {
+    fn get(&self, p: Provider, url: &str, cached: &str) -> Result<oauth::Response, Error> {
+        if p != Provider::Google
+            || !oauth::allowed_api(p, url)?
+                .path()
+                .starts_with("/calendar/v3/")
+        {
+            return Err(Error::Invalid);
+        }
+        if let Some(result) = self.renewed.get() {
+            let access = result.as_ref().map_err(|e| *e)?;
+            return self.transport.get(p, url, &access.access);
+        }
+        let response = self.transport.get(p, url, cached)?;
+        if response.status != 401 {
+            return Ok(response);
+        }
+        // The cached access was refused. A transient refresh failure should
+        // leave the next sync due for a refresh, not reuse this access.
+        {
+            let mut s = self.host.state.lock().map_err(|_| Error::Storage)?;
+            current(&mut s, self.op)?.access = None;
+        }
+        let fresh = self
+            .renewed
+            .get_or_init(|| self.host.refresh_access(self.op, self.now, self.transport))
+            .as_ref()
+            .map_err(|e| *e)?;
+        self.transport.get(p, url, &fresh.access)
+    }
+
+    fn post(&self, _: Provider, _: &str, _: &[(&str, &str)]) -> Result<oauth::Response, Error> {
+        Err(Error::Invalid)
+    }
+}
+
 fn disk_of(s: &State) -> Disk {
     Disk {
         accounts: s.accounts.iter().map(|a| a.saved.clone()).collect(),
@@ -642,9 +689,43 @@ impl Host {
             result
         }
     }
+    fn refresh_access(
+        &self,
+        op: &Operation,
+        now: u64,
+        transport: &dyn Transport,
+    ) -> Result<Tokens, Error> {
+        let p = op.provider;
+        let refresh = {
+            let _gate = self
+                .credential_gate
+                .lock()
+                .map_err(|_| Error::CredentialStore)?;
+            let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+            current(&mut s, op)?;
+            self.store.get(&op.account)?.ok_or(Error::Authentication)?
+        };
+        let fresh = super::tokens::refresh(transport, &self.registration(p)?, &refresh, now)?;
+        let (subject, _) = sync::identity(transport, p, &fresh.access, &op.cancel)?;
+        if account_id(p, &subject) != op.account {
+            return Err(Error::Authentication);
+        }
+        let _gate = self
+            .credential_gate
+            .lock()
+            .map_err(|_| Error::CredentialStore)?;
+        let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        let a = current(&mut s, op)?;
+        // Rotation must be durable before accepting access; cancellation cannot install it.
+        a.access = None;
+        self.store.set(&op.account, &fresh.refresh)?;
+        a.access = Some(fresh.clone());
+        Ok(fresh)
+    }
+
     fn perform_sync(&self, op: &Operation, now: u64) -> Result<(), Error> {
         let transport = oauth::Bounded::new(self.transport.as_ref(), &op.cancel);
-        let (p, mut access, old_calendars, prior) = {
+        let (p, access, old_calendars, prior) = {
             let mut s = self.state.lock().map_err(|_| Error::Storage)?;
             let a = current(&mut s, op)?;
             (
@@ -654,38 +735,25 @@ impl Host {
                 a.copies.clone(),
             )
         };
-        if !access
-            .as_ref()
-            .is_some_and(|a| a.expires_at > now.saturating_add(60_000))
-        {
-            let refresh = {
-                let _gate = self
-                    .credential_gate
-                    .lock()
-                    .map_err(|_| Error::CredentialStore)?;
-                let mut s = self.state.lock().map_err(|_| Error::Storage)?;
-                current(&mut s, op)?;
-                self.store.get(&op.account)?.ok_or(Error::Authentication)?
+        let cached = access.filter(|a| a.expires_at > now.saturating_add(60_000));
+        let google;
+        let reads: &dyn Transport = if p == Provider::Google && cached.is_some() {
+            google = CachedGoogleReads {
+                host: self,
+                op,
+                transport: &transport,
+                now,
+                renewed: std::sync::OnceLock::new(),
             };
-            let fresh = super::tokens::refresh(&transport, &self.registration(p)?, &refresh, now)?;
-            let (subject, _) = sync::identity(&transport, p, &fresh.access, &op.cancel)?;
-            if account_id(p, &subject) != op.account {
-                return Err(Error::Authentication);
-            }
-            let _gate = self
-                .credential_gate
-                .lock()
-                .map_err(|_| Error::CredentialStore)?;
-            let mut s = self.state.lock().map_err(|_| Error::Storage)?;
-            let a = current(&mut s, op)?;
-            // Rotation must be durable before accepting access; cancellation cannot install it.
-            a.access = None;
-            self.store.set(&op.account, &fresh.refresh)?;
-            a.access = Some(fresh.clone());
-            access = Some(fresh);
-        }
-        let access = access.ok_or(Error::Authentication)?;
-        let mut calendars = sync::calendars(&transport, p, &access.access, &op.cancel)?;
+            &google
+        } else {
+            &transport
+        };
+        let access = match cached {
+            Some(access) => access,
+            None => self.refresh_access(op, now, &transport)?,
+        };
+        let mut calendars = sync::calendars(reads, p, &access.access, &op.cancel)?;
         for c in &mut calendars {
             c.selected = old_calendars
                 .iter()
@@ -706,7 +774,7 @@ impl Host {
         let mut copies = BTreeMap::new();
         for c in calendars.iter().filter(|c| c.selected) {
             let copy = match sync::events(
-                &transport,
+                reads,
                 p,
                 (&op.account, &c.id),
                 &access.access,
@@ -715,7 +783,7 @@ impl Host {
                 &op.cancel,
             ) {
                 Err(Error::ExpiredCursor) => sync::events(
-                    &transport,
+                    reads,
                     p,
                     (&op.account, &c.id),
                     &access.access,
