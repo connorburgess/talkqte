@@ -250,6 +250,7 @@ export function MeetingAudioPlayer({
     atMs: number,
     which: Choice = choice,
     range = activeRange.current,
+    onFreshClock = false,
   ) => {
     stop(false);
     window.clearTimeout(idleTimer.current);
@@ -281,13 +282,13 @@ export function MeetingAudioPlayer({
     };
     // A suspended clock can report "running" after resume() and never move
     // (seen in WebKit on Linux). Nothing has been heard yet, so start the
-    // same request on a fresh clock. A fresh one that sticks is reported.
+    // same request on a fresh clock, once. If that sticks, it is reported.
     const restartOnFreshClock = () => {
       stop(false);
       const old = ctxRef.current;
       ctxRef.current = null;
       if (old && old.state !== 'closed') void old.close();
-      void playAt(atMs, which, range);
+      void playAt(atMs, which, range, true);
     };
     const timeout = window.setTimeout(() => interrupt(true), 15000);
     cancel.current = () => {
@@ -314,8 +315,11 @@ export function MeetingAudioPlayer({
       if (ctxRef.current?.state !== 'running') interrupt();
     }
     try {
+      const last = ctxRef.current;
       const restarting =
-        ctxRef.current?.state === 'suspended' || suspending.current !== null;
+        !onFreshClock &&
+        last !== null &&
+        (last.state === 'suspended' || suspending.current?.ctx === last);
       const ctx = (ctxRef.current ??= new AudioContext());
       // Resume in the gesture even if an earlier Pause has not landed.
       const pending = suspending.current;

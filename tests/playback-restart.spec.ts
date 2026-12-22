@@ -12,7 +12,12 @@ type FakeContext = {
 };
 declare global {
   interface Window {
-    clocks: { all: FakeContext[]; freezeResumed: boolean; freezeNew: boolean };
+    clocks: {
+      all: FakeContext[];
+      freezeResumed: boolean;
+      freezeNew: boolean;
+      holdSuspend: boolean;
+    };
   }
 }
 
@@ -22,6 +27,7 @@ async function open(page: Page) {
       all: [],
       freezeResumed: false,
       freezeNew: false,
+      holdSuspend: false,
     });
     window.AudioContext = class extends EventTarget {
       state = 'suspended';
@@ -52,6 +58,7 @@ async function open(page: Page) {
         this.frozen = true;
       }
       async suspend() {
+        if (clocks.holdSuspend) await new Promise(() => {});
         this.change('suspended');
       }
       async resume() {
@@ -263,4 +270,41 @@ test('Pause while a restarted clock is stuck stays paused', async ({
   await expect(
     player.getByRole('button', { name: 'Play', exact: true }),
   ).toBeVisible();
+});
+
+test('a suspend that never finishes does not hide later stuck clocks', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const player = await open(page);
+  const play = player.getByRole('button', { name: 'Play', exact: true });
+  await play.press('Enter');
+  await expect(player.getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    /^0:01/,
+  );
+  await page.evaluate(() => {
+    window.clocks.holdSuspend = true;
+    window.clocks.freezeNew = true;
+  });
+  await player
+    .getByRole('button', { name: 'Pause', exact: true })
+    .press('Enter');
+  // Let the player ask for the suspension after its fade.
+  await page.waitForTimeout(250);
+  await play.press('Enter');
+  await expect(player.getByRole('alert')).toContainText(
+    'Audio took too long to load',
+    { timeout: 20_000 },
+  );
+  // This Play opens its own clock. If that sticks, say so.
+  await play.press('Enter');
+  await expect(player.getByRole('alert')).toContainText(
+    'Audio was interrupted',
+    { timeout: 10_000 },
+  );
+  expect((await clocks(page)).map((c) => c.state)).toEqual([
+    'closed',
+    'closed',
+  ]);
 });

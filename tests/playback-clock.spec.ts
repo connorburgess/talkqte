@@ -19,6 +19,14 @@ type OffendingBlock = {
   originAtDelivery: number;
 };
 
+// The player left one clock for a new one.
+type ClockMove = {
+  play: number;
+  states: AudioContextState[];
+  scheduledAtFrame?: number;
+  abandoned?: ClockProbe['beforeClose'];
+};
+
 type ClockProbe = {
   ctx: AudioContext;
   audio: Float32Array;
@@ -41,6 +49,8 @@ type ClockProbe = {
   stale: number;
   stop?: StopTiming;
   replacementScheduledAt?: number;
+  plays: number;
+  moves: ClockMove[];
   offenders?: {
     count: number;
     first: OffendingBlock;
@@ -66,7 +76,25 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
       : 'one clock plays an hour of synthetic AAC in bounded pieces at ' +
           rate +
           ' Hz',
-    async ({ page }) => {
+    async ({ page }, testInfo) => {
+      // Moving is right only when a clock resumed from suspension never
+      // advanced. Leaving a healthy clock, or a second one, is a fault.
+      let checkedMoves = 0;
+      const checkMoves = async () => {
+        const moves = await page.evaluate(() => window.clockTest.moves);
+        for (const move of moves.slice(checkedMoves))
+          testInfo.annotations.push({
+            type: 'playback moved to a fresh clock',
+            description: JSON.stringify(move),
+          });
+        checkedMoves = moves.length;
+        expect(new Set(moves.map((move) => move.play)).size).toBe(moves.length);
+        for (const { states, scheduledAtFrame, abandoned } of moves) {
+          expect(states[0]).toBe('suspended');
+          expect(abandoned?.state).toBe('running');
+          expect(abandoned?.frame).toBe(scheduledAtFrame);
+        }
+      };
       const damaged = rate === 0;
       page.on('console', (msg) => {
         if (
@@ -163,6 +191,8 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
           armed: false,
           cut: Infinity,
           stale: 0,
+          plays: 0,
+          moves: [],
         } as ClockProbe);
         const instrument = async (ctx: AudioContext) => {
           ctx.addEventListener('statechange', () => {
@@ -396,8 +426,10 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
               (e.target as HTMLElement)
                 .closest('button')
                 ?.textContent?.trim() === 'Play'
-            )
+            ) {
+              probe.plays++;
               arm();
+            }
           },
           true,
         );
@@ -413,9 +445,16 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
               used = true;
               return first;
             }
+            const move = {
+              play: probe.plays,
+              states: probe.states,
+              scheduledAtFrame: probe.replacementScheduledAt,
+              abandoned: probe.beforeClose,
+            };
+            probe.moves.push(move);
             console.warn(
               'Playback moved to a fresh clock',
-              JSON.stringify({ states: probe.states, ...probe.beforeClose }),
+              JSON.stringify(move),
             );
             const { action } = probe;
             probe.ctx = spare;
@@ -447,6 +486,7 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
           'Call audio could not be decoded',
         );
         await page.waitForFunction(() => window.clockTest.latency > 0);
+        await checkMoves();
         return;
       }
       for (const choice of rate < 44100 ? ['both'] : [...tracks, 'both']) {
@@ -470,6 +510,7 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             long ? 60.5 : 1.3,
             { timeout: long ? 76000 : 12000 },
           );
+          await checkMoves();
           if (await player.getByRole('alert').count()) {
             const alertDiag = await page.evaluate(() => {
               const p = window.clockTest;
@@ -703,6 +744,7 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
               () => window.clockTest.received / window.clockTest.ctx.sampleRate,
             ),
           ).toBeGreaterThan(2.95);
+          await checkMoves();
         } else {
           await player
             .getByRole('button', { name: 'Pause', exact: true })
