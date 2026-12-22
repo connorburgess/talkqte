@@ -353,6 +353,81 @@ fn another_catalog_owner_cannot_overwrite_an_open_archive() {
     assert!(Catalog::open(&fixture.0, scope()).is_ok());
 }
 
+/// Starts short child processes on two threads until `work` returns. Each one
+/// briefly shares this process's open files, including a held catalog lock.
+#[cfg(unix)]
+fn while_starting_children(work: impl FnOnce()) {
+    struct Done<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let (started, first) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        // Ends the threads even if `work` panics.
+        let _done = Done(&done);
+        for _ in 0..2 {
+            let (started, done) = (started.clone(), &done);
+            scope.spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    let status = std::process::Command::new("/usr/bin/true").status();
+                    assert!(status.unwrap().success());
+                    let _ = started.send(());
+                }
+            });
+        }
+        first.recv().unwrap();
+        work();
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_closed_catalog_reopens_at_once_while_child_processes_start() {
+    let fixture = Fixture::new();
+    while_starting_children(|| {
+        for _ in 0..300 {
+            let catalog = Catalog::open(&fixture.0, scope()).unwrap();
+            // Long enough for a child to start while the catalog is open.
+            std::thread::sleep(std::time::Duration::from_micros(200));
+            drop(catalog);
+        }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_owner_is_still_refused_while_child_processes_start() {
+    let fixture = Fixture::new();
+    let first = fixture.sync();
+    while_starting_children(|| {
+        for _ in 0..300 {
+            assert_eq!(Catalog::open(&fixture.0, scope()).err(), Some(Error::InUse));
+        }
+    });
+    drop(first);
+    assert!(Catalog::open(&fixture.0, scope()).is_ok());
+}
+
+/// The same overlap without timing: another holder of the open lock file, such
+/// as a child still starting, outlives the catalog.
+#[test]
+fn closing_frees_the_folder_even_if_the_lock_file_stays_open_elsewhere() {
+    let fixture = Fixture::new();
+    let first = Catalog::open(&fixture.0, scope()).unwrap();
+    let shared = first._lock.0.try_clone().unwrap();
+    assert_eq!(Catalog::open(&fixture.0, scope()).err(), Some(Error::InUse));
+    drop(first);
+    let second = Catalog::open(&fixture.0, scope()).unwrap();
+    // The earlier holder closing late does not release the new owner's lock.
+    drop(shared);
+    assert_eq!(Catalog::open(&fixture.0, scope()).err(), Some(Error::InUse));
+    drop(second);
+    assert!(Catalog::open(&fixture.0, scope()).is_ok());
+}
+
 #[test]
 fn same_title_different_ids_stay_distinct_and_partial_updates_retain_full_transcript() {
     let fixture = Fixture::new();

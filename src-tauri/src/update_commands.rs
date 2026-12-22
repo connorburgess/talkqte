@@ -676,33 +676,127 @@ pub(crate) async fn download_and_install_update<R: tauri::Runtime>(
         return Err(message);
     }
 
-    if let Some(active_hold) = current_hold(&app) {
-        if let Ok(mut inner) = controller.0.lock() {
-            inner.operation_active = false;
-            inner.phase = Phase::Deferred;
-            let status = inner.snapshot(Some(active_hold), saved_check_at_launch(&app));
-            drop(inner);
-            emit_status(&app, &status);
+    // Waiting for Fireflies can block, so none of this runs on an async worker.
+    tauri::async_runtime::spawn_blocking(move || {
+        let blocked = restart_after_release(
+            || current_hold(&app),
+            || crate::fireflies_commands::release_for_restart(&app),
+            || crate::fireflies_commands::reclaim_after_deferred_restart(&app),
+            || {
+                set_phase(&app, Phase::Restarting, None);
+                app.restart();
+            },
+        );
+        match blocked {
+            Some(Blocked::Held(hold)) => {
+                set_phase(&app, Phase::Deferred, Some(hold));
+                Err("Update paused until this session ends.".into())
+            }
+            Some(Blocked::StillReleasing) => {
+                set_phase(&app, Phase::Deferred, None);
+                Err("Fireflies is still finishing. Try the update again in a moment.".into())
+            }
+            None => Err("The app did not restart. Quit and reopen TalkQTE.".into()),
         }
-        return Err("Update paused until this session ends.".into());
-    }
+    })
+    .await
+    .map_err(|_| "Updates are unavailable.".to_owned())?
+}
 
-    let final_status = {
-        let mut inner = controller
-            .0
-            .lock()
-            .map_err(|_| "Updates are unavailable.".to_owned())?;
-        inner.operation_active = false;
-        inner.phase = Phase::Restarting;
-        inner.snapshot(None, saved_check_at_launch(&app))
+/// Ends the update operation in `phase` and tells the notebook.
+fn set_phase<R: tauri::Runtime>(app: &tauri::AppHandle<R>, phase: Phase, hold: Option<Hold>) {
+    let check_at_launch = saved_check_at_launch(app);
+    let Some(controller) = app.try_state::<Controller>() else {
+        return;
     };
-    emit_status(&app, &final_status);
-    app.restart();
+    let status = {
+        let Ok(mut inner) = controller.0.lock() else {
+            return;
+        };
+        inner.operation_active = false;
+        inner.phase = phase;
+        inner.snapshot(hold, check_at_launch)
+    };
+    emit_status(app, &status);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Blocked {
+    Held(Hold),
+    StillReleasing,
+}
+
+/// The restart starts the new copy while this one still runs, so whatever this
+/// copy holds is released first. A session may start during that wait, so the
+/// hold is read again afterwards and everything released is taken back.
+fn restart_after_release(
+    held: impl Fn() -> Option<Hold>,
+    release: impl FnOnce() -> bool,
+    reclaim: impl FnOnce(),
+    restart: impl FnOnce(),
+) -> Option<Blocked> {
+    if let Some(hold) = held() {
+        return Some(Blocked::Held(hold));
+    }
+    let released = release();
+    let hold = held();
+    if released && hold.is_none() {
+        restart();
+        return None;
+    }
+    reclaim();
+    Some(hold.map_or(Blocked::StillReleasing, Blocked::Held))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs the restart order with the hold read before and after the release.
+    fn restart_order(
+        holds: [Option<Hold>; 2],
+        released: bool,
+    ) -> (Option<Blocked>, Vec<&'static str>) {
+        let steps = std::cell::RefCell::new(Vec::new());
+        let step = |name| steps.borrow_mut().push(name);
+        let reads = std::cell::Cell::new(0);
+        let blocked = restart_after_release(
+            || holds[reads.replace(reads.get() + 1)],
+            || {
+                step("release");
+                released
+            },
+            || step("reclaim"),
+            || step("restart"),
+        );
+        (blocked, steps.into_inner())
+    }
+
+    #[test]
+    fn a_restart_happens_only_after_everything_is_released_and_nothing_is_listening() {
+        let live = Some(Hold::LiveSession);
+        assert_eq!(
+            restart_order([None, None], true),
+            (None, vec!["release", "restart"])
+        );
+        // A session already open: nothing is released.
+        assert_eq!(
+            restart_order([live, live], true),
+            (Some(Blocked::Held(Hold::LiveSession)), vec![])
+        );
+        // A session that started during the wait keeps the app running.
+        assert_eq!(
+            restart_order([None, live], true),
+            (
+                Some(Blocked::Held(Hold::LiveSession)),
+                vec!["release", "reclaim"]
+            )
+        );
+        assert_eq!(
+            restart_order([None, None], false),
+            (Some(Blocked::StillReleasing), vec!["release", "reclaim"])
+        );
+    }
 
     #[test]
     fn deferred_offer_stays_hidden_while_held_and_releases_when_clear() {

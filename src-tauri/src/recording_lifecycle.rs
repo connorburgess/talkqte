@@ -59,10 +59,6 @@ pub(crate) fn state() -> &'static Mutex<State> {
 }
 
 /// Whether a local audio recording is active or its state is currently busy.
-pub(crate) fn is_active() -> bool {
-    is_active_in(&STATE)
-}
-
 pub(crate) fn is_active_in(state: &Mutex<State>) -> bool {
     match state.try_lock() {
         Ok(guard) => guard.live.is_some(),
