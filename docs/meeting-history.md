@@ -139,10 +139,13 @@ through a bounded queue (`try_send`, never waiting; a full queue drops the
 chunk, later filled with silence) and encodes on its own thread with macOS's
 AudioToolbox. A write failure stops recording and raises a [notebook warning](product-readiness.md#current-session-recording-warning-acceptance). Transcription can continue independently.
 
-When you keep a meeting or a recovered transcript, TalkQTE tries to attach
-its recording. If that fails, you can still have the transcript in Meetings,
-but TalkQTE tries to delete the unattached recording. An empty new session
-discards its recording immediately (PR #725). **Not this one** and **Dismiss** hide the
+If TalkQTE has already saved the meeting when audio attachment fails, the
+transcript stays in Meetings and TalkQTE tries to delete the unattached
+recording. For a queued recovery or a recovered continuation, attachment can
+fail before the save completes. The recovery and its recording can remain
+available so you can try **Keep in Meetings** again.
+
+An empty new session discards its recording immediately (PR #725). **Not this one** and **Dismiss** hide the
 offers without deleting audio. Returning to Notebook home or starting another
 session discards the ended session’s unattached audio. After relaunch, queued
 recoveries can keep separate recordings until resolved. See [recording and
@@ -155,9 +158,8 @@ accepting further recording chunks; finalization still closes the encoders
 and attempts the last metadata save. The recorder leaves existing track bytes
 and the last valid manifest in place. If that final save fails, playback may
 omit a track or stop at an older recorded duration; the returned in-memory
-manifest is not proof of a successful disk save. There is no metadata-repair
-or attachment-retry workflow. Existing discard/attachment cleanup still
-applies, so this is not an end-to-end recording recovery guarantee.
+manifest is not proof of a successful disk save. TalkQTE cannot repair the
+metadata or retry attachment after discarding the recording.
 
 Synthetic temporary-directory regressions in `audio_recording` refuse the
 metadata temporary file at checkpoint and finalize. They check one failure
@@ -286,42 +288,42 @@ companion receives only `endPrompt` counts/state and permits only
 `respond_to_end_prompt` (`capabilities/cue.json`). File work runs off the main
 thread (`src-tauri/src/meeting_history_commands.rs`).
 
-| Command                          | Does                                                                                                                                       |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `meeting_history_status`         | Availability, `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting, changes and recovery offer      |
-| `answer_recovery`                | Keep or discard the specified offer by ID, including whether the user saw a source warning                                                 |
-| `kept_meeting_audio`             | Read one track by meeting ID, part and track for notebook playback                                                                         |
-| `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                      |
-| `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                                   |
-| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                                   |
-| `keep_meeting_in_history`        | Keeps the ended session under a title, optionally with the application's name                                                              |
-| `update_kept_session_meeting`    | Writes the same session's later changes to its kept meeting                                                                                |
-| `kept_meetings`                  | The list in saved organization order, optionally filtered by a search                                                                      |
-| `open_kept_meeting`              | One meeting in full                                                                                                                        |
-| `rename_kept_meeting`            | A new title                                                                                                                                |
-| `rename_kept_meeting_speaker`    | Renames a diarized remote speaker (`Speaker 1`, etc.) in a kept meeting                                                                    |
-| `merge_kept_meeting_speaker`     | Marks one diarized speaker as the same person as another in a kept meeting (labels only)                                                   |
-| `unmerge_kept_meeting_speaker`   | Undoes that merge, so the speaker shows its own label again                                                                                |
-| `set_kept_meeting_archived`      | Marks a kept meeting archived/unarchived (excluded from auto prior context when archived)                                                  |
-| `delete_kept_meeting`            | Deletes one for good; refused while a live session is open                                                                                 |
-| `delete_all_kept_meetings`       | Deletes the whole folder; refused while a live session is open                                                                             |
-| `kept_meeting_export_preview`    | Builds the Markdown preview for one kept meeting and holds it for save                                                                     |
-| `export_kept_meeting`            | Saves the exact reviewed Markdown for a kept meeting through the native dialog                                                             |
-| `list_kept_meetings_for_context` | Lists kept meetings' notes and meeting notes (never transcripts) for Prior context selection                                               |
-| `create_meeting_folder`          | Creates an optional local folder name in `index.json`                                                                                      |
-| `rename_meeting_folder`          | Renames a folder and updates every meeting assigned to it                                                                                  |
-| `delete_meeting_folder`          | Removes a folder and moves its meetings back to unfiled (never deletes meetings)                                                           |
-| `set_kept_meeting_folder`        | Assigns a kept meeting to a folder or `null` to unfile                                                                                     |
-| `list_meeting_series`            | Lists explicit **Since last time** meeting series and the current deletion counter                                                         |
-| `create_meeting_series`          | Creates a named explicit series from two or more verified kept meetings                                                                    |
-| `add_meetings_to_series`         | Appends verified kept meetings to an existing explicit series                                                                              |
-| `unlink_meeting_from_series`     | Removes one meeting from a series (dissolving the series below two members without changing the meeting)                                   |
-| `read_meeting_series_loose_ends` | Extracts newest-first Decisions, Open at this meeting, and Action items from surviving linked meetings' effective kept notes               |
-| `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                        |
-| `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                        |
-| `update_meeting_commitment`      | Updates a confirmed commitment's separate correction or open/closed status (refusing stale `notesRevision`)                                |
-| `remove_meeting_commitment`      | Removes one confirmed commitment from its source `meeting.json`                                                                            |
-| `list_meeting_commitments`       | Lists surviving confirmed commitments newest-first across kept meetings with exact-match person filter options                             |
+| Command                          | Does                                                                                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `meeting_history_status`         | Availability, `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting, changes and recovery offer |
+| `answer_recovery`                | Keep or discard the specified offer by ID, including whether the user saw a source warning                                            |
+| `kept_meeting_audio`             | Read one track by meeting ID, part and track for notebook playback                                                                    |
+| `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                 |
+| `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                              |
+| `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                              |
+| `keep_meeting_in_history`        | Keeps the ended session under a title, optionally with the application's name                                                         |
+| `update_kept_session_meeting`    | Writes the same session's later changes to its kept meeting                                                                           |
+| `kept_meetings`                  | The list in saved organization order, optionally filtered by a search                                                                 |
+| `open_kept_meeting`              | One meeting in full                                                                                                                   |
+| `rename_kept_meeting`            | A new title                                                                                                                           |
+| `rename_kept_meeting_speaker`    | Renames a diarized remote speaker (`Speaker 1`, etc.) in a kept meeting                                                               |
+| `merge_kept_meeting_speaker`     | Marks one diarized speaker as the same person as another in a kept meeting (labels only)                                              |
+| `unmerge_kept_meeting_speaker`   | Undoes that merge, so the speaker shows its own label again                                                                           |
+| `set_kept_meeting_archived`      | Marks a kept meeting archived/unarchived (excluded from auto prior context when archived)                                             |
+| `delete_kept_meeting`            | Deletes one for good; refused while a live session is open                                                                            |
+| `delete_all_kept_meetings`       | Deletes the whole folder; refused while a live session is open                                                                        |
+| `kept_meeting_export_preview`    | Builds the Markdown preview for one kept meeting and holds it for save                                                                |
+| `export_kept_meeting`            | Saves the exact reviewed Markdown for a kept meeting through the native dialog                                                        |
+| `list_kept_meetings_for_context` | Lists kept meetings' notes and meeting notes (never transcripts) for Prior context selection                                          |
+| `create_meeting_folder`          | Creates an optional local folder name in `index.json`                                                                                 |
+| `rename_meeting_folder`          | Renames a folder and updates every meeting assigned to it                                                                             |
+| `delete_meeting_folder`          | Removes a folder and moves its meetings back to unfiled (never deletes meetings)                                                      |
+| `set_kept_meeting_folder`        | Assigns a kept meeting to a folder or `null` to unfile                                                                                |
+| `list_meeting_series`            | Lists explicit **Since last time** meeting series and the current deletion counter                                                    |
+| `create_meeting_series`          | Creates a named explicit series from two or more verified kept meetings                                                               |
+| `add_meetings_to_series`         | Appends verified kept meetings to an existing explicit series                                                                         |
+| `unlink_meeting_from_series`     | Removes one meeting from a series (dissolving the series below two members without changing the meeting)                              |
+| `read_meeting_series_loose_ends` | Extracts newest-first Decisions, Open at this meeting, and Action items from surviving linked meetings' effective kept notes          |
+| `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                   |
+| `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                   |
+| `update_meeting_commitment`      | Updates a confirmed commitment's separate correction or open/closed status (refusing stale `notesRevision`)                           |
+| `remove_meeting_commitment`      | Removes one confirmed commitment from its source `meeting.json`                                                                       |
+| `list_meeting_commitments`       | Lists surviving confirmed commitments newest-first across kept meetings with exact-match person filter options                        |
 
 ## Evidence
 
