@@ -8,7 +8,7 @@ The current public objective is to explain the idea with a clearly labeled ficti
 
 ## Reading, Stop and recovery — 22 December 2026
 
-Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932, then [#935 to #938](https://github.com/connorburgess/talkqte/compare/fdc9f441...8fe8d15a). This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
+Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932, then [#935 to #940](https://github.com/connorburgess/talkqte/compare/fdc9f441...32fdf479). This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
 
 **Keeping your place (U7, U11).** [Last two minutes](../tests/transcript-catch-up.spec.ts) shows when the last topic changed. It may predate the excerpt. The tests track a visible line as a topic disappears or a warning arrives, and [earlier speech](../tests/live-transcript-autoscroll.spec.ts) as the first echo control appears. After regrouping, [Mark and glossary lookup](../tests/session-glossary.spec.ts) retain their separate keyboard targets. If a cited line disappears, [Back to Ask](../tests/live-list.spec.ts) remains reachable from the transcript panel. Identical replacement text gets no citation. After a provider failure, [turning the list off and back on](../src-tauri/src/engine/live_list.rs) starts with new speech and skips lines from the gap.
 
@@ -22,7 +22,9 @@ Reviewed source and fictional test cases across [20 first-parent merges](https:/
 
 **After Stop (T4, P3, U6).** [Resume](../src-tauri/src/live_control.rs) is refused if another meeting started and ended while the saved copy loaded (#935). If the text saves but its recording cannot be attached, the ended notebook and the companion card [say so](meeting-history.md#storage) (#936). That warning lasts only for the ended session: a reopened meeting does not show that audio is missing. **Open** on the companion's saved card now [shows that meeting](../tests/dock-end-prompt.spec.ts) (#938).
 
-**Calendar sync (P3).** When Google rejects cached access, sync [refreshes once without asking for sign-in](direct-calendars.md#ongoing-sync-and-quota-behavior) and treats Google's rate-limit refusals as a wait (#937). Google's seven-day sign-in limit in Testing still applies. Only fictional transports were used.
+**Calendar sync (P3).** When Google rejects cached access, sync [refreshes once without asking for sign-in](direct-calendars.md#ongoing-sync-and-quota-behavior) and treats Google's rate-limit refusals as a wait (#937). Google's seven-day sign-in limit in Testing still applies. [Tests added in #939](../src-tauri/src/direct_calendar/tests.rs) cover a refresh that fails temporarily, the 403 rule and Microsoft staying separate; they change no behavior. Only fictional transports were used.
+
+**Windows call audio (D3, T4).** Stop during a pending start [no longer starts the audio client](platforms.md#windows-application-and-call-audio) (#940). [Fake clients](../src-tauri/src/application_audio/windows_loopback/tests.rs) and CI cover this. No device run has timed a Stop during activation, so both items stay open.
 
 **Next check.** Use an isolated macOS profile, fictional material and separate authorization.
 

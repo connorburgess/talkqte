@@ -136,7 +136,7 @@ no provider calls or calendar/voice identity inference. See [scope and limits](s
 
 ## Calendar attendee evidence
 
-With **Suggest speaker sides from attendees** on (Settings → Calendar, on by
+With **Suggest speaker sides from attendees** on (Settings → Capture & prompts, on by
 default), preparing a session from a connected Google Calendar event reads that one
 event's attendees: display names and the domain of each email address. The part
 before `@` is dropped at once, rooms are skipped, and at most 100 attendees are kept.
