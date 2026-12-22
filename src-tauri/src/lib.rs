@@ -2908,6 +2908,7 @@ async fn resume_live_session(
         false,
         None,
         Some(live_control::ResumeRequest {
+            origin_session: session,
             kept,
             include_application,
         }),
@@ -2975,6 +2976,7 @@ async fn start_live_session_with(
             for _ in 0..4 {
                 camera_check_commands::stop_for_live_session(&app).await?;
                 let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
+                runtime.check_resume_origin(resume.as_ref())?;
                 let camera_idle = app
                     .state::<camera_check::Controller>()
                     .is_idle_for_live_admission()?;

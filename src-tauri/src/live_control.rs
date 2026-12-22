@@ -41,8 +41,10 @@ pub(crate) struct StartTicket {
 
 /// What a Resume this meeting start carries: the kept meeting as saved, if
 /// the ended session was kept, and whether it keeps the application's name.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct ResumeRequest {
+    /// Captured before loading the saved copy, even for an unsaved meeting.
+    pub origin_session: u64,
     pub kept: Option<(String, crate::meeting_history::Content)>,
     pub include_application: bool,
 }
@@ -205,6 +207,15 @@ impl Runtime {
         self.live_start.begin()
     }
 
+    /// A different meeting can start and end while Resume reads the saved
+    /// copy, before the start gate protects this request.
+    pub(crate) fn check_resume_origin(&self, resume: Option<&ResumeRequest>) -> Result<(), String> {
+        if resume.is_some_and(|request| request.origin_session != self.engine.history_session()) {
+            return Err("The meeting changed. Check the current meeting before resuming.".into());
+        }
+        Ok(())
+    }
+
     /// A live session is starting, running or still finishing, so settings
     /// it was started with (the transcription language) must not change.
     pub(crate) fn live_session_open(&self) -> bool {
@@ -293,6 +304,7 @@ impl Runtime {
             return Err(CANCELLED.into());
         }
         self.check_live_start()?;
+        self.check_resume_origin(ticket.resume.as_ref())?;
         #[cfg(all(
             debug_assertions,
             target_os = "macos",
@@ -934,7 +946,11 @@ mod tests {
         let ticket = runtime
             .begin_live_start()
             .unwrap()
-            .with_resume(Some(ResumeRequest::default()));
+            .with_resume(Some(ResumeRequest {
+                origin_session: runtime.engine.history_session(),
+                kept: None,
+                include_application: false,
+            }));
         runtime
             .install_live_start_engine(&ticket, engine::Engine::live(), false)
             .unwrap();
@@ -959,7 +975,11 @@ mod tests {
         let ticket = runtime
             .begin_live_start()
             .unwrap()
-            .with_resume(Some(ResumeRequest::default()));
+            .with_resume(Some(ResumeRequest {
+                origin_session: runtime.engine.history_session(),
+                kept: None,
+                include_application: false,
+            }));
         assert_eq!(
             runtime.install_live_start(&ticket),
             Err(NOTHING_TO_RESUME.to_string())
@@ -983,7 +1003,11 @@ mod tests {
         let ticket = runtime
             .begin_live_start()
             .unwrap()
-            .with_resume(Some(ResumeRequest::default()));
+            .with_resume(Some(ResumeRequest {
+                origin_session: runtime.engine.history_session(),
+                kept: None,
+                include_application: false,
+            }));
         let session = runtime.install_live_start(&ticket).unwrap();
         assert_ne!(session, before, "a new session, with its own review");
         assert_eq!(
@@ -997,6 +1021,81 @@ mod tests {
             "The fictional gate needs a latch."
         );
         assert_eq!(so_far.gaps.len(), 1);
+    }
+
+    #[test]
+    fn delayed_resume_cannot_bind_a_kept_topic_to_a_different_ended_session() {
+        fn end_meeting(runtime: &mut Runtime, text: &str) -> u64 {
+            let ticket = runtime.begin_live_start().unwrap();
+            let session = runtime
+                .install_live_start_engine(&ticket, engine::Engine::live(), false)
+                .unwrap();
+            drop(ticket);
+            runtime.engine.advance(1_000);
+            runtime
+                .engine
+                .ingest(
+                    session,
+                    engine::Segment {
+                        id: "fictional-line".into(),
+                        at_ms: 1_000,
+                        end_ms: None,
+                        speaker: "You".into(),
+                        speaker_id: None,
+                        text: text.into(),
+                    },
+                )
+                .unwrap();
+            let stopped = runtime.take_live_for_stop().unwrap();
+            assert!(runtime.engine.finish_live_stop(stopped.session));
+            #[cfg(all(
+                debug_assertions,
+                target_os = "macos",
+                feature = "native-audio-spike",
+                feature = "lab-evaluator"
+            ))]
+            runtime.lab_stop_drains.acknowledge(stopped.session, true);
+            session
+        }
+
+        let mut runtime = Runtime::default();
+        let a = end_meeting(&mut runtime, "The orchard crates arrive Friday.");
+        // Model the saved copy returned by kept_content after A's closing topic settled.
+        let mut saved = runtime.engine.keepable_meeting(false).unwrap();
+        saved.live_list = Some(vec![crate::meeting_history::ListItem {
+            section: crate::live_list::Section::Topic,
+            text: "Orchard crates".into(),
+            owner: None,
+            due: None,
+            state: crate::live_list::ItemState::Open,
+            at_ms: 1_000,
+            sources_at_ms: vec![1_000],
+        }]);
+        let request = ResumeRequest {
+            origin_session: a,
+            kept: Some(("fictional-orchard".into(), saved)),
+            include_application: false,
+        };
+
+        assert!(runtime.check_resume_origin(Some(&request)).is_ok());
+        // Another start and stop complete before Resume acquires the start gate.
+        let b = end_meeting(&mut runtime, "The telescope needs a new lens.");
+        assert_ne!(a, b);
+        assert!(runtime.check_resume_origin(Some(&request)).is_err());
+        let before = runtime.engine.keepable_meeting(false).unwrap();
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(request));
+        let result = runtime.install_live_start_engine(&ticket, engine::Engine::live(), false);
+        assert!(
+            result.is_err(),
+            "stale Resume installed {result:?} with parent {:?}",
+            runtime.engine.resumed_kept()
+        );
+        assert_eq!(runtime.engine.history_session(), b);
+        assert_eq!(runtime.engine.keepable_meeting(false), Some(before));
+        assert!(runtime.live.is_none());
     }
 
     /// A running session that declared the microphone and the call audio,
