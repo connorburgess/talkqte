@@ -23,7 +23,7 @@ let historyGate: Promise<void> | undefined;
 let captureHistory: () => void;
 let releaseHistory: () => void;
 let delayScope = false;
-let releaseScope: () => void;
+let releaseScope: (error?: string) => void;
 let delayCancel = false;
 let finishCancel: (error?: string) => void;
 let failure = '';
@@ -88,8 +88,8 @@ export async function command(name: string, args: unknown, current: Snapshot) {
     const prepared = structuredClone(scope);
     if (delayScope) {
       delayScope = false;
-      await new Promise<void>((resolve) => {
-        releaseScope = resolve;
+      await new Promise<void>((resolve, reject) => {
+        releaseScope = (error) => (error ? reject(error) : resolve());
       });
     }
     return prepared;
@@ -152,7 +152,7 @@ declare global {
       captureHistory: () => void;
       releaseHistory: () => void;
       holdScope: () => void;
-      releaseScope: () => void;
+      releaseScope: (error?: string) => void;
       holdCancel: () => void;
       finishCancel: (error?: string) => void;
       hold: () => void;
@@ -182,7 +182,7 @@ window.qaTest = {
   holdScope: () => {
     delayScope = true;
   },
-  releaseScope: () => releaseScope(),
+  releaseScope: (error) => releaseScope(error),
   holdCancel: () => {
     delayCancel = true;
   },

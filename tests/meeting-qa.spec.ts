@@ -1588,6 +1588,74 @@ for (const via of ['shortcut', 'Send button']) {
   });
 }
 
+test('refreshing Ask keeps a keyboard draft usable through a failed scope and retry', async ({
+  page,
+}) => {
+  await open(page);
+  const question = input(page);
+  const update = page.getByRole('button', { name: 'Use latest transcript' });
+  const retry = page.getByRole('button', { name: 'Try again', exact: true });
+  await question.fill('Which day?');
+  await expect(send(page)).toBeEnabled();
+  await page.evaluate(() =>
+    window.qaTest.scopeError('Transcript unavailable.'),
+  );
+  await update.press('Enter');
+  await expect(page.getByRole('alert')).toBeFocused();
+  await page.evaluate(() => {
+    window.qaTest.scopeError('');
+    window.qaTest.holdScope();
+  });
+  await retry.press('Enter');
+  await expect(question).toBeFocused();
+  await expect(send(page)).toBeDisabled();
+  await page.keyboard.type(' And where?');
+  await page.evaluate(() => window.qaTest.releaseScope());
+  await expect(send(page)).toBeEnabled();
+  await expect(question).toBeFocused();
+  await expect(question).toHaveValue('Which day? And where?');
+  expect(await sentTickets(page)).toHaveLength(0);
+});
+
+for (const outcome of ['success', 'failure']) {
+  test(`refreshing Ask leaves focus on View transcript after a delayed ${outcome}`, async ({
+    page,
+    browserName,
+  }) => {
+    await open(page);
+    await input(page).fill('Where?');
+    await expect(send(page)).toBeEnabled();
+    await page.evaluate(() => window.qaTest.holdScope());
+    await page
+      .getByRole('button', { name: 'Use latest transcript' })
+      .press('Enter');
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.press(
+      browserName === 'webkit' && process.platform === 'darwin'
+        ? 'Alt+Shift+Tab'
+        : 'Shift+Tab',
+    );
+    const view = page.getByRole('button', {
+      name: 'View transcript',
+      exact: true,
+    });
+    await expect(view).toBeFocused();
+    if (outcome === 'failure') {
+      await page.evaluate(() =>
+        window.qaTest.releaseScope('Transcript unavailable.'),
+      );
+      await expect(page.getByRole('alert')).toContainText(
+        'Transcript unavailable.',
+      );
+    } else {
+      await page.evaluate(() => window.qaTest.releaseScope());
+      await expect(send(page)).toBeEnabled();
+    }
+    await expect(view).toBeFocused();
+    expect(await sentTickets(page)).toHaveLength(0);
+  });
+}
+
 for (const target of ['Cancel answer', 'View transcript']) {
   test(`Stop during a pending Ask preserves keyboard focus from ${target}`, async ({
     page,

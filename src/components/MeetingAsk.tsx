@@ -384,11 +384,16 @@ export function MeetingAsk({
     container.scrollTop = Math.max(0, targetTop);
   }, [entries]);
   const refresh = useCallback(
-    async (options?: { focusOnError?: boolean; clearError?: boolean }) => {
+    async (trigger: 'automatic' | 'manual' = 'automatic') => {
       const turn = generation.current;
+      if (trigger === 'manual') {
+        // Try again disappears and Use latest transcript becomes disabled.
+        // Return to the draft now, before the listener can move on.
+        input.current?.focus();
+        setError('');
+      }
       setPreparing(true);
       setScope(null);
-      if (options?.clearError) setError('');
       try {
         const next = await qa.questionScope(saved);
         if (turn === generation.current) {
@@ -398,7 +403,10 @@ export function MeetingAsk({
       } catch (e) {
         if (turn === generation.current) {
           setError(String(e));
-          if (options?.focusOnError) {
+          if (
+            trigger === 'manual' &&
+            document.activeElement === input.current
+          ) {
             requestFocus({ turn, target: 'error' });
           }
         }
@@ -765,9 +773,7 @@ export function MeetingAsk({
                 className="text-button"
                 type="button"
                 disabled={preparing}
-                onClick={() =>
-                  void refresh({ focusOnError: true, clearError: true })
-                }
+                onClick={() => void refresh('manual')}
               >
                 {preparing ? 'Updating…' : 'Use latest transcript'}
               </button>
@@ -818,9 +824,7 @@ export function MeetingAsk({
                   type="button"
                   className="secondary-button"
                   disabled={preparing}
-                  onClick={() =>
-                    void refresh({ focusOnError: true, clearError: true })
-                  }
+                  onClick={() => void refresh('manual')}
                 >
                   {preparing ? 'Checking…' : 'Try again'}
                 </button>
