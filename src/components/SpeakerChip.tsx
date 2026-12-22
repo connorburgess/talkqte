@@ -48,13 +48,23 @@ export function SpeakerChip({
   const restoreFocusRef = useRef(false);
   const committedRef = useRef(false);
 
+  // Another control may have renamed this speaker since the last edit. Take
+  // the current name before the field appears: replacing it afterwards moves
+  // the caret, and a name typed meanwhile is added to the old one.
+  const [opened, setOpened] = useState(false);
+  if (isEditing !== opened) {
+    setOpened(isEditing);
+    if (isEditing) {
+      setDraft(label);
+      setError('');
+    }
+  }
+
   const wasEditing = useRef(false);
   useEffect(() => {
     const starting = isEditing && !wasEditing.current;
     wasEditing.current = isEditing;
     if (starting) {
-      setDraft(label);
-      setError('');
       cancellingRef.current = false;
       committedRef.current = false;
       requestAnimationFrame(() => {
@@ -65,7 +75,7 @@ export function SpeakerChip({
       restoreFocusRef.current = false;
       chipRef.current?.focus();
     }
-  }, [isEditing, label, disabled]);
+  }, [isEditing, disabled]);
 
   useEffect(() => {
     const input = inputRef.current;
