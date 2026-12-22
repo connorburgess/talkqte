@@ -96,6 +96,62 @@ test('default auto-save saves on stop and shows Meeting saved in the companion d
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 });
 
+const missingAudio = 'This session’s audio wasn’t saved.';
+
+for (const mode of ['auto', 'ask'] as const) {
+  test(`the companion distinguishes saved text from missing audio after ${mode}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 232 });
+    await standIn(page, '/?window=cue&audio-attach-failed');
+    await page.evaluate(
+      (mode) => window.historyTest.setAfterSessionKeep(mode),
+      mode,
+    );
+    await endLiveSession(page);
+    if (mode === 'ask')
+      await page.getByRole('button', { name: 'Keep meeting' }).click();
+    const card = page.getByRole('region', {
+      name: mode === 'auto' ? 'Meeting saved' : 'Kept',
+    });
+    await expect(card.getByRole('alert')).toHaveText(missingAudio);
+    await expect(card).toContainText('Saved to Meetings.');
+    await expect(
+      card.getByRole('button', { name: 'Keep meeting' }),
+    ).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Open' })).toBeInViewport({
+      ratio: 1,
+    });
+    await card.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(card).toHaveCount(0);
+    expect(
+      await page.evaluate(() => window.historyTest.meetings()),
+    ).toHaveLength(1);
+  });
+}
+
+test('the notebook reports missing audio beside Saved until a new session starts', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await standIn(page, '/?live&processor=1&audio-attach-failed');
+  await endLiveSession(page);
+  const warning = page.getByRole('status').filter({ hasText: missingAudio });
+  await expect(warning).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Open in Meetings' }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    window.liveTest.publish({
+      status: 'running',
+      transcript: [],
+      notes: '',
+      cue: null,
+    }),
+  );
+  await expect(warning).toHaveCount(0);
+});
+
 test('auto-saved notes-only live session hides Write notes and supports Dismiss', async ({
   page,
 }) => {

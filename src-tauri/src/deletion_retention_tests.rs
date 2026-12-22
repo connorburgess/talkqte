@@ -163,6 +163,87 @@ fn keep_meeting(store: &Store, marker: &str, record: bool) -> String {
     id
 }
 
+#[test]
+fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
+    for resumed in [false, true] {
+        for (record, blocked) in [(false, false), (true, false), (true, true)] {
+            let data = DataFolder::new("stop-attachment-notice");
+            let root = data.meetings();
+            let store = Store::open(Some(root.clone()), false);
+            let recordings = Mutex::new(recording_lifecycle::State::default());
+            let (mut engine, session) = ended_session(&store, &recordings, RECOVERED, record);
+            let mut parent = None;
+            if resumed {
+                let earlier_recordings = Mutex::new(recording_lifecycle::State::default());
+                let (earlier, old) = ended_session(&store, &earlier_recordings, SIBLING, true);
+                let copy = earlier.keepable_meeting(false).unwrap();
+                let id = store.keep("Earlier", copy.clone()).unwrap().id;
+                assert_eq!(
+                    recording_lifecycle::attach_in(&earlier_recordings, &store, old, &id),
+                    None
+                );
+                engine.continue_meeting(
+                    earlier
+                        .resume_point(Some((id.clone(), copy)), false)
+                        .unwrap(),
+                );
+                parent = Some(id);
+            }
+            if blocked {
+                // Fail the metadata write only after the encoder finished.
+                let dir = live_recordings(&root).pop().unwrap();
+                assert!(dir.join("audio.json").is_file());
+                fs::create_dir(dir.join("audio.tmp")).unwrap();
+            }
+            let state = state_with(Runtime {
+                engine,
+                ..Runtime::default()
+            });
+            let keeping = Keeping::default();
+            assert_eq!(
+                handle_live_session_ended(
+                    &store,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &keeping,
+                    &crate::saved_meeting_notes::SavedNotes::default(),
+                    &recordings,
+                    session,
+                    false,
+                ),
+                StopOutcome::Kept
+            );
+            let expected = blocked.then_some("This session’s audio wasn’t saved.");
+            let runtime = state.0.lock().unwrap();
+            let prompt = runtime.end_prompt.as_ref().unwrap();
+            assert_eq!(prompt.state, EndPromptState::Saved);
+            assert_eq!(prompt.error.as_deref(), expected);
+            let kept = keeping.0.lock().unwrap();
+            let saved = kept.kept.as_ref().unwrap();
+            assert_eq!(saved.audio_save_error, expected);
+            assert_eq!(saved.session, session);
+            assert!(live_recordings(&root).is_empty());
+            let reopened = Store::open(Some(root.clone()), false);
+            if let Some(id) = parent {
+                assert_eq!(saved.id, id);
+            }
+            assert_eq!(
+                reopened
+                    .open_meeting(&saved.id)
+                    .unwrap()
+                    .content
+                    .transcript
+                    .len(),
+                1 + usize::from(resumed)
+            );
+            assert_eq!(
+                reopened.audio_parts(&saved.id).len(),
+                usize::from(resumed) + usize::from(record && !blocked)
+            );
+        }
+    }
+}
+
 /// A recovery file left by a crash mid-session, with its recording folder,
 /// carrying `marker`; `kept_id` when the crashed session continued a kept
 /// meeting.

@@ -15,7 +15,7 @@ pub enum EndPromptState {
     Ask,
     /// "auto" mode: already saved automatically on session end.
     Saved,
-    /// "ask" mode after the person clicked Keep meeting: brief confirmation.
+    /// "ask" mode after Keep meeting. Stays open if audio failed to attach.
     Kept,
 }
 

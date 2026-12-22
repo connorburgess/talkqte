@@ -854,3 +854,11 @@ delivery, VoiceOver announcements, audio attachment or playback. The next blocke
 is a separately reviewed isolated native metadata-failure host: verify checkpoint
 and final-only faults visibly announce the reason through Stop, and independently
 verify saved text, attachment and reopen/playback. No native acceptance closes.
+
+A separate [temporary-store test](../src-tauri/src/deletion_retention_tests.rs)
+blocks attachment after the encoder finishes. It checks saved text, the current
+session warning and the earlier audio part on resume. [Browser cases](../tests/dock-end-prompt.spec.ts)
+cover both companion confirmations and the ended notebook. On macOS, resume
+a fictional meeting with playable audio, fail only the new attachment and
+verify both windows report the loss. Dismiss the card, reopen the meeting
+and play the earlier part. The warning itself is session-only.

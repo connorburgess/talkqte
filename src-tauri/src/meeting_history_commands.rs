@@ -240,6 +240,8 @@ fn finish_recovery_offer(store: &Store, recovery: &Recovery, saved_id: Option<&s
 }
 
 struct Kept {
+    // Only the ended session knows whether it tried to attach audio.
+    audio_save_error: Option<&'static str>,
     session: u64,
     id: String,
     title: String,
@@ -256,6 +258,8 @@ impl Default for Keeping {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SessionKept {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audio_save_error: Option<&'static str>,
     id: String,
     title: String,
     /// The session's notes, meeting notes or transcript changed since it
@@ -419,6 +423,7 @@ pub(crate) fn meeting_history_status(
         .as_ref()
         .filter(|kept| kept.session == session)
         .map(|kept| SessionKept {
+            audio_save_error: kept.audio_save_error,
             id: kept.id.clone(),
             title: kept.title.clone(),
             changed: runtime
@@ -491,8 +496,8 @@ fn publish_session(
     include_application: bool,
     content: Content,
     allowance: crate::notes_allowance::Allowance,
-    attach: impl FnOnce(&str),
-) -> Result<Summary, Error> {
+    attach: impl FnOnce(&str) -> Option<&'static str>,
+) -> Result<(Summary, Option<&'static str>), Error> {
     if runtime.engine.history_session() != session
         || runtime.engine.state.status != crate::engine::Status::Ended
         || runtime.engine.state.meeting_notes == crate::meeting_notes::Phase::Deleted
@@ -510,17 +515,18 @@ fn publish_session(
     })?;
     // Finish under the same runtime and Keeping locks as publication. A new
     // session cannot start, and any periodic write has already finished.
-    attach(&summary.id);
+    let audio_save_error = attach(&summary.id);
     store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
     current.kept = Some(Kept {
+        audio_save_error,
         session,
         id: summary.id.clone(),
         title: summary.title.clone(),
         include_application,
         content,
     });
-    Ok(summary)
+    Ok((summary, audio_save_error))
 }
 
 /// Keeps the session that just ended, under `title`. The application's
@@ -562,6 +568,7 @@ pub(crate) async fn keep_meeting_in_history(
             runtime.engine.mark_detached_saved();
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
             current.kept = Some(Kept {
+                audio_save_error: None,
                 session,
                 id: summary.id.clone(),
                 title: summary.title.clone(),
@@ -600,7 +607,7 @@ pub(crate) async fn keep_meeting_in_history(
         }
     }
     let worker = app.clone();
-    let summary = blocking(&app, move |store| {
+    let (summary, _) = blocking(&app, move |store| {
         let state = worker.state::<AppState>();
         let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
         publish_session(
@@ -613,7 +620,7 @@ pub(crate) async fn keep_meeting_in_history(
             include_application,
             content,
             allowance,
-            |id| crate::recording_lifecycle::attach(&worker, session, id),
+            |id| crate::recording_lifecycle::attach(store, session, id),
         )
     })
     .await?
@@ -1510,13 +1517,13 @@ fn handle_live_session_ended(
         allowance,
         |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
     ) {
-        Ok(_) => {
+        Ok((_, audio_save_error)) => {
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Saved,
                 transcript_lines: counts.0,
                 has_notes: counts.1,
-                error: None,
+                error: audio_save_error.map(str::to_owned),
             });
             StopOutcome::Kept
         }
@@ -1568,9 +1575,11 @@ fn update_resumed_meeting_in(
     match result {
         Ok(summary) => {
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
-            crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
+            let audio_save_error =
+                crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
+                    audio_save_error,
                     session,
                     id: summary.id,
                     title: summary.title,
@@ -1583,7 +1592,7 @@ fn update_resumed_meeting_in(
                 state: EndPromptState::Saved,
                 transcript_lines: counts.0,
                 has_notes: counts.1,
-                error: None,
+                error: audio_save_error.map(str::to_owned),
             });
             store.clear_recovery();
             Some(StopOutcome::Kept)
@@ -2014,12 +2023,12 @@ pub(crate) async fn respond_to_end_prompt(
                     false,
                     content,
                     allowance,
-                    |id| crate::recording_lifecycle::attach(&worker, session, id),
+                    |id| crate::recording_lifecycle::attach(store, session, id),
                 )
             })
             .await?;
             match result {
-                Ok(_) => {
+                Ok((_, audio_save_error)) => {
                     // The saved meeting holds the session's notes now; only then does
                     // a prepared calendar meeting drop them.
                     drop_prepared_after_keep(&app, session);
@@ -2034,13 +2043,17 @@ pub(crate) async fn respond_to_end_prompt(
                                 state: EndPromptState::Kept,
                                 transcript_lines: prompt.transcript_lines,
                                 has_notes: prompt.has_notes,
-                                error: None,
+                                error: audio_save_error.map(str::to_owned),
                             });
                             crate::publish(&app, &mut runtime);
                         }
                     }
                     let _ = app.emit_to("main", "meeting-history:changed", ());
                     crate::companion::refresh(&app);
+                    if audio_save_error.is_some() {
+                        // Leave the partial save visible until the listener dismisses it.
+                        return Ok(());
+                    }
                     let handle = app.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(2_500));
@@ -2617,7 +2630,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| {},
+                |_| None,
             )
             .unwrap();
             drop(runtime);
@@ -3363,7 +3376,7 @@ mod stop_path_privacy_tests {
             .meeting_title()
             .map(str::to_string)
             .unwrap_or_else(|| default_title(content.started_at_ms));
-        let saved = publish_session(
+        let (saved, _) = publish_session(
             &mut runtime,
             &keeping,
             &store,
@@ -3373,7 +3386,7 @@ mod stop_path_privacy_tests {
             false,
             content,
             allowance,
-            |_| {},
+            |_| None,
         )
         .unwrap();
         drop(runtime);
@@ -3490,6 +3503,7 @@ mod stop_path_privacy_tests {
                     // Replace the file after publication but before cleanup.
                     store.write_recovery(&other).unwrap();
                     expected = Some(fs::read(root.join("recovery.json")).unwrap());
+                    None
                 },
             )
             .unwrap();

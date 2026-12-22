@@ -350,6 +350,9 @@ let sessionKept: {
   topics: string;
   session: number;
 } | null = null;
+const audioSaveError = location.search.includes('audio-attach-failed')
+  ? 'This session’s audio wasn’t saved.'
+  : undefined;
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
 let nextPositionFailure: string | null = null;
@@ -610,6 +613,7 @@ export function onSessionEnded(
         transcriptLines,
         hasNotes,
         keptId: meeting.id,
+        error: audioSaveError,
       };
       return { endPrompt: currentEndPrompt(session), changed: true };
     } catch (problem) {
@@ -695,7 +699,7 @@ export function respondToEndPrompt(
         ...endPrompt,
         state: 'kept',
         keptId: meeting.id,
-        error: undefined,
+        error: audioSaveError,
       };
       return { endPrompt: currentEndPrompt(activeSession), changed: true };
     } catch (problem) {
@@ -782,6 +786,7 @@ export function command(
         autoPriorContext: availability === 'labRun' ? false : autoPriorContext,
         session: session(),
         kept: kept && {
+          audioSaveError,
           id: kept.id,
           title: kept.title,
           changed:
