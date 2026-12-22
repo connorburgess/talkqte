@@ -69,8 +69,8 @@ or OAuth clients. The following is maintainer setup, separate from end-user cons
 The click-by-click steps, and how the two public client IDs reach a hosted or
 local build, are in [calendar sign-in setup](calendar-signin-setup.md).
 
-- Google: enable Calendar API in a Cloud project, configure consent/audience and
-  test users, register application type **Desktop app**, and supply its public
+- Google: enable Calendar API in a Cloud project, configure consent and
+  audience, register application type **Desktop app**, and supply its public
   client ID at build time through TALKQTE_GOOGLE_CALENDAR_CLIENT_ID and its client
   secret through the repository secret TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET.
   Google's installed-app page lists client_secret as optional, but on 1 December
@@ -171,11 +171,15 @@ fails for a network or Google server error, the account stays connected and a
 later sync refreshes again. Microsoft accounts and attendee reads do not use
 this retry.
 
-A refused refresh grant still requires sign-in. In Google's **External / Testing**
-mode, [Calendar authorization expires seven days after consent](https://support.google.com/cloud/answer/15549945).
-The app cannot extend that limit. To check longer-lived access, use an approved
-production configuration, connect two test accounts with different selections
-and confirm new events sync after a restart and beyond day seven. Then revoke
+A refused refresh grant still requires sign-in. TalkQTE's Google project has been
+[In production](calendar-signin-setup.md#testing-and-in-production) since 22 December
+2026, though calendar access is not verified. Google documents a
+[seven-day expiry](https://support.google.com/cloud/answer/15549945) for projects
+in Testing only, and the app cannot extend it there. Google does not say whether a
+sign-in made during Testing outlives the switch, so reconnect once if you connected
+before it. Still open: a connection that syncs past day seven. Connect two test
+accounts with different selections and confirm new events sync after a restart
+and beyond day seven. Then revoke
 one account and check that only that account needs reconnection.
 
 Google Calendar can return [HTTP 403 for a request limit](https://developers.google.com/workspace/calendar/api/guides/errors).
@@ -277,7 +281,7 @@ endpoint (`api_allowlist_rejects_arbitrary_next_links_before_bearer_send`).
   revocation endpoint on Disconnect; the access token travels only as a bearer
   header to the allowlisted calendar and profile addresses (existing tests).
 - *Refresh failure and revocation.* When the person removes TalkQTE's access in
-  their Google account (or a Testing-mode grant expires after seven days), the
+  their Google account (or a grant from a project in Testing expires after seven days), the
   next refresh is refused with `invalid_grant`. Established by test
   (`a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more`):
   sync stops with the fixed "Sign in again to reconnect" message, the account
@@ -368,6 +372,6 @@ the person renames or deletes it.
 
 **Still open.** A real Google account: which hosts a session contacts, what
 Google returns and retains, whether revocation removes the grant at Google, and
-the Testing-mode seven-day expiry in the app. A built app after a real sync and
+a connection that keeps syncing past day seven. A built app after a real sync and
 after quit: its data folder, Keychain item, webview storage and operating-system
 logs. Microsoft Outlook (hidden) was not part of this check.
