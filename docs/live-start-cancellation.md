@@ -21,7 +21,9 @@ The last dictated words depend on where the start comes from:
 - **Start or Resume in the notebook.** The notebook first asks the native side whether the start would be refused, which runs the same checks and changes nothing. If so, it shows the reason and dictation carries on. Otherwise it stops dictation, waits until the last words are in Notes or Focus and saved there, and only then starts. The native side checks everything again. If dictation has not finished within eight seconds, the notebook gives up and says so. **Cancel start** works throughout: the notebook remembers it, still saves the last words if dictation was already stopping, and does not send the start. Cancelled before that, dictation carries on.
 - **Start in the companion, or an automatic start.** Dictation is aborted, and words not yet returned are lost, as before.
 
-How Notes and Focus are saved is unchanged, and so is the free draft a new session opens after an ended prepared meeting: words dictated into the ended meeting's text stay with that text.
+If another meeting is still opening, a notebook Start also waits for that. Just before it is sent, the notebook checks that the meeting or notes the person chose are still the ones shown ([while a meeting opens](prepared-meetings.md#while-a-meeting-opens)).
+
+A new session after an ended prepared meeting still opens the free draft: words dictated into the ended meeting's text stay with that text.
 
 ### Known gaps
 
