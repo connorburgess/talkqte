@@ -122,7 +122,8 @@ place of the ended meeting's notes and focus.
 - **Choosing another meeting** or returning to Notebook home also keeps refused
   Focus lines on screen this way.
 - **Deletion.** Deleting the saved meeting the text came from takes it off the
-  screen, and **Delete all meetings** takes all such text. Either brings your own
+  screen, also refused Focus lines kept when you returned home, and
+  **Delete all meetings** takes all such text. Either brings your own
   waiting notes back if the ended meeting is among those deleted; they are not
   part of it. Reloading the window or quitting loses text that is not saved.
 - The companion is sent none of this.

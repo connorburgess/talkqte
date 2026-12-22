@@ -3380,6 +3380,8 @@ function Notebook() {
     {
       field: 'notes' | 'focus';
       from?: string;
+      /** The saved meeting it is from, if returning home closed that one. */
+      meeting?: string;
       /** The number of the text a start opened over it. */
       until?: number;
       text: string;
@@ -3398,8 +3400,15 @@ function Notebook() {
     return lines && lines !== confirmedFocus.current ? focusNow.current : '';
   };
   /** Keeps them on screen over the text just opened. */
-  const keepRefused = (text: string, from: string | undefined) => {
-    setUnsavedTexts((shown) => [...shown, { field: 'focus', from, text }]);
+  const keepRefused = (
+    text: string,
+    from: string | undefined,
+    meeting?: string,
+  ) => {
+    setUnsavedTexts((shown) => [
+      ...shown,
+      { field: 'focus', from, meeting, text },
+    ]);
     setFocusError('');
     setFocusExpanded(true);
     setNotice(unsavedReason('focus', from, false));
@@ -4107,6 +4116,7 @@ function Notebook() {
     startFor.current = null;
     let refused = '';
     const from = state?.meetingTitle;
+    const meeting = sessionHistory?.kept?.id;
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
         if (saveFirst) await updateKeptSessionMeeting();
@@ -4115,7 +4125,7 @@ function Notebook() {
         refused = refusedFocus();
         flushSync(() => {
           applyWorkingCopy(copy);
-          if (refused) keepRefused(refused, from);
+          if (refused) keepRefused(refused, from, meeting);
         });
       });
       setConfirmReturnHome(false);
@@ -6684,6 +6694,9 @@ function Notebook() {
                 followUpWarningId={followUp.draft.dirty ? sourceId : undefined}
                 onDeleted={(id) => {
                   if (id === sourceId) removeFollowUp();
+                  setUnsavedTexts((shown) =>
+                    shown.filter(({ meeting }) => meeting !== id),
+                  );
                   if (
                     looseEndsRef.current.some(
                       (item) =>

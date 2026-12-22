@@ -485,6 +485,15 @@ pub(crate) async fn set_auto_prior_context(
     Ok(())
 }
 
+/// Why the ended session was not written over its saved meeting, and what the
+/// person can do where they are told.
+fn update_refused(error: Error) -> String {
+    match error {
+        Error::Revision => "The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and choose Discard changes.".into(),
+        other => message(other),
+    }
+}
+
 /// Saved meeting `id` now holds the session's notes and focus.
 fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) {
     engine.text_stored(
@@ -775,7 +784,7 @@ pub(crate) async fn update_kept_session_meeting(
             }
         }
     }
-    result.map_err(message)
+    result.map_err(update_refused)
 }
 
 #[tauri::command]
@@ -3227,6 +3236,15 @@ mod stop_path_privacy_tests {
         assert_eq!(replaced.text, state.text);
         assert_eq!(replaced.title.as_deref(), Some("Fictional b"));
         assert_eq!(replaced.focus, Some(vec![]));
+    }
+
+    #[test]
+    fn a_refused_update_says_what_can_be_done_there() {
+        let refused = update_refused(Error::Revision);
+        assert!(refused.contains("Copy your text"), "{refused}");
+        assert!(refused.contains("Discard changes"), "{refused}");
+        assert!(!refused.contains("Reopen"), "{refused}");
+        assert_eq!(update_refused(Error::Missing), message(Error::Missing));
     }
 
     #[test]
