@@ -4317,6 +4317,11 @@ function Notebook() {
                     </div>
                     {isEnded && sessionHistory?.kept ? (
                       <>
+                        {sessionHistory.kept.audioSaveError && (
+                          <p className="live-header-notice-line" role="status">
+                            {sessionHistory.kept.audioSaveError}
+                          </p>
+                        )}
                         {sessionHistory.kept.changed && (
                           <div className="session-ended-update">
                             <span>Meeting changed since save.</span>

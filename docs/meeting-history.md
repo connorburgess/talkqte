@@ -141,7 +141,14 @@ AudioToolbox. A write failure stops recording and raises a [notebook warning](pr
 
 If TalkQTE has already saved the meeting when audio attachment fails, the
 transcript stays in Meetings and TalkQTE tries to delete the unattached
-recording. For a queued recovery or a recovered continuation, attachment can
+recording. For a live session, **Saved** in the notebook then appears with
+**This session’s audio wasn’t saved.** The companion shows the same warning
+after automatic save or **Keep meeting**. The **Kept** card stays open for
+you to dismiss. Earlier recordings of a resumed meeting can still play.
+The warning belongs to the ended session. Reopening the saved meeting won’t
+show which recording failed.
+
+For a queued recovery or a recovered continuation, attachment can
 fail before the save completes. The recovery and its recording can remain
 available so you can try **Keep in Meetings** again.
 

@@ -2263,6 +2263,17 @@
         color: #9aa4b2;
       }
 
+      .end-prompt-error {
+        margin-top: 6px;
+        padding: 6px 8px;
+        border-radius: 4px;
+        border: 1px solid #ff8e6b;
+        background: #261714;
+        color: #ff8e6b;
+        font-size: 12px;
+        line-height: 1.35;
+      }
+
       .dock-prompt.is-large .dock-prompt-copy {
         font-size: 14px;
         line-height: 1.4;
@@ -6651,6 +6662,37 @@
                   </div>
                 </div>
               </div>
+              <div class="dock-prompt-preview">
+                <div class="dock-prompt-card">
+                  <div class="dock-prompt-title">Meeting saved</div>
+                  <p class="dock-prompt-copy">
+                    12 lines · notes · Saved to Meetings.
+                  </p>
+                  <p class="end-prompt-error" role="alert">
+                    This session’s audio wasn’t saved.
+                  </p>
+                  <div class="dock-prompt-actions">
+                    <span class="dock-prompt-btn-primary">Write notes</span>
+                    <span class="dock-prompt-btn">Open</span>
+                    <span class="dock-prompt-btn">Delete</span>
+                  </div>
+                </div>
+              </div>
+              <div class="dock-prompt-preview">
+                <div class="dock-prompt-card">
+                  <div class="dock-prompt-title">Kept</div>
+                  <p class="dock-prompt-copy">
+                    12 lines · notes · Saved to Meetings.
+                  </p>
+                  <p class="end-prompt-error" role="alert">
+                    This session’s audio wasn’t saved.
+                  </p>
+                  <div class="dock-prompt-actions">
+                    <span class="dock-prompt-btn-primary">Open</span>
+                    <span class="dock-prompt-btn">Write notes</span>
+                  </div>
+                </div>
+              </div>
             </div>
             <div class="up-boundary">
               <strong>Component boundary:</strong>
@@ -6664,8 +6706,9 @@
               <code>Delete</code>, and <code>Dismiss</code>. Under
               <code>ask</code> mode: <code>Meeting ended</code> with
               <code>Keep meeting</code>, <code>Write notes</code>, and
-              <code>Dismiss</code>, briefly confirming <code>Kept</code>. Lab
-              runs and <code>off</code> attach no prompt.
+              <code>Dismiss</code>, briefly confirming <code>Kept</code>. If
+              audio attachment fails, the card stays open for the listener to
+              dismiss. Lab runs and <code>off</code> attach no prompt.
             </div>
             <div class="dock-prompt-spec" id="dock-calendar-prompt">
               <div class="dock-prompt-meta">
@@ -7478,14 +7521,25 @@
               </div>
               <div class="panel-row">
                 <div>
+                  <strong class="panel-h3">Live session ended · Saved</strong>
+                  <p class="panel-muted">
+                    “Greenhouse rota” · Open in Meetings
+                  </p>
+                  <p class="panel-muted" role="status">
+                    This session’s audio wasn’t saved.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
                   <strong class="panel-h3"
                     >No error · Replacement session</strong
                   >
                   <p class="panel-muted">
-                    No warning when the current snapshot has no recording stop
-                    reason. The previous session’s notice is not retained
-                    locally. If transcription has also stopped, no continuation
-                    claim is shown.
+                    No warning when neither recording nor attachment failed. The
+                    previous session’s notice is not retained locally. If
+                    transcription has also stopped, no continuation claim is
+                    shown.
                   </p>
                 </div>
               </div>

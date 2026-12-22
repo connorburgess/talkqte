@@ -17,7 +17,7 @@ function summary(transcriptLines: number, hasNotes: boolean) {
 
 /** Floating companion card when a non-empty live session stops: either a
  * confirmation that it auto-saved (`saved`), a choice to keep (`ask`), or
- * brief confirmation (`kept`). Never shows transcript text, notes, titles,
+ * confirmation after Keep (`kept`). Never shows transcript text, notes, titles,
  * or application names. */
 export function EndPrompt({
   prompt,

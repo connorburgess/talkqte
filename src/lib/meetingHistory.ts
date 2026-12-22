@@ -145,7 +145,12 @@ export interface HistoryStatus {
   session: number;
   /** The ended session's kept meeting, once the person kept it or it was
    * auto-saved. */
-  kept?: { id: string; title: string; changed: boolean };
+  kept?: {
+    id: string;
+    title: string;
+    changed: boolean;
+    audioSaveError?: string;
+  };
   /** An unsaved transcript from a session that did not end normally (a
    * crash, or a quit mid-meeting), found at launch. Counts only. */
   recovery?: {

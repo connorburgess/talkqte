@@ -224,7 +224,13 @@ pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
 }
 
 /// Moves `session`'s finished recording in `state` into kept meeting `id`.
-pub(crate) fn attach_in(state: &Mutex<State>, store: &Store, session: u64, id: &str) {
+/// Only a failed attachment needs a warning. Recording can be off.
+pub(crate) fn attach_in(
+    state: &Mutex<State>,
+    store: &Store,
+    session: u64,
+    id: &str,
+) -> Option<&'static str> {
     let ended = state.lock().ok().and_then(|mut guard| {
         if guard
             .ended
@@ -236,21 +242,17 @@ pub(crate) fn attach_in(state: &Mutex<State>, store: &Store, session: u64, id: &
             None
         }
     });
-    let Some((_, dir, offset)) = ended else {
-        return;
-    };
+    let (_, dir, offset) = ended?;
     if store.attach_audio(id, &dir, offset).is_err() {
-        // A meeting that cannot take it keeps no stray copy behind.
         store.discard_recording(&dir);
+        return Some("This session’s audio wasn’t saved.");
     }
+    None
 }
 
-/// Moves `session`'s finished recording into kept meeting `id`.
-pub(crate) fn attach(app: &tauri::AppHandle, session: u64, id: &str) {
-    let Some(store) = app.try_state::<Store>() else {
-        return;
-    };
-    attach_in(&STATE, &store, session, id);
+/// Attach the current recording using the same store that saved the text.
+pub(crate) fn attach(store: &Store, session: u64, id: &str) -> Option<&'static str> {
+    attach_in(&STATE, store, session, id)
 }
 
 /// The finished recording of `session`, taken out of `state`; any other
