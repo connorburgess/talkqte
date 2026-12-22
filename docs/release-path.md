@@ -282,7 +282,7 @@ The rule, in `src-tauri/src/updates.rs` and `src-tauri/src/update_commands.rs`, 
 
 Checks and installs are restricted to the `main` notebook window (`capabilities/main.json` and `main_only`), never the companion window. Lab runs never check for or install updates. An offer found then is held (`Deferral`), replaced only by a newer one, and shown once nothing holds it: after Stop, the next check gives it back. Nothing installs on its own; installation and the restart wait for the person's choice (**Download and restart**), and a restart is offered only when nothing holds. Checks happen at launch (when enabled) and when the person asks, never on a timer during a session. Tests cover each hold, the release after Stop, and a newer offer replacing a held one, against the fictional feed.
 
-The restart starts the new copy while the old one is still closing, so the old copy first releases the Fireflies archive (`release_for_restart` in `src-tauri/src/fireflies_host/release.rs`). A page or setup in progress is cancelled and a confirmed deletion is allowed to finish. If that takes longer than 35 seconds, or something starts listening meanwhile, the app does not restart: the archive is reopened with scanning paused, and the person can try again. Tests cover this order without a real restart; it has not been observed with an installed update.
+The restart starts the new copy while the old one is still closing, so the old copy first releases the Fireflies archive (`release_for_restart` in `src-tauri/src/fireflies_host/release.rs`). A page or setup in progress is cancelled and a confirmed deletion is allowed to finish. If that takes longer than 35 seconds, or something starts listening meanwhile, the app does not restart: the archive is reopened with scanning paused, and the person can try again. If a page or setup was cancelled, they have to connect Fireflies again. Tests cover this order without a real restart; it has not been observed with an installed update.
 
 The menu bar does not change this. With **Keep running in the menu bar** on, TalkQTE can run for days with the notebook closed; the hold is read from the session, microphone and capture state, never from whether the notebook window is open, so a session or microphone left running behind a closed notebook still holds an offer. The menu bar item has no update action and its choices never start a check: "at launch" means a real launch, not reopening the notebook from the menu bar.
 
@@ -321,7 +321,7 @@ Still open for **P1**: the same comparison across two signed candidates on a cle
 
 1. Owner: generate the minisign keypair (`npx tauri signer generate`) and add `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and `TALKQTE_UPDATER_PUBKEY` to repository secrets.
 2. Push a release tag (`v*`) so `.github/workflows/release.yml` creates a signed GitHub Release with `.app.tar.gz`, `.sig`, and `latest.json`.
-3. Run step 7 with the updater on a clean Mac, including a deliberately corrupted archive.
+3. Run step 7 with the updater on a clean Mac, including a deliberately corrupted archive. With a fictional Fireflies archive present, confirm it opens in the new copy after the restart.
 
 ## Clean-Mac checklist
 

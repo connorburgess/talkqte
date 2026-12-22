@@ -93,11 +93,10 @@ function SpeakerSidesSetting() {
   );
 }
 
-/** The Google sign-in client is in Google's Testing stage (see
- * docs/calendar-signin-setup.md, "What Testing means for you"): Google shows
- * its unverified-app page first, and access lasts seven days after consent.
- * Set to false once Google has verified the app. */
-const GOOGLE_SIGNIN_IN_TESTING = true;
+/** Google has not verified the sign-in client's calendar access (see
+ * docs/calendar-signin-setup.md), so it can show its unverified-app page
+ * first. Set to false once Google has verified it. */
+const GOOGLE_SIGNIN_UNVERIFIED = true;
 
 /** Settings panel for direct Google Calendar and Microsoft Outlook accounts.
  * Prominent connect choices across platforms; supports multiple accounts,
@@ -313,12 +312,11 @@ export function DirectCalendarSettings({
                   </details>
                 </div>
 
-                {provider === 'google' && GOOGLE_SIGNIN_IN_TESTING && (
+                {provider === 'google' && GOOGLE_SIGNIN_UNVERIFIED && (
                   <p id="dc-google-signin-note" className="dc-provider-note">
-                    Google first shows a page saying it hasn’t verified TalkQTE
-                    yet; choose Advanced, then continue. While sign-in is in
-                    Google’s testing stage, Google asks you to sign in again
-                    every seven days, and TalkQTE shows Reconnect when it does.
+                    Google may first show a page saying it hasn’t verified
+                    TalkQTE yet; choose Advanced, then continue. If access ends
+                    later, TalkQTE shows Reconnect.
                   </p>
                 )}
 
@@ -331,7 +329,7 @@ export function DirectCalendarSettings({
                         : 'secondary-button'
                     }
                     aria-describedby={
-                      provider === 'google' && GOOGLE_SIGNIN_IN_TESTING
+                      provider === 'google' && GOOGLE_SIGNIN_UNVERIFIED
                         ? 'dc-google-signin-note'
                         : undefined
                     }
