@@ -3,6 +3,7 @@
 // calendar account, microphone, provider or network request.
 import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
+import type {} from './fixtures/native-direct-calendar';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-prepared-meetings';
 
@@ -298,6 +299,208 @@ test('that Start can be cancelled before the meeting has opened', async ({
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+const FREE = 'Fictional free working note.';
+/** What native publishes when a sync drops an event, or its account goes. */
+const remove = (page: Page, title: string, account: boolean) =>
+  page.evaluate(
+    async ([name, disconnected]) => {
+      const calendar = window.directCalendarTest!;
+      const status = calendar.status();
+      const gone = status.events.find((event) => event.title === name)!;
+      await calendar.pushStatus({
+        ...status,
+        revision: status.revision + 1,
+        accounts: status.accounts.filter(
+          ({ id }) => !disconnected || id !== gone.accountId,
+        ),
+        events: status.events.filter((event) =>
+          disconnected
+            ? event.accountId !== gone.accountId
+            : event.title !== name,
+        ),
+      });
+    },
+    [title, account] as const,
+  );
+const startedFrom = (page: Page) =>
+  page.evaluate(() =>
+    window.dictationTest.startedFrom().map((from) => from.notes),
+  );
+const running = (page: Page) =>
+  expect(
+    page.getByRole('button', { name: 'Stop live session', exact: true }),
+  ).toBeEnabled();
+const anyStart = (page: Page) =>
+  page.getByRole('button', { name: 'Start live session' }).first();
+/** Own notes, then Northwind; both have text. */
+async function prepareBoth(page: Page) {
+  await open(page);
+  await notes(page).fill(FREE);
+  await row(page, NORTHWIND).click();
+  await expect(preparing(page, NORTHWIND)).toBeVisible();
+  await notes(page).fill('Fictional: confirm the launch date.');
+}
+/** Start is pressed while dictation is slow to end. */
+async function startWhileDictating(page: Page) {
+  await page.getByRole('button', { name: 'Dictate note' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Stop dictating' }),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    window.dictationTest.holdStop();
+    window.dictationTest.lastWords('With Priya.');
+  });
+  await startCard(page).click();
+  await expect
+    .poll(() => page.evaluate(() => window.dictationTest.startChecks()))
+    .toBe(1);
+}
+
+for (const account of [false, true])
+  for (const dictating of [false, true])
+    test(`Start waiting for ${dictating ? 'dictation' : 'a meeting'} starts nothing once its ${account ? 'account is disconnected' : 'event is removed'}`, async ({
+      page,
+    }) => {
+      await prepareBoth(page);
+      const meeting = dictating ? NORTHWIND : SOLSTICE;
+      if (dictating) await startWhileDictating(page);
+      else {
+        await holdAnswer(page);
+        await row(page, SOLSTICE).click();
+        await startCard(page).click();
+      }
+      await remove(page, meeting, account);
+      if (dictating)
+        await page.evaluate(() => window.dictationTest.releaseStop());
+      else await answer(page);
+      await expect(page.getByRole('alert')).toContainText(
+        `The session did not start because ${meeting} is no longer selected.`,
+      );
+      await expect(notes(page)).toHaveValue(FREE);
+      expect(await starts(page)).toEqual([]);
+      expect(await entries(page)).toEqual([
+        `Fictional: confirm the launch date.${dictating ? ' With Priya.' : ''}`,
+      ]);
+      // Pressed again, it is for the notes now shown.
+      await anyStart(page).click();
+      await running(page);
+      expect(await startedFrom(page)).toEqual([FREE]);
+    });
+
+test('Start pressed after the event shown was removed starts nothing', async ({
+  page,
+}) => {
+  await prepareBoth(page);
+  await holdAnswer(page);
+  await remove(page, NORTHWIND, false);
+  await expect(notes(page)).toHaveJSProperty('readOnly', true);
+  await anyStart(page).click();
+  await answer(page);
+  await expect(page.getByRole('alert')).toContainText(
+    `The session did not start because ${NORTHWIND} is no longer selected.`,
+  );
+  expect(await starts(page)).toEqual([]);
+});
+
+for (const dictating of [false, true])
+  test(`a call prompt answered while Start waits for ${dictating ? 'dictation' : 'a meeting'} is what starts`, async ({
+    page,
+  }) => {
+    await prepareBoth(page);
+    if (dictating) await startWhileDictating(page);
+    else {
+      await holdAnswer(page);
+      await row(page, SOLSTICE).click();
+      await startCard(page).click();
+    }
+    await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+    if (dictating)
+      await page.evaluate(() => window.dictationTest.releaseStop());
+    else await answer(page);
+    await running(page);
+    expect(await starts(page)).toEqual([{ title: 'Garden tour' }]);
+    expect(await startedFrom(page)).toEqual([FREE]);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+test('clicking back to the meeting shown while another opens selects it, and Start is for it', async ({
+  page,
+}) => {
+  await prepareBoth(page);
+  await holdAnswer(page);
+  await row(page, SOLSTICE).click();
+  await expect(notes(page)).toHaveJSProperty('readOnly', true);
+  await row(page, NORTHWIND).click();
+  await answer(page);
+  await expect(notes(page)).toHaveJSProperty('readOnly', false);
+  await expect(preparing(page, NORTHWIND)).toBeVisible();
+  await startCard(page).click();
+  await running(page);
+  expect(await starts(page)).toEqual([{ title: NORTHWIND }]);
+  expect(await startedFrom(page)).toEqual([
+    'Fictional: confirm the launch date.',
+  ]);
+});
+
+test('a second click on the selected meeting still unselects it', async ({
+  page,
+}) => {
+  await prepareBoth(page);
+  await row(page, NORTHWIND).click();
+  await expect(preparing(page, NORTHWIND)).toHaveCount(0);
+  await expect(notes(page)).toHaveValue(FREE);
+});
+
+for (const fails of [false, true])
+  test(`an event removed after Start was sent waits for its answer, which ${fails ? 'is a refusal' : 'starts the session'}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await prepareBoth(page);
+    await page.evaluate(() => window.captureTest.holdStart());
+    await startCard(page).click();
+    await expect(anyStart(page)).toHaveCount(0);
+    await page.clock.runFor(200);
+    await remove(page, NORTHWIND, false);
+    await page.clock.runFor(6_000);
+    await expect(notes(page)).toHaveJSProperty('readOnly', false);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(notes(page)).toHaveValue(
+      'Fictional: confirm the launch date.',
+    );
+    if (fails)
+      await page.evaluate(() =>
+        window.captureTest.failStart('The fictional key could not be read.'),
+      );
+    await page.evaluate(() => window.captureTest.releaseStart());
+    if (fails) {
+      await expect(page.getByRole('alert')).toContainText(
+        'The fictional key could not be read.',
+      );
+      await expect(notes(page)).toHaveValue(FREE);
+      return;
+    }
+    await page.clock.runFor(1_000);
+    await running(page);
+    expect(await starts(page)).toEqual([{ title: NORTHWIND }]);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+test("a call prompt's title shows once the person's own notes have opened", async ({
+  page,
+}) => {
+  await prepareBoth(page);
+  await holdAnswer(page);
+  await preparing(page, NORTHWIND)
+    .getByRole('button', { name: 'Unselect' })
+    .click();
+  await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+  await answer(page);
+  await expect(
+    page.getByRole('textbox', { name: /^Meeting title/ }),
+  ).toHaveValue('Garden tour');
+});
+
 test('Unselect works after a deletion clears the text of a meeting that is opening', async ({
   page,
 }) => {
@@ -309,7 +512,14 @@ test('Unselect works after a deletion clears the text of a meeting that is openi
     window.liveTest.publish({ clearedWorkingCopy: 77 }),
   );
   await expect(preparing(page, NORTHWIND)).toHaveCount(0);
+  // Nor does a calendar update meanwhile take the opening meeting's title.
+  await page.evaluate(() =>
+    window.calendarTest.emitAgenda({ permission: 'off', agendaEnabled: false }),
+  );
   await answer(page);
+  await expect(
+    page.getByRole('textbox', { name: /^Meeting title/ }),
+  ).toHaveValue(SOLSTICE);
   await preparing(page, SOLSTICE)
     .getByRole('button', { name: 'Unselect' })
     .click();

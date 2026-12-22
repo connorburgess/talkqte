@@ -244,6 +244,8 @@ const LIST_STATE_WORDS = {
 
 /** Native cancellation is an expected result, not a startup failure. */
 const START_CANCELLED = 'Live session start was cancelled.';
+/** A Start that reached its turn while other text was opening waits again. */
+const START_WAITS = 'Other text is opening.';
 
 const floating = new URLSearchParams(location.search).get('window') === 'cue';
 
@@ -1496,6 +1498,13 @@ function Notebook() {
   const preparedCalendarEventRef = useRef<PreparedCalendarEvent | null>(null);
   // The meeting asked for last: the one shown, or the one still opening.
   const wantedCalendarEvent = useRef<PreparedCalendarEvent | null>(null);
+  // The meeting a Start is for, or null for the person's own notes: what they
+  // had chosen when they pressed it, or chose since. A removed event is not a
+  // choice, so it changes what is wanted but not this.
+  const startFor = useRef<PreparedCalendarEvent | null>(null);
+  // From when a Start is sent until its answer, a removed event waits here.
+  const startSent = useRef(false);
+  const removedMeanwhile = useRef<(() => void) | null>(null);
   // Bumped when a meeting's saved notes or focus may have changed, so the
   // agenda's markers are read again.
   const [preparedMarkersRevision, setPreparedMarkersRevision] = useState(0);
@@ -1513,8 +1522,10 @@ function Notebook() {
     setPreparedCalendar(null);
     setPreparedMarkersRevision((n) => n + 1);
   }, [setPreparedCalendar]);
-  /** Brings the free working copy back. */
-  const closePreparedCalendar = useRef<(onShown: () => void) => void>(() => {});
+  /** Brings the free working copy back, by the person's choice or not. */
+  const closePreparedCalendar = useRef<
+    (onShown: () => void, chosen?: boolean) => void
+  >(() => {});
   const forgetAgendaTitle = useCallback(() => {
     if (pendingTitleOriginRef.current === 'agenda') setPendingTitle(null, null);
   }, [setPendingTitle]);
@@ -1839,10 +1850,23 @@ function Notebook() {
   const openCalendarMeeting = (
     next: PreparedCalendarEvent | null,
     onShown: () => void,
+    chosen = true,
   ) => {
+    if (chosen) startFor.current = next;
     const wanted = wantedCalendarEvent.current;
     if (next?.occurrenceKey === wanted?.occurrenceKey) {
       if (wanted === preparedCalendarEventRef.current) onShown();
+      else if (chosen)
+        void lastOpening.current.then(
+          () => {
+            if (!prevLiveRunning.current) onShown();
+          },
+          () => {},
+        );
+      return;
+    }
+    if (!chosen && startSent.current) {
+      removedMeanwhile.current = onShown;
       return;
     }
     wantedCalendarEvent.current = next;
@@ -1872,11 +1896,17 @@ function Notebook() {
       })
       .finally(() => setPreparedMarkersRevision((n) => n + 1));
   };
-  closePreparedCalendar.current = (onShown) =>
-    openCalendarMeeting(null, onShown);
+  closePreparedCalendar.current = (onShown, chosen = false) =>
+    openCalendarMeeting(null, onShown, chosen);
   const prepareCalendarMeeting = (
     event: CalendarAgendaEvent | MergedAgendaEvent,
   ) => {
+    // A second click unselects it, unless something else is opening over it.
+    if (
+      event.occurrenceKey === preparedCalendarEventRef.current?.occurrenceKey &&
+      event.occurrenceKey === wantedCalendarEvent.current?.occurrenceKey
+    )
+      return clearPreparedMeeting();
     const merged = event as Partial<MergedAgendaEvent>;
     const sourceLabel =
       merged.sourceProvider === 'google' ||
@@ -2102,7 +2132,7 @@ function Notebook() {
       setView('notebook');
       closePreparedCalendar.current(() => {
         if (payload?.title) setPendingTitle(payload.title, 'precall');
-      });
+      }, true);
     })
       .then((unlisten) => {
         if (disposed) unlisten();
@@ -2178,26 +2208,60 @@ function Notebook() {
     title: () => { title: string } | undefined = () => undefined,
   ) => {
     startCancelled.current = false;
-    if (opening.current > 0) {
+    // While something opens, the choice that opened it stands.
+    if (opening.current === 0) startFor.current = wantedCalendarEvent.current;
+    let waited = false;
+    const wait = () => {
+      waited = true;
       setStartStep('unsent');
-      await meetingOpened();
-      if (!dictationRunning.current) flushSync(() => setStartStep(null));
-    }
-    // Read only now: the meeting that just opened brought its own.
-    const request = title();
-    if (!dictationRunning.current) return bridge.command(start, request);
-    setStartStep('unsent');
+    };
     try {
-      await endDictationFor(start, request);
-    } catch (e) {
-      if (!startCancelled.current) throw e;
+      while (!startSent.current) {
+        if (opening.current > 0) {
+          wait();
+          await meetingOpened();
+        }
+        if (dictationRunning.current) {
+          wait();
+          try {
+            await endDictationFor(start, title());
+          } catch (e) {
+            if (!startCancelled.current) throw e;
+          }
+        }
+        // Read only now: a meeting that just opened brought its own title.
+        await bridge
+          .command(start, title(), () => {
+            if (startCancelled.current) throw new Error(START_CANCELLED);
+            if (opening.current > 0) throw new Error(START_WAITS);
+            const meeting = startFor.current;
+            if (
+              !prevLiveRunning.current &&
+              meeting?.occurrenceKey !==
+                preparedCalendarEventRef.current?.occurrenceKey
+            )
+              throw new Error(
+                `The session did not start because ${meeting?.title ?? 'what you chose'} is no longer selected. It may have been removed from your calendar. Check the notes shown, then press Start again.`,
+              );
+            startSent.current = true;
+            // Rendered before Start is sent: from here Cancel is the native
+            // side's, and a click must not name the question that has already
+            // ended.
+            if (waited)
+              flushSync(() => setStartStep({ asked: shownOperation.current }));
+          })
+          .catch((e: unknown) => {
+            if (!(e instanceof Error && e.message === START_WAITS)) throw e;
+          });
+      }
+      removedMeanwhile.current = null;
+    } finally {
+      startSent.current = false;
+      const removed = removedMeanwhile.current;
+      removedMeanwhile.current = null;
+      // The meeting is still selected after a Start that failed.
+      if (removed) closePreparedCalendar.current(removed);
     }
-    await bridge.command(start, request, () => {
-      if (startCancelled.current) throw new Error(START_CANCELLED);
-      // Rendered before Start is sent: from here Cancel is the native side's,
-      // and a click must not name the question that has already ended.
-      flushSync(() => setStartStep({ asked: shownOperation.current }));
-    });
   };
   const launchNewSession = () => {
     focusCancel.current = document.activeElement === startButton.current;
@@ -3878,6 +3942,7 @@ function Notebook() {
     setReturningHome(true);
     setEndedUpdateError('');
     setError('');
+    startFor.current = null;
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
         if (saveFirst) await updateKeptSessionMeeting();

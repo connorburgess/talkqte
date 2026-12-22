@@ -390,7 +390,11 @@ async function completeCaptureStop() {
     scopeRevision: processing.scopeRevision + 1,
   });
 }
-async function beginStart(meetingTitle?: string, checkOnly = false) {
+async function beginStart(
+  meetingTitle?: string,
+  checkOnly = false,
+  resuming = false,
+) {
   operation += 1;
   const id = operation.toString(16).padStart(64, '0');
   await sendProcessing({
@@ -417,6 +421,8 @@ async function beginStart(meetingTitle?: string, checkOnly = false) {
   }
   // Native aborts a dictation the notebook did not end first.
   if (dictation.status !== 'off') await dictationOff();
+  // A refused start leaves the prepared meeting selected.
+  if (!resuming) preparedFixture.beginStart();
   startedFrom.push({ notes: session.notes, focus: [...session.focus] });
   await startLive({ meetingTitle }, preparedFixture.takeFreeCopyForStart());
   if (heldPermission) {
@@ -1770,7 +1776,6 @@ mockIPC(
         if ((args as Commands['start_live_session'])?.checkOnly)
           return beginStart(undefined, true);
         liveStarts.push(structuredClone(args ?? null));
-        preparedFixture.beginStart();
         await beginStart((args as { title?: string } | undefined)?.title);
         return;
       case 'resume_live_session':
@@ -1782,7 +1787,7 @@ mockIPC(
         if ((args as Commands['resume_live_session'])?.checkOnly)
           return beginStart(undefined, true);
         resumes.push(session.meetingTitle ?? null);
-        await beginStart(session.meetingTitle ?? undefined);
+        await beginStart(session.meetingTitle ?? undefined, false, true);
         return;
       case 'return_to_notebook_home': {
         if (

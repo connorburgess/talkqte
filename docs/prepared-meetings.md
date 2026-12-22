@@ -67,16 +67,32 @@ why, and the reason is part of each field's description throughout.
   way and is never sent. Once sent, it is waited for however long it takes,
   because the notebook may already hold the other text; Stop and Cancel start keep
   working and the text can still be copied.
-- **Start pressed meanwhile:** it waits, starts the meeting that opened, and can be
-  cancelled. If the meeting does not open, nothing starts.
+- **Start pressed meanwhile:** it waits and can be cancelled. It is for the meeting,
+  or your own notes, chosen when you pressed it, or chosen by you since, such as by
+  answering a calendar prompt. Just before it is sent this is checked: if a
+  calendar sync, a disconnected account or a deletion took that meeting away,
+  nothing starts and the reason is shown. Nothing starts either if the meeting
+  does not open. The same holds while Start waits for dictation to end.
+- **An event removed once Start is sent:** the meeting stays selected until the
+  start has its answer. Your own notes return only if it failed.
+- **Clicking the meeting still shown** while another opens selects it again.
+- **Early clicks:** until the reason shows at 0.4 seconds, Dictate, Export, Clear and
+  Add suggestions look available but ignore a click.
 - **What it does not wait for:** the meeting's attendees and the ranking of
   earlier meetings for prior context are read afterwards. A start waits for the
   ranking but not for the attendees, so its session can go without
   [speaker sides](calendar-attendee-sides.md).
 
-Known gaps: Focus lines that were refused (more than five, for example) are not
-carried through a switch, and a session that starts from an ended meeting still
-shows that meeting's text although it holds the free copy.
+Known gaps:
+
+- Focus lines that were refused (more than five, for example) are not carried
+  through a switch.
+- A Focus line typed just before clicking Dictate is lost if nothing is said and
+  another meeting is then selected.
+- A session that starts from an ended meeting still shows that meeting's text
+  although it holds the free copy.
+- A waiting Start still goes ahead after a session started from the companion has
+  both begun and ended meanwhile.
 
 ## Markers and prior context
 
