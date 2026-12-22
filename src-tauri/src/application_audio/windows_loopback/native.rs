@@ -20,7 +20,10 @@ use crate::{
 };
 use std::{
     mem::ManuallyDrop,
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     time::{Duration, Instant},
 };
 use windows::{
@@ -292,8 +295,15 @@ pub(crate) fn list(listing: u64) -> Result<Vec<Selection>, Failure> {
         .collect())
 }
 
+/// Receives the activation's result. It also owns the parameters Windows was
+/// given, so they live until Windows releases the handler, even when `open`
+/// has stopped waiting.
 #[implement(IActivateAudioInterfaceCompletionHandler)]
-struct Activated(mpsc::Sender<windows::core::Result<IUnknown>>);
+struct Activated {
+    result: mpsc::Sender<windows::core::Result<IUnknown>>,
+    _params: Box<AUDIOCLIENT_ACTIVATION_PARAMS>,
+    _variant: Box<ManuallyDrop<PROPVARIANT>>,
+}
 
 fn activate_result(
     operation: &IActivateAudioInterfaceAsyncOperation,
@@ -313,7 +323,7 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
         &self,
         operation: Ref<'_, IActivateAudioInterfaceAsyncOperation>,
     ) -> windows::core::Result<()> {
-        let _ = self.0.send(operation.ok().and_then(activate_result));
+        let _ = self.result.send(operation.ok().and_then(activate_result));
         Ok(())
     }
 }
@@ -328,7 +338,7 @@ impl Drop for Event {
     }
 }
 
-/// An activated, started process loopback client. Fields drop in order:
+/// An activated, initialised process loopback client. Fields drop in order:
 /// the capture service and client first, then the event, the process
 /// handle, and COM last.
 pub(crate) struct Loopback {
@@ -351,6 +361,21 @@ fn problem(error: &windows::core::Error) -> Problem {
 impl Client for Loopback {
     fn format(&self) -> PcmFormat {
         self.format
+    }
+
+    fn start(&mut self) -> bool {
+        // SAFETY: an initialised client with its event set, started once on
+        // its own thread.
+        match unsafe { self.client.Start() } {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!(
+                    "TalkQTE: process loopback did not start, code {:#x}.",
+                    error.code().0
+                );
+                false
+            }
+        }
     }
 
     fn read(&mut self, input: &mut TapInput) -> Result<(), Problem> {
@@ -396,17 +421,20 @@ impl Client for Loopback {
     }
 }
 
-/// Activate, initialise and start a loopback client for `pid` in `mode`.
-/// Waits for activation, giving up when `cancelled` says so or after
-/// `ACTIVATE_WAIT`.
+/// Activate and initialise a loopback client for `pid` in `mode`, without
+/// starting it. Waits up to `ACTIVATE_WAIT` for activation, then goes no
+/// further if `cancelled` says so. With `wait_out`, cancellation does not cut
+/// that wait short, so COM stays initialised here until activation completes
+/// or the wait runs out.
 fn open(
     com: Com,
     pid: u32,
     mode: PROCESS_LOOPBACK_MODE,
     target: Option<Process>,
     cancelled: &dyn Fn() -> bool,
+    wait_out: bool,
 ) -> windows::core::Result<Loopback> {
-    let params = AUDIOCLIENT_ACTIVATION_PARAMS {
+    let params = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
@@ -414,42 +442,52 @@ fn open(
                 ProcessLoopbackMode: mode,
             },
         },
-    };
+    });
     // Never dropped. The `windows` crate gives PROPVARIANT a destructor that
     // calls PropVariantClear, which for VT_BLOB hands `pBlobData` to
-    // CoTaskMemFree. Here that is `params` on this stack, not COM memory:
-    // freeing it ended the process with a heap fast fail (0xc0000409, code
-    // 0x23, on Windows Arm64) as soon as this function returned.
-    let mut variant = ManuallyDrop::new(PROPVARIANT::default());
-    // SAFETY: fills the blob member of a zeroed PROPVARIANT, pointing at
-    // `params`, which outlives the activation below. The variant is never
-    // dropped, so nothing frees the borrowed pointer.
+    // CoTaskMemFree. Here that is `params`, not COM memory: when it was on
+    // this stack, freeing it ended the process with a heap fast fail
+    // (0xc0000409, code 0x23, on Windows Arm64) as soon as this function
+    // returned.
+    let mut variant = Box::new(ManuallyDrop::new(PROPVARIANT::default()));
+    // SAFETY: fills the blob member of a zeroed PROPVARIANT, pointing at the
+    // boxed `params`. The handler below owns both boxes, so the pointer is
+    // valid for as long as the variant is. PROPVARIANT's destructor never
+    // runs, so nothing else frees it.
     unsafe {
         let inner = &mut *variant.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
         inner.Anonymous.blob = BLOB {
             cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-            pBlobData: std::ptr::from_ref(&params).cast_mut().cast(),
+            pBlobData: std::ptr::from_ref(&*params).cast_mut().cast(),
         };
     }
     let (sender, answer) = mpsc::channel();
-    let handler: IActivateAudioInterfaceCompletionHandler = Activated(sender).into();
-    // SAFETY: valid path, interface ID, parameters and handler.
+    let activation = std::ptr::from_ref(&**variant);
+    let handler: IActivateAudioInterfaceCompletionHandler = Activated {
+        result: sender,
+        _params: params,
+        _variant: variant,
+    }
+    .into();
+    // SAFETY: valid path, interface ID and handler. `activation` points into
+    // a box the handler owns; this function holds a reference to the handler
+    // during the call, and Windows holds its own until it is done with it.
     let _operation = unsafe {
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(std::ptr::from_ref(&*variant)),
+            Some(activation),
             &handler,
         )
     }?;
     let began = Instant::now();
     let activated = loop {
         match answer.recv_timeout(ACTIVATE_POLL) {
-            Ok(result) => break result?,
+            Ok(result) if !cancelled() => break result?,
             Err(mpsc::RecvTimeoutError::Timeout)
-                if !cancelled() && began.elapsed() < ACTIVATE_WAIT => {}
-            Err(_) => {
+                if (wait_out || !cancelled()) && began.elapsed() < ACTIVATE_WAIT => {}
+            _ => {
                 return Err(windows::core::Error::new(
                     AUDCLNT_E_DEVICE_INVALIDATED,
                     "process loopback activation did not finish",
@@ -494,7 +532,6 @@ fn open(
         let event = Event(CreateEventW(None, false, false, PCWSTR::null())?);
         client.SetEventHandle(event.0)?;
         let capture: IAudioCaptureClient = client.GetService()?;
-        client.Start()?;
         Ok(Loopback {
             capture,
             client,
@@ -525,6 +562,7 @@ pub(crate) fn open_application(
         PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
         Some(process),
         &|| control.is_cancelled(),
+        false,
     )
     .map_err(|error| {
         eprintln!(
@@ -537,10 +575,14 @@ pub(crate) fn open_application(
 
 /// A live session's call audio: every application except TalkQTE's own
 /// process tree, so nothing TalkQTE plays is heard. For
-/// `system_audio_tap::Handle`.
-pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStream>), TapError> {
+/// `system_audio_tap::Handle`, whose Stop sets `cancelled`.
+pub(crate) fn open_call_audio(
+    chunk_ms: u64,
+    cancelled: Arc<AtomicBool>,
+) -> Result<(Chunker, Box<dyn TapStream>), TapError> {
     spawn_stream(
-        || {
+        |cancelled| {
+            let cancelled = || cancelled.load(Ordering::Acquire);
             let com = Com::new().ok_or(TapError::StartFailed)?;
             if !supported(build()) {
                 return Err(TapError::Unsupported);
@@ -552,17 +594,22 @@ pub(crate) fn open_call_audio(chunk_ms: u64) -> Result<(Chunker, Box<dyn TapStre
                 own,
                 PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
                 None,
-                &|| false,
+                &cancelled,
+                // Stop does not wait for this thread, so it stays prompt.
+                true,
             )
             .map_err(|error| {
-                eprintln!(
-                    "TalkQTE call audio: process loopback refused, code {:#x}.",
-                    error.code().0
-                );
+                if !cancelled() {
+                    eprintln!(
+                        "TalkQTE call audio: process loopback refused, code {:#x}.",
+                        error.code().0
+                    );
+                }
                 TapError::StartFailed
             })
         },
         chunk_ms,
+        cancelled,
     )
 }
 
@@ -582,7 +629,7 @@ mod tests {
     /// service), only the refusal is checked; the CI Windows runners start it.
     #[test]
     fn call_audio_starts_and_stops_within_four_seconds_without_ending_the_process() {
-        match open_call_audio(100) {
+        match open_call_audio(100, Arc::default()) {
             Ok((chunker, mut stream)) => {
                 thread::sleep(Duration::from_secs(3));
                 stream.stop();
@@ -595,5 +642,14 @@ mod tests {
             drop(churn);
             thread::sleep(Duration::from_millis(25));
         }
+    }
+
+    /// A start already cancelled returns no stream. This cannot tell a
+    /// cancelled open from a machine that cannot start process loopback, as
+    /// both are refused alike; the fake-client tests cover not starting.
+    #[test]
+    fn call_audio_cancelled_before_it_opens_is_refused() {
+        let result = open_call_audio(100, Arc::new(AtomicBool::new(true)));
+        assert!(matches!(result, Err(TapError::StartFailed)));
     }
 }
