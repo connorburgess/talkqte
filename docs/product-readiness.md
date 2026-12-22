@@ -6,6 +6,28 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Reading, Stop and recovery — 22 December 2026
+
+Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932. This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
+
+**Keeping your place (U7, U11).** [Last two minutes](../tests/transcript-catch-up.spec.ts) shows when the last topic changed. It may predate the excerpt. The tests track a visible line as a topic disappears or a warning arrives, and [earlier speech](../tests/live-transcript-autoscroll.spec.ts) as the first echo control appears. After regrouping, [Mark and glossary lookup](../tests/session-glossary.spec.ts) retain their separate keyboard targets. If a cited line disappears, [Back to Ask](../tests/live-list.spec.ts) remains reachable from the transcript panel. Identical replacement text gets no citation. After a provider failure, [turning the list off and back on](../src-tauri/src/engine/live_list.rs) starts with new speech and skips lines from the gap.
+
+**Which Stop (T4, U7).** Either window can stop a [standalone microphone check](scoped-capture-stop.md#ownership-and-truthful-status). [Rust](../src-tauri/src/microphone.rs) checks the displayed revision and the input generation, so meter updates allow Stop and a delayed command for a known check leaves a retry running. Without a snapshot only the generation at dispatch is known. This command cannot end live capture. When the live session ends during [Ask](../tests/meeting-qa.spec.ts), the waiting notice changes to a billing warning. The draft becomes editable and focus returns from **Cancel answer** to the question. Focus elsewhere stays put. Accepted history remains available in the open conversation. A new Send requires another explicit action.
+
+**What survives (P3, U6).** The [checkpoint writer and temporary-store cases](../src-tauri/src/meeting_history_commands.rs) distinguish disk errors from rejected snapshots. An eligible 15-second check retries a failed write with fresh content even in silence. Echo decisions, speaker edits, Focus and the locally accepted live Ask count can each trigger a checkpoint without another line. The count can rise before an answer arrives. Question and answer text stays out of recovery and saved history. [Resuming](../src-tauri/src/engine/history.rs) inherits earlier Focus if left empty and untouched, but respects a live clear. Export waits for Stop even when an unencrypted checkpoint already exists.
+
+[Recovery decisions](../src-tauri/src/deletion_retention_tests.rs) can outlive a later meeting. A queued continuation and its audio belong to the earlier decision. Keeping or discarding it leaves the later checkpoint alone. Deleting its parent retires the linked offer and audio even while a decision is pending. A late reply cannot undo Delete all. [Retry errors](../tests/resume-meeting.spec.ts) follow the same offer only. The [reorder failure fixture](../tests/meeting-organization.spec.ts) isolates a separate index write failure.
+
+**Hearing both voices (U6).** [Saved playback](meeting-history.md#storage) uses one Web Audio clock. A [distinct player key](../src/components/MeetingHistory.tsx) lets saved notes and audio share the same view. The [tone tests](../tests/playback-clock.spec.ts) compare rendered output with reference timing and use scheduled samples to diagnose failures. They wait for Pause to settle before switching tracks and compare each track with uninterrupted decoding. At three points in the mixed output, the test requires the two timing errors to differ by at most 5 ms. [Separate cases](../tests/playback-start-sync.spec.ts) exercise rapid restart during suspension, stalled clocks, interrupted turns and retry before a cancelled or timed-out read or index operation returns. The older two-player measurements below describe retired code. None of these checks establishes audible device alignment or removes microphone bleed (**T6**).
+
+**Next check.** Use an isolated macOS profile, fictional material and separate authorization.
+
+1. Leave a recovered continuation with audio undecided. In a second recorded meeting under **Ask each time**, correct an echo, rename a speaker, clear Focus and submit one valid question during silence. Force one checkpoint write to fail. Verify the next eligible check saves the edits without further speech, before Stop can write its own snapshot.
+2. Simulate a session ending without a save request (the notebook’s **End and save** would override the setting). Delay Keep on the first recovery until deletion of its parent succeeds. Relaunch and verify only the second recovery remains, with the corrected lines, speaker label, empty Focus and count of one, no chat text and no first recording.
+3. Keep it once and check both voices after a seek, interruption and retry. Repeat the pending Ask focus paths with keyboard and VoiceOver.
+
+Device release, provider traffic, cost, timing and a comparison of listening and timely responses with and without assistance remain open.
+
 ## Stop and Ask — 21 December 2026
 
 Source and fictional cases reviewed through [`7a354212`](https://github.com/connorburgess/talkqte/commit/7a3542126ef07a03f4654c26ce10a05d10f590df). The [cue deadline change](../src-tauri/src/cue_evaluator.rs) (#907) adjusts test timing only.
@@ -16,7 +38,7 @@ Source and fictional cases reviewed through [`7a354212`](https://github.com/conn
 - **Saved Ask (#909, tests only).** The [fixture](../tests/fixtures/native-meeting-qa.ts) now matches [Rust](../src-tauri/src/meeting_qa.rs). It numbers lines before excluding likely echoes. The browser cases check citation targets and disabled Send when no lines remain.
 - **Keyboard reading (U7, U11, #911).** [Ask](../src/components/MeetingAsk.tsx) preserves a focused source and reading position across follow-ups. If the source disappears, focus moves to **Answer sources**. If the exchange drops out, focus moves to the first remaining question. When a [topic source](../tests/live-list.spec.ts) changes while Space is held, releasing the key does not open its replacement.
 
-On macOS, check device release and rapid restart with each prompt, including delayed transcription. Resume each timed-out meeting and compare its gap reason with the prompt. Under **Ask each time**, stop during a topic update, keep the meeting from the dock and relaunch. Check for one saved meeting with the final topics and no duplicate recovery offer. With keyboard and VoiceOver, check the focus targets above, cancellation and failure, then follow a citation during refresh and verify zero prior exchanges on return. Cross-app focus, provider timing, billing and usefulness during a call remain open.
+On macOS, check device release and rapid restart with each prompt, including delayed transcription. Resume each timed-out meeting and compare its gap reason with the prompt. Under **Ask each time**, simulate an end without a save request during a topic update, wait for the final reply, keep the meeting from the dock and relaunch. Check for one saved meeting with the final topics and no duplicate recovery offer. With keyboard and VoiceOver, check the focus targets above, cancellation and failure, then follow a citation during refresh and verify zero prior exchanges on return. Cross-app focus, provider timing, billing and usefulness during a call remain open.
 
 ## Interaction and processing boundaries — 20 December 2026
 
@@ -61,7 +83,7 @@ At `a4d7539c`, **Mark** keeps line IDs for the current session. **Last two minut
 
 Fictional browser coverage in `tests/transcript-marks.spec.ts` and `tests/transcript-catch-up.spec.ts` exercises navigation and changing speech. For **U14**, use the keyboard in an installed build to mark a restored line, open the excerpt while more speech arrives, return to live speech and check that a new session starts without marks. Check whether the listener can still follow the discussion.
 
-For **U6**, [saved playback](meeting-history.md) now uses a shared clock (PR #863). Earlier dated results about correcting the speed of a second player describe the previous implementation. Synthetic browser checks cannot establish audible alignment on a Mac or remove echo already in a recording.
+For **U6**, PR #863 introduced [shared-clock playback](meeting-history.md#storage). See the [22 December review](#reading-stop-and-recovery--22-december-2026) for current checks.
 
 ## Explicit questions checkpoint — 27 November 2026
 

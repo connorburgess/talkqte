@@ -50,7 +50,12 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **Appended:** the new session's transcript lines, cues and gaps, with times counted from the meeting's original start; one **gap marker** (`gaps` in the meeting file: where transcription stopped, where it resumed, and a fixed reason such as "the transcription service refused the key.") shown between the two parts in Meetings and in an export ("Not transcribed for 02:10: … The meeting was resumed."). Remote speakers of the new part are numbered after the earlier ones, because a new transcription stream numbers them afresh.
   - **Not appended:** nothing of the earlier part is sent anywhere again. Its lines stay out of the live transcript a cue model reads, so cues use only new speech. The single-session `cueOutcomes` count remains absent from merged meetings; optional bounded [per-session outcome evidence](cue-outcome-history.md) retains distinct snapshots without inventing a combined count.
   - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If that meeting was deleted before the update, nothing is saved automatically. Review the new lines in the notebook and choose **Keep new transcript only** to create a separate meeting without notes, earlier lines or audio. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
-- **Recovery after a crash.** While a live session runs, TalkQTE checks every 15 seconds for new speech, changes to the Ask count, edits to notes or Focus, speaker edits and decisions about likely echoes. Clearing Focus during a resumed session also clears the topics in the next snapshot of the combined meeting. Renaming a speaker, clearing a name, joining or splitting speakers and choosing **Remove** or **It was me** take effect in the recovery file at the next successful checkpoint, even if nobody speaks again. It can write an unencrypted `meetings/recovery.json` (mode 600 in the mode-700 folder). The file holds the meeting so far, its title, any saved meeting it continues and the recording folder name if recorded. Audio stays separate. If the atomic write fails, the previous file stays intact. On the next eligible check, TalkQTE tries again with the current content, even without new speech or edits. Changes since the last successful write can still be lost. Lab runs and sessions without a history folder do not write recovery files. **Don’t save** disables periodic writes, but a failed update to a resumed meeting can still write a recovery file. Under **Ask each time** it can hold a snapshot taken at Stop. A final topic arriving later can appear in the notebook without changing that snapshot. Keeping the meeting from the notebook or companion clears the matching checkpoint after a successful save. When TalkQTE starts and finds one, from a crash or a quit mid-meeting, the notebook shows **Unsaved meeting found** with its date, length and line count only: **Keep in Meetings** keeps it (updating the original meeting only if it still exists, never recreating a deleted meeting), and **Discard** asks **Discard this transcript for good?** with **Keep it for now** focused. A damaged file, one written by another version or one over the meeting size limit is not offered. **Delete all meetings** removes it with the folder and drops the offer. Deleting the kept meeting it continues drops the offer and its recording to prevent restoring the deleted transcript. If a recovery continues a saved meeting, a later checkpoint moves that recovery into `meetings/undecided` so you can still choose Keep or Discard. Keeping or discarding an older offer, or deleting its original meeting, leaves a different meeting’s recovery file in place, even after that meeting stops and awaits a save decision. If a recovery decision fails, its error stays with that meeting for a retry. A different recovery starts with a fresh prompt.
+- **Recovery after a crash.** With history available, TalkQTE checks every 15 seconds during capture for new speech, notes, Focus edits, speaker changes, echo decisions or a changed [live Ask count](live-questions.md#follow-ups-and-retention). It can write the meeting so far, title, parent meeting ID and recording folder name to unencrypted `meetings/recovery.json` (mode 600 in the mode-700 folder on macOS and Linux). Audio stays separate. Lab runs skip recovery.
+  - **During silence.** The next successful checkpoint reflects speaker renames, resets, joins and splits. **Remove** drops a likely echo and **It was me** keeps it as speech. On resume, an untouched empty Focus inherits earlier topics. Clearing Focus during the continuation clears them in the combined meeting.
+  - **After a disk write fails.** The previous snapshot survives. The next eligible check retries with current content even if nobody speaks or edits again. Invalid or oversized snapshots wait for a change. You can lose edits since the last successful write. Stop ends periodic retries. **Don’t save** skips periodic writes, though a failed resumed update can still leave a recovery file.
+  - **While you decide.** Under **Ask each time**, Stop can leave a snapshot. A late topic can appear in the notebook without updating it. A successful save clears the matching checkpoint.
+  - **At launch.** **Unsaved meeting found** shows date, length and line count without transcript text. **Keep in Meetings** can update the meeting it continues. Read any [source warning](#write-failure-acceptance-and-remaining-recovery-work) before saving a separate copy. **Discard** asks for confirmation with **Keep it for now** focused. Damaged, unsupported or oversized files are skipped.
+  - **Several recoveries.** TalkQTE offers eligible copies from `meetings/undecided` oldest first, ahead of the main checkpoint. A later capture can move an unanswered continuation there. Keeping or discarding it leaves the later checkpoint alone. Deleting the original retires its queued continuation and audio, even with a decision pending. A failed decision shows its error only on that offer or its retry. **Delete all meetings** clears the queue and retires pending decisions.
 - **Don’t save (`off`).** A new session ending without a save request leaves no entry in Meetings and shows no Keep offer. The explicit, automatic and resumed saves above still apply. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - **Changes after saving.** Later edits to notes, newly kept meeting notes, echo answers and late topic updates can make the ended session differ from the saved meeting. Choose **Update saved meeting** or **Save & return home** to save the changes. **Discard changes** leaves the saved copy as it was. A new session ends that link. Each saved meeting can only be updated from its own session.
 - **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them`, echo labels, inline cue markers controlled by an in-memory **Show cues (N)** toggle, and in-memory **Find in transcript** search and **Speaker** filter), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog (with a local **Copy Markdown** clipboard action).
@@ -70,17 +75,18 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | The person's notes, and the meeting's focus lines (read-only)                                                                                                                                       | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted                                                                                                                                         | Cue spend, request text or provider replies        |
 | Counts of the session's cue outcomes (including optional fixed-category quiet-reason counts; no free text or content)                                                                               |                                                    |
-| How many questions were sent from Ask while the live session ran (a number only, no question or answer text; absent in meetings saved before it, which show nothing)                                |                                                    |
+| How many Ask questions were accepted while the live session ran (a number only, no question or answer text; absent in meetings saved before it, which show nothing)                                 |                                                    |
 | The live list, if it was on, as it stood (each item's cited line times)                                                                                                                             |                                                    |
 | Which remote speakers were marked as the same person                                                                                                                                                |                                                    |
 | Meeting notes, only if the person kept them, as edited                                                                                                                                              | Anything from a lab run                            |
 | Confirmed commitments, only if the person confirmed cited actions from kept meeting notes (excluded from exports, Prior context, Ask, providers, and companion)                                     | Unconfirmed action suggestions                     |
-| The transcription service's name (Deepgram)                                                                                                                                                         |                                                    |
+| The transcription service's name                                                                                                                                                                    |                                                    |
 | Which microphone backend the capture opened with, including any fixed VoiceProcessingIO fallback stage and optional numeric CoreAudio OSStatus (no device or audio; excluded from Markdown exports) |                                                    |
 | Local audio recording (only when turned on in Settings; Mac only)                                                                                                                                   |                                                    |
 
-The engine builds this (`Engine::keepable_meeting`, `src-tauri/src/engine/history.rs`)
-with the same exclusions as an export that keeps the meeting.
+[Rust builds the session record](../src-tauri/src/engine/history.rs) separately
+from the Markdown preview. The export excludes the recording, live list,
+Ask count and microphone diagnostics.
 
 ## Storage
 
@@ -108,7 +114,8 @@ meetings/                 mode 700
     audio.json            mode 600, timing and format only (see below)
   .recording/<id>/        a live session's recording, the same three files,
                           until it is kept or deleted
-  recovery.json           mode 600, the running session so far
+  recovery.json           mode 600, latest checkpoint, possibly from Stop
+  undecided/              recovery copies awaiting a decision
 ```
 
 **Local audio recording** (`src-tauri/src/audio_recording.rs`,
@@ -116,8 +123,8 @@ meetings/                 mode 700
 macOS only, never in a lab run. The layout is stable so the lab can read it:
 
 - `microphone.aac` and `call.aac`: AAC-LC, mono, 16 kHz, about 24 kbit/s (about
-  11 MB an hour per track), in ADTS so every frame stands alone and a crash
-  keeps what was written. Each track starts at the part's session time 0;
+  11 MB an hour per track), in ADTS so every frame stands alone and complete frames
+  can survive a crash. Each track starts at the part's session time 0;
   silence fills any stretch without audio, so a file's time is the
   transcript's time within that part. A track exists once it had audio.
 - `audio.json`: `{"version":1,"format":"aac-adts","sampleRate":16000,
@@ -130,16 +137,15 @@ macOS only, never in a lab run. The layout is stable so the lab can read it:
 The recorder takes each 16 kHz chunk on the transcription workers' threads
 through a bounded queue (`try_send`, never waiting; a full queue drops the
 chunk, later filled with silence) and encodes on its own thread with macOS's
-AudioToolbox. A write failure stops the recording, says "Audio recording
-stopped: … The transcript continues." in the notebook, and never ends the
-session. It is kept with the meeting when the session is kept (auto-save,
-**Keep meeting**, a Resume update, or a recovered transcript), and deleted when
-it is not (**Don't keep**, the next session starting, a discarded recovery),
-at once when the session ends with no transcript lines and no notes
-(`recording_lifecycle::discard_ended_for`, PR #725; before it such a recording
-waited in `.recording` until the next session or launch),
-with the meeting, and by **Delete all meetings**. No export, prior context, Ask
-or notes path, provider or the companion reads it.
+AudioToolbox. A write failure stops recording and raises a [notebook warning](product-readiness.md#current-session-recording-warning-acceptance). Transcription can continue independently.
+
+Keeping the session attempts to attach the recording. An empty new session
+discards it immediately (PR #725). **Not this one** and **Dismiss** hide the
+offers without deleting audio. Returning to Notebook home or starting another
+session discards the ended session’s unattached audio. After relaunch, queued
+recoveries can keep separate recordings until resolved. See [recording and
+cleanup limits](../PRIVACY.md) and [recovery rules](#keeping-a-meeting). No export, prior context, Ask, notes, provider or companion
+path reads the saved audio.
 
 Timing-metadata write failures, including the final `audio.json` save, also
 report the recording warning through the worker. A failed checkpoint stops
@@ -175,10 +181,11 @@ timing is labelled **Approximate** and bounded by the next grouped turn, or by a
 validated available audio extent for the final turn. Without a trustworthy bound,
 the timestamp is unavailable with **Use Audio Play** guidance. Early source EOF
 shows the actual position and explains that audio ended before the replay boundary;
-it does not establish a truncated saved file. Pressing
-the top **Play** button or dragging the position slider clears any active turn
-range and plays continuously through the recording. The notebook alone asks for
-a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
+it does not establish a truncated saved file.
+
+Moving the position slider clears the turn boundary. During playback it
+continues from the new position. While paused, press **Play** to start there.
+The notebook alone asks for a track's bytes (`kept_meeting_audio`, notebook-only; never a path, file URL or
 the asset protocol). A worker indexes the compressed AAC frames in memory
 on first use. Later jumps use that index, including for existing recordings.
 Saved files stay unchanged. The player stops at a damaged or incomplete tail. If more frames follow a break, it plays the intact prefix and reports where that track stops. The other track can continue. Corruption inside a frame with a valid header can go undetected and shift playback within that piece (up to about eight seconds).
@@ -189,11 +196,16 @@ at a time. Each piece includes extra frames for decoder startup. The player
 counts back from the end of the decoded samples and fills any missing
 leading samples with silence. Jumps and pauses use a brief fade. A track
 that cannot be decoded shows a warning while the other can still play.
-**Cancel playback**, another jump or leaving the meeting cancels preparation.
-After **Cancel playback** or a load timeout, press **Play** to retry
-unfinished tracks. The player reuses completed indexes. A local file read
-already in progress can finish later, but its late reply cannot start audio.
-Pause and natural completion suspend the audio clock. Play after the end restarts the recording. If the clock stops unexpectedly, press **Play** to retry the selected turn or resume continuous playback.
+A new jump replaces the previous playback request and can reuse work in
+progress. **Cancel playback** drops unfinished loads but keeps completed
+indexes. Select the timestamp again for a bounded turn. Leaving the meeting
+clears the player’s cache. A local read can still finish after cancellation, but its reply cannot start audio.
+
+After cancellation or a load timeout, **Play** retries unfinished tracks
+using any completed indexes. A timeout or clock interruption preserves
+the selected turn for retry. Otherwise **Play** resumes continuous playback. Move the slider first to choose
+another position. Pause and natural completion
+suspend the clock after a short fade. Play after the end starts over.
 
 An earlier WebKit measurement used a constant synthetic signal. It could
 not establish exact seeking for variable-rate recordings. The browser tests
@@ -274,7 +286,9 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 
 | Command                          | Does                                                                                                                                       |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `meeting_history_status`         | Availability, persisted `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting and whether it changed |
+| `meeting_history_status`         | Availability, `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session number, kept meeting, changes and recovery offer      |
+| `answer_recovery`                | Keep or discard the specified offer by ID, including whether the user saw a source warning                                                 |
+| `kept_meeting_audio`             | Read one track by meeting ID, part and track for notebook playback                                                                         |
 | `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                      |
 | `set_auto_prior_context`         | Persists `autoPriorContext` in `settings.json` and refreshes auto-selected prior context                                                   |
 | `respond_to_end_prompt`          | Companion action for an ended non-empty live session (`keep`, `writeNotes`, `open`, `delete`, `dismiss`)                                   |
@@ -322,7 +336,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
   folder read and write nothing, every lab setting turns it off, fixed version-1
   file is read, kept-meeting Markdown export omits unkept fields, and folder create/rename/delete/assign keep unfiled meetings, preserve meetings when deleting a folder, block lab runs, and reject out-of-bounds folder names), and
   `engine::history` (offers nothing before the end or when completely empty,
-  drops provider speaker labels, keeps You/Them and echo marks with both sources,
+  keeps remote speaker IDs, names and echo decisions,
   and keeps the application's name only when asked).
 - `tests/meeting-history.spec.ts` and `tests/dock-end-prompt.spec.ts` (browser,
   a fictional stand-in for the commands): default auto-save on stop without
@@ -496,9 +510,3 @@ write check remains authoritative. Fictional browser regressions cover dirty
 and failed drafts, edit/rename response ordering, and held full-record reads
 across navigation and deletion. Native filesystem recovery and webview focus
 remain manual acceptance gaps.
-
-## In brief: names and organization
-
-**Names within one meeting.** Rename Deepgram remote speaker labels in live or saved transcripts. These are provider guesses, not verified identities; names stay scoped to that meeting and appear in its transcript export and confirmed meeting-note requests. [Speaker names and limits](meeting-history.md#remote-speaker-names).
-
-**Optional meeting organization.** Non-empty sessions save to Meetings by default; choose ask-each-time or off in Settings. Search, filter by date or notes, read, rename, archive, export, delete, or drag meetings into collapsible folders and arrange their order. Folder selectors and Move up/down controls work without dragging. [Kept meetings](meeting-history.md).
