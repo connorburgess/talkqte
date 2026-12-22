@@ -759,10 +759,7 @@ fn update_notes(
     notes: String,
     text: u64,
 ) -> Result<(), String> {
-    change(&app, &state, |e| {
-        e.check_text(text)?;
-        e.update_notes(notes)
-    })?;
+    change(&app, &state, |e| e.edit_notes(text, notes))?;
     save_prepared(&app);
     Ok(())
 }
@@ -803,10 +800,7 @@ async fn set_focus(
     lines: Vec<String>,
     text: u64,
 ) -> Result<(), String> {
-    change(&app, &state, |e| {
-        e.check_text(text)?;
-        e.set_focus(lines)
-    })?;
+    change(&app, &state, |e| e.edit_focus(text, lines))?;
     save_prepared(&app);
     refresh_auto_prior_context_soon(&app);
     Ok(())

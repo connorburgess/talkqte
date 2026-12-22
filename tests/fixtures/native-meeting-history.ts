@@ -530,13 +530,19 @@ export function savedText(session: number) {
 }
 
 /** As a start does: an ended session's last edits go to its saved meeting, if
- * that still holds what the session stored. Returns what is stored then. */
-export function addLastEdits(session: number, old: Snapshot) {
+ * that still holds what the session stored. A blank field counts only when the
+ * person emptied it. Returns what is stored then. */
+export function addLastEdits(
+  session: number,
+  old: Snapshot,
+  emptied: { notes: boolean; focus: boolean },
+) {
   const stored = savedText(session);
   const meeting = meetings.find((item) => item.id === stored?.id);
   if (stored && meeting && meeting.notes === stored.notes) {
-    meeting.notes = stored.notes = old.notes.trim() ? old.notes : stored.notes;
-    if (old.focus.length > 0) stored.focus = [...old.focus];
+    if (old.notes.trim() || emptied.notes)
+      meeting.notes = stored.notes = old.notes;
+    if (old.focus.length > 0 || emptied.focus) stored.focus = [...old.focus];
     if (meeting.focus) meeting.focus = [...stored.focus];
   }
   return stored;

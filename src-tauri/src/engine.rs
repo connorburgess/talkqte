@@ -562,18 +562,19 @@ pub struct ReplacedText {
     pub focus: Option<Vec<String>>,
 }
 
-/// An ended session's notes and focus when a start replaced them.
+/// An ended session's notes and focus when a start replaced them. A blank
+/// one is none unless the person emptied it.
 #[derive(Debug)]
 pub(crate) struct LastEdits {
     pub(crate) session: u64,
-    pub(crate) notes: String,
-    pub(crate) focus: Vec<String>,
+    pub(crate) notes: Option<String>,
+    pub(crate) focus: Option<Vec<String>>,
 }
 
-/// This session's notes and focus as last stored, and the saved meeting that
-/// holds them; none when it is a meeting's preparation.
-#[derive(Clone, Debug)]
-struct StoredText {
+/// This session's notes and focus as last stored, and the saved meeting they
+/// belong to; none when it is a meeting's preparation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StoredText {
     meeting: Option<String>,
     notes: String,
     focus: Vec<String>,
@@ -1059,6 +1060,9 @@ pub struct Engine {
     meeting_window: Option<MeetingWindow>,
     stored_text: Option<StoredText>,
     last_edits: Option<LastEdits>,
+    /// Whether the person's own last save left Notes or Focus blank.
+    notes_emptied: bool,
+    focus_emptied: bool,
     /// Whether this meeting's time check was shown; then Still open is not,
     /// and the reverse.
     time_check_shown: bool,
@@ -1262,6 +1266,8 @@ impl Engine {
             meeting_window: None,
             stored_text: None,
             last_edits: None,
+            notes_emptied: false,
+            focus_emptied: false,
             time_check_shown: false,
             #[cfg(test)]
             fake_epoch_ms: None,
@@ -3394,12 +3400,38 @@ impl Engine {
             return Err("Notes can contain up to 20,000 characters.".into());
         }
         self.state.notes = notes;
+        self.notes_emptied = false;
         self.changed();
         Ok(())
     }
 
+    /// The person's own change of Notes, for the text numbered `text`. Blank
+    /// notes sent again as they were are no choice to empty them.
+    pub(crate) fn edit_notes(&mut self, text: u64, notes: String) -> Result<(), String> {
+        self.check_text(text)?;
+        let had = self.notes_emptied || !self.state.notes.trim().is_empty();
+        self.update_notes(notes)?;
+        self.notes_emptied = had && self.state.notes.trim().is_empty();
+        Ok(())
+    }
+
+    /// As `edit_notes`, for Focus.
+    pub(crate) fn edit_focus(&mut self, text: u64, lines: Vec<String>) -> Result<(), String> {
+        self.check_text(text)?;
+        let had = self.focus_emptied || !self.state.focus.is_empty();
+        self.set_focus(lines)?;
+        self.focus_emptied = had && self.state.focus.is_empty();
+        Ok(())
+    }
+
+    /// The preparations are gone, and what only they held is stored nowhere.
+    pub(crate) fn forget_prepared_text(&mut self) {
+        self.stored_text.take_if(|text| text.meeting.is_none());
+    }
+
     /// This session's notes and focus are now stored, in saved meeting
-    /// `meeting` or, without one, in the preparation it started from.
+    /// `meeting` or its recovery copy or, without one, in the preparation it
+    /// started from.
     pub(crate) fn text_stored(
         &mut self,
         meeting: Option<String>,
@@ -3461,8 +3493,9 @@ impl Engine {
         // Not for a session saved as its transcript only, by choice.
         self.last_edits = (!previous.detached_saved).then(|| LastEdits {
             session: previous.history_session(),
-            notes: old.notes.clone(),
-            focus: old.focus.clone(),
+            notes: (previous.notes_emptied || !old.notes.trim().is_empty())
+                .then(|| old.notes.clone()),
+            focus: (previous.focus_emptied || !old.focus.is_empty()).then(|| old.focus.clone()),
         });
         let _ = self.update_notes(text.notes);
         let _ = self.set_focus(text.focus);
@@ -3667,6 +3700,7 @@ impl Engine {
             }
             terms.push(line_terms);
         }
+        self.focus_emptied = false;
         // A line kept through an edit keeps whether the conversation touched it.
         self.focus_touched = lines
             .iter()

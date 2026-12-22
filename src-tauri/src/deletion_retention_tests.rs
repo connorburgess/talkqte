@@ -1371,7 +1371,22 @@ fn reset_settings_removes_preferences_and_preparations_and_leaves_meetings_untou
     let meetings = files(&data.meetings());
     let integrations = files(&data.0.join("integrations"));
 
-    crate::settings_commands::reset_stored(&settings, Some(&prepared)).unwrap();
+    // Two ended sessions: one never saved, whose notes the preparation held,
+    // and one that is saved.
+    let mut unsaved = Engine::live();
+    unsaved.update_notes("Fictional seed list.".into()).unwrap();
+    let mut saved = Engine::live();
+    saved.update_notes("Fictional seed list.".into()).unwrap();
+    unsaved.text_stored(None, "Fictional seed list.".into(), vec![]);
+    saved.text_stored(Some("kept".into()), "Fictional seed list.".into(), vec![]);
+    for engine in [&mut unsaved, &mut saved] {
+        crate::settings_commands::reset_stored(&settings, Some(&prepared), engine).unwrap();
+    }
+    for (engine, stored) in [(unsaved, None), (saved, Some("Fictional seed list."))] {
+        let mut next = Engine::live();
+        next.open_text(&engine, crate::working_copy(&Engine::default()));
+        assert_eq!(next.state.replaced[0].notes.as_deref(), stored);
+    }
 
     assert!(!data.0.join("settings.json").exists());
     assert!(!data.prepared_path().exists());

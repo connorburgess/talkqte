@@ -371,6 +371,80 @@ test('Copy text copies the unsaved notes', async ({ page }) => {
   ).toBe(`${MEETING} Ask Priya.`);
 });
 
+test('if copying is refused, the unsaved text itself is selected', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await endMeeting(page, { save: false, during: `${MEETING} Ask Priya.` });
+  await start(page).click();
+  await running(page);
+  await page.getByRole('button', { name: 'Copy text' }).click();
+  await expect(
+    page.getByText(/^Could not access clipboard\. The text is selected/),
+  ).toBeVisible();
+  await expect(notes(page)).toBeFocused();
+  expect(
+    await notes(page).evaluate((field) => {
+      const { value, selectionStart, selectionEnd } =
+        field as HTMLTextAreaElement;
+      return value.slice(selectionStart, selectionEnd);
+    }),
+  ).toBe(`${MEETING} Ask Priya.`);
+});
+
+test('when both fields are unsaved, both are announced', async ({ page }) => {
+  await endMeeting(page);
+  await changeSaved(page);
+  await notes(page).fill(`${MEETING} Ask Priya.`);
+  await focus(page).fill('Review the printing budget');
+  await notes(page).focus();
+  await start(page).click();
+  await running(page);
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: `${unsaved('notes')} ${unsaved('focus')}` }),
+  ).toHaveCount(1);
+});
+
+test('a field the person emptied is emptied in the saved meeting', async ({
+  page,
+}) => {
+  await endMeeting(page);
+  await notes(page).fill('');
+  await start(page).click();
+  await running(page);
+  await expect(notes(page)).toHaveValue(OWN);
+  const saved = await page.evaluate(() => window.historyTest.meetings());
+  expect(saved.map((meeting) => meeting.notes)).toEqual(['']);
+});
+
+test('a held, unsaved or refused field never saves itself as empty', async ({
+  page,
+}) => {
+  await endMeeting(page);
+  // Refused lines leave the stored focus alone.
+  await focus(page).fill('budget');
+  await notes(page).focus();
+  await expect(page.locator('#meeting-focus-error')).toBeVisible();
+  await page.evaluate(() => window.captureTest.holdStart());
+  await start(page).click();
+  await focus(page).focus();
+  await notes(page).focus();
+  await page.evaluate(() => window.captureTest.releaseStart());
+  await running(page);
+  await expect(focus(page)).toHaveValue('budget');
+  await focus(page).focus();
+  await notes(page).focus();
+  const sent = await page.evaluate(() => window.focusTest.submissions);
+  expect(sent.filter((lines) => lines.length === 0)).toEqual([]);
+  const saved = await page.evaluate(() => window.historyTest.meetings());
+  expect(saved.map((meeting) => meeting.notes)).toEqual([MEETING]);
+  expect(await native(page)).toEqual({ notes: OWN, focus: [OWN_FOCUS] });
+});
+
 for (const all of [false, true])
   test(`deleting the ended meeting${all ? ' with all others' : ''} brings the person’s own notes back`, async ({
     page,
@@ -388,6 +462,39 @@ for (const all of [false, true])
       .poll(async () => (await native(page)).notes)
       .toBe(`${OWN} More.`);
   });
+
+test('refused Focus lines stay on returning home, and Delete all takes them away', async ({
+  page,
+}) => {
+  await endMeeting(page);
+  await focus(page).fill('budget');
+  await notes(page).focus();
+  await expect(page.locator('#meeting-focus-error')).toBeVisible();
+  await page.getByRole('button', { name: 'Notebook' }).first().click();
+  const kept = `This focus is from ${NORTHWIND} and was not saved. The notebook has its own focus.`;
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: `Returned to Notebook home. ${kept}` }),
+  ).toHaveCount(1);
+  await expect(focus(page)).toHaveValue('budget');
+  await expect(page.locator('#focus-unsaved')).toHaveText(kept);
+  await expect(notes(page)).toHaveValue(OWN);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Delete all meetings…' }).click();
+  await page
+    .getByRole('button', { name: 'Delete all meetings', exact: true })
+    .click();
+  await expect(page.getByText('All saved meetings deleted.')).toBeVisible();
+  await page.getByRole('button', { name: 'Notebook' }).first().click();
+  await expect(focus(page)).toHaveValue(OWN_FOCUS);
+  await expect(page.locator('#focus-unsaved')).toHaveCount(0);
+  await expect(notes(page)).toHaveValue(OWN);
+});
 
 test('focus stored nowhere stays in its own field', async ({ page }) => {
   await endMeeting(page);

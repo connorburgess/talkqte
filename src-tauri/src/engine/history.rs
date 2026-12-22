@@ -3,7 +3,7 @@
 //! setting, focus lines, imported notes, note reminders, the Still open list,
 //! a speaker label from the transcription provider, or audio.
 
-use super::{Engine, Segment, Status, THEM, YOU};
+use super::{Engine, Segment, Status, StoredText, THEM, YOU};
 use crate::meeting_history::{Content, Cue, Label, Line, Sources};
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +64,8 @@ pub struct Resumed {
     /// Why the earlier session ended, as a fixed sentence.
     pub reason: Option<String>,
     pub title: Option<String>,
+    /// What is stored of the ended session's notes and focus, and where.
+    pub(crate) stored: Option<StoredText>,
 }
 
 /// Where a part started at `later_started_at_ms` sits in `earlier`'s
@@ -311,6 +313,18 @@ impl Engine {
         kept: Option<(String, Content)>,
         include_application: bool,
     ) -> Option<Resumed> {
+        // The saved copy says so itself, unless this session never reached it:
+        // then its last update failed and the recovery copy may hold more.
+        let stored = match &kept {
+            Some((id, saved)) if saved.recording_ids.contains(&self.recording_id) => {
+                Some(StoredText {
+                    meeting: Some(id.clone()),
+                    notes: saved.notes.clone(),
+                    focus: saved.focus.clone(),
+                })
+            }
+            _ => self.stored_text.clone(),
+        };
         let so_far = self.keepable_meeting(include_application)?;
         let (kept_id, earlier) = match kept {
             Some((id, mut content)) => {
@@ -330,6 +344,7 @@ impl Engine {
             include_application,
             reason: self.end_reason(),
             title: self.meeting_title().map(str::to_string),
+            stored,
         })
     }
 
@@ -338,6 +353,7 @@ impl Engine {
         if let Some(title) = &resumed.title {
             self.set_meeting_title(Some(title.clone()));
         }
+        self.stored_text = resumed.stored.clone();
         self.resumed = Some(resumed);
         self.changed();
     }

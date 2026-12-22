@@ -1898,11 +1898,7 @@ function Notebook() {
         const from =
           preparedCalendarEventRef.current?.title ?? 'your own notes';
         const copy = await openPreparedMeeting(next);
-        // Lines that were refused are stored nowhere.
-        const typed = focusNow.current;
-        const refused =
-          focusLines(typed).length > 0 &&
-          focusLines(typed).join('\n') !== confirmedFocus.current;
+        const refused = refusedFocus();
         // Rendered now: what comes next reads the text from the render.
         flushSync(() => {
           if (copy) applyWorkingCopy(copy);
@@ -1913,14 +1909,7 @@ function Notebook() {
           if (opening.current === 1) wantedCalendarEvent.current = next;
           setPreparedCalendar(next);
           onShown();
-          if (!copy || !refused) return;
-          setUnsavedTexts((shown) => [
-            ...shown,
-            { field: 'focus', from, text: typed },
-          ]);
-          setFocusError('');
-          setFocusExpanded(true);
-          setNotice(unsavedReason('focus', from, false));
+          if (copy && refused) keepRefused(refused, from);
         });
       },
     )
@@ -3402,6 +3391,19 @@ function Notebook() {
   };
   const focusNow = useRef(focus);
   focusNow.current = focus;
+  /** Focus lines native refused, so stored nowhere. Asked before other text
+   * is applied. */
+  const refusedFocus = () => {
+    const lines = focusLines(focusNow.current).join('\n');
+    return lines && lines !== confirmedFocus.current ? focusNow.current : '';
+  };
+  /** Keeps them on screen over the text just opened. */
+  const keepRefused = (text: string, from: string | undefined) => {
+    setUnsavedTexts((shown) => [...shown, { field: 'focus', from, text }]);
+    setFocusError('');
+    setFocusExpanded(true);
+    setNotice(unsavedReason('focus', from, false));
+  };
   /** Refused only because other text opened: that is shown by then. */
   const notesNotSaved = (problem: unknown) => {
     if (!String(problem).includes(TEXT_REPLACED)) setError(String(problem));
@@ -3448,7 +3450,12 @@ function Notebook() {
     ]);
     if (lostFocus !== undefined) setFocusExpanded(true);
     setNotice(
-      unsavedReason(lostNotes === undefined ? 'focus' : 'notes', title, true),
+      [
+        lostNotes !== undefined && unsavedReason('notes', title, true),
+        lostFocus !== undefined && unsavedReason('focus', title, true),
+      ]
+        .filter(Boolean)
+        .join(' '),
     );
   }, [state?.text]);
   // Deleting the meeting it came from takes it off the screen too.
@@ -4092,11 +4099,18 @@ function Notebook() {
     setEndedUpdateError('');
     setError('');
     startFor.current = null;
+    let refused = '';
+    const from = state?.meetingTitle;
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
         if (saveFirst) await updateKeptSessionMeeting();
         const copy = await bridge.returnToNotebookHome();
-        if (copy) flushSync(() => applyWorkingCopy(copy));
+        if (!copy) return;
+        refused = refusedFocus();
+        flushSync(() => {
+          applyWorkingCopy(copy);
+          if (refused) keepRefused(refused, from);
+        });
       });
       setConfirmReturnHome(false);
       setShowEchoes(false);
@@ -4108,7 +4122,11 @@ function Notebook() {
         launchNewSession();
         return;
       }
-      setNotice('Returned to Notebook home.');
+      setNotice(
+        refused
+          ? `Returned to Notebook home. ${unsavedReason('focus', from, false)}`
+          : 'Returned to Notebook home.',
+      );
       focusSessionHeading();
     } catch (problem) {
       setError(
@@ -7191,6 +7209,7 @@ function Notebook() {
                 warnFollowUp={!!sourceId && followUp.draft.dirty}
                 onDeleted={() => {
                   if (sourceId) removeFollowUp();
+                  setUnsavedTexts([]);
                   setHistoryRevision((r) => r + 1);
                 }}
                 deletionWaits={deletionWaits}

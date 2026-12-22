@@ -2377,6 +2377,31 @@ impl Store {
         self.change(id, |meeting, _| self.apply_update(meeting, content))
     }
 
+    /// As `update`, if the meeting's notes and focus are still `stored`:
+    /// anything else was written since `content` was read.
+    pub(crate) fn update_unless_changed(
+        &self,
+        id: &str,
+        stored: &(String, Vec<String>),
+        content: Content,
+    ) -> Result<Summary, Error> {
+        self.change(id, |meeting, _| {
+            let now = &meeting.content;
+            if (&now.notes, &now.focus) != (&stored.0, &stored.1) {
+                return Err(Error::Revision);
+            }
+            self.apply_update(meeting, content)
+        })
+    }
+
+    /// Whether the meeting's file holds this text, also when a write of it
+    /// failed only at the index.
+    pub(crate) fn holds_own_text(&self, id: &str, text: &(String, Vec<String>)) -> bool {
+        self.open_meeting(id).is_ok_and(|meeting| {
+            (&meeting.content.notes, &meeting.content.focus) == (&text.0, &text.1)
+        })
+    }
+
     /// Replaces a kept meeting's own notes and focus, and nothing else, if
     /// they are still `stored`.
     pub(crate) fn replace_own_text(

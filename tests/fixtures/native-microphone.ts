@@ -431,7 +431,8 @@ async function beginStart(
   const text = (old.text ?? 0) + 1;
   if (draft) replacedMeetings.set(text, savedId ?? null);
   const stored =
-    draft && (historyFixture.addLastEdits(historySession, old) ?? preparation);
+    draft &&
+    (historyFixture.addLastEdits(historySession, old, emptied) ?? preparation);
   await startLive(
     { meetingTitle },
     draft && {
@@ -528,6 +529,8 @@ function checkText(text: number) {
   throw 'Other notes are open now.';
 }
 let refusedSaves = 0;
+/** Whether the window's own last save left the field blank. */
+const emptied = { notes: false, focus: false };
 /** The saved meetings that text replaced by a start came from, by number. */
 const replacedMeetings = new Map<number, string | null>();
 let storedPreparedNotes: DockPreparedNotes | null = null;
@@ -1374,6 +1377,7 @@ mockIPC(
         try {
           checkText(text);
           const out = preview.command('set_focus', { lines, text });
+          emptied.focus = lines.length === 0;
           preparedFixture.focusChanged(lines, !!session?.live);
           if (
             historyFixture.refreshAutoContext(
@@ -2129,6 +2133,7 @@ mockIPC(
             (args as { notes: string }).notes,
             !!(session && session.revision >= 1_000 && session.live),
           );
+        emptied.notes = !(args as { notes: string }).notes.trim();
         if (session && session.revision >= 1_000) {
           session = { ...session, notes: (args as { notes: string }).notes };
         }

@@ -494,6 +494,10 @@ fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) 
     );
 }
 
+fn own_text(content: &Content) -> (String, Vec<String>) {
+    (content.notes.clone(), content.focus.clone())
+}
+
 /// Adds what was changed in an ended session's notes and focus after it was
 /// saved to its saved meeting, once a start has replaced them.
 pub(crate) fn keep_last_edits(app: &tauri::AppHandle, runtime: &mut crate::Runtime) {
@@ -510,8 +514,8 @@ pub(crate) fn keep_last_edits(app: &tauri::AppHandle, runtime: &mut crate::Runti
 }
 
 /// Whether anything was written: only over the notes and focus this session
-/// itself stored last. It never saves a meeting that is not saved, and a
-/// field emptied since keeps what is stored.
+/// itself stored last. It never saves a meeting that is not saved, and only a
+/// field the person emptied is written blank.
 fn keep_last_edits_in(
     store: &Store,
     keeping: &Keeping,
@@ -528,15 +532,15 @@ fn keep_last_edits_in(
     else {
         return false;
     };
-    let mut text = (edits.notes, edits.focus);
-    let stored = (kept.content.notes.clone(), kept.content.focus.clone());
-    if text.0.trim().is_empty() {
-        text.0.clone_from(&stored.0);
-    }
-    if text.1.is_empty() {
-        text.1.clone_from(&stored.1);
-    }
-    if text == stored || store.replace_own_text(&kept.id, &stored, &text).is_err() {
+    let stored = own_text(&kept.content);
+    let text = (
+        edits.notes.unwrap_or_else(|| stored.0.clone()),
+        edits.focus.unwrap_or_else(|| stored.1.clone()),
+    );
+    if text == stored
+        || (store.replace_own_text(&kept.id, &stored, &text).is_err()
+            && !store.holds_own_text(&kept.id, &text))
+    {
         return false;
     }
     kept.content.notes.clone_from(&text.0);
@@ -716,14 +720,19 @@ pub(crate) async fn update_kept_session_meeting(
     app: tauri::AppHandle,
 ) -> Result<Summary, String> {
     main_only(&window)?;
-    let (id, include_application, session) = {
+    let (id, include_application, session, before) = {
         let keeping = app.state::<Keeping>();
         let keeping = keeping
             .0
             .lock()
             .map_err(|_| "Kept meetings are unavailable.")?;
         let kept = keeping.kept.as_ref().ok_or(message(Error::Missing))?;
-        (kept.id.clone(), kept.include_application, kept.session)
+        (
+            kept.id.clone(),
+            kept.include_application,
+            kept.session,
+            own_text(&kept.content),
+        )
     };
     let content = {
         let state = app.state::<AppState>();
@@ -738,21 +747,35 @@ pub(crate) async fn update_kept_session_meeting(
     };
     let stored = content.clone();
     let target = id.clone();
-    let summary = blocking(&app, move |store| store.update(&target, stored))
-        .await?
-        .map_err(message)?;
-    if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
-        if runtime.engine.history_session() == session {
-            text_stored(&mut runtime.engine, &id, &content);
+    // Written without the session lock, so a start may add newer last edits
+    // first: then this older copy is refused.
+    let (result, held) = blocking(&app, move |store| {
+        let text = own_text(&stored);
+        let result = store.update_unless_changed(&target, &before, stored);
+        let held = result.is_ok() || store.holds_own_text(&target, &text);
+        (result, held)
+    })
+    .await?;
+    if held {
+        if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
+            if runtime.engine.history_session() == session {
+                text_stored(&mut runtime.engine, &id, &content);
+            }
+        }
+        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+            if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
+                match &result {
+                    Ok(summary) => {
+                        kept.title = summary.title.clone();
+                        kept.content = content;
+                    }
+                    // Only the listing failed: a retry must know this text.
+                    Err(_) => (kept.content.notes, kept.content.focus) = own_text(&content),
+                }
+            }
         }
     }
-    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-        if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
-            kept.content = content;
-            kept.title = summary.title.clone();
-        }
-    }
-    Ok(summary)
+    result.map_err(message)
 }
 
 #[tauri::command]
@@ -1683,7 +1706,9 @@ fn update_resumed_meeting_in(
         }
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
-            write_recovery(store, &runtime.engine);
+            if write_recovery(store, &runtime.engine) {
+                text_stored(&mut runtime.engine, &id, &content);
+            }
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1715,10 +1740,9 @@ fn recovery_of(engine: &crate::engine::Engine) -> Option<Recovery> {
     })
 }
 
-fn write_recovery(store: &Store, engine: &crate::engine::Engine) {
-    if let Some(recovery) = recovery_of(engine) {
-        let _ = store.write_recovery(&recovery);
-    }
+/// Whether the recovery file now holds the session so far.
+fn write_recovery(store: &Store, engine: &crate::engine::Engine) -> bool {
+    recovery_of(engine).is_some_and(|recovery| store.write_recovery(&recovery).is_ok())
 }
 
 /// Removes the recovery file, unless a live session is writing it now.
@@ -2821,10 +2845,10 @@ mod stop_path_privacy_tests {
                 .as_ref()
                 .map(|k| k.id.clone());
             let mut runtime = state.0.lock().unwrap();
-            // The person adds a line and empties Focus.
+            // The person adds a line and empties Focus, in one write.
             let added = "Fictional crates. Ask Priya.";
-            runtime.engine.update_notes(added.into()).unwrap();
-            runtime.engine.set_focus(Vec::new()).unwrap();
+            runtime.engine.edit_notes(0, added.into()).unwrap();
+            runtime.engine.edit_focus(0, Vec::new()).unwrap();
             match before {
                 Before::Title => drop(store.rename(id.as_ref().unwrap(), "Orchard").unwrap()),
                 Before::Notes => {
@@ -2859,7 +2883,7 @@ mod stop_path_privacy_tests {
             );
             if let (Some(id), true) = (&id, before != Before::Deleted) {
                 let meeting = store.open_meeting(id).unwrap();
-                assert_eq!(meeting.content.focus, ["agree the crate order"]);
+                assert_eq!(meeting.content.focus.is_empty(), written);
                 assert_eq!(meeting.title == "Orchard", before == Before::Title);
                 assert_eq!(
                     meeting.content.notes,
@@ -2964,6 +2988,17 @@ mod stop_path_privacy_tests {
             let runtime = self.state.0.lock().unwrap();
             runtime.free_copy.as_ref().map(|free| free.notes.clone())
         }
+
+        /// The next start, as far as text goes, and whether it wrote any.
+        fn start(&self) -> (Engine, bool) {
+            let mut runtime = self.state.0.lock().unwrap();
+            let free = runtime.free_copy.take().unwrap();
+            let mut next = crate::carry_over(&runtime.engine, Engine::live());
+            next.open_text(&runtime.engine, free);
+            let edits = next.take_last_edits().unwrap();
+            let written = keep_last_edits_in(&self.store, &self.keeping, &mut next, edits);
+            (next, written)
+        }
     }
 
     #[test]
@@ -3026,6 +3061,146 @@ mod stop_path_privacy_tests {
             shown == Ended::DRAFT || ended.draft().as_deref() == Some(Ended::DRAFT),
             "shown {shown:?}"
         );
+    }
+
+    #[test]
+    fn text_of_a_resumed_meeting_counts_as_stored_until_it_is_deleted() {
+        let ended = Ended::resumed_and_not_updated("resumed-stored");
+        let (mut next, _) = ended.start();
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        let replaced = next.state.replaced[0].clone();
+        assert_eq!(replaced.notes.as_deref(), Some(Ended::NOTES));
+        assert_eq!(replaced.focus, Some(ended.saved().focus));
+        next.forget_stored_text(Some("another"));
+        assert_eq!(next.state.replaced.len(), 1);
+        next.forget_stored_text(Some(&ended.id));
+        assert!(next.state.replaced.is_empty());
+    }
+
+    #[test]
+    fn text_only_the_recovery_copy_holds_counts_as_stored_and_later_text_does_not() {
+        let ended = Ended::new("resumed-recovery");
+        let added = "Fictional crates. Added after resuming.";
+        let session = {
+            let mut runtime = ended.state.0.lock().unwrap();
+            let point = runtime
+                .engine
+                .resume_point(Some((ended.id.clone(), ended.saved())), false)
+                .unwrap();
+            let mut next = crate::carry_over(&runtime.engine, Engine::live());
+            next.start().unwrap();
+            next.continue_meeting(point);
+            next.edit_notes(0, added.into()).unwrap();
+            next.end();
+            runtime.engine = next;
+            runtime.engine.history_session()
+        };
+        ended.store.fail_next_summary_commit_for_test(&ended.id);
+        assert_eq!(ended.stop(session), StopOutcome::ResumedFailed);
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        let point = ended.engine(|engine| engine.resume_point(None, false).unwrap());
+        ended.engine(|engine| engine.edit_notes(0, "Later still.".into()).unwrap());
+        let (next, written) = ended.start();
+        assert!(!written);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(added));
+        // Resumed once more, the copy still says what is stored.
+        let mut again = Engine::live();
+        again.start().unwrap();
+        again.continue_meeting(point);
+        let mut after = Engine::live();
+        after.open_text(&again, crate::working_copy(&Engine::default()));
+        assert_eq!(after.state.replaced[0].notes.as_deref(), Some(added));
+        // The next session's own recovery file does not replace that copy.
+        let (other, _) = live_fictional_session(false);
+        ended.store.begin_capture(&other);
+        assert!(write_recovery(&ended.store, &other));
+        fn holds(folder: &std::path::Path, text: &str) -> bool {
+            std::fs::read_dir(folder).unwrap().flatten().any(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    holds(&path, text)
+                } else {
+                    std::fs::read_to_string(&path).is_ok_and(|file| file.contains(text))
+                }
+            })
+        }
+        assert!(holds(ended.folder.path(), added));
+    }
+
+    #[test]
+    fn only_a_field_the_person_emptied_is_emptied_in_the_saved_meeting() {
+        let ended = Ended::new("emptied");
+        ended.engine(|engine| engine.edit_notes(0, String::new()).unwrap());
+        let (next, written) = ended.start();
+        assert!(written);
+        assert_eq!(ended.saved().notes, "");
+        assert_eq!(ended.saved().focus, ["agree the crate order"]);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(""));
+
+        // Blank without the person: also when a save repeats it.
+        let ended = Ended::new("blank");
+        ended.engine(|engine| {
+            engine.update_notes(String::new()).unwrap();
+            engine.set_focus(Vec::new()).unwrap();
+            engine.edit_notes(0, String::new()).unwrap();
+            engine.edit_focus(0, Vec::new()).unwrap();
+        });
+        assert!(!ended.start().1);
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        assert_eq!(ended.saved().focus, ["agree the crate order"]);
+
+        // Emptied, then written again: the new words.
+        let ended = Ended::new("rewritten");
+        ended.engine(|engine| {
+            engine.edit_notes(0, String::new()).unwrap();
+            engine.edit_notes(0, "Rewritten.".into()).unwrap();
+        });
+        assert!(ended.start().1);
+        assert_eq!(ended.saved().notes, "Rewritten.");
+    }
+
+    #[test]
+    fn a_slower_update_does_not_undo_the_last_edits() {
+        let ended = Ended::new("update-race");
+        let before = own_text(&ended.saved());
+        // Update saved meeting has read this and not yet written it.
+        let older = ended.engine(|engine| {
+            engine.edit_notes(0, "First line.".into()).unwrap();
+            let older = engine.keepable_meeting(false).unwrap();
+            engine.edit_notes(0, "First line. Second.".into()).unwrap();
+            older
+        });
+        assert!(ended.start().1);
+        let late = ended
+            .store
+            .update_unless_changed(&ended.id, &before, older.clone());
+        assert!(matches!(late, Err(Error::Revision)));
+        assert_eq!(ended.saved().notes, "First line. Second.");
+        // Over what it read, it writes.
+        let now = own_text(&ended.saved());
+        ended
+            .store
+            .update_unless_changed(&ended.id, &now, older)
+            .unwrap();
+        assert_eq!(ended.saved().notes, "First line.");
+    }
+
+    #[test]
+    fn last_edits_written_but_not_listed_count_as_stored() {
+        let ended = Ended::new("partial");
+        let added = "Fictional crates. Added.";
+        ended.engine(|engine| engine.edit_notes(0, added.into()).unwrap());
+        ended.store.fail_next_index_commit_for_test();
+        let (next, _) = ended.start();
+        assert_eq!(ended.saved().notes, added);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(added));
+        // A write that failed outright does not.
+        let ended = Ended::new("failed");
+        ended.engine(|engine| engine.edit_notes(0, added.into()).unwrap());
+        ended.store.fail_next_summary_commit_for_test(&ended.id);
+        let (next, written) = ended.start();
+        assert!(!written);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(Ended::NOTES));
     }
 
     #[test]
