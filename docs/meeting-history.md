@@ -139,8 +139,10 @@ through a bounded queue (`try_send`, never waiting; a full queue drops the
 chunk, later filled with silence) and encodes on its own thread with macOS's
 AudioToolbox. A write failure stops recording and raises a [notebook warning](product-readiness.md#current-session-recording-warning-acceptance). Transcription can continue independently.
 
-Keeping the session attempts to attach the recording. An empty new session
-discards it immediately (PR #725). **Not this one** and **Dismiss** hide the
+When you keep a meeting or a recovered transcript, TalkQTE tries to attach
+its recording. If that fails, you can still have the transcript in Meetings,
+but TalkQTE tries to delete the unattached recording. An empty new session
+discards its recording immediately (PR #725). **Not this one** and **Dismiss** hide the
 offers without deleting audio. Returning to Notebook home or starting another
 session discards the ended session’s unattached audio. After relaunch, queued
 recoveries can keep separate recordings until resolved. See [recording and
