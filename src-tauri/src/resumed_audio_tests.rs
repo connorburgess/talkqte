@@ -64,6 +64,7 @@ impl App {
         if resume {
             recording_lifecycle::carry_in(&self.recordings, session, offset);
         }
+        let earlier = files(&self.root());
         let started = recording_lifecycle::start_in(
             &self.recordings,
             &self.store,
@@ -74,7 +75,10 @@ impl App {
             |_| {},
         );
         match started {
-            StartOutcome::Started(tee) => tee.send(Track::Microphone, 0, &[0.1_f32; 160]),
+            StartOutcome::Started(tee) => {
+                tee.send(Track::Microphone, 0, &[0.1_f32; 160]);
+                wait_for_new_audio(&self.root(), &earlier);
+            }
             StartOutcome::Off => assert!(!record),
             StartOutcome::Failed => panic!("a fictional recording should start"),
         }
@@ -239,6 +243,35 @@ fn audio(root: &Path, id: &str) -> (Vec<u64>, Vec<u64>) {
     }
     let playable = parts.iter().map(|(_, part)| part.offset_ms).collect();
     (playable, store.missing_audio(id))
+}
+
+/// The recorder creates a part's file on its own thread, so a test that
+/// counts files, or removes folders, must not run ahead of it.
+fn wait_for_new_audio(root: &Path, earlier: &BTreeMap<PathBuf, Vec<u8>>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let is_new = |path: &PathBuf| {
+        path.extension().is_some_and(|e| e == "aac") && !earlier.contains_key(path)
+    };
+    while !audio_paths(root).iter().any(is_new) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the recorder never created its file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// Tolerates files the recorder renames meanwhile.
+fn audio_paths(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found.extend(audio_paths(&entry.path()));
+        } else {
+            found.push(entry.path());
+        }
+    }
+    found
 }
 
 fn audio_files(root: &Path) -> usize {
