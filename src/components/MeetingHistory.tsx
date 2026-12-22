@@ -26,6 +26,8 @@ import {
   failure,
   gapText,
   keptMeetingAudioParts,
+  keptMeetingMissingAudio,
+  missingAudioText,
   type AudioPart,
   historyStatus,
   keptMeetingExportPreview,
@@ -275,6 +277,8 @@ export function MeetingHistory({
   // The meeting's local audio recording, if it has one: parts and lengths
   // only; the bytes are fetched by the player when played.
   const [audioParts, setAudioParts] = useState<AudioPart[]>([]);
+  // Where recorded audio could not be saved with this meeting.
+  const [missingAudio, setMissingAudio] = useState<number[]>([]);
   const [audioSeek, setAudioSeek] = useState<AudioSeekRequest | null>(null);
   const [audioPlayback, setAudioPlayback] = useState<AudioPlaybackState>({
     playing: false,
@@ -283,17 +287,20 @@ export function MeetingHistory({
   });
   useEffect(() => {
     setAudioParts([]);
+    setMissingAudio([]);
     setAudioSeek(null);
     setAudioPlayback({ playing: false, positionMs: 0, activeTurnId: null });
     if (!selected?.id) return;
     let live = true;
-    keptMeetingAudioParts(selected.id)
-      .then((parts) => {
-        if (live) setAudioParts(parts.filter((part) => part.tracks.length > 0));
-      })
-      .catch(() => {
-        if (live) setAudioParts([]);
-      });
+    // Together, so a notice never stands alone before its player appears.
+    void Promise.all([
+      keptMeetingAudioParts(selected.id).catch(() => []),
+      keptMeetingMissingAudio(selected.id).catch(() => []),
+    ]).then(([parts, missing]) => {
+      if (!live) return;
+      setAudioParts(parts.filter((part) => part.tracks.length > 0));
+      setMissingAudio(missing);
+    });
     return () => {
       live = false;
     };
@@ -1029,6 +1036,10 @@ export function MeetingHistory({
   }
 
   if (selected) {
+    const missingAudioNotice = missingAudioText(
+      missingAudio,
+      Boolean(selected.gaps?.length),
+    );
     const both = selected.sources === 'both';
     const focusTranscriptLine = (index: number) => {
       const line = selected.transcript[index];
@@ -1610,6 +1621,18 @@ export function MeetingHistory({
             onPlaybackChange={setAudioPlayback}
           />
         )}
+        {missingAudioNotice &&
+          (audioParts.length > 0 ? (
+            <p className="history-help">{missingAudioNotice}</p>
+          ) : (
+            <section
+              className="history-section"
+              aria-labelledby="missing-audio-heading"
+            >
+              <h2 id="missing-audio-heading">Audio</h2>
+              <p className="history-help">{missingAudioNotice}</p>
+            </section>
+          ))}
 
         {(() => {
           const originalIndices = new Map(

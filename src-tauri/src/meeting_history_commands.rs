@@ -754,6 +754,18 @@ pub(crate) async fn kept_meeting_audio_parts(
     .await
 }
 
+/// Where each part of kept meeting `id` starts whose audio was recorded but
+/// not saved; empty when nothing is known to be missing, recording off included.
+#[tauri::command]
+pub(crate) async fn kept_meeting_missing_audio(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<Vec<u64>, String> {
+    main_only(&window)?;
+    blocking(&app, move |store| store.missing_audio(&id)).await
+}
+
 /// The largest track the player is handed at once: far beyond a long
 /// meeting at about 11 MB an hour.
 const MAX_TRACK_BYTES: u64 = 256 * 1024 * 1024;

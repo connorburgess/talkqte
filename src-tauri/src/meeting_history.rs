@@ -16,6 +16,7 @@
 //! meetings/                 owner-only (0700)
 //!   index.json              the list: id, title, date, duration, sources
 //!   <id>/meeting.json       one kept meeting
+//!   <id>/audio-missing.json where recorded audio could not be saved, if any
 //! ```
 //!
 //! Every file is owner-only (0600) and replaced atomically (a temporary file
@@ -1551,6 +1552,7 @@ struct RecoveryFileOut<'a> {
 
 mod commitments;
 mod deletions;
+mod missing_audio;
 mod recovery_guard;
 mod series;
 pub use commitments::{
@@ -2124,6 +2126,7 @@ impl Store {
                 Ok(Some((part, dir)))
             })
             .transpose();
+        let expected_audio = reviewed.and_then(|(_, audio)| audio);
         let path = Self::meeting_path(&root, &meeting.id);
         let moved = staged
             .inspect_err(|_| {
@@ -2140,7 +2143,7 @@ impl Store {
         if index.commit().is_err() {
             // Keep the proof and body until the recording is back with
             // its pending copy. Never recursively erase an unknown part.
-            if let Some((part, dir)) = moved {
+            if let Some((part, dir)) = &moved {
                 fs::rename(part, dir).map_err(|_| Error::Write)?;
             }
             #[cfg(test)]
@@ -2159,6 +2162,10 @@ impl Store {
         publication.committed();
         if let Some(id) = reviewed_id {
             let _ = fs::remove_file(root.join(id).join(".keep-intent"));
+        }
+        // The recovered session was being recorded, but its folder is gone.
+        if let Some(audio) = expected_audio.filter(|_| moved.is_none()) {
+            let _ = self.note_missing_audio_locked(&meeting.id, audio.offset_ms);
         }
         self.record_cue_history_outcome(outcome);
         Ok(summary)

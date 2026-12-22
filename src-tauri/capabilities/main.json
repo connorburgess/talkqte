@@ -153,6 +153,7 @@
     "allow-answer-recovery",
     "allow-kept-meeting-audio-parts",
     "allow-kept-meeting-audio",
+    "allow-kept-meeting-missing-audio",
     "allow-stop-live-session",
     "allow-call-prompt-settings",
     "allow-set-call-prompt",
