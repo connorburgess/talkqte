@@ -207,6 +207,8 @@ Known limits after a crash:
   recognizes the saved meeting by its recording IDs, moves the audio into it and
   makes no second offer. If the disk refuses the move, the audio and the copy
   wait for the next launch; the meeting does not mention the audio until then.
+  While it waits, launch does not clean up unclaimed recordings, so audio left by
+  a later crash under **Don’t save** also stays until a launch at which the move succeeds.
   Only audio that is missing or can never play is given up, and it is named.
 - The saved meeting can’t be recognized if the recovery has no recording IDs (an
   older build), or if the meeting list or that meeting can’t be read at that
