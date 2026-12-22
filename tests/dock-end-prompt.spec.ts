@@ -130,7 +130,7 @@ for (const mode of ['auto', 'ask'] as const) {
   });
 }
 
-test('the notebook reports missing audio beside Saved until a new session starts', async ({
+test('a missing-audio warning does not follow the notebook into the next saved session', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -150,6 +150,17 @@ test('the notebook reports missing audio beside Saved until a new session starts
     }),
   );
   await expect(warning).toHaveCount(0);
+
+  // The next session's audio is saved, so its own ended view has no warning.
+  await page.evaluate(() => window.historyTest.setAudioAttachFails(false));
+  await endLiveSession(page, { notes: 'Label the spare gate key.' });
+  await expect(
+    page.getByRole('button', { name: 'Open in Meetings' }),
+  ).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
 });
 
 test('auto-saved notes-only live session hides Write notes and supports Dismiss', async ({

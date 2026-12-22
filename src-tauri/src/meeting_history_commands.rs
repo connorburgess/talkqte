@@ -1898,6 +1898,15 @@ pub(crate) async fn answer_recovery(
     Ok(summary)
 }
 
+/// Asks the notebook to show kept meeting `id`.
+fn emit_open_meeting<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: String) {
+    let _ = app.emit_to(
+        "main",
+        "end-prompt:open-meeting",
+        serde_json::json!({ "id": id }),
+    );
+}
+
 /// Companion action for the end-of-call card (`respond_to_end_prompt`).
 /// Keeps only with a default date/time title and no application name, deletes
 /// only the meeting kept for `session`, or opens the notebook to write notes
@@ -1975,7 +1984,7 @@ pub(crate) async fn respond_to_end_prompt(
             crate::companion::refresh(&app);
             if let Some(id) = kept_id {
                 crate::menu_bar::show_notebook(&app);
-                let _ = app.emit_to("main", "end-prompt:open-meeting", id);
+                emit_open_meeting(&app, id);
             }
             Ok(())
         }
@@ -2353,6 +2362,45 @@ mod speaker_sync_tests {
         assert!(!sync_ended_speaker(&mut engine, previous, 0, "Priya Patel"));
         assert_eq!(engine.state.transcript[0].speaker, "Speaker 1");
         assert!(engine.state.speaker_names.is_empty());
+    }
+}
+
+// Tauri's mock runtime is a dev-dependency on these platforms only.
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
+mod open_meeting_event_tests {
+    use super::*;
+    use std::sync::Arc;
+    use tauri::{
+        test::{mock_builder, mock_context, noop_assets},
+        Listener,
+    };
+
+    /// The browser stand-in sends the notebook this same file's payload, so
+    /// the sender and the listener cannot drift apart unnoticed.
+    #[test]
+    fn open_sends_the_notebook_the_payload_its_listener_is_tested_with() {
+        let contract: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/open-meeting-event.json"))
+                .unwrap();
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let windows = ["main", "cue"].map(|label| {
+            let window = tauri::WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .unwrap();
+            let received = received.clone();
+            window.listen(contract["event"].as_str().unwrap(), move |event| {
+                let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+                received.lock().unwrap().push((label, payload));
+            });
+            window
+        });
+        emit_open_meeting(app.handle(), "fictional-meeting".into());
+        assert_eq!(
+            *received.lock().unwrap(),
+            [("main", contract["payload"].clone())]
+        );
+        drop(windows);
     }
 }
 
