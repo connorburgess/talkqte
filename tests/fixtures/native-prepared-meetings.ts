@@ -179,6 +179,10 @@ export function takeFreeCopyForStart() {
   setEngine(draft.notes, draft.focus, draft.sessionMode);
   return draft;
 }
+/** The same draft once the notebook is ready again: not while a meeting is
+ * still selected. */
+export const takeFreeCopyForReady = () =>
+  selected ? null : takeFreeCopyForStart();
 export function sessionRunning(session: number) {
   if (pendingStart) started = { session, key: pendingStart };
   pendingStart = null;

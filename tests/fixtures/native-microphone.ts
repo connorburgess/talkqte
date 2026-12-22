@@ -360,7 +360,7 @@ async function endLivePublish() {
     session.transcript.length === 0 && session.notes.trim().length === 0;
   // As native: ready again shows the person's own waiting notes, as other text.
   const old = session;
-  const draft = empty ? preparedFixture.takeFreeCopyForStart() : null;
+  const draft = empty ? preparedFixture.takeFreeCopyForReady() : null;
   const text = (old.text ?? 0) + 1;
   if (draft) replacedMeetings.set(text, null);
   const stored = preparedFixture.preparationStarted();
