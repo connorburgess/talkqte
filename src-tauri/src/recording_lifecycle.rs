@@ -10,7 +10,9 @@
 //! - Joins the kept meeting when the session is kept, auto-saved, updated by
 //!   Resume, or recovered after a crash; is deleted when the session is not
 //!   kept, as soon as a session ends with nothing to keep (no transcript, no
-//!   notes), when a different session starts, or when its recovery is discarded.
+//!   notes), when a different session starts (unless its save was wanted and
+//!   failed: then it waits with its recovery copy), or when its recovery is
+//!   discarded.
 //!   A crash leaves the folder; a launch keeps it only while a recovery copy
 //!   names it.
 
@@ -346,8 +348,20 @@ pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session:
     discard_taken(state, store, |state| take_ended_for(state, session));
 }
 
-/// Deletes any finished recording in `state` that will not be kept.
+/// The ended session is left, by starting another or returning home: deletes
+/// its finished recording in `state`, unless its save was wanted and failed.
+/// Then it waits on disk with the recovery copy that names it.
 pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
+    let dir = state
+        .lock()
+        .ok()
+        .and_then(|guard| Some(guard.ended.as_ref()?.dir.clone()));
+    if dir.is_some_and(|dir| store.recording_waits(&dir)) {
+        if let Ok(mut guard) = state.lock() {
+            guard.ended = None;
+        }
+        return;
+    }
     discard_taken(state, store, |state| state.ended.take());
 }
 
@@ -385,10 +399,6 @@ pub(crate) fn discard_ended(app: &tauri::AppHandle) {
 /// The recording of `session`, running or finished, as the recovery file
 /// names it. For a resumed unsaved meeting that is the first part's folder,
 /// which holds the later parts too.
-pub(crate) fn recovered_audio(session: u64, offset_ms: u64) -> Option<RecoveredAudio> {
-    recovered_audio_in(&STATE, session, offset_ms)
-}
-
 pub(crate) fn recovered_audio_in(
     state: &Mutex<State>,
     session: u64,

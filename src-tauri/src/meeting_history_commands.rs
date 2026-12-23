@@ -538,9 +538,11 @@ fn publish_session(
     if current.kept.as_ref().is_some_and(|k| k.session == session) {
         return Err(Error::Revision);
     }
-    let summary = store.keep_with_publication(title, content.clone(), |id| {
-        notes.publication(id, allowance)
-    })?;
+    let summary = store
+        .keep_with_publication(title, content.clone(), |id| {
+            notes.publication(id, allowance)
+        })
+        .inspect_err(|_| store.save_failed(&content.recording_ids))?;
     // Finish under the same runtime and Keeping locks as publication. A new
     // session cannot start, and any periodic write has already finished.
     let audio_save_error = attach(&summary.id);
@@ -1522,7 +1524,7 @@ fn handle_live_session_ended(
         if !force_save && mode == AfterSessionKeep::Ask {
             // Until the person decides, the recovery file holds the whole
             // session, so a crash before then loses nothing.
-            write_recovery(store, &runtime.engine);
+            write_recovery_in(store, recordings, &runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1575,6 +1577,11 @@ fn handle_live_session_ended(
             StopOutcome::Kept
         }
         Err(error) => {
+            // A save was wanted, whatever the setting: the whole meeting
+            // waits. A revoked session is refused here too.
+            if error != Error::Revision {
+                write_recovery_in(store, recordings, &runtime.engine);
+            }
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1657,7 +1664,7 @@ fn update_resumed_meeting_in(
         }
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
-            write_recovery(store, &runtime.engine);
+            write_recovery_in(store, recordings, &runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1673,6 +1680,13 @@ fn update_resumed_meeting_in(
 /// The recovery file's contents for `engine`'s session so far, if it has
 /// any.
 fn recovery_of(engine: &crate::engine::Engine) -> Option<Recovery> {
+    recovery_of_in(crate::recording_lifecycle::state(), engine)
+}
+
+fn recovery_of_in(
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &crate::engine::Engine,
+) -> Option<Recovery> {
     let (kept_id, include_application) = engine
         .resumed_kept()
         .map_or((None, false), |(id, include)| {
@@ -1682,15 +1696,25 @@ fn recovery_of(engine: &crate::engine::Engine) -> Option<Recovery> {
         title: engine.meeting_title().map(str::to_string),
         kept_id,
         content: engine.meeting_so_far(include_application)?,
-        recording: crate::recording_lifecycle::recovered_audio(
+        recording: crate::recording_lifecycle::recovered_audio_in(
+            recordings,
             engine.session(),
             engine.meeting_offset_ms(),
         ),
     })
 }
 
+#[cfg(any(test, feature = "native-acceptance-host"))]
 fn write_recovery(store: &Store, engine: &crate::engine::Engine) {
-    if let Some(recovery) = recovery_of(engine) {
+    write_recovery_in(store, crate::recording_lifecycle::state(), engine);
+}
+
+fn write_recovery_in(
+    store: &Store,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &crate::engine::Engine,
+) {
+    if let Some(recovery) = recovery_of_in(recordings, engine) {
         let _ = store.write_recovery(&recovery);
     }
 }
@@ -3533,13 +3557,19 @@ mod stop_path_privacy_tests {
         runtime.engine.state.notes = "Fictional new delivery".into();
         runtime.engine.end();
         write_recovery(&store, &runtime.engine);
-        let newer = reopen().read_recovery().unwrap();
-        assert_ne!(newer.content.recording_ids, original.content.recording_ids);
+        let copies = || {
+            let newest = fs::read(folder.path().join("meetings/recovery.json")).unwrap();
+            // The failed save waits in front of the newer session.
+            assert_eq!(reopen().read_recovery().unwrap(), original);
+            newest
+        };
+        let newer = copies();
+        assert!(String::from_utf8_lossy(&newer).contains("Fictional new delivery"));
         assert!(matches!(
             attempt(&mut runtime, content, allowance),
             Err(Error::Revision)
         ));
-        assert_eq!(reopen().read_recovery().unwrap(), newer);
+        assert_eq!(copies(), newer);
         assert!(store.list(None).meetings.is_empty());
     }
 

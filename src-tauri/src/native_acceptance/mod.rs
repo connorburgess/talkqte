@@ -1159,7 +1159,8 @@ fn native_fixture_fault(
             return Err("Recording faults do not accept a saved target.".into());
         }
         let session = runtime.engine.session();
-        let audio = crate::recording_lifecycle::recovered_audio(
+        let audio = crate::recording_lifecycle::recovered_audio_in(
+            crate::recording_lifecycle::state(),
             session,
             runtime.engine.meeting_offset_ms(),
         )

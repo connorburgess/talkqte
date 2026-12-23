@@ -376,3 +376,100 @@ fn a_crash_in_the_first_keep_ever_does_not_hide_the_meeting() {
         assert_eq!(on_screen(&app), showing(SIBLING, 0));
     }
 }
+
+/// Stops with a save wanted, which the disk then refuses.
+fn failed_save(app: &App, mode: AfterSessionKeep) {
+    app.store.fail_next_index_commit_for_test();
+    let force_save = mode != AfterSessionKeep::Auto;
+    assert_eq!(app.stop_as_app(mode, force_save), StopOutcome::Publish);
+    assert!(app.store.list(None).meetings.is_empty());
+}
+
+#[test]
+fn a_save_that_was_wanted_and_failed_waits_with_its_audio() {
+    for older in [false, true] {
+        for mode in MODES {
+            for checkpointed in [false, true] {
+                let app = if older { crashed(mode) } else { App::new() };
+                app.start(Some(SIBLING), true, false);
+                if checkpointed && mode != AfterSessionKeep::Off {
+                    app.checkpoint();
+                }
+                failed_save(&app, mode);
+                meet(&app, "Marlgate", AfterSessionKeep::Auto);
+                let mut app = relaunched(relaunched(app, mode), mode);
+                if older {
+                    assert_eq!(on_screen(&app), showing(RECOVERED, 1));
+                    answer(&app, false).unwrap();
+                    app = relaunched(app, mode);
+                }
+                assert_eq!(on_screen(&app), showing(SIBLING, 0), "{mode:?}");
+                let saved = answer(&app, true).unwrap().unwrap();
+                assert_eq!(audio(&app.root(), &saved.id), (vec![0], vec![]));
+                assert_eq!(app.store.list(None).meetings.len(), 2);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_failed_save_waits_after_returning_home_or_resuming_and_goes_once_kept() {
+    for resumed in [false, true] {
+        let app = App::new();
+        app.start(Some(RECOVERED), true, false);
+        failed_save(&app, AfterSessionKeep::Ask);
+        let mut offsets = vec![0];
+        if resumed {
+            offsets.push(app.start(Some(SIBLING), true, true));
+            app.stop(AfterSessionKeep::Ask, false);
+        }
+        // As Return to Notebook home does.
+        recording_lifecycle::discard_ended_in(&app.recordings, &app.store);
+        meet(&app, "Marlgate", AfterSessionKeep::Auto);
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+        let saved = answer(&app, true).unwrap().unwrap();
+        assert_eq!(audio(&app.root(), &saved.id), (offsets, vec![]));
+    }
+    // A second try that succeeds leaves nothing to offer.
+    let app = App::new();
+    app.start(Some(RECOVERED), true, false);
+    failed_save(&app, AfterSessionKeep::Auto);
+    let (id, error) = app.keep();
+    assert_eq!(error, None);
+    assert_eq!(audio(&app.root(), &id), (vec![0], vec![]));
+    let app = relaunched(app, AfterSessionKeep::Auto);
+    assert_eq!(on_screen(&app), NOTHING);
+}
+
+#[test]
+fn a_failed_update_waits_with_its_audio_when_another_meeting_starts() {
+    for mode in MODES {
+        let (app, id, second) = failed_update(mode);
+        meet(&app, "Marlgate", mode);
+        let app = relaunched(app, mode);
+        let offer = app.keeping.0.lock().unwrap().recovery.clone().unwrap();
+        assert_eq!(offer.kept_id.as_deref(), Some(id.as_str()));
+        assert_eq!(answer(&app, true).unwrap().unwrap().id, id);
+        assert_eq!(audio(&app.root(), &id), (vec![0, second], vec![]));
+    }
+}
+
+#[test]
+fn an_unanswered_ask_is_left_whether_or_not_an_older_offer_waits() {
+    for older in [false, true] {
+        let app = if older {
+            three_waiting(AfterSessionKeep::Ask)
+        } else {
+            App::new()
+        };
+        meet(&app, "Fernhollow", AfterSessionKeep::Ask);
+        app.start(Some("Quarrystone"), true, false);
+        app.checkpoint();
+        assert!(holding(&app.root(), "Fernhollow").is_empty());
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        let waiting = app.keeping.0.lock().unwrap().waiting;
+        assert_eq!(waiting, if older { 3 } else { 0 });
+        assert_eq!(audio_files(&app.root()), waiting + 1);
+    }
+}
