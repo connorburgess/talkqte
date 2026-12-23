@@ -736,6 +736,47 @@ fn only_an_answer_deletes_a_meeting_and_only_leaving_lets_go_of_an_unanswered_on
     }
 }
 
+/// The ended session says that an unsaved meeting *can* be lost at the next
+/// start, on the way home or at a quit. This is what each really does.
+#[test]
+fn an_unsaved_meeting_can_be_lost_but_a_quit_under_ask_may_offer_it_again() {
+    let (ask, off) = (AfterSessionKeep::Ask, AfterSessionKeep::Off);
+    for recorded in [false, true] {
+        for (mode, way, offered_again) in [
+            (ask, "quit", true),
+            (ask, "start, then quit at once", true),
+            (ask, "start", false),
+            (ask, "discard", false),
+            (off, "quit", false),
+            (off, "start, then quit at once", false),
+            (off, "start", false),
+            (off, "discard", false),
+        ] {
+            let tag = format!("{mode:?}, {way}, recorded: {recorded}");
+            let app = App::new();
+            app.start(Some(SIBLING), recorded, false);
+            app.stop_as_app(mode, false);
+            match way {
+                "start, then quit at once" => drop(app.start(Some("Marlgate"), recorded, false)),
+                "start" => {
+                    meet(&app, "Marlgate", mode);
+                    go_home(&app, true).unwrap();
+                }
+                "discard" => go_home(&app, true).unwrap(),
+                _ => {}
+            }
+            let app = relaunched(app, mode);
+            let expected = offered_again.then(|| SIBLING.to_owned());
+            assert_eq!(on_screen(&app), (expected, 0), "{tag}");
+            assert_eq!(
+                !holding(&app.root(), SIBLING).is_empty(),
+                offered_again,
+                "{tag}"
+            );
+        }
+    }
+}
+
 /// Keep new transcript only is an answer: the earlier lines are deleted and
 /// the new ones saved. If that save fails, the new ones wait.
 #[test]
