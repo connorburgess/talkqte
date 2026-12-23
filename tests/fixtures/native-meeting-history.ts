@@ -806,6 +806,13 @@ window.savedNotesTest = {
   },
 };
 
+/** For other stand-ins: the notebook did not ask for this, so `calls` omits it. */
+export function storedMeeting(id: string) {
+  const meeting = meetings.find((item) => item.id === id);
+  if (!meeting) throw 'That meeting is no longer kept.';
+  return structuredClone(meeting);
+}
+
 export function command(
   name: string,
   args: unknown,
@@ -1001,11 +1008,7 @@ export function command(
       };
     }
     case 'open_kept_meeting': {
-      const meeting = meetings.find(
-        (item) => item.id === (args as { id: string }).id,
-      );
-      if (!meeting) throw 'That meeting is no longer kept.';
-      const response = structuredClone(meeting);
+      const response = storedMeeting((args as { id: string }).id);
       if (holdOpen) {
         holdOpen = false;
         openHeld = true;
