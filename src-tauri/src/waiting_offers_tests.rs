@@ -939,6 +939,63 @@ fn the_notebook_knows_what_waits_and_what_a_discard_leaves() {
     assert_eq!(standing(&app), (false, true));
 }
 
+/// The lines of a part whose update failed are only in its recovery copy. A
+/// silent resume after it, with the notes cleared, must not clean them up.
+#[test]
+fn a_silent_resume_after_a_failed_update_keeps_the_lines_only_the_copy_holds() {
+    for mode in [AfterSessionKeep::Ask, AfterSessionKeep::Off] {
+        for fails_again in [true, false] {
+            let tag = format!("{mode:?}, fails again: {fails_again}");
+            let (app, id, second) = failed_update(mode);
+            let edit = |notes: &str| {
+                let engine = &mut app.state.0.lock().unwrap().engine;
+                engine.edit_notes(0, notes.into()).unwrap();
+            };
+            edit("Fictional crates.");
+            let third = app.start(None, true, true);
+            app.checkpoint();
+            edit("");
+            let root = app.root();
+            let saved_lines = || {
+                let saved = app.store.open_meeting(&id).unwrap().content;
+                saved.transcript.len()
+            };
+            assert_eq!(saved_lines(), 1, "{tag}");
+            if fails_again {
+                app.store.fail_next_summary_commit_for_test(&id);
+            }
+            // Only what the app itself writes: no checkpoint by the test.
+            let outcome = app.stop_as_app(mode, false);
+            if fails_again {
+                assert_eq!(outcome, StopOutcome::ResumedFailed, "{tag}");
+                assert_eq!(saved_lines(), 1, "{tag}");
+                assert!(!holding(&root, SIBLING).is_empty(), "{tag}");
+                assert_eq!(audio_files(&root), 3, "{tag}");
+            } else {
+                assert_eq!(outcome, StopOutcome::Kept, "{tag}");
+                assert_eq!(saved_lines(), 2, "{tag}");
+            }
+            let app = relaunched(app, mode);
+            let copy = app.keeping.0.lock().unwrap().recovery.clone();
+            assert_eq!(copy.is_some(), fails_again, "{tag}");
+            if let Some(copy) = copy {
+                assert_eq!(copy.kept_id.as_deref(), Some(&*id), "{tag}");
+                assert_eq!(copy.content.transcript.len(), 2, "{tag}");
+                assert_eq!(audio_files(&root), 3, "{tag}");
+                assert!(answer(&app, true).unwrap().is_some(), "{tag}");
+            }
+            let meetings = app.store.list(None).meetings;
+            assert_eq!(meetings.len(), 1, "{tag}");
+            let saved = app.store.open_meeting(&id).unwrap().content;
+            assert_eq!(saved.transcript.len(), 2, "{tag}");
+            assert!(saved.transcript[1].text.contains(SIBLING), "{tag}");
+            assert_eq!(saved.notes, "", "{tag}");
+            assert_eq!(audio(&root, &id), (vec![0, second, third], vec![]), "{tag}");
+            assert!(live_recordings(&root).is_empty(), "{tag}");
+        }
+    }
+}
+
 /// Notes and Focus of a meeting that waits are stored with it: a start that
 /// opens the person's own notes says so, and calls only later edits unsaved.
 /// An unanswered Ask waits for nobody, so its text is stored nowhere.
