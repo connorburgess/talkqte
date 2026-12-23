@@ -1,5 +1,9 @@
 import type { ReactNode, Ref } from 'react';
-import { MEETING_SAVE_GUIDANCE } from '../lib/meetingHistory';
+import {
+  MEETING_SAVE_GUIDANCE,
+  type HistoryAvailability,
+} from '../lib/meetingHistory';
+import { cannotSave } from '../lib/cannotSave';
 import { desktop } from '../lib/bridge';
 import { thisDevice, usePlatform } from '../lib/platform';
 import {
@@ -105,6 +109,7 @@ export function MicrophoneControl({
   sources,
   transcription,
   recording = false,
+  history = null,
 }: {
   microphone: Microphone;
   live?: boolean;
@@ -131,6 +136,8 @@ export function MicrophoneControl({
   transcription?: CloudTranscription;
   /** This session's audio is being recorded on this Mac. */
   recording?: boolean;
+  /** Whether this session can be saved; null while unknown. */
+  history?: HistoryAvailability | null;
 }) {
   const platform = usePlatform();
   const { state, error, busy, active, start, stop } = microphone;
@@ -153,7 +160,9 @@ export function MicrophoneControl({
     const stopTail = sourceSession
       ? ' Stop live session to end it.'
       : ` Stop live session to release ${stopReleases(sources)}.`;
-    const retentionText = `Transcript saving follows Settings → Meetings, independently of cue processing. ${MEETING_SAVE_GUIDANCE} Check the status after Stop to confirm a save. Lab runs do not save meetings.`;
+    const retentionText = cannotSave(history)
+      ? 'Nothing is saved on Stop. Export the transcript and notes afterwards.'
+      : `Transcript saving follows Settings → Meetings, independently of cue processing. ${MEETING_SAVE_GUIDANCE} Check the status after Stop to confirm a save. Lab runs do not save meetings.`;
     // Transcription stopping ends the session; the microphone is released a
     // moment later. Until then it is still on, so say it is closing rather
     // than show live signal beside "Live session ended".

@@ -68,8 +68,11 @@ function PreparedMeeting({
   onJoin,
   onUnselect,
   prior,
+  inMemory,
 }: {
   prior?: PriorContextOffer;
+  /** Nothing prepared is written to disk in this launch. */
+  inMemory: boolean;
   event: CalendarAgendaEvent | MergedAgendaEvent;
   dayLabel: string;
   /** Only where the row does not show it (all-day meetings). */
@@ -110,8 +113,8 @@ function PreparedMeeting({
         </p>
       )}
       <p className="calendar-prepared-note">
-        Notes, focus, and session type you set now are kept for this meeting on
-        this Mac.
+        Notes, focus, and session type you set now are kept for this meeting{' '}
+        {inMemory ? 'until you quit' : 'on this Mac'}.
       </p>
       {prior && prior.count > 0 && (
         <p className="calendar-prepared-note calendar-prepared-prior">
@@ -298,6 +301,7 @@ export function CalendarAgenda({
   loadMarkers,
   markersRevision = 0,
   priorContext,
+  preparedInMemory = false,
 }: {
   snapshot: CalendarAgendaSnapshot | null;
   directStatus?: DirectCalendarStatus | null;
@@ -325,6 +329,8 @@ export function CalendarAgenda({
   /** Earlier saved meetings like the selected one, already in Prior
    * context, and the way to review them. */
   priorContext?: PriorContextOffer;
+  /** Nothing prepared is written to disk in this launch. */
+  preparedInMemory?: boolean;
 }) {
   const fallbackToday = localTodayIso();
   const hasDirectAccounts = (directStatus?.accounts.length ?? 0) > 0;
@@ -1059,6 +1065,7 @@ export function CalendarAgenda({
                         onJoin={onJoin}
                         onUnselect={onClearPrepared}
                         prior={priorContext}
+                        inMemory={preparedInMemory}
                       />
                     ) : null;
                   })()}
@@ -1165,6 +1172,7 @@ export function CalendarAgenda({
                               onJoin={onJoin}
                               onUnselect={onClearPrepared}
                               prior={priorContext}
+                              inMemory={preparedInMemory}
                             />
                           )}
                         </li>

@@ -8,12 +8,15 @@ export function SessionMode({
   locked,
   busy,
   prepared = false,
+  inMemory = false,
   onChange,
 }: {
   mode?: Mode;
   locked: boolean;
   busy: boolean;
   prepared?: boolean;
+  /** Nothing prepared is written to disk in this launch. */
+  inMemory?: boolean;
   onChange: (mode: Mode) => Promise<unknown>;
 }) {
   const platform = usePlatform();
@@ -68,7 +71,7 @@ export function SessionMode({
         {locked
           ? ' Stop the session to change its type.'
           : prepared
-            ? ` Kept for this meeting on ${thisDevice(platform)}.`
+            ? ` Kept for this meeting ${inMemory ? 'until you quit' : `on ${thisDevice(platform)}`}.`
             : ' Session type stays selected until you quit.'}
       </p>
       {mode === 'interview' && !locked && (

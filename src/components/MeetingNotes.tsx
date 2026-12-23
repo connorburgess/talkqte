@@ -301,7 +301,7 @@ export function MeetingNotes({
       : phase === 'draft'
         ? { label: 'Editable draft', tone: 'is-set' }
         : phase === 'kept'
-          ? { label: 'Saved', tone: 'is-set' }
+          ? { label: 'Kept', tone: 'is-set' }
           : phase === 'failed'
             ? { label: 'Failed', tone: 'is-failed' }
             : phase === 'discarded'

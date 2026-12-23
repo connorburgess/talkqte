@@ -549,7 +549,7 @@ async function emptySession(page: Page, typedFocus = '') {
   await page
     .getByRole('button', { name: 'Stop live session', exact: true })
     .click();
-  await page.getByRole('button', { name: 'End meeting', exact: true }).click();
+  await page.getByRole('button', { name: 'End and save', exact: true }).click();
   await expect(start(page)).toBeEnabled();
 }
 

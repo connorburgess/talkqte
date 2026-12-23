@@ -629,7 +629,7 @@ fn the_companion_end_prompt_carries_counts_only_never_transcript_notes_titles_or
 }
 
 #[test]
-fn the_companion_call_end_prompt_carries_id_reason_and_minutes_only_never_transcript_notes_titles_or_app_names(
+fn the_companion_call_end_prompt_carries_id_reason_minutes_and_a_flag_only_never_transcript_notes_titles_or_app_names(
 ) {
     use talkqte_lib::call_prompt::{CallEndPrompt, CallEndReason};
     let mut engine = Engine::live();
@@ -655,6 +655,7 @@ fn the_companion_call_end_prompt_carries_id_reason_and_minutes_only_never_transc
         id: 42,
         reason: CallEndReason::NoSpeech,
         auto_save_minutes: 5,
+        cannot_save: false,
     });
     let sent = serde_json::to_value(&snapshot).unwrap();
     // A fixed reason and a minute count: never what was said or by whom.
@@ -662,6 +663,15 @@ fn the_companion_call_end_prompt_carries_id_reason_and_minutes_only_never_transc
         keys(&sent["callEndPrompt"]),
         set(&["id", "reason", "autoSaveMinutes"])
     );
+    // Where meetings cannot be saved: one fixed flag more, not why or where.
+    let mut unsaveable = snapshot.clone();
+    unsaveable.call_end_prompt.as_mut().unwrap().cannot_save = true;
+    let unsaveable = serde_json::to_value(&unsaveable).unwrap();
+    assert_eq!(
+        keys(&unsaveable["callEndPrompt"]),
+        set(&["id", "reason", "autoSaveMinutes", "cannotSave"])
+    );
+    assert_eq!(unsaveable["callEndPrompt"]["cannotSave"], true);
     assert_eq!(sent["callEndPrompt"]["reason"], "noSpeech");
     let serialized = sent.to_string();
     for private in ["blue tin", "orchard keys", "Marisol", "seating chart"] {

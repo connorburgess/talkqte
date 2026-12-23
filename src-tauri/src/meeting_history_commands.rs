@@ -420,6 +420,24 @@ pub(crate) fn acceptance_issue(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The companion's snapshot, with whether its stop card can offer a save.
+pub(crate) fn companion_snapshot(
+    app: &tauri::AppHandle,
+    runtime: &crate::Runtime,
+) -> crate::engine::CueSnapshot {
+    let mut snapshot = runtime.cue_snapshot();
+    if let Some(store) = app.try_state::<Store>() {
+        mark_unsaveable(&store, &mut snapshot);
+    }
+    snapshot
+}
+
+fn mark_unsaveable(store: &Store, snapshot: &mut crate::engine::CueSnapshot) {
+    if let Some(prompt) = &mut snapshot.call_end_prompt {
+        prompt.cannot_save = store.availability() != Availability::On;
+    }
+}
+
 /// Runs `work` with the store on a blocking thread.
 async fn blocking<T: Send + 'static>(
     app: &tauri::AppHandle,
@@ -4862,6 +4880,125 @@ mod stop_path_privacy_tests {
                 "Don't keep must leave no recording folder or audio tracks behind"
             );
         }
+    }
+
+    /// Every file under `root` with its bytes, and every folder.
+    fn contents(root: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path.clone());
+                    found.insert(path, None);
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    found.insert(path, Some(bytes));
+                }
+            }
+        }
+        found
+    }
+
+    /// What the notebook says in these states, held to what happens: no audio,
+    /// no recovery copy, no save and no prompt, but an export with everything.
+    #[test]
+    fn a_session_that_cannot_be_saved_writes_nothing_and_can_still_be_exported() {
+        for newer in [true, false] {
+            for mode in [
+                AfterSessionKeep::Auto,
+                AfterSessionKeep::Ask,
+                AfterSessionKeep::Off,
+            ] {
+                for force_save in [false, true] {
+                    let folder = TempFolder::new("cannot-save");
+                    fs::write(
+                        folder.path().join("index.json"),
+                        br#"{"version": 2, "meetings": [], "somethingNew": true}"#,
+                    )
+                    .unwrap();
+                    let store = Store::open(newer.then(|| folder.path().to_path_buf()), false);
+                    // Known from launch, before anything lists the meetings.
+                    assert_eq!(
+                        store.availability(),
+                        if newer {
+                            Availability::Newer
+                        } else {
+                            Availability::Unavailable
+                        }
+                    );
+                    let before = contents(folder.path());
+                    let (mut engine, session) = live_fictional_session(true);
+                    let recordings = Mutex::new(recording_lifecycle::State::default());
+                    assert!(matches!(
+                        recording_lifecycle::start_in(
+                            &recordings,
+                            &store,
+                            session,
+                            true,
+                            false,
+                            Some(synthetic_encoder()),
+                            |_| {},
+                        ),
+                        StartOutcome::Failed
+                    ));
+                    store.begin_capture(&engine);
+                    assert!(!write_recovery(&store, &engine));
+                    engine.end();
+                    let state = AppState(Mutex::new(Runtime {
+                        engine,
+                        ..Runtime::default()
+                    }));
+                    let outcome = handle_live_session_ended(
+                        &store,
+                        mode,
+                        &state,
+                        &Keeping::default(),
+                        &crate::saved_meeting_notes::SavedNotes::default(),
+                        &recordings,
+                        session,
+                        force_save,
+                    );
+                    assert_eq!(outcome, StopOutcome::None);
+                    let mut runtime = state.0.lock().unwrap();
+                    assert!(runtime.end_prompt.is_none());
+                    assert_eq!(ended_unsaved(&store, &runtime.engine), (false, false));
+                    runtime.engine.set_keep_meeting(true);
+                    assert!(runtime
+                        .prepare_export()
+                        .unwrap()
+                        .contains("We can deliver the fictional crates on Friday."));
+                    assert_eq!(contents(folder.path()), before, "left exactly as it was");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_stop_card_offers_a_save_only_where_one_can_be_made() {
+        let card = |store: &Store| {
+            let mut snapshot = Runtime::default().cue_snapshot();
+            snapshot.call_end_prompt = Some(crate::call_prompt::CallEndPrompt {
+                id: 1,
+                reason: crate::call_prompt::CallEndReason::CallEnded,
+                auto_save_minutes: 1,
+                cannot_save: false,
+            });
+            mark_unsaveable(store, &mut snapshot);
+            serde_json::to_value(snapshot).unwrap()["callEndPrompt"]["cannotSave"].clone()
+        };
+        let folder = TempFolder::new("stop-card");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        assert!(card(&store).is_null());
+        fs::write(
+            folder.path().join("index.json"),
+            br#"{"version": 2, "meetings": []}"#,
+        )
+        .unwrap();
+        let newer = Store::open(Some(folder.path().to_path_buf()), false);
+        assert_eq!(card(&newer), true);
+        assert_eq!(card(&Store::open(None, false)), true);
     }
 
     #[test]
