@@ -2056,6 +2056,7 @@ mod startup_diagnostics {
                 app::begin_session_checked(
                     &runtime,
                     &review.control(),
+                    None,
                     Err(failure),
                     || {
                         microphone_reads += 1;
@@ -2075,6 +2076,7 @@ mod startup_diagnostics {
             app::begin_session_checked(
                 &NoAccess,
                 &review.control(),
+                None,
                 Ok(()),
                 || panic!("unavailable Runtime must not inspect microphone"),
                 |s, r| events.push((s, r))
@@ -2095,6 +2097,7 @@ mod startup_diagnostics {
                 app::begin_session_checked(
                     &runtime,
                     &review.control(),
+                    None,
                     Ok(()),
                     || microphone,
                     |s, r| events.push((s, r))
@@ -2114,6 +2117,7 @@ mod startup_diagnostics {
             app::begin_session_checked(
                 &runtime,
                 &cancelled.control(),
+                None,
                 Ok(()),
                 || Some(true),
                 |s, r| events.push((s, r))
@@ -2128,6 +2132,7 @@ mod startup_diagnostics {
         let session = app::begin_session_checked(
             &runtime,
             &review.control(),
+            None,
             Ok(()),
             || Some(true),
             |s, r| events.push((s, r)),

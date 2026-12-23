@@ -1180,6 +1180,26 @@ svg {
   align-items: center;
   gap: var(--space-12);
 }
+/* Under a field that still shows an earlier meeting's unsaved text. */
+.unsaved-text {
+  display: grid;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+  padding: var(--space-12);
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  font-size: var(--text-sm);
+}
+.unsaved-text p {
+  margin: 0;
+}
+.unsaved-text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
 .focus-input-row {
   display: flex;
   align-items: flex-start;

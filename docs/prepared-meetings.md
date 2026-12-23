@@ -47,8 +47,17 @@ Selecting a meeting sets the notebook's notes, focus, and session type aside.
 They come back when you press **Unselect**, **Ad-hoc session** or **Clear**, and
 editing the title keeps the meeting selected. Switching straight from one meeting
 to another keeps the first free copy. If you start a prepared meeting's session,
-the free copy returns at the next session that does not start from a prepared
-meeting. Like other working notes, the free copy stays in memory until you quit.
+the free copy returns when you go back to Notebook home, or at the next session
+that does not start from a prepared meeting, whether you start it here or it
+starts from a call or automatically. If a session ends with nothing heard and no
+notes, the notebook is ready again and shows the free copy at once, with two
+exceptions, where the ended session stays open and the free copy waits as above:
+a session of an application's audio alone, when that audio stops by itself, and
+**Resume this meeting** when the earlier part, or its last update, had not been
+saved.
+Whenever the notebook is ready with no meeting selected, the notes on screen are
+your own and no other copy waits.
+Notes, Focus and Session type show it from that moment. Like other working notes, the free copy stays in memory until you quit.
 
 ## While a meeting opens
 
@@ -86,14 +95,43 @@ why, and the reason is part of each field's description throughout.
 
 Known gaps:
 
-- Focus lines that were refused (more than five, for example) are not carried
-  through a switch.
-- A Focus line typed just before clicking Dictate is lost if nothing is said and
-  another meeting is then selected.
-- A session that starts from an ended meeting still shows that meeting's text
-  although it holds the free copy.
+- Dictated words that have not come back yet when a session starts by itself, from
+  a call or from the companion are dropped.
 - A waiting Start still goes ahead after a session started from the companion has
   both begun and ended meanwhile.
+
+## When a start opens other text
+
+A start after a prepared meeting has ended brings the free working copy back in
+place of the ended meeting's notes and focus.
+
+- **While it is pending**, a Start pressed in the notebook makes Notes and Focus
+  read-only from when it is sent until it begins, fails or is cancelled, and says
+  so. What you typed before is the ended meeting's. **Resume this meeting** and a
+  start that is not from an ended session do not do this.
+- **Last edits.** What you changed in the ended meeting's notes and focus after it
+  was saved goes into its saved meeting, which is otherwise left alone. Nothing
+  is written if the meeting is not saved, or if its notes or focus no longer say
+  what the session stored there. A field you emptied is emptied there too.
+- **Not saved.** If a field holds anything that is then in neither the saved
+  meeting, its preparation nor the recovery copy of a resumed meeting that could
+  not be updated, it goes on showing that, read-only and marked
+  **Not saved**, with **Copy text** and **Show current notes** (or focus). This
+  includes sessions that are not kept, words typed at the moment a session starts
+  by itself or from a call, Focus lines that were refused, and Focus typed in a
+  session that ended with nothing heard and no notes. The session, or the
+  notebook, already has its own notes meanwhile.
+- **Late saves.** Every save of Notes, Focus or Session type names the text it is
+  for. The app refuses one that arrives after a start, a deletion or the end of a
+  session with nothing in it has replaced that text.
+- **Choosing another meeting** or returning to Notebook home also keeps refused
+  Focus lines on screen this way.
+- **Deletion.** Deleting the saved meeting the text came from takes it off the
+  screen, also refused Focus lines kept when you returned home, and
+  **Delete all meetings** takes all such text. Either brings your own
+  waiting notes back if the ended meeting is among those deleted; they are not
+  part of it. Reloading the window or quitting loses text that is not saved.
+- The companion is sent none of this.
 
 ## Markers and prior context
 
