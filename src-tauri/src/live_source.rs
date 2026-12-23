@@ -366,14 +366,23 @@ impl Runtime {
         self.live.as_ref().map(|live| live.session)
     }
 
+    #[cfg(test)]
+    pub(crate) fn begin_source_session(
+        &mut self,
+        control: &Control,
+    ) -> Result<u64, crate::application_audio::Failure> {
+        self.begin_source_session_from(control, None)
+    }
+
     /// Start a live session that only an application source will feed. No
     /// model is loaded and no microphone is opened here; the source's worker
     /// loads its own recognizer. Refused while any session runs, as an
     /// ordinary live start is.
     #[cfg(any(target_os = "macos", windows, test))]
-    pub(crate) fn begin_source_session(
+    pub(crate) fn begin_source_session_from(
         &mut self,
         control: &Control,
+        prepared: Option<&crate::prepared_meetings::Store>,
     ) -> Result<u64, crate::application_audio::Failure> {
         use crate::application_audio::Failure;
         self.sync();
@@ -403,14 +412,8 @@ impl Runtime {
         let session = self
             .install_live_start_with(&ticket, false)
             .map_err(|_| Failure::Unavailable)?;
-        // As for a microphone start, the meeting is no longer selected. Its
-        // preparation was saved with every edit and stays for it.
-        if self.prepared.take().is_some() {
-            self.prepared_attendees = None;
-            let state = &self.engine.state;
-            let (notes, focus) = (state.notes.clone(), state.focus.clone());
-            self.engine.text_stored(None, notes, focus);
-        }
+        self.prepared_attendees = None;
+        self.prepared_started(prepared);
         // The ticket ends here, so startup reads idle; the operation it set
         // stays current for the source's attachment and for Stop.
         drop(ticket);

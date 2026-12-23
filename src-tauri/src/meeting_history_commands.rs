@@ -3238,6 +3238,54 @@ mod stop_path_privacy_tests {
         assert_eq!(replaced.focus, Some(vec![]));
     }
 
+    /// The selected meeting's typed text while an application-only session of
+    /// it, never saved, is replaced by the next start: what is called stored.
+    fn stored_after_an_application_session(
+        before: impl FnOnce(&Ended, &crate::prepared_meetings::Store),
+    ) -> Option<String> {
+        const TYPED: &str = "Typed for B.";
+        use crate::prepared_meetings::{now_s, Entry};
+        let ended = Ended::new("application-stored");
+        *ended.state.0.lock().unwrap() = selected();
+        let prepared = crate::prepared_meetings::Store::open(None);
+        ended.engine(|engine| engine.edit_notes(0, TYPED.into()).unwrap());
+        let entry = Entry {
+            notes: TYPED.into(),
+            end_epoch_s: now_s() + 3_600,
+            ..Entry::default()
+        };
+        prepared.put("b", entry, now_s()).unwrap();
+        before(&ended, &prepared);
+        let mut runtime = ended.state.0.lock().unwrap();
+        assert_eq!(runtime.engine.state.notes, TYPED);
+        let gate = crate::application_audio::Gate::default();
+        let player = Application::new("fictional-player".into(), "Fictional player".into());
+        let review = gate.review(player.unwrap()).unwrap();
+        let session = runtime
+            .begin_source_session_from(&review.control(), Some(&prepared))
+            .unwrap();
+        assert!(runtime.prepared.is_none());
+        assert!(runtime.end_source_session(session));
+        begin(&mut runtime);
+        assert_eq!(runtime.engine.state.notes, Ended::DRAFT);
+        runtime.engine.state.replaced.last().unwrap().notes.clone()
+    }
+
+    #[test]
+    fn an_application_start_calls_stored_only_what_the_preparation_holds() {
+        let kept = stored_after_an_application_session(|_, _| {});
+        assert_eq!(kept.as_deref(), Some("Typed for B."));
+        let reset = stored_after_an_application_session(|ended, prepared| {
+            ended.engine(|engine| engine.forget_prepared_text());
+            prepared.clear().unwrap();
+        });
+        assert_eq!(reset, None, "Reset settings");
+        let deleted = stored_after_an_application_session(|ended, prepared| {
+            delete_all_in(&ended.store, &ended.state, &ended.keeping, Some(prepared)).unwrap();
+        });
+        assert_eq!(deleted, None, "Delete all meetings");
+    }
+
     #[test]
     fn a_refused_update_says_what_can_be_done_there() {
         let refused = update_refused(Error::Revision);

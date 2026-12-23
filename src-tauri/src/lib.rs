@@ -936,6 +936,19 @@ impl Runtime {
         }
     }
 
+    /// The session just installed is the selected meeting's, which is no longer
+    /// selected. What its preparation holds of the text is still stored there
+    /// if the session is never saved; it may hold none, if it was cleared.
+    pub(crate) fn prepared_started(&mut self, store: Option<&prepared_meetings::Store>) {
+        let Some((selected, store)) = self.prepared.take().zip(store) else {
+            return;
+        };
+        if let Ok(Some(entry)) = store.get(&selected.key, prepared_meetings::now_s()) {
+            self.engine.text_stored(None, entry.notes, entry.focus);
+        }
+        store.started(self.engine.history_session(), selected.key);
+    }
+
     /// The notebook is ready with no meeting selected, and the person's own
     /// notes are the text shown: nothing waits unseen. Every way back to the
     /// ready notebook goes through here.
@@ -3134,16 +3147,7 @@ async fn start_live_session_with(
                     .map(|(_, roster)| roster);
                 runtime.engine.set_speaker_attendees(roster);
             }
-            if let Some(selected) = runtime.prepared.take() {
-                let history = runtime.engine.history_session();
-                if let Some(store) = app.try_state::<prepared_meetings::Store>() {
-                    // Still stored there if this session is never saved.
-                    if let Ok(Some(entry)) = store.get(&selected.key, prepared_meetings::now_s()) {
-                        runtime.engine.text_stored(None, entry.notes, entry.focus);
-                    }
-                    store.started(history, selected.key);
-                }
-            }
+            runtime.prepared_started(app.try_state::<prepared_meetings::Store>().as_deref());
             let started_at = runtime.engine.state.elapsed_ms;
             // An application joining this session spends the same budget.
             runtime.live_budget = budget.clone().map(|budget| (session, budget));
