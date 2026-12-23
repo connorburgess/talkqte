@@ -3,7 +3,11 @@ import { flushSync } from 'react-dom';
 import { GripVertical } from 'lucide-react';
 import './panels.css';
 
-export function useElementWidth() {
+/**
+ * Measures an element's width. Pass `neighbor`, the width of a column beside
+ * it, when changing that column resizes the element.
+ */
+export function useElementWidth(neighbor?: number) {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -21,6 +25,11 @@ export function useElementWidth() {
       observer.disconnect();
     };
   }, [element]);
+  // Likewise, the observer alone would show and announce the old widths for a
+  // frame after the neighbor changes. This measures before that frame.
+  useLayoutEffect(() => {
+    if (element) setWidth(element.clientWidth);
+  }, [element, neighbor]);
   return [setElement, width] as const;
 }
 

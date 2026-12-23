@@ -228,6 +228,52 @@ test('keyboard resizing exposes the current width and limits', async ({
   await noOverflow(page);
 });
 
+test('the first frame after the sidebar resizes already has the final note and cue widths', async ({
+  page,
+}) => {
+  const sidebar = page.getByRole('separator', { name: 'Sidebar', exact: true });
+  await sidebar.press('Home');
+  await expect(sidebar).toHaveAttribute('aria-valuenow', '200');
+  const shown = await page.evaluateHandle(async () => {
+    const grid = document.querySelector('.notebook-grid')!;
+    const divider = grid.querySelector('.content-divider')!;
+    const widths = () => ({
+      notes: document.querySelector('#meeting-editor')!.clientWidth,
+      cues: grid.querySelector('.companion')!.clientWidth,
+      announced: divider.getAttribute('aria-valuenow'),
+      limit: divider.getAttribute('aria-valuemax'),
+    });
+    const frame = () => new Promise(requestAnimationFrame);
+    await frame();
+    await frame();
+    const before = { grid: grid.clientWidth, ...widths() };
+    // Runs after layout and the app's own observer, just before the frame is
+    // shown.
+    const first = new Promise<ReturnType<typeof widths>>((resolve) => {
+      const observer = new ResizeObserver(() => {
+        if (grid.clientWidth === before.grid) return;
+        observer.disconnect();
+        resolve(widths());
+      });
+      observer.observe(grid);
+    });
+    return {
+      before,
+      frames: first.then(async (firstFrame) => {
+        await frame();
+        await frame();
+        return { firstFrame, settled: widths() };
+      }),
+    };
+  });
+  await sidebar.press('End');
+  const { before, firstFrame, settled } = await shown.evaluate(
+    async ({ before, frames }) => ({ before, ...(await frames) }),
+  );
+  expect(settled.notes).toBeLessThan(before.notes);
+  expect(firstFrame).toEqual(settled);
+});
+
 test('Escape cancels a drag and a released pointer cannot keep resizing', async ({
   page,
 }) => {
