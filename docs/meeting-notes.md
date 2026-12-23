@@ -6,7 +6,7 @@ After a live session ends, **Generate notes** requests a cited summary, decision
 
 Choose **Include my notes** only if you want the notebook's written notes included; it is off by default. Generate notes obtains a Rust plan and sends only if the prepared request still matches it. The current initial action does not open a separate confirmation dialog. **Stop waiting** cancels waiting; anything already sent may still be billed. A new live session cancels the old request and drops its result.
 
-Checked notes appear under **Check, edit, then keep or discard**. Inspect **Where each item came from**, edit the text and choose **Keep with this meeting** or **Discard**. Only kept model notes join the reviewed Markdown export. A completed or discarded draft cannot be requested again. A new session clears this memory-only notes state; saving a meeting and export have their separate existing controls.
+Checked notes appear under **Check, edit, then keep or discard**. Inspect **Where each item came from**, edit the text and choose **Keep with this meeting** or **Discard**. Only kept model notes join the reviewed Markdown export. **Kept** means that the notes are part of this session in the notebook, not that they are saved: if the meeting is already in Meetings, choose **Update saved meeting**. A completed or discarded draft cannot be requested again. A new session clears this memory-only notes state; saving a meeting and export have their separate existing controls.
 
 ## Copy selected actions
 

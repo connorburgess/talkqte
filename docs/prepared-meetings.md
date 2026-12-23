@@ -13,6 +13,8 @@ and Start carries them into its session.
   `%APPDATA%\com.talkqte.desktop` or `~/.local/share/com.talkqte.desktop`),
   readable by your account only (mode 600; on Windows, the profile folder's
   permissions) and replaced whole on each change (`src-tauri/src/prepared_meetings.rs`).
+  In a lab run, or when macOS gives the app no data folder, there is no file and
+  preparation lasts until you quit.
 - **The key:** each entry's key is a SHA-256 of the agenda occurrence key and the
   meeting's start time. The file holds no calendar, account or event ids, and a
   recurring meeting keeps preparation per occurrence.
