@@ -6,26 +6,23 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
-## Meetings that cannot be saved — 23 December 2026
-
-- **Saying so before Start (P3, U6).** With a history from a newer TalkQTE, or no data folder, a session saves nothing. Before this change only Meetings and Settings said so. The notebook now [says it before, during and after the session](meeting-history.md#keeping-a-meeting), and the companion's stop prompts no longer offer a save. [Rust tests](../src-tauri/src/meeting_history_commands.rs) check that such a session leaves the folder unchanged under every after-session setting and can still be exported. [Browser tests](../tests/cannot-save-notice.spec.ts) use a stand-in for the native side.
-- **Next blocker:** none of this has been seen in the native Mac app. **Acceptance check:** in an isolated profile, set a fictional `meetings/index.json` to version 2, start and stop a session with recording on, export it with its transcript, and confirm that the folder is unchanged. Repeat with VoiceOver.
-
 ## Resumed audio, waiting offers and last edits — 23 December 2026
 
-Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com/connorburgess/talkqte/compare/d25e6780...7f47b3fe). All are merged; none has been accepted in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
+Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com/connorburgess/talkqte/compare/d25e6780...7f47b3fe) and [#962 to #965](https://github.com/connorburgess/talkqte/compare/503f28d5...bd28021c). All are merged; none has been accepted in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
 
 - **Resume before saving (U6, #956).** Every recorded part [stays until the person decides](meeting-history.md#keeping-a-meeting), and keeping the meeting saves them in order. If a crash comes between saving the text and moving the audio, the next launch finishes the move. [Tests](../src-tauri/src/resumed_audio_tests.rs) use synthetic audio.
 - **Waiting offers (P3, U6, #958).** An unanswered **Unsaved meeting found**, or a meeting whose save failed, waits with its audio through later meetings and launches. [One table of tests](../src-tauri/src/waiting_offers_tests.rs) checks which ways of leaving a meeting are an answer. The cost is unencrypted text and audio that stay with no time limit.
 - **A person's own notes (U6, #957).** After a prepared meeting, the next start [opens the person's own notes](prepared-meetings.md#when-a-start-opens-other-text) and writes the ended meeting's last edits to its saved copy. Text stored nowhere stays on screen, marked **Not saved**. [Browser tests](../tests/start-from-ended.spec.ts) use a stand-in for the native side.
 - **Meetings list (U6, U7, #959).** Opening a meeting moves focus to **Back to meetings** in the same update. A deletion, rename or move that finishes after the page was left refreshes [the list now shown](../tests/meeting-history.spec.ts).
 - **Recovery copy notice (P3, U6, #960).** After three refused recovery writes in a row, the live notebook [says that the copy is out of date or missing](meeting-history.md#keeping-a-meeting). Tests force the refusals.
+- **Ended sessions (U6, #962).** An unsaved session's status line says [when it can be lost](meeting-history.md#keeping-a-meeting) and no longer promises that a quit clears it. Notes and Focus emptied around a resume in which nothing is heard are now emptied in the saved meeting too. If the disk refuses that write, the old notes stay and nothing says so.
+- **Meetings that cannot be saved (P3, U6, #965).** With a history from a newer TalkQTE, or no data folder, a session saves nothing. The notebook now [says so before, during and after it](meeting-history.md#keeping-a-meeting), and the companion's stop prompts no longer offer a save. [Rust tests](../src-tauri/src/meeting_history_commands.rs) check that such a session leaves the folder unchanged under every after-session setting and can still be exported. [Browser tests](../tests/cannot-save-notice.spec.ts) use a stand-in for the native side.
 - **Resizing (V4, #954)** is recorded under [window resizing](#reading-stop-and-recovery--22-december-2026) below.
-- **CI (#955).** Browser tests run in [three parts per engine](repository-setup.md#automated-checks). The change also corrects an action pin in the release workflow; no release has been published with it.
+- **CI (#955).** Browser tests run in [three parts per engine](repository-setup.md#automated-checks). The change also corrects an action pin in the release workflow; no release has been published with it. #963 and #964 change tests only: a stand-in that miscounted meeting reads, and [WebKit traces on a Mac](../CONTRIBUTING.md#run-and-check-the-prototype) that could fill its memory.
 
-**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md), [kept meetings](meeting-history.md) and [prepared meetings](prepared-meetings.md) with source at `127477e7`. Confirmed what deletes a recovery copy and its audio, that waiting copies have no time limit, what launch cleanup leaves, and what **Don’t save** deletes. Corrected: PRIVACY.md said that later notes reach a saved meeting only through **Update saved meeting**, that a start always keeps the notes on screen, and, in one place, that **Don’t save** deletes every part even after an earlier part's save failed.
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md), [kept meetings](meeting-history.md) and [prepared meetings](prepared-meetings.md) with source at `127477e7`. Confirmed what deletes a recovery copy and its audio, that waiting copies have no time limit, what launch cleanup leaves, and what **Don’t save** deletes. Corrected: PRIVACY.md said that later notes reach a saved meeting only through **Update saved meeting**, that a start always keeps the notes on screen, and, in one place, that **Don’t save** deletes every part even after an earlier part's save failed. Rechecked at `bd28021c` for sessions that cannot be saved. Corrected: PRIVACY.md, kept meetings and the [release path](release-path.md) called a newer history read-only, but an older app does not show it and saves no new meetings.
 
-**Native Mac checks still open.** Use an isolated profile and fictional material. Steps refer to the [22 December list](#reading-stop-and-recovery--22-december-2026).
+**Native Mac checks still open.** Use an isolated profile and fictional material. Steps refer to the [22 December list](#reading-stop-and-recovery--22-december-2026), whose steps 1 to 3 are also open.
 
 1. Playback with a fresh clock (step 6).
 2. Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
@@ -35,8 +32,10 @@ Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com
 6. Delete a meeting in Meetings by keyboard, leave the page and return. Check the list and where focus goes.
 7. A connected calendar (step 7).
 8. Fill the disk during a session. The recovery copy notice must appear, and go once space is freed.
-9. VoiceOver on the paths above, including that notice.
-10. The microphone and camera handover on **Start live session** (step 5).
+9. Set a fictional `meetings/index.json` to version 2, then start and stop a session with recording on. The notebook must say before, during and after it that nothing is saved. Export it with its transcript and confirm that the `meetings` folder is unchanged.
+10. Resume a saved meeting, clear its notes and stop before anything is heard. The saved notes must be empty, its transcript and audio unchanged, and no offer may appear at the next launch.
+11. VoiceOver on the paths above, including both notices.
+12. The microphone and camera handover on **Start live session** (step 5).
 
 **Next readiness blocker (P3, U6):** no built app has shown that waiting text and audio survive a quit and go when discarded. Checks 2 and 4, followed by **Discard** and a look at the data folder, would settle it.
 
