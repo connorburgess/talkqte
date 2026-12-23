@@ -521,20 +521,99 @@ impl Store {
 
     pub(super) fn shelve_uncertain(&self, root: &Path) -> Result<(), Error> {
         if self.protected_current(root) {
-            Self::queue_checkpoint(root)?;
+            self.queue_checkpoint(root)?;
         }
         Ok(())
     }
 
     /// One rename: after a crash or a refusal the copy is in one place or the
-    /// other, never in neither.
-    pub(super) fn queue_checkpoint(root: &Path) -> Result<(), Error> {
+    /// other, never in neither. Another running copy of the app can own it.
+    /// Overwriting its checkpoint would lose it if that copy crashed, so it
+    /// is set aside as well, not offered while its recording is locked, and
+    /// each later one takes the place of the one before.
+    pub(super) fn queue_checkpoint(&self, root: &Path) -> Result<(), Error> {
         let dir = root.join(PENDING);
         owner_only_dir(&dir).map_err(|_| Error::Write)?;
-        fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
+        let queued = dir.join(new_id()?);
+        fs::rename(root.join(RECOVERY), &queued).map_err(|_| Error::Write)?;
         #[cfg(test)]
         interrupt("after queueing");
+        self.drop_superseded(root, &queued);
         Ok(())
+    }
+
+    /// Removes queued copies of the same recording that `newest` holds all of.
+    /// Its audio is named by `newest` too, so none is touched.
+    pub(super) fn drop_superseded(&self, root: &Path, newest: &Path) {
+        if !root.join(PENDING).exists() {
+            return;
+        }
+        let Some(newer) = Self::read_copy(newest) else {
+            return;
+        };
+        for path in Self::copies(root).unwrap_or_default() {
+            if path == newest || path == root.join(RECOVERY) {
+                continue;
+            }
+            let superseded = Self::read_copy(&path).is_some_and(|older| {
+                Self::supersedes(&newer, &older) && !Self::begun(root, &path, &older)
+            });
+            if superseded {
+                let _ = fs::remove_file(path);
+            }
+        }
+        let _ = fs::remove_dir(root.join(PENDING));
+    }
+
+    /// At launch: a crash can leave a queued copy beside a later one.
+    pub(crate) fn drop_every_superseded(&self) {
+        let Some(root) = self.root.as_deref() else {
+            return;
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return;
+        };
+        let mut paths = Self::copies(root).unwrap_or_default();
+        // A rename keeps the time a copy was written.
+        paths.sort_by_cached_key(|path| {
+            std::cmp::Reverse(fs::metadata(path).and_then(|meta| meta.modified()).ok())
+        });
+        for path in paths {
+            self.drop_superseded(root, &path);
+        }
+    }
+
+    /// Whether a Keep of the queued copy at `path` began: it finishes under
+    /// that name only, so nothing may take its place.
+    fn begun(root: &Path, path: &Path, copy: &Recovery) -> bool {
+        let Some(operation) = path.file_name().and_then(|name| name.to_str()) else {
+            return true;
+        };
+        Self::partial_standalone(root, operation)
+            || copy.kept_id.as_ref().is_some_and(|parent| {
+                let stage = root.join(parent).join(AUDIO).join(operation);
+                stage.try_exists().unwrap_or(true)
+                    || match read_meeting(&Self::meeting_path(root, parent), parent) {
+                        Found::Meeting(meeting) => {
+                            meeting.recovery_receipts.iter().any(|id| id == operation)
+                        }
+                        _ => true,
+                    }
+            })
+    }
+
+    /// Deletes the copy at `path` and the audio only it names. Renaming it is
+    /// the decision, as for a discarded offer. False if it is still there.
+    pub(super) fn discard_copy(&self, root: &Path, path: &Path) -> bool {
+        let dir = root.join(PENDING);
+        let retired = new_id()
+            .ok()
+            .filter(|_| owner_only_dir(&dir).is_ok())
+            .map(|id| dir.join(format!("discard-{id}")))
+            .filter(|retired| fs::rename(path, retired).is_ok());
+        let path = retired.as_deref().unwrap_or(path);
+        self.finish_discard(path);
+        !path.exists()
     }
 
     pub(crate) fn queued(&self, copy: &Recovery) -> bool {

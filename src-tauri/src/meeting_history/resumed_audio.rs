@@ -401,7 +401,7 @@ impl Store {
             }
         } else if !parts.is_empty() {
             if let Ok(_guard) = self.lock.lock() {
-                let _ = Self::queue_checkpoint(root);
+                let _ = self.queue_checkpoint(root);
             }
         }
     }

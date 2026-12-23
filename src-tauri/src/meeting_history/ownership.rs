@@ -109,14 +109,41 @@ impl Store {
         }
     }
 
-    /// Whether a save of `copy`, or of a part it continues, was wanted and
-    /// failed. Only a failed update leaves a copy that names a kept meeting.
+    /// Whether a save of the meeting recorded as `ids`, or of an earlier part
+    /// of it, was wanted and failed.
+    pub(crate) fn save_outstanding(&self, ids: &[String]) -> bool {
+        self.captures
+            .lock()
+            .is_ok_and(|captures| ids.iter().any(|id| captures.unsaved.contains(id)))
+    }
+
+    /// Only a failed update leaves a copy that names a kept meeting.
     fn save_wanted(&self, copy: &Recovery) -> bool {
-        copy.kept_id.is_some()
-            || self.captures.lock().is_ok_and(|captures| {
-                let mut ids = copy.content.recording_ids.iter();
-                ids.any(|id| captures.unsaved.contains(id))
-            })
+        copy.kept_id.is_some() || self.save_outstanding(&copy.content.recording_ids)
+    }
+
+    /// Discards the meeting recorded as `ids`: every copy of it on disk, with
+    /// the audio those copies name. A saved meeting's copy is left, as only
+    /// its audio still has to follow. An error means some of it may remain.
+    pub(crate) fn discard_copies(&self, ids: &[String]) -> Result<(), Error> {
+        let Some(root) = self.root.as_deref() else {
+            return Ok(());
+        };
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        let paths = Self::copies(root);
+        let mut result = paths.as_ref().map(|_| ()).ok_or(Error::Unreadable);
+        for path in paths.unwrap_or_else(|| vec![root.join(RECOVERY)]) {
+            let own = Self::read_copy(&path).is_some_and(|copy| {
+                // An earlier state of it, or the lines kept without its past.
+                (continues(ids, &copy) || copy.content.recording_ids.last() == ids.last())
+                    && self.saved_as(&copy).is_none()
+            });
+            if own && !self.discard_copy(root, &path) {
+                result = Err(Error::Write);
+            }
+        }
+        let _ = fs::remove_dir(root.join(recovery_guard::PENDING));
+        result
     }
 
     fn left_by_this_run(&self, copy: &Recovery) -> bool {
@@ -238,7 +265,7 @@ impl Store {
     }
 
     /// Every copy on disk. `None` when the queue cannot be read.
-    fn copies(root: &Path) -> Option<Vec<PathBuf>> {
+    pub(super) fn copies(root: &Path) -> Option<Vec<PathBuf>> {
         let mut paths = Vec::new();
         let checkpoint = root.join(RECOVERY);
         if checkpoint.try_exists().ok()? {
@@ -257,6 +284,21 @@ impl Store {
             }
         }
         Some(paths)
+    }
+
+    /// Whether `newer` holds the same recording as `older`, at least as much
+    /// of it and the same audio, so that `older` has nothing left to decide.
+    pub(super) fn supersedes(newer: &Recovery, older: &Recovery) -> bool {
+        newer.kept_id == older.kept_id
+            && continues(&newer.content.recording_ids, older)
+            && newer.content.started_at_ms == older.content.started_at_ms
+            && newer.content.duration_ms >= older.content.duration_ms
+            && older.recording.as_ref().is_none_or(|audio| {
+                newer
+                    .recording
+                    .as_ref()
+                    .is_some_and(|newer| newer.folder == audio.folder)
+            })
     }
 
     fn session_updates(&self) -> Option<String> {

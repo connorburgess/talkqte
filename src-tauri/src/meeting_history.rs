@@ -2966,6 +2966,8 @@ impl Store {
         }
         self.shelve_uncertain(&root)?;
         write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)?;
+        // Another running copy of the app can have queued an earlier one.
+        self.drop_superseded(&root, &root.join(RECOVERY));
         self.record_cue_history_outcome(outcome);
         Ok(outcome)
     }

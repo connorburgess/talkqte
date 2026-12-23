@@ -356,6 +356,7 @@ fn keeping_at_launch(store: &Store, mode: AfterSessionKeep) -> Keeping {
 /// it left without one are deleted.
 fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery> {
     store.finish_saved_recoveries();
+    store.drop_every_superseded();
     let recovery = store.next_offer();
     store.settle_parts_after_recovery(mode == AfterSessionKeep::Off);
     crate::recording_lifecycle::clean_at_launch(
@@ -1594,7 +1595,8 @@ fn handle_live_session_ended(
     }
 }
 
-/// Don't save: nothing of `session` stays on disk.
+/// Don't save: nothing of `session` stays on disk. Its recording goes first,
+/// as the text on screen can still be kept, and then names what was deleted.
 fn drop_unsaved_session(
     store: &Store,
     state: &AppState,
@@ -1602,6 +1604,13 @@ fn drop_unsaved_session(
     session: u64,
 ) {
     crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+    let ids = state.0.lock().ok().and_then(|runtime| {
+        let ended = runtime.engine.history_session() == session && !runtime.live_session_running();
+        ended.then(|| runtime.engine.capture_ids())?
+    });
+    if let Some(ids) = ids {
+        let _ = store.discard_copies(&ids);
+    }
     clear_recovery_unless_live_in(state, store);
 }
 

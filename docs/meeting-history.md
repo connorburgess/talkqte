@@ -200,8 +200,12 @@ lock beside every recording it makes. Launch cleanup in another copy leaves a
 locked recording alone and does not offer its meeting. The system releases the
 lock when the app quits or crashes, and the next launch treats the recording as
 any other. On a disk without file locks, and with an older build, there is no
-such protection. A session without a local recording has no lock, and **Delete
-all meetings** in either copy still removes everything.
+such protection. **Delete all meetings** in either copy still removes everything.
+Each copy sets the other’s checkpoint aside in `undecided/` before writing its
+own, because overwriting it would lose that meeting if the other copy crashed.
+A later copy of the same recording takes the place of its earlier one, so there
+is at most one per meeting. A session without a local recording has no lock: the
+other copy of the app can offer it while it still runs.
 
 `audio-missing.json` (`src-tauri/src/meeting_history/missing_audio.rs`) holds
 `{"version":1,"offsetsMs":[720000]}`: start times only, no meeting content or

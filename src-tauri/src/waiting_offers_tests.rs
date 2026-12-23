@@ -529,3 +529,94 @@ fn a_crash_lets_go_of_its_recording() {
     assert_eq!(audio_files(&app.root()), 0);
     assert_eq!(live_recordings(&root), Vec::<PathBuf>::new());
 }
+
+fn queued(root: &Path) -> usize {
+    fs::read_dir(root.join("undecided")).map_or(0, |entries| entries.count())
+}
+
+/// An installed build and a development run, each in a session.
+#[test]
+fn two_running_copies_keep_one_queued_copy_of_each_recording() {
+    for recorded in [false, true] {
+        for end in ["off", "auto", "crash"] {
+            let app = App::new();
+            let root = app.root();
+            app.start(Some(SIBLING), recorded, false);
+            let other = App {
+                store: Store::open(Some(root.clone()), false),
+                data: DataFolder(app.data.0.clone()),
+                ..App::new()
+            };
+            other.start(Some("Marlgate"), recorded, false);
+            for _ in 0..6 {
+                app.checkpoint();
+                other.checkpoint();
+                assert!(queued(&root) <= 1, "{}", queued(&root));
+                if recorded {
+                    // Neither can be asked about while it is recorded.
+                    assert!(app.store.next_offer().is_none());
+                    assert!(other.store.next_offer().is_none());
+                }
+            }
+            let mode = AfterSessionKeep::Off;
+            if end != "crash" {
+                app.stop_as_app(mode, end == "auto");
+                other.stop_as_app(mode, end == "auto");
+            }
+            if end == "off" {
+                assert_eq!(queued(&root), 0);
+                assert!(!root.join("recovery.json").exists());
+                assert_eq!(audio_files(&root), 0);
+            }
+            let App { data, store, .. } = other;
+            std::mem::forget(data); // Not its folder to remove.
+            drop(store);
+            let app = relaunched(app, mode);
+            let (left, saved) = match end {
+                "crash" => (2, 0),
+                "auto" => (0, 2),
+                _ => (0, 0),
+            };
+            let mut offers = 0;
+            while answer_if_offered(&app) {
+                offers += 1;
+            }
+            assert_eq!(offers, left, "recorded={recorded} {end}");
+            let kept = app.store.list(None).meetings;
+            assert_eq!(kept.len(), left + saved);
+            for meeting in kept {
+                let own = audio_files(&root.join(&meeting.id));
+                assert_eq!(own, usize::from(recorded));
+            }
+            assert_eq!(queued(&root), 0);
+        }
+    }
+}
+
+fn answer_if_offered(app: &App) -> bool {
+    offered(app).is_some() && answer(app, true).unwrap().is_some()
+}
+
+/// A Keep that a crash interrupted finishes from its own queued copy, which
+/// a later copy of the same recording must not replace.
+#[test]
+fn an_interrupted_keep_is_not_replaced_by_a_later_copy_of_it() {
+    let app = App::new();
+    let root = app.root();
+    app.start(Some(SIBLING), false, false);
+    app.checkpoint();
+    let other = Store::open(Some(root.clone()), false);
+    let offer = other.next_offer().unwrap();
+    other.interrupt_linked_for_test("before standalone index commit");
+    let keep = std::panic::AssertUnwindSafe(|| other.decide_copy(&offer, true));
+    assert!(std::panic::catch_unwind(keep).is_err());
+    let name = |entry: fs::DirEntry| entry.file_name();
+    let names = || -> Vec<_> {
+        let entries = fs::read_dir(root.join("undecided")).unwrap();
+        entries.flatten().map(name).collect()
+    };
+    let before = names();
+    assert_eq!(before.len(), 1);
+    app.checkpoint();
+    assert_eq!(names(), before);
+}
