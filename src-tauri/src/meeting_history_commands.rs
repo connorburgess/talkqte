@@ -309,6 +309,10 @@ pub(crate) struct Status {
     /// auto-saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept: Option<SessionKept>,
+    /// The ended session's save failed, and a copy of it waits on disk.
+    copy_waits: bool,
+    /// The ended session continues a saved meeting that lacks the new part.
+    updates_saved: bool,
     /// An unsaved transcript from a session that did not end normally
     /// (a crash, or a quit mid-meeting), offered for recovery.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -460,6 +464,11 @@ pub(crate) fn meeting_history_status(
                 .keepable_meeting(kept.include_application)
                 .is_some_and(|now| now != kept.content),
         });
+    let (copy_waits, updates_saved) = if kept.is_none() {
+        ended_unsaved(&store, &runtime.engine)
+    } else {
+        (false, false)
+    };
     let recovery = keeping.recovery_offer(&store);
     let folder = store.folder().map(|folder| {
         let path = app.path();
@@ -479,8 +488,23 @@ pub(crate) fn meeting_history_status(
         folder,
         session,
         kept,
+        copy_waits,
+        updates_saved,
         recovery,
     })
+}
+
+/// For a session that is not saved: whether it ended with a copy waiting on
+/// disk after a failed save, and whether it continues a saved meeting.
+fn ended_unsaved(store: &Store, engine: &crate::engine::Engine) -> (bool, bool) {
+    if engine.state.status != crate::engine::Status::Ended {
+        return (false, false);
+    }
+    let ids = meeting_ids(engine);
+    let updates_saved = engine.resumed_kept().is_some();
+    // Asked at every edit: the disk is read only after a failed save.
+    let failed = updates_saved || store.save_outstanding(&ids);
+    (failed && store.ended_waits(&ids), updates_saved)
 }
 
 /// The recording IDs of `engine`'s meeting, or of its new part alone when the
@@ -2627,6 +2651,8 @@ mod cue_history_status_tests {
     #[test]
     fn fixed_write_issue_is_optional_on_existing_status_only() {
         let mut status = Status {
+            copy_waits: false,
+            updates_saved: false,
             deleted_continuation: false,
             availability: Availability::On,
             cue_outcome_history_issue: None,

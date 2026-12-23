@@ -364,6 +364,8 @@ let audioAttachFails = location.search.includes('audio-attach-failed');
 const lostSessionAudio = new Set<string>();
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+/** How Rust reports an ended session that is not saved. */
+let unsaved: { copyWaits?: boolean; updatesSaved?: boolean } = {};
 let nextPositionFailure: string | null = null;
 let holdVerification = false;
 let releaseVerification: (() => void) | undefined;
@@ -815,6 +817,7 @@ export function command(
             current().notes !== sessionKept!.notes ||
             topicText(current()) !== sessionKept!.topics,
         },
+        ...(kept ? {} : unsaved),
         recovery: recovery && {
           offerId,
           retryOf: retryRecovery && offerId === 1 ? 0 : undefined,
@@ -2107,6 +2110,7 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      setUnsaved: (value: typeof unsaved) => void;
       failNextPosition: (message: string) => void;
       reopen: (id: string) => Promise<void>;
       setAudioAttachFails: (fails: boolean) => void;
@@ -2197,6 +2201,9 @@ window.historyTest = {
   },
   setUnreadable: (count) => {
     unreadable = count;
+  },
+  setUnsaved: (value) => {
+    unsaved = value;
   },
   failNext: (message) => {
     failNext = message;

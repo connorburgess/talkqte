@@ -157,6 +157,17 @@ impl Store {
         copy.kept_id.is_some() || self.save_outstanding(&copy.content.recording_ids)
     }
 
+    /// Whether a copy of the ended meeting recorded as `ids` waits on disk
+    /// because its save failed, to be offered until the person answers.
+    pub(crate) fn ended_waits(&self, ids: &[String]) -> bool {
+        let copies = self.root.as_deref().and_then(Self::copies);
+        copies.into_iter().flatten().any(|path| {
+            Self::read_copy(&path).is_some_and(|copy| {
+                of_meeting(ids, &copy) && self.save_wanted(&copy) && self.recovery_allowed(&copy)
+            })
+        })
+    }
+
     /// Discards the meeting recorded as `ids`: every copy of it on disk, with
     /// the audio those copies name. A saved meeting's copy is left, as only
     /// its audio still has to follow. An error means some of it may remain.

@@ -336,6 +336,14 @@ test('a deleted parent leaves only an explicit new transcript choice', async ({
   await expect(
     page.getByRole('button', { name: 'Stay', exact: true }),
   ).toBeFocused();
+  const question = page.getByRole('group', { name: 'Start another session?' });
+  await expect(question.locator('#return-home-detail')).toHaveText(
+    'This session hasn’t been saved to Meetings. Starting another session deletes its transcript, notes and any audio.',
+  );
+  await expect(question.getByRole('button')).toHaveText([
+    'Stay',
+    'Discard & start',
+  ]);
   expect(await page.evaluate(() => window.captureTest.liveStarts.length)).toBe(
     0,
   );

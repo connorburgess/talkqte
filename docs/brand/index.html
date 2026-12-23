@@ -7294,6 +7294,10 @@
                   <p class="panel-muted">
                     Not saved — clears on next session, return home, or quit.
                   </p>
+                  <p class="panel-muted">
+                    After a failed save: Not saved — a copy stays on this Mac
+                    until you save or discard it.
+                  </p>
                 </div>
                 <div class="nb-session-actions">
                   <span class="nb-clock">Length 4:38</span
@@ -7326,6 +7330,25 @@
                     Discard &amp; return home
                   </button>
                 </div>
+                <p class="panel-muted">
+                  With draft meeting notes: Returning to Notebook home deletes
+                  its transcript, notes, draft meeting notes and any audio.
+                </p>
+                <p class="panel-muted">
+                  While they are written: Returning to Notebook home deletes its
+                  transcript, notes and any audio, and stops the meeting notes
+                  being written.
+                </p>
+                <p class="panel-muted">
+                  Refused after the audio went: The audio was deleted, but the
+                  transcript could not be. Try again.
+                </p>
+                <p class="panel-muted">
+                  Closed without a readable queue: Discarded. TalkQTE could not
+                  check for older copies, so one may be offered again.
+                </p>
+              </div>
+              <div class="panel-section">
                 <p class="panel-muted">
                   Open: focus starts on Stay. Stay or Escape closes the
                   confirmation and returns focus to the same Notebook sidebar
@@ -7377,6 +7400,38 @@
                   <button type="button" class="sk-btn is-danger">
                     Discard changes
                   </button>
+                </div>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Return to Notebook home?</strong>
+                <p class="panel-muted">
+                  With draft meeting notes: Returning to Notebook home deletes
+                  the draft meeting notes and your changes since the save. The
+                  saved meeting stays.
+                </p>
+                <p class="panel-muted">
+                  While they are written: Returning to Notebook home stops the
+                  meeting notes being written. The saved meeting stays.
+                </p>
+                <div class="nb-session-actions">
+                  <button type="button" class="nb-btn">Stay</button>
+                  <button type="button" class="nb-btn">
+                    Discard &amp; return home
+                  </button>
+                </div>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3"
+                  >Resumed, but the saved meeting could not be updated</strong
+                >
+                <p class="panel-muted">
+                  The resumed part hasn’t been saved. Returning to Notebook home
+                  deletes its transcript, notes and any audio. The saved meeting
+                  stays.
+                </p>
+                <div class="nb-session-actions">
+                  <button type="button" class="nb-btn">Stay</button>
+                  <button type="button" class="nb-btn">Discard changes</button>
                 </div>
               </div>
             </article>
@@ -7438,10 +7493,11 @@
                     <p class="panel-muted">
                       Saving… / Saved / The new transcript could not be saved.
                     </p>
-                    <p>Discard the new transcript and start another session?</p>
+                    <p>Start another session?</p>
                     <p>
-                      The new lines have not been saved. Choose Stay to keep
-                      them first.
+                      This session hasn’t been saved to Meetings. Starting
+                      another session deletes its transcript, notes and any
+                      audio.
                     </p>
                     <span class="sk-btn-secondary">Stay</span>
                     <span class="sk-btn-secondary">Discard &amp; start</span>

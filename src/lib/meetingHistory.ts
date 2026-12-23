@@ -151,6 +151,11 @@ export interface HistoryStatus {
     changed: boolean;
     audioSaveError?: string;
   };
+  /** The ended session's save failed, and a copy of it waits on disk until
+   * the person saves or discards it. */
+  copyWaits?: boolean;
+  /** The ended session continues a saved meeting that lacks the new part. */
+  updatesSaved?: boolean;
   /** An unsaved transcript from a session that did not end normally (a
    * crash, or a quit mid-meeting), found at launch. Counts only. */
   recovery?: {

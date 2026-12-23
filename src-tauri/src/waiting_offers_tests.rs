@@ -862,6 +862,29 @@ fn refused_new_lines_are_not_offered_while_their_meeting_is_open() {
     assert_eq!(on_screen(&app), showing(SIBLING, 0));
 }
 
+/// The ended meeting's status line and Discard question follow these two.
+#[test]
+fn the_notebook_knows_what_waits_and_what_a_discard_leaves() {
+    let standing = |app: &App| {
+        let runtime = app.state.0.lock().unwrap();
+        ended_unsaved(&app.store, &runtime.engine)
+    };
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    app.stop(AfterSessionKeep::Ask, false);
+    assert_eq!(standing(&app), (false, false));
+    refused_keep(&app);
+    assert_eq!(standing(&app), (true, false));
+    // Resumed, it is not over, and its next Stop decides.
+    app.start(Some("Marlgate"), true, true);
+    assert_eq!(standing(&app), (false, false));
+    let (app, ..) = failed_update(AfterSessionKeep::Ask);
+    assert_eq!(standing(&app), (true, true));
+    // Nothing waits once the file is gone.
+    fs::remove_file(app.root().join("recovery.json")).unwrap();
+    assert_eq!(standing(&app), (false, true));
+}
+
 /// The wish to save stands until it succeeds or the person discards.
 #[test]
 fn a_meeting_resumed_after_a_failed_save_is_saved_at_its_next_stop() {

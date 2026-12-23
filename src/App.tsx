@@ -110,6 +110,7 @@ import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
 import type { HistoryStatus } from './lib/meetingHistory';
+import { leaveQuestion } from './lib/leaveSession';
 import {
   failure,
   SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
@@ -3994,6 +3995,11 @@ function Notebook() {
       setEndedUpdateBusy(false);
     }
   };
+  const leaving = leaveQuestion(
+    confirmNewSession ? 'newSession' : 'home',
+    sessionHistory,
+    state?.meetingNotes,
+  );
   const cancelReturnHome = () => {
     setConfirmNewSession(false);
     setConfirmReturnHome(false);
@@ -4637,7 +4643,9 @@ function Notebook() {
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
                                       : `${heardStatus(state.sources)} · ${audioKept}`
-                                : 'Not saved — clears on next session, return home, or quit.'
+                                : sessionHistory?.copyWaits
+                                  ? `Not saved — a copy stays on ${thisDevice(platform)} until you save or discard it.`
+                                  : 'Not saved — clears on next session, return home, or quit.'
                               : simulated
                                 ? 'Fictional replay · nothing is captured'
                                 : capture.state?.source?.mayBeCapturing
@@ -4802,27 +4810,13 @@ function Notebook() {
                         }}
                       >
                         <p id="return-home-title" className="end-session-title">
-                          {confirmNewSession
-                            ? 'Discard the new transcript and start another session?'
-                            : sessionHistory?.kept?.changed &&
-                                state.meetingNotes !== 'draft' &&
-                                state.meetingNotes !== 'writing'
-                              ? 'Save changes before returning to Notebook?'
-                              : 'Return to Notebook home?'}
+                          {leaving.title}
                         </p>
                         <p
                           id="return-home-detail"
                           className="end-session-detail"
                         >
-                          {confirmNewSession
-                            ? 'The new lines have not been saved. Choose Stay to keep them first.'
-                            : state.meetingNotes === 'writing'
-                              ? 'Meeting notes are still generating and haven’t been kept yet.'
-                              : state.meetingNotes === 'draft'
-                                ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
-                                : sessionHistory?.kept?.changed
-                                  ? 'Changes can include updated topics, notes or transcript edits. Discarding changes leaves the saved meeting as it is.'
-                                  : 'This session hasn’t been saved to Meetings. Returning to Notebook home deletes its transcript, notes and any audio.'}
+                          {leaving.detail}
                         </p>
                         <div className="end-session-actions">
                           <button
@@ -4835,20 +4829,18 @@ function Notebook() {
                           >
                             Stay
                           </button>
-                          {sessionHistory?.kept?.changed &&
-                            state.meetingNotes !== 'draft' &&
-                            state.meetingNotes !== 'writing' && (
-                              <button
-                                type="button"
-                                className="primary-button"
-                                disabled={returningHome || endedUpdateBusy}
-                                onClick={() =>
-                                  void executeReturnToNotebookHome('save')
-                                }
-                              >
-                                Save &amp; return home
-                              </button>
-                            )}
+                          {leaving.save && (
+                            <button
+                              type="button"
+                              className="primary-button"
+                              disabled={returningHome || endedUpdateBusy}
+                              onClick={() =>
+                                void executeReturnToNotebookHome('save')
+                              }
+                            >
+                              Save &amp; return home
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="secondary-button end-session-end"
@@ -4857,13 +4849,7 @@ function Notebook() {
                               void executeReturnToNotebookHome('discard')
                             }
                           >
-                            {sessionHistory?.kept?.changed &&
-                            state.meetingNotes !== 'draft' &&
-                            state.meetingNotes !== 'writing'
-                              ? 'Discard changes'
-                              : confirmNewSession
-                                ? 'Discard & start'
-                                : 'Discard & return home'}
+                            {leaving.discard}
                           </button>
                         </div>
                       </div>
