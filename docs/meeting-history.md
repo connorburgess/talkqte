@@ -180,22 +180,32 @@ then say **This session’s audio isn’t in the meeting yet. TalkQTE will try
 again.** beside **Saved** or **Kept**. The **Kept** card stays open for you to
 dismiss. Earlier recordings of a resumed meeting can still play. TalkQTE tries
 again when you open the meeting, before a later part of it is added, and at each
-launch. Later parts wait behind an earlier one, so the order holds. The meeting
+launch. Later parts wait behind an earlier one, so the order holds. This
+includes a recovered update kept meanwhile, whose audio is already in the
+meeting’s folder. The meeting
 says **This meeting’s audio isn’t in place yet. TalkQTE will try again when you
 reopen this meeting.**, or names the parts of a resumed one.
 
 What waits is named by a recovery copy in `undecided/`, in the same format as
-the others: the meeting’s ID, its recording IDs, times and sources, and the
-recording’s folder and start, with no title, transcript or notes. It is never
-offered as **Unsaved meeting found**. Deleting the meeting or everything deletes
-it with the recording. The recording is not deleted to make room: the text is
-already saved, and moving the audio needs almost none. If the disk has no room
-for the copy, a recovery copy already there takes its place. Without either,
-nothing could say whose the recording is, so it is deleted and named as lost.
+the others: the meeting’s ID, its recording IDs, times and sources, the
+recording’s folder, and where each of its parts starts, with no title,
+transcript or notes. It is never offered as **Unsaved meeting found** by this
+build. [Builds from before `8c1a2680` offer it](release-path.md#recoverable-upgrades),
+and **Keep** there empties the saved meeting. Deleting the meeting or everything
+deletes it with the recording. The recording is not deleted to make room: the
+text is already saved, and moving the audio needs almost none.
+
+Something that could not be read or written just then never costs the audio: the
+meeting list, the timing file, the deletion record or the copy itself. TalkQTE
+writes `recovery.json`, which names the recording, before it saves the text. If
+the copy can’t be written, `recovery.json` waits in its place, transcript
+included. Only if neither could be written does nothing on disk say whose the
+recording is: it is then named as lost at once and deleted at the next launch.
 
 A recording that is gone, has a missing or damaged timing file, or belongs to a
-meeting that already has 100 parts is given up. For a live session the same
-places then say **This session’s audio wasn’t saved.** If some parts wait and
+meeting that was deleted or already has 100 parts is given up. If there is room
+for only some of its parts, the others are named and deleted. For a live session
+the same places then say **This session’s audio wasn’t saved.** If some parts wait and
 others are lost, they say that the audio waits, and the meeting names both.
 
 The saved meeting keeps a quieter notice for lost audio where it would play:

@@ -1552,30 +1552,50 @@ pub struct RecoveredAudio {
 }
 
 impl Recovery {
-    /// A copy that only says where the audio of saved meeting `entry` waits.
-    /// It holds none of the meeting's text, and is never offered.
-    fn audio_only(entry: Summary, recording: RecoveredAudio) -> Self {
+    /// A copy that only says where the audio of kept meeting `id`, saved as
+    /// `content`, waits. It holds none of the meeting's text, and is never
+    /// offered. `later` is where the recording's later parts start: each
+    /// begins where the meeting was resumed, which is what a gap says.
+    fn audio_only(id: &str, content: &Content, recording: RecoveredAudio, later: &[u64]) -> Self {
+        let resumed = |at: &u64| Gap {
+            at_ms: *at,
+            until_ms: *at,
+            reason: None,
+        };
         Self {
             title: None,
-            kept_id: Some(entry.id),
+            kept_id: Some(id.to_owned()),
             content: Content {
-                recording_ids: entry.recording_ids,
-                started_at_ms: entry.started_at_ms,
-                duration_ms: entry.duration_ms,
-                sources: entry.sources,
+                recording_ids: content.recording_ids.clone(),
+                started_at_ms: content.started_at_ms,
+                duration_ms: content.duration_ms,
+                sources: content.sources,
+                gaps: later.iter().take(MAX_GAPS).map(resumed).collect(),
                 ..Content::default()
             },
             recording: Some(recording),
         }
     }
 
-    /// Nothing else names a kept meeting and an audio folder without text: an
-    /// update that failed holds all of the meeting's.
+    /// Whether `audio_only` made this copy. A session's own copy, however
+    /// little was said, always states whether its transcript was cut. Every
+    /// build that records audio writes that, and this needs no look at the
+    /// meeting, which may be unreadable.
     fn is_audio_only(&self) -> bool {
-        self.kept_id.is_some()
-            && self.recording.is_some()
+        self.recording.is_some()
+            && self.kept_id.is_some()
+            && self.content.transcript_cut.is_none()
             && self.content.transcript.is_empty()
-            && self.content.notes.trim().is_empty()
+            && self.content.notes.is_empty()
+            && self.content.focus.is_empty()
+    }
+
+    /// Where the parts start that this copy knows were recorded.
+    fn audio_starts(&self) -> Vec<u64> {
+        let first = self.recording.iter().map(|audio| audio.offset_ms);
+        // Any other copy's gaps also stand for parts without audio.
+        let later = self.content.gaps.iter().filter(|_| self.is_audio_only());
+        first.chain(later.map(|gap| gap.until_ms)).collect()
     }
 
     /// The meeting's start, then the recording's place in it.
@@ -1772,6 +1792,12 @@ impl Store {
         FAIL_COMMIT.with(|slot| *slot.borrow_mut() = Some(self.root.as_ref().unwrap().join(INDEX)));
     }
 
+    #[cfg(all(test, unix))]
+    pub(crate) fn fail_next_checkpoint_for_test(&self) {
+        FAIL_COMMIT
+            .with(|slot| *slot.borrow_mut() = Some(self.root.as_ref().unwrap().join(RECOVERY)));
+    }
+
     fn withdraw_question(&self, id: Option<&str>) {
         for withdrawal in [&self.question_withdrawal, &self.notes_withdrawal] {
             let Ok(mut active) = withdrawal.lock() else {
@@ -1818,7 +1844,7 @@ impl Store {
     /// missing index is an empty history.
     pub(super) fn read_index_data(&self, root: &Path) -> Result<IndexData, Availability> {
         let path = Self::index_path(root);
-        if !path.exists() {
+        if !path.try_exists().map_err(|_| Availability::Unavailable)? {
             return Ok(IndexData::default());
         }
         let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Availability::Unavailable)?;
@@ -3261,7 +3287,7 @@ impl Store {
             && self.recovery_allowed(&copy)
             && !self.uncertain_recovery(&copy)
         {
-            let _ = fs::remove_file(root.join(RECOVERY));
+            self.retire_checkpoint(root, self.checkpoint_keeps_audio(&copy));
         }
     }
 

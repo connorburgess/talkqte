@@ -20,7 +20,7 @@
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{real_dir, Attached, LetGo, RecoveredAudio, Store},
+    meeting_history::{real_dir, Attached, Content, LetGo, RecoveredAudio, Recovery, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -152,8 +152,8 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
     };
     let (wanted, resumed_at) = {
         let state = app.state::<AppState>();
+        // Whose the finished recording is cannot be told, so it stays.
         let Ok(runtime) = state.0.lock() else {
-            discard_ended_in(&STATE, &store);
             return;
         };
         let engine = &runtime.engine;
@@ -310,7 +310,8 @@ pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
 pub(crate) const AUDIO_WAITS: &str =
     "This session’s audio isn’t in the meeting yet. TalkQTE will try again.";
 
-/// Moves `session`'s finished recording in `state` into kept meeting `id`.
+/// Moves `session`'s finished recording in `state` into kept meeting `id`,
+/// saved as `content`.
 /// Only one that is lost or has to wait needs a word. Recording can be off.
 /// Parts lost before this session are noted with the meeting only.
 pub(crate) fn attach_in(
@@ -318,6 +319,7 @@ pub(crate) fn attach_in(
     store: &Store,
     session: u64,
     id: &str,
+    content: &Content,
 ) -> Option<&'static str> {
     let lost = state
         .lock()
@@ -330,7 +332,7 @@ pub(crate) fn attach_in(
         .lock()
         .ok()
         .and_then(|mut guard| take_ended_for(&mut guard, session))?;
-    match store.attach_recording(id, &ended.dir, &ended.offsets) {
+    match store.attach_recording(id, content, &ended.dir, &ended.offsets) {
         Attached::Saved => None,
         Attached::Waiting => Some(AUDIO_WAITS),
         Attached::Lost => Some("This session’s audio wasn’t saved."),
@@ -466,9 +468,9 @@ pub(crate) fn recovered_audio_in(
 }
 
 /// A recovered transcript was kept as meeting `id`: its recording joins it.
-pub(crate) fn attach_recovered(store: &Store, audio: &RecoveredAudio, id: &str) {
+pub(crate) fn attach_recovered(store: &Store, copy: &Recovery, audio: &RecoveredAudio, id: &str) {
     if let Some(dir) = store.recording_dir(&audio.folder) {
-        store.attach_recording(id, &dir, &[audio.offset_ms]);
+        store.attach_recording(id, &copy.content, &dir, &[audio.offset_ms]);
     }
 }
 

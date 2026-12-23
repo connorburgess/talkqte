@@ -196,10 +196,18 @@ impl Store {
             return Err(Error::Unreadable);
         }
         let mut result = Ok(paths.is_some());
+        let listed = self.read_index_data(root).is_ok();
         for path in paths.unwrap_or_else(|| vec![root.join(RECOVERY)]) {
-            let own = Self::read_copy(&path)
-                .is_some_and(|copy| of_meeting(ids, &copy) && !self.only_audio_waits(&copy));
-            if own && !self.discard_copy(root, &path) {
+            let Some(copy) = Self::read_copy(&path) else {
+                continue;
+            };
+            if !of_meeting(ids, &copy) || self.only_audio_waits(&copy) {
+                continue;
+            }
+            // An earlier part may be saved, with audio that waits.
+            if !listed && copy.content.recording_ids.last() != ids.last() {
+                result = Err(Error::Unreadable);
+            } else if !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
             }
         }
@@ -229,14 +237,14 @@ impl Store {
         let Some(copies) = Self::copies(root) else {
             return true;
         };
-        copies
-            .iter()
-            .filter_map(|path| Self::read_copy(path))
-            .any(|copy| {
+        copies.iter().any(|path| {
+            // Nor can one that cannot be read be ruled out.
+            Self::read_copy(path).is_none_or(|copy| {
                 self.save_wanted(&copy)
-                    && self.recovery_allowed(&copy)
+                    && self.not_deleted(&copy)
                     && copy.recording.is_some_and(|audio| name == &*audio.folder)
             })
+        })
     }
 
     /// Reads only: callers may hold the store's lock.
@@ -302,16 +310,27 @@ impl Store {
             || match self.owner(copy) {
                 // Its own writer may replace it. Without the link to the kept
                 // meeting it names, the update it holds could not reach it.
-                Owner::Session => copy.kept_id.is_some() && copy.kept_id != self.session_updates(),
-                // Only the audio it names still matters.
-                Owner::Meeting => copy.recording.as_ref().is_some_and(|audio| {
-                    self.recording_dir(&audio.folder)
-                        .is_some_and(|dir| self.recording_present(&dir).unwrap_or(true))
-                }),
+                Owner::Session => {
+                    (copy.kept_id.is_some() && copy.kept_id != self.session_updates())
+                        || (self.only_audio_waits(copy) && self.checkpoint_keeps_audio(copy))
+                }
+                Owner::Meeting => self.checkpoint_keeps_audio(copy),
                 Owner::Left => false,
                 // Unless it was deleted with its meeting.
                 Owner::Undecided => self.recovery_allowed(copy),
             }
+    }
+
+    /// Whether the audio of `copy`, the checkpoint of a saved meeting, is still
+    /// outside that meeting and no queued copy names it. Without the
+    /// checkpoint, the next launch would delete that audio.
+    pub(super) fn checkpoint_keeps_audio(&self, copy: &Recovery) -> bool {
+        let Some((root, audio)) = self.root.as_deref().zip(copy.recording.as_ref()) else {
+            return false;
+        };
+        self.recording_dir(&audio.folder)
+            .is_some_and(|dir| self.recording_present(&dir).unwrap_or(true))
+            && !self.named_by_another(&root.join(RECOVERY), audio)
     }
 
     /// The recording folders that copies on disk still name, whoever owns

@@ -98,8 +98,11 @@ impl Manifest {
     }
 
     pub fn read(dir: &Path) -> Option<Self> {
-        let bytes = std::fs::read(dir.join(MANIFEST)).ok()?;
-        let manifest: Self = serde_json::from_slice(&bytes).ok()?;
+        Self::parse(&std::fs::read(dir.join(MANIFEST)).ok()?)
+    }
+
+    pub(crate) fn parse(bytes: &[u8]) -> Option<Self> {
+        let manifest: Self = serde_json::from_slice(bytes).ok()?;
         (manifest.version == MANIFEST_VERSION).then_some(manifest)
     }
 

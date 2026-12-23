@@ -164,7 +164,7 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, id: &str) {
     let Some(offer) = keeping.recovery.take() else {
         return;
     };
-    if offer.kept_id.as_deref() == Some(id) || !store.recovery_allowed(&offer) {
+    if offer.kept_id.as_deref() == Some(id) || !store.not_deleted(&offer) {
         finish_recovery_offer(store, &offer, None);
         keeping.offer_id += 1;
         keeping.retry_of = None;
@@ -255,12 +255,12 @@ fn delete_all_in(
 fn finish_recovery_offer(store: &Store, recovery: &Recovery, saved_id: Option<&str>) {
     if let Some(audio) = &recovery.recording {
         if let Some(id) = saved_id {
-            crate::recording_lifecycle::attach_recovered(store, audio, id);
+            crate::recording_lifecycle::attach_recovered(store, recovery, audio, id);
         } else {
             crate::recording_lifecycle::discard_recovered(store, audio);
         }
     }
-    store.clear_answered_recovery(recovery);
+    store.clear_answered_recovery(recovery, saved_id.is_some());
 }
 
 struct Kept {
@@ -664,7 +664,7 @@ fn publish_session(
     include_application: bool,
     content: Content,
     allowance: crate::notes_allowance::Allowance,
-    attach: impl FnOnce(&str) -> Option<&'static str>,
+    attach: impl FnOnce(&str, &Content) -> Option<&'static str>,
 ) -> Result<(Summary, Option<&'static str>), Error> {
     if runtime.engine.history_session() != session
         || runtime.engine.state.status != crate::engine::Status::Ended
@@ -685,7 +685,7 @@ fn publish_session(
         .inspect_err(|_| store.save_failed(&content.recording_ids))?;
     // Finish under the same runtime and Keeping locks as publication. A new
     // session cannot start, and any periodic write has already finished.
-    let audio_save_error = attach(&summary.id);
+    let audio_save_error = attach(&summary.id, &content);
     store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
     text_stored(&mut runtime.engine, &summary.id, &content);
@@ -736,6 +736,11 @@ fn keep_session(
     content: Content,
     allowance: crate::notes_allowance::Allowance,
 ) -> Result<(Summary, Option<&'static str>), String> {
+    if runtime.engine.history_session() == session
+        && runtime.engine.state.status == crate::engine::Status::Ended
+    {
+        name_recording_first(store, recordings, &runtime.engine);
+    }
     publish_session(
         runtime,
         keeping,
@@ -746,7 +751,9 @@ fn keep_session(
         include_application,
         content,
         allowance,
-        |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
+        |id, content| {
+            crate::recording_lifecycle::attach_in(recordings, store, session, id, content)
+        },
     )
     .map_err(|error| {
         // A session replaced or already kept meanwhile has nothing to write.
@@ -1978,6 +1985,7 @@ fn update_resumed_meeting_in(
     let id = id.to_owned();
     let content = runtime.engine.keepable_meeting(include_application)?;
     let counts = runtime.engine.end_prompt_counts()?;
+    name_recording_first(store, recordings, &runtime.engine);
     let result = store.update(&id, content.clone());
     if matches!(result, Err(Error::Missing)) {
         runtime.engine.retire_continuation(Some(&id));
@@ -1989,8 +1997,13 @@ fn update_resumed_meeting_in(
         Ok(summary) => {
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
             text_stored(&mut runtime.engine, &summary.id, &content);
-            let audio_save_error =
-                crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
+            let audio_save_error = crate::recording_lifecycle::attach_in(
+                recordings,
+                store,
+                session,
+                &summary.id,
+                &content,
+            );
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
                     audio_save_error,
@@ -2051,6 +2064,19 @@ fn recovery_of_in(
             engine.meeting_offset_ms(),
         ),
     })
+}
+
+/// Before a save: a file names the session's recording, if it has one, however
+/// the save ends and even if nothing more can be written after it.
+fn name_recording_first(
+    store: &Store,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &crate::engine::Engine,
+) {
+    let copy = recovery_of_in(recordings, engine);
+    if let Some(copy) = copy.filter(|copy| copy.recording.is_some()) {
+        let _ = store.write_recovery(&copy);
+    }
 }
 
 /// Leaves the ended session waiting after its save failed. Its notes and focus
@@ -4133,7 +4159,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| None,
+                |_, _| None,
             )
             .unwrap();
             drop(runtime);
@@ -5278,7 +5304,7 @@ mod stop_path_privacy_tests {
             false,
             content,
             allowance,
-            |_| None,
+            |_, _| None,
         )
         .unwrap();
         drop(runtime);
@@ -5321,7 +5347,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| panic!("failed save took the recording"),
+                |_, _| panic!("failed save took the recording"),
             )
         };
         let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
@@ -5397,7 +5423,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| {
+                |_, _| {
                     // Replace the file after publication but before cleanup.
                     store.write_recovery(&other).unwrap();
                     expected = Some(fs::read(root.join("recovery.json")).unwrap());

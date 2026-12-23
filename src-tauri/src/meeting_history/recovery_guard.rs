@@ -6,11 +6,17 @@ use ownership::Owner;
 
 pub(super) const PENDING: &str = "undecided";
 
+/// Begins an error, which lasts until its result is dropped.
+#[cfg(test)]
+type PassingError = Box<dyn FnOnce() -> Box<dyn std::any::Any>>;
+
 #[cfg(test)]
 thread_local! {
     static INTERRUPT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     static FAIL_UNLINK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     static REFUSE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DURING_ATTACHMENT: std::cell::RefCell<Option<PassingError>> =
+        const { std::cell::RefCell::new(None) };
     static REFUSE_DISCARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -28,6 +34,11 @@ pub(super) fn refuse_copy() -> Result<(), Error> {
         return Err(Error::Write);
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn passing_error() -> Option<Box<dyn std::any::Any>> {
+    DURING_ATTACHMENT.take().map(|begin| begin())
 }
 
 #[cfg(test)]
@@ -68,7 +79,7 @@ impl Store {
 
     // The body may have disappeared independently of the intent or a
     // moved recording. Use the same evidence for decisions and listing.
-    fn partial_standalone(root: &Path, id: &str) -> bool {
+    pub(super) fn partial_standalone(root: &Path, id: &str) -> bool {
         let dir = root.join(id);
         if [dir.join(MEETING), dir.join(".keep-intent")]
             .iter()
@@ -254,7 +265,7 @@ impl Store {
         Err(Error::Full)
     }
 
-    fn reconcile_part(
+    pub(super) fn reconcile_part(
         &self,
         parent: &str,
         operation: &str,
@@ -293,7 +304,7 @@ impl Store {
         }
         let target = if committed {
             // Audio of an earlier part waits: this one goes behind it.
-            if !self.queued_audio(parent).is_empty() {
+            if self.waits_before(parent, audio.offset_ms) {
                 return Err(Error::Write);
             }
             self.settle_audio_locked(parent);
@@ -308,7 +319,7 @@ impl Store {
     /// Whether an undecided copy other than the one at `path` still needs
     /// this recording. A damaged deletion record can queue an earlier
     /// checkpoint of a meeting beside its later one.
-    fn named_by_another(&self, path: &Path, audio: &RecoveredAudio) -> bool {
+    pub(super) fn named_by_another(&self, path: &Path, audio: &RecoveredAudio) -> bool {
         let Some(root) = &self.root else {
             return false;
         };
@@ -344,6 +355,16 @@ impl Store {
     #[cfg(all(test, unix))]
     pub(crate) fn refuse_copy_for_test(&self) {
         REFUSE_COPY.set(true);
+    }
+
+    /// `begin` runs once a meeting is saved, before its audio is moved. What
+    /// it returns is dropped after the first try.
+    #[cfg(all(test, unix))]
+    pub(crate) fn during_attachment_for_test(
+        &self,
+        begin: impl FnOnce() -> Box<dyn std::any::Any> + 'static,
+    ) {
+        DURING_ATTACHMENT.set(Some(Box::new(begin)));
     }
 
     #[cfg(test)]
@@ -383,6 +404,15 @@ impl Store {
                 DeletionState::Damaged => true,
                 DeletionState::Stale => false,
             })
+    }
+
+    /// Whether no deletion covers `copy`, as far as the record can be read.
+    /// Unlike `recovery_allowed`, also after another running copy of the app
+    /// replaced the record: this store then changes nothing until the next
+    /// launch, but audio is not given up for that.
+    pub(crate) fn not_deleted(&self, copy: &Recovery) -> bool {
+        let root = self.root.as_deref();
+        root.is_some_and(|root| Deleted::read(root).map_or(true, |record| record.permits(copy)))
     }
 
     pub(crate) fn uncertain_recovery(&self, copy: &Recovery) -> bool {
@@ -435,6 +465,8 @@ impl Store {
                 return vec![];
             };
             let deleted = Deleted::read(root).ok();
+            // Staged parts are numbered in meeting order.
+            copies.sort_by_key(|(_, copy)| copy.starts_at());
             copies.retain(|(path, copy)| {
                 let Some(operation) = path.file_name().and_then(|name| name.to_str()) else {
                     return false;
@@ -466,10 +498,11 @@ impl Store {
                 // Missing index membership is not evidence of an uncommitted
                 // update. Inspect the canonical receipt independently. Never
                 // insert a parent absent from the index.
-                let path_of_parent = Self::meeting_path(root, parent);
-                let Found::Meeting(mut meeting) = read_meeting(&path_of_parent, parent) else {
+                let Found::Meeting(mut meeting) =
+                    read_meeting(&Self::meeting_path(root, parent), parent)
+                else {
                     // Its meeting is gone, so nothing can ever take the audio.
-                    if copy.is_audio_only() && matches!(path_of_parent.try_exists(), Ok(false)) {
+                    if copy.is_audio_only() && self.meeting_gone(parent) {
                         let _ = fs::remove_file(path);
                     }
                     return false;
@@ -501,7 +534,6 @@ impl Store {
         // Nonrecursive removal succeeds only after the last entry is gone.
         // Unreadable or pending entries continue to protect their audio.
         let _ = fs::remove_dir(root.join(PENDING));
-        copies.sort_by_key(|(_, r)| r.content.started_at_ms);
         copies
     }
 
@@ -517,7 +549,8 @@ impl Store {
     /// A launch offer can outlive a later meeting, including its Stop.
     /// Compare the actual checkpoint in the same form the reader offered,
     /// holding the writer lock through removal. Never consume a queued copy.
-    pub(crate) fn clear_answered_recovery(&self, offer: &Recovery) {
+    /// `saved`: the answer was Keep, so its audio must not go with it.
+    pub(crate) fn clear_answered_recovery(&self, offer: &Recovery, saved: bool) {
         let Some(root) = self.root.as_deref() else {
             return;
         };
@@ -528,8 +561,12 @@ impl Store {
             return;
         };
         // Saved just now, by the answer itself, counts as answered.
-        if !matches!(self.owner(&copy), Owner::Session) && &copy.into_offer() == offer {
-            let _ = fs::remove_file(root.join(RECOVERY));
+        if matches!(self.owner(&copy), Owner::Session) {
+            return;
+        }
+        let keeps_audio = saved && self.checkpoint_keeps_audio(&copy);
+        if &copy.into_offer() == offer {
+            self.retire_checkpoint(root, keeps_audio);
         }
     }
 
@@ -553,6 +590,16 @@ impl Store {
             }
         }
         let _ = fs::remove_dir(dir);
+    }
+
+    /// Removes the checkpoint of a saved meeting, or queues it if its audio
+    /// still needs it. If it cannot be queued, it stays.
+    pub(super) fn retire_checkpoint(&self, root: &Path, keeps_audio: bool) {
+        if keeps_audio {
+            let _ = self.queue_checkpoint(root);
+        } else {
+            let _ = fs::remove_file(root.join(RECOVERY));
+        }
     }
 
     pub(super) fn shelve_uncertain(&self, root: &Path) -> Result<(), Error> {
@@ -621,7 +668,7 @@ impl Store {
 
     /// Whether a Keep of the queued copy at `path` began: it finishes under
     /// that name only, so nothing may take its place.
-    pub(super) fn begun(root: &Path, path: &Path, copy: &Recovery) -> bool {
+    fn begun(root: &Path, path: &Path, copy: &Recovery) -> bool {
         let Some(operation) = path.file_name().and_then(|name| name.to_str()) else {
             return true;
         };

@@ -212,7 +212,9 @@ impl App {
             false,
             content,
             allowance,
-            |id| recording_lifecycle::attach_in(&self.recordings, &self.store, session, id),
+            |id, content| {
+                recording_lifecycle::attach_in(&self.recordings, &self.store, session, id, content)
+            },
         )
         .unwrap();
         (saved.id, error)
