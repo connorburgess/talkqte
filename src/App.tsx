@@ -3723,6 +3723,15 @@ function Notebook() {
             : ''}
     </p>
   ) : null;
+  // "into the session", so 12:40 is not taken for a time of day.
+  const recoveryCopyWarning = state?.recoveryCopy ? (
+    <p className="live-header-notice-line" role="status">
+      {state.recoveryCopy.lastAtMs === undefined
+        ? 'No recovery copy of this session yet. If TalkQTE closes now, its transcript and notes can be lost.'
+        : `Recovery copy not updated since ${clockTime(state.recoveryCopy.lastAtMs)} into the session. If TalkQTE closes now, later transcript and notes can be lost.`}{' '}
+      Check {thisDevice(platform)}’s free disk space.
+    </p>
+  ) : null;
   useEffect(() => {
     if (!isEnded) {
       setConfirmNewSession(false);
@@ -4386,6 +4395,7 @@ function Notebook() {
             unifiedLiveHeader &&
             !!(
               state.recording?.stopped ||
+              state.recoveryCopy ||
               transcriptionStopText(state.transcription) ||
               applicationEndedText(state.sources) ||
               microphoneUnavailableText(state.sources) ||
@@ -4558,6 +4568,7 @@ function Notebook() {
                           </p>
                         )}
                         {recordingWarning}
+                        {recoveryCopyWarning}
                         {transcriptionLowText(state.transcription) && (
                           <p className="live-header-notice-line">
                             {transcriptionLowText(state.transcription)}
