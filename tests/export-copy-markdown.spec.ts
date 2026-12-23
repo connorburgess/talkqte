@@ -148,6 +148,8 @@ test('ended-session export Copy Markdown copies filtered preview and clears stat
   );
   const filteredPreview = (await pre.textContent()) ?? '';
 
+  // The button is off while the preview updates, and focus() does not wait.
+  await expect(copyBtn).toBeEnabled();
   await copyBtn.focus();
   await page.keyboard.press('Enter');
   await expect(status).toHaveText('Copied to clipboard.');
