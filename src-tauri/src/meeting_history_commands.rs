@@ -4,7 +4,7 @@
 //! File work runs off the main thread.
 
 use crate::{
-    engine::{EndPrompt, EndPromptAction, EndPromptState},
+    engine::{EndPrompt, EndPromptAction, EndPromptState, StaleRecoveryCopy},
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
         CommitmentsListing, ConfirmCommitmentInput, Content, Error, LetGo, Listing, Meeting,
@@ -2049,15 +2049,87 @@ struct CheckpointMark {
     confirmed_count: usize,
 }
 
+impl CheckpointMark {
+    fn of(engine: &crate::engine::Engine) -> Self {
+        // Between incoming lines, Remove shrinks the bounded echo list and
+        // It was me only raises the confirmed count. Neither adds speech.
+        let echoes = engine
+            .state
+            .sources
+            .as_ref()
+            .map_or(&[][..], |s| s.echoes.as_slice());
+        Self {
+            session: engine.session(),
+            lines_heard: engine.lines_heard(),
+            speaker_edits: engine.speaker_edits(),
+            focus_edits: engine.focus_edits(),
+            questions_asked: engine.questions_asked(),
+            notes: engine.state.notes.clone(),
+            echo_count: echoes.len(),
+            confirmed_count: echoes.iter().filter(|echo| echo.kept).count(),
+        }
+    }
+}
+
+/// Refused copies in a row before the notebook says so, about 30 seconds after
+/// the first. Counts tries, not time, so waking the Mac raises nothing.
+const REFUSALS_BEFORE_NOTICE: u32 = 3;
+
+/// What the recovery writer remembers of the session it copies.
+#[derive(Default)]
+struct RecoveryCheckpoints {
+    session: Option<u64>,
+    last_checked: Option<CheckpointMark>,
+    /// The copy on disk holds what `last_checked` describes. False after a
+    /// rejected snapshot, which is not tried again until something changes.
+    current: bool,
+    /// The session clock at the last good copy.
+    last_at_ms: Option<u64>,
+    refused_in_a_row: u32,
+}
+
+impl RecoveryCheckpoints {
+    fn notice(&self) -> Option<StaleRecoveryCopy> {
+        (self.refused_in_a_row >= REFUSALS_BEFORE_NOTICE).then_some(StaleRecoveryCopy {
+            last_at_ms: self.last_at_ms,
+        })
+    }
+
+    /// Takes in the result of copying the session as `mark` describes it, at
+    /// `at_ms` on its clock.
+    fn record<T>(&mut self, mark: CheckpointMark, at_ms: u64, written: Result<T, Error>) {
+        match written {
+            Ok(_) => {
+                self.last_at_ms = Some(at_ms);
+                self.refused_in_a_row = 0;
+            }
+            Err(Error::Write | Error::Unreadable | Error::PendingRecovery | Error::Invalid) => {
+                self.refused_in_a_row = self.refused_in_a_row.saturating_add(1)
+            }
+            // Its meeting was deleted, so no copy is wanted.
+            Err(Error::Missing) => self.refused_in_a_row = 0,
+            Err(_) => {}
+        }
+        // Retry a failed disk write on the next eligible tick, even if nobody
+        // speaks or edits notes. Always take a fresh snapshot, never queue a
+        // copy. A rejected or oversized snapshot still waits for a content change.
+        if !matches!(written, Err(Error::Write)) {
+            self.current = written.is_ok();
+            self.last_checked = Some(mark);
+        }
+    }
+}
+
 /// Checks for new speech, speaker edits, notes, Focus, Ask counts or echo decisions.
-/// A crash can lose changes since the last successful write. Skips lab runs,
-/// unavailable history stores and Don't save. Releases the runtime lock before writing.
+/// A crash can lose changes since the last successful write; the notebook says
+/// so once the disk keeps refusing. Skips lab runs, unavailable history stores
+/// and Don't save. Releases the runtime lock before writing.
 pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
     let app = app.clone();
     let _ = std::thread::Builder::new()
         .name("talkqte-recovery".into())
         .spawn(move || {
-            let mut last_checked = None;
+            let mut checkpoints = RecoveryCheckpoints::default();
             loop {
                 std::thread::sleep(RECOVERY_EVERY);
                 let Some(store) = app.try_state::<Store>() else {
@@ -2070,72 +2142,88 @@ pub(crate) fn install_recovery_writer(app: &tauri::AppHandle) {
                     .try_state::<SettingsStore>()
                     .map(|settings| settings.saved().after_session_keep)
                     .unwrap_or_default();
-                checkpoint_live_session(
+                let state = app.state::<AppState>();
+                if checkpoint_live_session(
                     &store,
-                    &app.state::<AppState>(),
+                    &state,
                     &app.state::<Keeping>(),
                     preference,
-                    &mut last_checked,
-                );
+                    &mut checkpoints,
+                ) {
+                    if let Ok(mut runtime) = state.0.lock() {
+                        crate::publish(&app, &mut runtime);
+                    };
+                }
             }
         });
 }
 
+/// Brings the running session's recovery copy up to date. True if that changed
+/// what the notebook should say about it.
 fn checkpoint_live_session(
     store: &Store,
     state: &AppState,
     keeping: &Keeping,
     preference: AfterSessionKeep,
-    last_checked: &mut Option<CheckpointMark>,
-) {
+    checkpoints: &mut RecoveryCheckpoints,
+) -> bool {
     if preference == AfterSessionKeep::Off {
-        return;
+        checkpoints.refused_in_a_row = 0;
+        return show_recovery_notice(state, checkpoints);
     }
-    let (mark, recovery, _publication) = {
-        let Ok(runtime) = state.0.lock() else {
-            return;
+    let (mark, at_ms, recovery, publication) = {
+        let Ok(mut runtime) = state.0.lock() else {
+            return false;
         };
         if !runtime.live_session_running() {
-            return;
+            return false;
         }
-        let engine = &runtime.engine;
-        // Between incoming lines, Remove shrinks the bounded echo list and
-        // It was me only raises the confirmed count. Neither adds speech.
-        let echoes = engine
-            .state
-            .sources
-            .as_ref()
-            .map_or(&[][..], |s| s.echoes.as_slice());
-        let mark = CheckpointMark {
-            session: engine.session(),
-            lines_heard: engine.lines_heard(),
-            speaker_edits: engine.speaker_edits(),
-            focus_edits: engine.focus_edits(),
-            questions_asked: engine.questions_asked(),
-            notes: engine.state.notes.clone(),
-            echo_count: echoes.len(),
-            confirmed_count: echoes.iter().filter(|echo| echo.kept).count(),
-        };
-        if last_checked.as_ref() == Some(&mark) {
-            return;
+        let engine = &mut runtime.engine;
+        if checkpoints.session != Some(engine.session()) {
+            *checkpoints = RecoveryCheckpoints {
+                session: Some(engine.session()),
+                ..Default::default()
+            };
+        }
+        let mark = CheckpointMark::of(engine);
+        if checkpoints.last_checked.as_ref() == Some(&mark) {
+            // An edit made since the last good copy can have been undone.
+            if checkpoints.current {
+                checkpoints.refused_in_a_row = 0;
+            }
+            return engine.set_recovery_copy(checkpoints.notice());
         }
         // Take the publication lock before releasing runtime so
         // Stop/Keep cannot overtake this checkpoint and leave a
         // late write behind. Release runtime before disk I/O.
         let Ok(guard) = keeping.0.lock() else {
-            return;
+            return false;
         };
-        (mark, recovery_of(engine), guard)
+        (mark, engine.state.elapsed_ms, recovery_of(engine), guard)
     };
-    // Retry a failed disk write on the next eligible tick, even if nobody
-    // speaks or edits notes. Always take a fresh snapshot, never queue a copy.
-    // A rejected or oversized snapshot still waits for a content change.
-    if let Some(recovery) = recovery {
-        if matches!(store.write_recovery(&recovery), Err(Error::Write)) {
-            return;
+    match recovery {
+        Some(recovery) => checkpoints.record(mark, at_ms, store.write_recovery(&recovery)),
+        // Nothing to lose.
+        None => {
+            checkpoints.current = false;
+            checkpoints.refused_in_a_row = 0;
+            checkpoints.last_checked = Some(mark);
         }
     }
-    *last_checked = Some(mark);
+    // The order everywhere is runtime, then publication, so let go of this one
+    // before taking runtime again.
+    drop(publication);
+    show_recovery_notice(state, checkpoints)
+}
+
+/// Shows what `checkpoints` found, unless its session has stopped or been
+/// replaced since. True if that changed the notebook.
+fn show_recovery_notice(state: &AppState, checkpoints: &RecoveryCheckpoints) -> bool {
+    state.0.lock().is_ok_and(|mut runtime| {
+        runtime.live_session_running()
+            && checkpoints.session == Some(runtime.engine.session())
+            && runtime.engine.set_recovery_copy(checkpoints.notice())
+    })
 }
 
 fn save_recovery(store: &Store, recovery: Recovery) -> Result<Summary, Error> {
@@ -3870,9 +3958,9 @@ mod stop_path_privacy_tests {
             ..Runtime::default()
         }));
         let keeping = Keeping::default();
-        let mut last_checked = None;
+        let mut checkpoints = RecoveryCheckpoints::default();
         let mut tick = |preference| {
-            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut checkpoints);
         };
         tick(AfterSessionKeep::Ask);
         let first = store.read_recovery().unwrap();
@@ -3936,9 +4024,9 @@ mod stop_path_privacy_tests {
             ..Runtime::default()
         }));
         let keeping = Keeping::default();
-        let mut last_checked = None;
+        let mut checkpoints = RecoveryCheckpoints::default();
         let mut tick = |preference| {
-            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut checkpoints);
         };
         tick(AfterSessionKeep::Ask);
         let first = store.read_recovery().unwrap();
@@ -4009,9 +4097,9 @@ mod stop_path_privacy_tests {
             ..Runtime::default()
         }));
         let keeping = Keeping::default();
-        let mut last_checked = None;
+        let mut checkpoints = RecoveryCheckpoints::default();
         let mut tick = |preference| {
-            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut checkpoints);
         };
         tick(AfterSessionKeep::Ask);
         let first = store.read_recovery().unwrap();
@@ -4101,9 +4189,9 @@ mod stop_path_privacy_tests {
             ..Runtime::default()
         }));
         let keeping = Keeping::default();
-        let mut last_checked = None;
+        let mut checkpoints = RecoveryCheckpoints::default();
         let mut tick = |preference| {
-            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut checkpoints);
         };
         tick(AfterSessionKeep::Ask);
         let first = store.read_recovery().unwrap();
@@ -4143,9 +4231,9 @@ mod stop_path_privacy_tests {
             ..Runtime::default()
         }));
         let keeping = Keeping::default();
-        let mut last_checked = None;
+        let mut checkpoints = RecoveryCheckpoints::default();
         let mut tick = |preference| {
-            checkpoint_live_session(&store, &state, &keeping, preference, &mut last_checked)
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut checkpoints);
         };
         tick(AfterSessionKeep::Ask);
         let first = store.read_recovery().unwrap();
@@ -4191,6 +4279,275 @@ mod stop_path_privacy_tests {
         state.0.lock().unwrap().engine.begin_live_stop();
         tick(AfterSessionKeep::Ask);
         assert_eq!(store.read_recovery().unwrap().content.notes, note);
+    }
+
+    /// A running fictional session, its store, and the recovery writer.
+    struct Writing {
+        folder: TempFolder,
+        store: Store,
+        state: AppState,
+        keeping: Keeping,
+        checkpoints: RecoveryCheckpoints,
+    }
+
+    impl Writing {
+        fn new(name: &str) -> Self {
+            Self::of(name, |_, _| live_fictional_session(false).0)
+        }
+
+        fn of(name: &str, engine: impl FnOnce(&Store, &Path) -> Engine) -> Self {
+            let folder = TempFolder::new(name);
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let engine = engine(&store, folder.path());
+            store.begin_capture(&engine);
+            Self {
+                folder,
+                store,
+                state: AppState(Mutex::new(Runtime {
+                    engine,
+                    ..Runtime::default()
+                })),
+                keeping: Keeping::default(),
+                checkpoints: RecoveryCheckpoints::default(),
+            }
+        }
+
+        fn engine<T>(&self, act: impl FnOnce(&mut Engine) -> T) -> T {
+            act(&mut self.state.0.lock().unwrap().engine)
+        }
+
+        fn note(&self, text: &str) {
+            self.engine(|engine| engine.update_notes(text.into()).unwrap());
+        }
+
+        /// The next 15-second check: whether it changed the notice.
+        fn tick(&mut self, preference: AfterSessionKeep) -> bool {
+            self.engine(|engine| engine.advance(15_000));
+            checkpoint_live_session(
+                &self.store,
+                &self.state,
+                &self.keeping,
+                preference,
+                &mut self.checkpoints,
+            )
+        }
+
+        fn notice(&self) -> Option<Option<u64>> {
+            self.engine(|engine| engine.state.recovery_copy.as_ref().map(|n| n.last_at_ms))
+        }
+
+        /// Refuses this store's atomic writes, without filling the disk.
+        fn refuse(&self) -> PathBuf {
+            let blocked = self
+                .folder
+                .path()
+                .join(format!(".recovery.json.{}.tmp", std::process::id()));
+            fs::create_dir(&blocked).unwrap();
+            blocked
+        }
+
+        /// One good copy at 0:17, then three refused ones.
+        fn refused_three_times(name: &str) -> (Self, PathBuf) {
+            let mut app = Self::new(name);
+            assert!(!app.tick(AfterSessionKeep::Ask));
+            let blocked = app.refuse();
+            app.note("Check the fictional delivery date.");
+            for _ in 0..3 {
+                app.tick(AfterSessionKeep::Ask);
+            }
+            assert_eq!(app.notice(), Some(Some(17_000)));
+            (app, blocked)
+        }
+    }
+
+    #[test]
+    fn the_third_refused_copy_in_a_row_is_shown_until_one_succeeds() {
+        let mut app = Writing::new("third-refusal");
+        let ask = AfterSessionKeep::Ask;
+        assert!(!app.tick(ask));
+
+        // Two refusals that the next try repairs say nothing.
+        let blocked = app.refuse();
+        app.note("Check the fictional delivery date.");
+        assert!(!app.tick(ask));
+        assert!(!app.tick(ask));
+        fs::remove_dir(&blocked).unwrap();
+        assert!(!app.tick(ask));
+        assert_eq!(app.notice(), None);
+
+        // The last good copy was the fourth check, at 1:02.
+        let blocked = app.refuse();
+        app.note("Ask about the fictional crates.");
+        assert!(!app.tick(ask));
+        assert!(!app.tick(ask));
+        assert_eq!(app.notice(), None);
+        assert!(app.tick(ask));
+        assert_eq!(app.notice(), Some(Some(62_000)));
+        // Further refusals change nothing, so nothing is published again.
+        assert!(!app.tick(ask));
+
+        fs::remove_dir(&blocked).unwrap();
+        assert!(app.tick(ask));
+        assert_eq!(app.notice(), None);
+        assert_eq!(
+            app.store.read_recovery().unwrap().content.notes,
+            "Ask about the fictional crates."
+        );
+    }
+
+    #[test]
+    fn a_session_whose_older_offer_cannot_be_queued_has_no_copy_yet() {
+        let mut app = Writing::of("refused-queue", |_, root| {
+            // An earlier launch left this one unanswered.
+            let (older, _) = live_fictional_session(false);
+            let earlier = Store::open(Some(root.to_path_buf()), false);
+            earlier.begin_capture(&older);
+            assert!(write_recovery(&earlier, &older));
+            live_fictional_session(false).0
+        });
+        let older = app.store.read_recovery().unwrap();
+        let queue = app.folder.path().join("undecided");
+        fs::write(&queue, b"").unwrap();
+        assert!(!app.tick(AfterSessionKeep::Auto));
+        assert!(!app.tick(AfterSessionKeep::Auto));
+        assert!(app.tick(AfterSessionKeep::Auto));
+        assert_eq!(app.notice(), Some(None));
+        assert_eq!(app.store.read_recovery().unwrap(), older);
+
+        fs::remove_file(&queue).unwrap();
+        assert!(app.tick(AfterSessionKeep::Auto));
+        assert_eq!(app.notice(), None);
+    }
+
+    #[test]
+    fn dont_save_an_undone_edit_and_a_new_session_each_clear_the_notice() {
+        let (mut app, _blocked) = Writing::refused_three_times("notice-dont-save");
+        assert!(app.tick(AfterSessionKeep::Off));
+        assert_eq!(app.notice(), None);
+        // Saving again starts a new count.
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        assert!(app.tick(AfterSessionKeep::Ask));
+
+        // Without the edit, the last good copy is current again.
+        app.note("");
+        assert!(app.tick(AfterSessionKeep::Ask));
+        assert_eq!(app.notice(), None);
+
+        let (mut app, _blocked) = Writing::refused_three_times("notice-new-session");
+        let session = app.engine(|engine| {
+            let session = engine.session();
+            engine.begin_live_stop();
+            session
+        });
+        // The risk remains while the session finishes, and ends with it.
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        assert_eq!(app.notice(), Some(Some(17_000)));
+        app.engine(|engine| assert!(engine.finish_live_stop(session)));
+        assert_eq!(app.notice(), None);
+        app.engine(|engine| engine.start().unwrap());
+        app.note("A fictional second session.");
+        app.store.begin_capture(&app.state.0.lock().unwrap().engine);
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        assert_eq!(app.notice(), None);
+        // It has no copy of its own: the earlier session's time is not used.
+        assert!(app.tick(AfterSessionKeep::Ask));
+        assert_eq!(app.notice(), Some(None));
+    }
+
+    #[test]
+    fn a_rejected_snapshot_is_not_taken_for_a_current_copy() {
+        let mut app = Writing::new("rejected-snapshot");
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        for text in ["One.", "Two.", "Three."] {
+            app.note(text);
+            let (mark, at_ms) =
+                app.engine(|engine| (CheckpointMark::of(engine), engine.state.elapsed_ms));
+            app.checkpoints
+                .record::<()>(mark, at_ms, Err(Error::Invalid));
+        }
+        // Nothing changed since the last rejection, so it is not tried again,
+        // and that check must not read as a success.
+        assert!(app.tick(AfterSessionKeep::Ask));
+        assert_eq!(app.notice(), Some(Some(17_000)));
+        assert!(!app.tick(AfterSessionKeep::Ask));
+        assert_eq!(app.notice(), Some(Some(17_000)));
+    }
+
+    #[test]
+    fn a_deleted_meeting_never_raises_the_notice() {
+        let mut deleted = String::new();
+        let mut app = Writing::of("deleted-parent", |store, _| {
+            let (mut engine, session) = live_fictional_session(false);
+            engine.begin_live_stop();
+            assert!(engine.finish_live_stop(session));
+            let content = engine.keepable_meeting(false).unwrap();
+            let kept = store.keep("Fictional orchard", content.clone()).unwrap();
+            let point = engine
+                .resume_point(Some((kept.id.clone(), content)), false)
+                .unwrap();
+            let mut next = Engine::live();
+            next.continue_sessions_from(&engine);
+            next.start().unwrap();
+            next.continue_meeting(point);
+            deleted = kept.id;
+            next
+        });
+        app.store.delete(&deleted).unwrap();
+        for text in ["One.", "Two.", "Three.", "Four."] {
+            app.note(text);
+            assert_eq!(
+                app.store
+                    .write_recovery(&app.engine(|engine| recovery_of(engine)).unwrap())
+                    .map(|_| ()),
+                Err(Error::Missing)
+            );
+            assert!(!app.tick(AfterSessionKeep::Ask));
+        }
+        assert_eq!(app.notice(), None);
+    }
+
+    #[test]
+    fn a_result_that_arrives_after_stop_or_for_an_older_session_changes_nothing() {
+        let (mut app, _blocked) = Writing::refused_three_times("late-result");
+        let session = app.engine(|engine| {
+            engine.begin_live_stop();
+            engine.session()
+        });
+        app.checkpoints.refused_in_a_row = 0;
+        assert!(!show_recovery_notice(&app.state, &app.checkpoints));
+        assert_eq!(app.notice(), Some(Some(17_000)));
+
+        app.engine(|engine| {
+            assert!(engine.finish_live_stop(session));
+            engine.start().unwrap();
+        });
+        app.checkpoints.refused_in_a_row = 3;
+        assert!(!show_recovery_notice(&app.state, &app.checkpoints));
+        assert_eq!(app.notice(), None);
+    }
+
+    #[test]
+    fn only_the_notebook_hears_about_the_recovery_copy() {
+        let (app, _blocked) = Writing::refused_three_times("notice-companion");
+        app.engine(|engine| {
+            let companion = |engine: &Engine| {
+                let mut value = serde_json::to_value(engine.cue_snapshot()).unwrap();
+                value.as_object_mut().unwrap().remove("revision").unwrap();
+                value
+            };
+            let notebook = serde_json::to_value(&engine.state).unwrap();
+            assert_eq!(
+                notebook["recoveryCopy"],
+                serde_json::json!({ "lastAtMs": 17_000 })
+            );
+            let shown = companion(engine);
+            assert!(engine.set_recovery_copy(None));
+            assert_eq!(companion(engine), shown);
+            let notebook = serde_json::to_value(&engine.state).unwrap();
+            assert!(notebook.get("recoveryCopy").is_none());
+        });
     }
 
     #[test]
