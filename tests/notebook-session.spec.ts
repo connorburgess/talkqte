@@ -944,7 +944,7 @@ test('after a failed save the ended session says that a copy stays', async ({
     });
   });
   await expect(session(page)).toContainText(
-    'Not saved — clears on next session, return home, or quit.',
+    'Not saved — you can lose it if you start another session, return home or quit.',
   );
   await page.evaluate(() => {
     window.historyTest.setUnsaved({ copyWaits: true });
@@ -954,7 +954,7 @@ test('after a failed save the ended session says that a copy stays', async ({
   await expect(session(page)).toContainText(
     'Not saved — a copy stays on this Mac until you save or discard it.',
   );
-  await expect(session(page)).not.toContainText('clears on next session');
+  await expect(session(page)).not.toContainText('you can lose it');
 
   // What Rust could not check is shown once the meeting has closed.
   const notice =

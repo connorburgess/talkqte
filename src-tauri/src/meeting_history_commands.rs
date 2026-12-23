@@ -550,7 +550,7 @@ pub(crate) async fn set_auto_prior_context(
 /// person can do where they are told.
 fn update_refused(error: Error) -> String {
     match error {
-        Error::Revision => "The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and choose Discard changes.".into(),
+        Error::Revision => "The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and discard your changes.".into(),
         other => message(other),
     }
 }
@@ -570,7 +570,8 @@ fn own_text(content: &Content) -> (String, Vec<String>) {
 }
 
 /// Adds what was changed in an ended session's notes and focus after it was
-/// saved to its saved meeting, once a start has replaced them.
+/// saved to its saved meeting, once a start has replaced them, or once a
+/// resume of that meeting has heard nothing.
 pub(crate) fn keep_last_edits(app: &tauri::AppHandle, runtime: &mut crate::Runtime) {
     let Some(edits) = runtime.engine.take_last_edits() else {
         return;
@@ -596,27 +597,34 @@ fn keep_last_edits_in(
     let Ok(mut keeping) = keeping.0.lock() else {
         return false;
     };
-    let Some(kept) = keeping
+    let kept = keeping
         .kept
         .as_mut()
-        .filter(|kept| kept.session == edits.session)
-    else {
+        .filter(|kept| kept.session == edits.session);
+    let resumed = edits
+        .resumed
+        .and_then(|text| Some((text.meeting?, (text.notes, text.focus))));
+    let Some((id, stored)) = resumed.or_else(|| {
+        let kept = kept.as_ref()?;
+        Some((kept.id.clone(), own_text(&kept.content)))
+    }) else {
         return false;
     };
-    let stored = own_text(&kept.content);
     let text = (
         edits.notes.unwrap_or_else(|| stored.0.clone()),
         edits.focus.unwrap_or_else(|| stored.1.clone()),
     );
     if text == stored
-        || (store.replace_own_text(&kept.id, &stored, &text).is_err()
-            && !store.holds_own_text(&kept.id, &text))
+        || (store.replace_own_text(&id, &stored, &text).is_err()
+            && !store.holds_own_text(&id, &text))
     {
         return false;
     }
-    kept.content.notes.clone_from(&text.0);
-    kept.content.focus.clone_from(&text.1);
-    engine.replaced_text_stored(text.0, text.1);
+    if let Some(kept) = kept {
+        kept.content.notes.clone_from(&text.0);
+        kept.content.focus.clone_from(&text.1);
+    }
+    engine.last_edits_stored(&id, text.0, text.1);
     true
 }
 
@@ -1746,12 +1754,18 @@ fn handle_live_session_ended(
         return StopOutcome::None;
     }
     // Nothing was heard or written, so the notebook is ready again and there
-    // is no meeting to keep: the session's audio recording goes now.
-    if state.0.lock().is_ok_and(|runtime| {
-        runtime.engine.history_session() == session
-            && runtime.engine.state.status == crate::engine::Status::Ready
-    }) {
+    // is no meeting to keep: the session's audio recording goes now, and any
+    // recovery copy, which can hold notes emptied since.
+    let empty = state.0.lock().ok().and_then(|runtime| {
+        let engine = &runtime.engine;
+        (engine.history_session() == session && engine.state.status == crate::engine::Status::Ready)
+            .then(|| meeting_ids(engine))
+    });
+    if let Some(ids) = empty {
         crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+        // A checkpoint being written now finishes first.
+        let _publication = keeping_state.0.lock();
+        let _ = store.discard_copies(&ids);
         return StopOutcome::None;
     }
     // A resumed session continues a kept meeting: it updates that meeting,
@@ -3664,7 +3678,9 @@ mod stop_path_privacy_tests {
     fn a_refused_update_says_what_can_be_done_there() {
         let refused = update_refused(Error::Revision);
         assert!(refused.contains("Copy your text"), "{refused}");
-        assert!(refused.contains("Discard changes"), "{refused}");
+        // The button there has another label while meeting notes are unsettled.
+        assert!(refused.contains("discard your changes"), "{refused}");
+        assert!(!refused.contains("Discard"), "{refused}");
         assert!(!refused.contains("Reopen"), "{refused}");
         assert_eq!(update_refused(Error::Missing), message(Error::Missing));
     }
@@ -3808,6 +3824,182 @@ mod stop_path_privacy_tests {
         });
         assert!(ended.start().1);
         assert_eq!(ended.saved().notes, "Rewritten.");
+    }
+
+    /// Resumes the saved meeting, does `during`, and stops: with `heard`, only
+    /// after a line. Then what every change of the session publishes.
+    fn resume_and_stop(
+        ended: &Ended,
+        heard: bool,
+        during: impl FnOnce(&mut Engine),
+    ) -> StopOutcome {
+        let request = crate::live_control::ResumeRequest {
+            origin_session: ended.engine(|engine| engine.history_session()),
+            kept: Some((ended.id.clone(), ended.saved())),
+            include_application: false,
+        };
+        let session = {
+            let mut runtime = ended.state.0.lock().unwrap();
+            let ticket = runtime
+                .begin_live_start()
+                .unwrap()
+                .with_resume(Some(request));
+            let session = runtime.install_live_start(&ticket).unwrap();
+            drop(ticket);
+            during(&mut runtime.engine);
+            if heard {
+                let line = crate::engine::Segment {
+                    end_ms: None,
+                    id: "heard".into(),
+                    at_ms: 0,
+                    speaker: crate::engine::YOU.into(),
+                    speaker_id: None,
+                    text: "Order two more crates.".into(),
+                };
+                runtime.engine.state.transcript.push(line);
+            }
+            finish(&mut runtime, session);
+            if let Some(edits) = runtime.engine.take_last_edits() {
+                keep_last_edits_in(&ended.store, &ended.keeping, &mut runtime.engine, edits);
+            }
+            session
+        };
+        ended.stop(session)
+    }
+
+    #[test]
+    fn a_resume_that_hears_nothing_empties_only_what_the_person_emptied() {
+        fn notes(engine: &mut Engine) {
+            let text = engine.state.text;
+            engine.edit_notes(text, String::new()).unwrap();
+        }
+        fn focus(engine: &mut Engine) {
+            let text = engine.state.text;
+            engine.edit_focus(text, Vec::new()).unwrap();
+        }
+        fn both(engine: &mut Engine) {
+            notes(engine);
+            focus(engine);
+        }
+        fn neither(_: &mut Engine) {}
+        fn blank(engine: &mut Engine) {
+            engine.update_notes(String::new()).unwrap();
+            engine.set_focus(Vec::new()).unwrap();
+            both(engine);
+        }
+        type Act = fn(&mut Engine);
+        let cases: [(&str, Act, Act, bool, bool); 6] = [
+            ("notes while resumed", neither, notes, true, false),
+            ("both while resumed", neither, both, true, true),
+            ("notes before Resume", notes, neither, true, false),
+            ("focus before, notes after", focus, notes, true, true),
+            ("neither", neither, neither, false, false),
+            ("blank for another reason", neither, blank, false, false),
+        ];
+        for (name, before, during, no_notes, no_focus) in cases {
+            for draft in [true, false] {
+                let tag = format!("{name}, draft waiting: {draft}");
+                let ended = Ended::new("resumed-silent");
+                if !draft {
+                    ended.state.0.lock().unwrap().free_copy = None;
+                }
+                let mut expected = ended.saved();
+                if no_notes {
+                    expected.notes.clear();
+                }
+                if no_focus {
+                    expected.focus.clear();
+                }
+                ended.engine(before);
+                let outcome = resume_and_stop(&ended, false, during);
+                let saved = ended.saved();
+                if name == "neither" {
+                    // It still has notes, so it ends as an update.
+                    assert_eq!(outcome, StopOutcome::Kept, "{tag}");
+                    assert_eq!(saved.notes, expected.notes, "{tag}");
+                    assert_eq!(saved.focus, expected.focus, "{tag}");
+                    continue;
+                }
+                assert_eq!(outcome, StopOutcome::None, "{tag}");
+                assert_eq!(saved, expected, "{tag}");
+                assert_eq!(ended.store.list(None).meetings.len(), 1, "{tag}");
+                ended.engine(|engine| {
+                    assert_eq!(engine.state.notes, if draft { Ended::DRAFT } else { "" });
+                    if draft {
+                        let replaced = engine.state.replaced.last().unwrap();
+                        assert_eq!(replaced.notes.as_ref(), Some(&expected.notes), "{tag}");
+                        assert_eq!(replaced.focus.as_ref(), Some(&expected.focus), "{tag}");
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn a_resume_that_hears_nothing_empties_focus_in_a_meeting_without_notes() {
+        let ended = Ended::new("resumed-focus-only");
+        let stored = own_text(&ended.saved());
+        let text = (String::new(), stored.1.clone());
+        ended
+            .store
+            .replace_own_text(&ended.id, &stored, &text)
+            .unwrap();
+        ended.engine(|engine| engine.update_notes(String::new()).unwrap());
+        resume_and_stop(&ended, false, |engine| {
+            engine.edit_focus(engine.state.text, Vec::new()).unwrap();
+        });
+        assert_eq!(own_text(&ended.saved()), (String::new(), vec![]));
+    }
+
+    /// Its recovery copy can hold the notes from before they were emptied.
+    #[test]
+    fn a_resume_that_hears_nothing_leaves_no_copy_to_offer() {
+        let ended = Ended::new("resumed-copy");
+        resume_and_stop(&ended, false, |engine| {
+            ended.store.begin_capture(engine);
+            assert!(write_recovery(&ended.store, engine));
+            engine.edit_notes(engine.state.text, String::new()).unwrap();
+            // The disk refuses later copies, and the notebook says so.
+            let last_at_ms = None;
+            engine.set_recovery_copy(Some(StaleRecoveryCopy { last_at_ms }));
+        });
+        ended.engine(|engine| {
+            assert_eq!(engine.state.status, crate::engine::Status::Ready);
+            assert_eq!(engine.state.recovery_copy, None);
+        });
+        assert_eq!(ended.saved().notes, "");
+        let relaunched = Store::open(Some(ended.folder.path().to_path_buf()), false);
+        assert_eq!(relaunched.next_offer(), None);
+    }
+
+    #[test]
+    fn a_resume_that_hears_nothing_leaves_notes_changed_elsewhere() {
+        let ended = Ended::new("resumed-elsewhere");
+        let elsewhere = "Changed in Meetings.";
+        resume_and_stop(&ended, false, |engine| {
+            let stored = own_text(&ended.saved());
+            let text = (elsewhere.into(), stored.1.clone());
+            ended
+                .store
+                .replace_own_text(&ended.id, &stored, &text)
+                .unwrap();
+            engine.edit_notes(engine.state.text, String::new()).unwrap();
+        });
+        assert_eq!(ended.saved().notes, elsewhere);
+    }
+
+    #[test]
+    fn focus_emptied_before_a_resume_stays_empty_once_something_is_heard() {
+        let ended = Ended::new("resumed-focus");
+        ended.engine(|engine| engine.edit_focus(engine.state.text, Vec::new()).unwrap());
+        resume_and_stop(&ended, true, |_| {});
+        assert_eq!(ended.saved().focus, Vec::<String>::new());
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        // Blank without the person, it keeps the saved topics.
+        let ended = Ended::new("resumed-focus-blank");
+        ended.engine(|engine| engine.set_focus(Vec::new()).unwrap());
+        resume_and_stop(&ended, true, |_| {});
+        assert_eq!(ended.saved().focus, ["agree the crate order"]);
     }
 
     #[test]

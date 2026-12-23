@@ -736,6 +736,47 @@ fn only_an_answer_deletes_a_meeting_and_only_leaving_lets_go_of_an_unanswered_on
     }
 }
 
+/// The ended session says that an unsaved meeting *can* be lost at the next
+/// start, on the way home or at a quit. This is what each really does.
+#[test]
+fn an_unsaved_meeting_can_be_lost_but_a_quit_under_ask_may_offer_it_again() {
+    let (ask, off) = (AfterSessionKeep::Ask, AfterSessionKeep::Off);
+    for recorded in [false, true] {
+        for (mode, way, offered_again) in [
+            (ask, "quit", true),
+            (ask, "start, then quit at once", true),
+            (ask, "start", false),
+            (ask, "discard", false),
+            (off, "quit", false),
+            (off, "start, then quit at once", false),
+            (off, "start", false),
+            (off, "discard", false),
+        ] {
+            let tag = format!("{mode:?}, {way}, recorded: {recorded}");
+            let app = App::new();
+            app.start(Some(SIBLING), recorded, false);
+            app.stop_as_app(mode, false);
+            match way {
+                "start, then quit at once" => drop(app.start(Some("Marlgate"), recorded, false)),
+                "start" => {
+                    meet(&app, "Marlgate", mode);
+                    go_home(&app, true).unwrap();
+                }
+                "discard" => go_home(&app, true).unwrap(),
+                _ => {}
+            }
+            let app = relaunched(app, mode);
+            let expected = offered_again.then(|| SIBLING.to_owned());
+            assert_eq!(on_screen(&app), (expected, 0), "{tag}");
+            assert_eq!(
+                !holding(&app.root(), SIBLING).is_empty(),
+                offered_again,
+                "{tag}"
+            );
+        }
+    }
+}
+
 /// Keep new transcript only is an answer: the earlier lines are deleted and
 /// the new ones saved. If that save fails, the new ones wait.
 #[test]
@@ -896,6 +937,63 @@ fn the_notebook_knows_what_waits_and_what_a_discard_leaves() {
     // Nothing waits once the file is gone.
     fs::remove_file(app.root().join("recovery.json")).unwrap();
     assert_eq!(standing(&app), (false, true));
+}
+
+/// The lines of a part whose update failed are only in its recovery copy. A
+/// silent resume after it, with the notes cleared, must not clean them up.
+#[test]
+fn a_silent_resume_after_a_failed_update_keeps_the_lines_only_the_copy_holds() {
+    for mode in [AfterSessionKeep::Ask, AfterSessionKeep::Off] {
+        for fails_again in [true, false] {
+            let tag = format!("{mode:?}, fails again: {fails_again}");
+            let (app, id, second) = failed_update(mode);
+            let edit = |notes: &str| {
+                let engine = &mut app.state.0.lock().unwrap().engine;
+                engine.edit_notes(0, notes.into()).unwrap();
+            };
+            edit("Fictional crates.");
+            let third = app.start(None, true, true);
+            app.checkpoint();
+            edit("");
+            let root = app.root();
+            let saved_lines = || {
+                let saved = app.store.open_meeting(&id).unwrap().content;
+                saved.transcript.len()
+            };
+            assert_eq!(saved_lines(), 1, "{tag}");
+            if fails_again {
+                app.store.fail_next_summary_commit_for_test(&id);
+            }
+            // Only what the app itself writes: no checkpoint by the test.
+            let outcome = app.stop_as_app(mode, false);
+            if fails_again {
+                assert_eq!(outcome, StopOutcome::ResumedFailed, "{tag}");
+                assert_eq!(saved_lines(), 1, "{tag}");
+                assert!(!holding(&root, SIBLING).is_empty(), "{tag}");
+                assert_eq!(audio_files(&root), 3, "{tag}");
+            } else {
+                assert_eq!(outcome, StopOutcome::Kept, "{tag}");
+                assert_eq!(saved_lines(), 2, "{tag}");
+            }
+            let app = relaunched(app, mode);
+            let copy = app.keeping.0.lock().unwrap().recovery.clone();
+            assert_eq!(copy.is_some(), fails_again, "{tag}");
+            if let Some(copy) = copy {
+                assert_eq!(copy.kept_id.as_deref(), Some(&*id), "{tag}");
+                assert_eq!(copy.content.transcript.len(), 2, "{tag}");
+                assert_eq!(audio_files(&root), 3, "{tag}");
+                assert!(answer(&app, true).unwrap().is_some(), "{tag}");
+            }
+            let meetings = app.store.list(None).meetings;
+            assert_eq!(meetings.len(), 1, "{tag}");
+            let saved = app.store.open_meeting(&id).unwrap().content;
+            assert_eq!(saved.transcript.len(), 2, "{tag}");
+            assert!(saved.transcript[1].text.contains(SIBLING), "{tag}");
+            assert_eq!(saved.notes, "", "{tag}");
+            assert_eq!(audio(&root, &id), (vec![0, second, third], vec![]), "{tag}");
+            assert!(live_recordings(&root).is_empty(), "{tag}");
+        }
+    }
 }
 
 /// Notes and Focus of a meeting that waits are stored with it: a start that

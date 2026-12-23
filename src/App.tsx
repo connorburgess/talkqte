@@ -4839,7 +4839,7 @@ function Notebook() {
                                       : `${heardStatus(state.sources)} · ${audioKept}`
                                 : sessionHistory?.copyWaits
                                   ? `Not saved — a copy stays on ${thisDevice(platform)} until you save or discard it.`
-                                  : 'Not saved — clears on next session, return home, or quit.'
+                                  : 'Not saved — you can lose it if you start another session, return home or quit.'
                               : simulated
                                 ? 'Fictional replay · nothing is captured'
                                 : capture.state?.source?.mayBeCapturing

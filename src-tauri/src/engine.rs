@@ -563,13 +563,16 @@ pub struct ReplacedText {
     pub focus: Option<Vec<String>>,
 }
 
-/// An ended session's notes and focus when a start replaced them. A blank
-/// one is none unless the person emptied it.
+/// An ended session's notes and focus when a start replaced them, or when it
+/// went back to the notebook because it heard nothing. A blank one is none
+/// unless the person emptied it.
 #[derive(Debug)]
 pub(crate) struct LastEdits {
     pub(crate) session: u64,
     pub(crate) notes: Option<String>,
     pub(crate) focus: Option<Vec<String>>,
+    /// What the saved meeting it continued holds, if it heard nothing.
+    pub(crate) resumed: Option<StoredText>,
 }
 
 /// This session's notes and focus as last stored, and the saved meeting they
@@ -577,9 +580,9 @@ pub(crate) struct LastEdits {
 /// saved; none when it is a meeting's preparation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StoredText {
-    meeting: Option<String>,
-    notes: String,
-    focus: Vec<String>,
+    pub(crate) meeting: Option<String>,
+    pub(crate) notes: String,
+    pub(crate) focus: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -1883,6 +1886,16 @@ impl Engine {
         self.state.description.clear();
         self.state.auto_started = false;
         self.state.sources = None;
+        // Nothing was added to the saved meeting it continued, so only the
+        // person's last edits still go there.
+        let saved = self.resumed_kept().and_then(|(id, _)| {
+            let stored = self.stored_text.clone()?;
+            (stored.meeting.as_deref() == Some(id)).then_some(stored)
+        });
+        self.last_edits = saved.map(|saved| LastEdits {
+            resumed: Some(saved),
+            ..self.own_edits()
+        });
         // What is on screen is no longer the meeting it continued: deleting
         // that one must not clear it.
         self.resumed = None;
@@ -3500,9 +3513,13 @@ impl Engine {
         self.last_edits.take()
     }
 
-    /// The text the last start replaced is now stored as this.
-    pub(crate) fn replaced_text_stored(&mut self, notes: String, focus: Vec<String>) {
-        if let Some(replaced) = self.state.replaced.last_mut() {
+    /// The last edits are now stored in saved meeting `id`: the text the last
+    /// start replaced, or what is still open after a resume that heard nothing.
+    pub(crate) fn last_edits_stored(&mut self, id: &str, notes: String, focus: Vec<String>) {
+        let mut open = self.stored_text.iter();
+        if open.any(|text| text.meeting.as_deref() == Some(id)) {
+            self.text_stored(Some(id.to_owned()), notes, focus);
+        } else if let Some(replaced) = self.state.replaced.last_mut() {
             replaced.notes = Some(notes);
             replaced.focus = Some(focus);
         }
@@ -3517,6 +3534,7 @@ impl Engine {
     /// As `open_text`, over the text this engine shows itself.
     pub(crate) fn open_text_here(&mut self, text: crate::WorkingCopy) {
         let (replaced, last_edits) = self.closed_text();
+        let last_edits = self.last_edits.take().or(last_edits);
         self.stored_text = None;
         self.show_text(replaced, last_edits, text);
     }
@@ -3537,12 +3555,19 @@ impl Engine {
             focus: stored.as_ref().map(|text| text.focus.clone()),
         });
         // Not for a session saved as its transcript only, by choice.
-        let last_edits = (!self.detached_saved).then(|| LastEdits {
-            session: self.history_session(),
-            notes: (self.notes_emptied || !old.notes.trim().is_empty()).then(|| old.notes.clone()),
-            focus: (self.focus_emptied || !old.focus.is_empty()).then(|| old.focus.clone()),
-        });
+        let last_edits = (!self.detached_saved).then(|| self.own_edits());
         (replaced, last_edits)
+    }
+
+    fn own_edits(&self) -> LastEdits {
+        let text = &self.state;
+        LastEdits {
+            session: self.history_session(),
+            notes: (self.notes_emptied || !text.notes.trim().is_empty())
+                .then(|| text.notes.clone()),
+            focus: (self.focus_emptied || !text.focus.is_empty()).then(|| text.focus.clone()),
+            resumed: None,
+        }
     }
 
     fn show_text(

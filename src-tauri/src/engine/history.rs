@@ -69,6 +69,9 @@ pub struct Resumed {
     pub title: Option<String>,
     /// What is stored of the ended session's notes and focus, and where.
     pub(crate) stored: Option<StoredText>,
+    /// Which of the two the person had emptied by then.
+    notes_emptied: bool,
+    focus_emptied: bool,
 }
 
 /// Where a part started at `later_started_at_ms` sits in `earlier`'s
@@ -296,8 +299,10 @@ impl Engine {
                     resumed.reason.clone(),
                 );
                 // An untouched empty part inherits Focus. A listener who
-                // cleared those topics during the continuation chose none.
-                if self.focus_edits > 0 && self.state.focus.is_empty() {
+                // cleared those topics, before or during the continuation,
+                // chose none.
+                let chose = self.focus_edits > 0 || self.focus_emptied;
+                if chose && self.state.focus.is_empty() {
                     content.focus.clear();
                 }
                 Some(content)
@@ -369,6 +374,8 @@ impl Engine {
             reason: self.end_reason(),
             title: self.meeting_title().map(str::to_string),
             stored,
+            notes_emptied: self.notes_emptied,
+            focus_emptied: self.focus_emptied,
         })
     }
 
@@ -378,6 +385,8 @@ impl Engine {
             self.set_meeting_title(Some(title.clone()));
         }
         self.stored_text = resumed.stored.clone();
+        self.notes_emptied = resumed.notes_emptied;
+        self.focus_emptied = resumed.focus_emptied;
         self.resumed = Some(resumed);
         self.changed();
     }

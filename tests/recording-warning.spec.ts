@@ -219,7 +219,7 @@ for (const width of [1320, 390]) {
         keep === 'auto'
           ? page.getByText('Saved', { exact: true })
           : page.getByText(
-              'Not saved — clears on next session, return home, or quit.',
+              'Not saved — you can lose it if you start another session, return home or quit.',
             ),
       ).toBeVisible();
       await shot('ended');
