@@ -7,9 +7,9 @@ use crate::{
     engine::{EndPrompt, EndPromptAction, EndPromptState},
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
-        CommitmentsListing, ConfirmCommitmentInput, Content, Error, Listing, Meeting, MeetingRef,
-        Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance, Store, Summary,
-        UpdateCommitmentInput,
+        CommitmentsListing, ConfirmCommitmentInput, Content, Error, LetGo, Listing, Meeting,
+        MeetingRef, Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance, Store,
+        Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -38,9 +38,11 @@ struct KeepingState {
     /// The Markdown previewed from the Meetings view, held so the save
     /// dialog writes exactly what the person reviewed.
     export: Option<String>,
-    /// An unsaved transcript found at launch, offered once for recovery.
-    /// Held here so a new session's recovery file cannot replace it.
+    /// The unsaved transcript offered for recovery now. Its copy waits on
+    /// disk until it is answered.
     recovery: Option<Recovery>,
+    /// How many more wait behind it.
+    waiting: usize,
     offer_id: u64,
     /// A retry gets a new decision ID but can still show the previous error.
     retry_of: Option<u64>,
@@ -59,7 +61,16 @@ impl KeepingState {
                 lines: recovery.content.transcript.len(),
                 continues_kept: recovery.kept_id.is_some(),
                 uncertain_source: store.uncertain_recovery(recovery),
+                waiting: self.waiting,
             })
+    }
+
+    /// Puts `recovery` on screen, and counts those behind it.
+    fn show(&mut self, store: &Store, recovery: Option<Recovery>) {
+        self.waiting = recovery
+            .as_ref()
+            .map_or(0, |offer| store.others_waiting(offer));
+        self.recovery = recovery;
     }
 
     fn take_offer(&mut self, offer_id: u64) -> Result<Recovery, String> {
@@ -88,11 +99,12 @@ impl KeepingState {
         if failed && store.recovery_allowed(&recovery) {
             self.retry_of = Some(offer_id);
         }
-        self.recovery = if failed && store.can_offer(&recovery) {
+        let next = if failed && store.can_offer(&recovery) {
             Some(recovery)
         } else {
             store.next_offer()
         };
+        self.show(store, next);
     }
 }
 
@@ -139,22 +151,27 @@ impl Keeping {
 /// offered at launch that continues it. That offer holds the deleted
 /// meeting's whole transcript, and keeping it would write the meeting back,
 /// so it goes with the meeting, its recording and its matching checkpoint.
+/// The next one waiting, if any, takes its place.
 fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, id: &str) {
-    let offer = keeping.0.lock().ok().and_then(|mut keeping| {
-        if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
-            keeping.kept = None;
-        }
-        keeping.export = None;
-        if keeping.recovery.as_ref().is_some_and(|recovery| {
-            recovery.kept_id.as_deref() == Some(id) || !store.recovery_allowed(recovery)
-        }) {
-            keeping.recovery.take()
-        } else {
-            None
-        }
-    });
-    if let Some(offer) = offer {
+    let Ok(mut keeping) = keeping.0.lock() else {
+        return;
+    };
+    if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
+        keeping.kept = None;
+    }
+    keeping.export = None;
+    // Nothing on screen, or an answer still being carried out.
+    let Some(offer) = keeping.recovery.take() else {
+        return;
+    };
+    if offer.kept_id.as_deref() == Some(id) || !store.recovery_allowed(&offer) {
         finish_recovery_offer(store, &offer, None);
+        keeping.offer_id += 1;
+        keeping.retry_of = None;
+        let next = store.next_offer();
+        keeping.show(store, next);
+    } else {
+        keeping.show(store, Some(offer));
     }
 }
 
@@ -296,6 +313,10 @@ pub(crate) struct Status {
     /// auto-saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept: Option<SessionKept>,
+    /// The ended session's save failed, and a copy of it waits on disk.
+    copy_waits: bool,
+    /// The ended session continues a saved meeting that lacks the new part.
+    updates_saved: bool,
     /// An unsaved transcript from a session that did not end normally
     /// (a crash, or a quit mid-meeting), offered for recovery.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -315,32 +336,37 @@ pub(crate) struct RecoveryOffer {
     /// It continues a kept meeting, which recovery would update.
     continues_kept: bool,
     uncertain_source: bool,
+    /// How many more unsaved meetings wait to be offered after this one.
+    waiting: usize,
 }
 
 pub(crate) fn manage(app: &tauri::App) {
     let store = Store::for_app(app.handle());
-    // Read once, at launch: a recovery file can only be from an earlier run.
+    // At launch, every recovery copy on disk is from an earlier run.
     let mode = app
         .try_state::<SettingsStore>()
         .map(|settings| settings.saved().after_session_keep)
         .unwrap_or_default();
-    let recovery = recovery_at_launch(&store, mode);
+    let keeping = keeping_at_launch(&store, mode);
     app.manage(store);
-    app.manage(Keeping(Mutex::new(KeepingState {
-        recovery,
-        ..KeepingState::default()
-    })));
+    app.manage(keeping);
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
+}
+
+fn keeping_at_launch(store: &Store, mode: AfterSessionKeep) -> Keeping {
+    let mut keeping = KeepingState::default();
+    let recovery = recovery_at_launch(store, mode);
+    keeping.show(store, recovery);
+    Keeping(Mutex::new(keeping))
 }
 
 /// The unsaved meeting an earlier run left to decide on, if any. Recordings
 /// it left without one are deleted.
 fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery> {
     store.finish_saved_recoveries();
+    store.drop_every_superseded();
     let recovery = store.next_offer();
-    if mode == AfterSessionKeep::Off {
-        store.drop_parts_after_recovery();
-    }
+    store.settle_parts_after_recovery(mode == AfterSessionKeep::Off);
     crate::recording_lifecycle::clean_at_launch(
         store,
         recovery
@@ -356,11 +382,7 @@ fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery>
 #[cfg(feature = "native-acceptance-host")]
 pub(crate) fn manage_acceptance(app: &tauri::AppHandle) {
     let store = app.state::<Store>();
-    let recovery = recovery_at_launch(&store, AfterSessionKeep::Ask);
-    app.manage(Keeping(Mutex::new(KeepingState {
-        recovery,
-        ..Default::default()
-    })));
+    app.manage(keeping_at_launch(&store, AfterSessionKeep::Ask));
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
 }
 
@@ -446,6 +468,11 @@ pub(crate) fn meeting_history_status(
                 .keepable_meeting(kept.include_application)
                 .is_some_and(|now| now != kept.content),
         });
+    let (copy_waits, updates_saved) = if kept.is_none() {
+        ended_unsaved(&store, &runtime.engine)
+    } else {
+        (false, false)
+    };
     let recovery = keeping.recovery_offer(&store);
     let folder = store.folder().map(|folder| {
         let path = app.path();
@@ -465,8 +492,31 @@ pub(crate) fn meeting_history_status(
         folder,
         session,
         kept,
+        copy_waits,
+        updates_saved,
         recovery,
     })
+}
+
+/// For a session that is not saved: whether it ended with a copy waiting on
+/// disk after a failed save, and whether it continues a saved meeting.
+fn ended_unsaved(store: &Store, engine: &crate::engine::Engine) -> (bool, bool) {
+    if engine.state.status != crate::engine::Status::Ended {
+        return (false, false);
+    }
+    let ids = meeting_ids(engine);
+    let updates_saved = engine.resumed_kept().is_some();
+    // Asked at every edit: the disk is read only after a failed save.
+    let failed = updates_saved || store.save_outstanding(&ids);
+    (failed && store.ended_waits(&ids), updates_saved)
+}
+
+/// The recording IDs of `engine`'s meeting, or of its new part alone when the
+/// meeting it continued was deleted.
+fn meeting_ids(engine: &crate::engine::Engine) -> Vec<String> {
+    engine
+        .capture_ids()
+        .unwrap_or_else(|| vec![engine.recording_id().to_owned()])
 }
 
 #[tauri::command]
@@ -505,7 +555,8 @@ fn update_refused(error: Error) -> String {
     }
 }
 
-/// Saved meeting `id` now holds the session's notes and focus.
+/// Saved meeting `id`, or the copy that waits, now holds the session's notes
+/// and focus.
 fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) {
     engine.text_stored(
         Some(id.to_owned()),
@@ -598,9 +649,11 @@ fn publish_session(
     if current.kept.as_ref().is_some_and(|k| k.session == session) {
         return Err(Error::Revision);
     }
-    let summary = store.keep_with_publication(title, content.clone(), |id| {
-        notes.publication(id, allowance)
-    })?;
+    let summary = store
+        .keep_with_publication(title, content.clone(), |id| {
+            notes.publication(id, allowance)
+        })
+        .inspect_err(|_| store.save_failed(&content.recording_ids))?;
     // Finish under the same runtime and Keeping locks as publication. A new
     // session cannot start, and any periodic write has already finished.
     let audio_save_error = attach(&summary.id);
@@ -618,6 +671,166 @@ fn publish_session(
     Ok((summary, audio_save_error))
 }
 
+/// What to tell the person about a save that failed. `waits`: the whole
+/// meeting is in the recovery file, which outlasts this session.
+fn not_saved(error: Error, waits: bool) -> String {
+    let error = match error {
+        Error::Write if waits => "The meeting could not be saved.",
+        error => error.message(),
+    };
+    if !waits {
+        return error.into();
+    }
+    format!(
+        "{error} {}",
+        concat!(
+            "It waits on ",
+            crate::platform::this_device!(),
+            ", with any audio, and TalkQTE will offer it again."
+        )
+    )
+}
+
+/// Keeps the ended session with its audio: at Stop, or when the person asks.
+/// If that fails, whatever the setting, the whole meeting waits as an offer.
+/// Returns what to tell the person.
+#[allow(clippy::too_many_arguments)]
+fn keep_session(
+    runtime: &mut crate::Runtime,
+    keeping: &Keeping,
+    store: &Store,
+    notes: &crate::saved_meeting_notes::SavedNotes,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    session: u64,
+    title: &str,
+    include_application: bool,
+    content: Content,
+    allowance: crate::notes_allowance::Allowance,
+) -> Result<(Summary, Option<&'static str>), String> {
+    publish_session(
+        runtime,
+        keeping,
+        store,
+        notes,
+        session,
+        title,
+        include_application,
+        content,
+        allowance,
+        |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
+    )
+    .map_err(|error| {
+        // A session replaced or already kept meanwhile has nothing to write.
+        let waits =
+            error != Error::Revision && leave_waiting(store, recordings, &mut runtime.engine);
+        not_saved(error, waits)
+    })
+}
+
+/// Keeps only the lines heard since a meeting that was deleted meanwhile.
+fn keep_new_transcript(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    notes: &crate::saved_meeting_notes::SavedNotes,
+    expected: &str,
+) -> Result<Summary, String> {
+    let mut runtime = state.0.lock().map_err(|_| message(Error::Unreadable))?;
+    let session = runtime.engine.history_session();
+    if session.to_string() != expected {
+        return Err(message(Error::Revision));
+    }
+    let content = runtime
+        .engine
+        .new_transcript_only()
+        .ok_or_else(|| message(Error::Revision))?;
+    let mut current = keeping.0.lock().map_err(|_| message(Error::Unreadable))?;
+    if current.kept.as_ref().is_some_and(|k| k.session == session) {
+        return Err(message(Error::Revision));
+    }
+    let allowance = runtime.engine.meeting_notes().allowance();
+    let summary = store
+        .keep_with_publication(
+            &default_title(content.started_at_ms),
+            content.clone(),
+            |id| notes.publication(id, allowance),
+        )
+        .map_err(|error| {
+            store.save_failed(&content.recording_ids);
+            let copy = Recovery {
+                title: None,
+                kept_id: None,
+                content: content.clone(),
+                recording: None,
+            };
+            not_saved(error, store.write_recovery(&copy).is_ok())
+        })?;
+    runtime.engine.mark_detached_saved();
+    runtime.engine.bind_notes_source(Some(summary.id.clone()));
+    text_stored(&mut runtime.engine, &summary.id, &content);
+    current.kept = Some(Kept {
+        audio_save_error: None,
+        session,
+        id: summary.id.clone(),
+        title: summary.title.clone(),
+        include_application: false,
+        content,
+    });
+    Ok(summary)
+}
+
+/// Notebook home, with anything the person has to know about the way there.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Home {
+    #[serde(flatten)]
+    copy: crate::WorkingCopy,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<&'static str>,
+}
+
+/// Returns the ended session to Notebook home. `discard` is the person's
+/// confirmed Discard; without it, nothing was asked.
+pub(crate) fn go_home_in(
+    runtime: &mut crate::Runtime,
+    store: Option<&Store>,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    discard: bool,
+) -> Result<Home, String> {
+    use crate::recording_lifecycle::DiscardRefused;
+    runtime.may_go_home()?;
+    let mut notice = None;
+    if let Some(store) = store {
+        let engine = &runtime.engine;
+        let how = if discard {
+            LetGo::Discarded
+        } else {
+            LetGo::Left
+        };
+        // Before the session goes, so a refused Discard can be tried again.
+        let checked = crate::recording_lifecycle::let_go_in(
+            recordings,
+            store,
+            engine.history_session(),
+            &meeting_ids(engine),
+            how,
+        )
+        .map_err(|refused| match refused {
+            DiscardRefused::Whole => {
+                "This meeting could not be discarded, so nothing was closed. Try again."
+            }
+            DiscardRefused::AudioGone => {
+                "The audio was deleted, but the transcript could not be. Try again."
+            }
+        })?;
+        notice = (!checked).then_some(
+            "Discarded. TalkQTE could not check for older copies, so one may be offered again.",
+        );
+    }
+    let copy = runtime.reset_to_notebook_home()?;
+    Ok(Home { copy, notice })
+}
+
 /// Keeps the session that just ended, under `title`. The application's
 /// name only with `include_application`.
 #[tauri::command]
@@ -632,43 +845,15 @@ pub(crate) async fn keep_meeting_in_history(
     if let Some(expected) = new_transcript_session {
         let worker = app.clone();
         return blocking(&app, move |store| {
-            let state = worker.state::<AppState>();
-            let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
-            let session = runtime.engine.history_session();
-            if session.to_string() != expected {
-                return Err(Error::Revision);
-            }
-            let content = runtime
-                .engine
-                .new_transcript_only()
-                .ok_or(Error::Revision)?;
-            let keeping = worker.state::<Keeping>();
-            let mut current = keeping.0.lock().map_err(|_| Error::Unreadable)?;
-            if current.kept.as_ref().is_some_and(|k| k.session == session) {
-                return Err(Error::Revision);
-            }
-            let notes = worker.state::<crate::saved_meeting_notes::SavedNotes>();
-            let allowance = runtime.engine.meeting_notes().allowance();
-            let summary = store.keep_with_publication(
-                &default_title(content.started_at_ms),
-                content.clone(),
-                |id| notes.publication(id, allowance),
-            )?;
-            runtime.engine.mark_detached_saved();
-            runtime.engine.bind_notes_source(Some(summary.id.clone()));
-            text_stored(&mut runtime.engine, &summary.id, &content);
-            current.kept = Some(Kept {
-                audio_save_error: None,
-                session,
-                id: summary.id.clone(),
-                title: summary.title.clone(),
-                include_application: false,
-                content,
-            });
-            Ok(summary)
+            keep_new_transcript(
+                store,
+                &worker.state::<AppState>(),
+                &worker.state::<Keeping>(),
+                &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+                &expected,
+            )
         })
-        .await?
-        .map_err(message);
+        .await?;
     }
     let (session, content, allowance) = {
         let state = app.state::<AppState>();
@@ -699,22 +884,21 @@ pub(crate) async fn keep_meeting_in_history(
     let worker = app.clone();
     let (summary, _) = blocking(&app, move |store| {
         let state = worker.state::<AppState>();
-        let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
-        publish_session(
+        let mut runtime = state.0.lock().map_err(|_| message(Error::Unreadable))?;
+        keep_session(
             &mut runtime,
             &worker.state::<Keeping>(),
             store,
             &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+            crate::recording_lifecycle::state(),
             session,
             &title,
             include_application,
             content,
             allowance,
-            |id| crate::recording_lifecycle::attach(store, session, id),
         )
     })
-    .await?
-    .map_err(message)?;
+    .await??;
     // The saved meeting holds the session's notes now; only then does
     // a prepared calendar meeting drop them.
     drop_prepared_after_keep(&app, session);
@@ -1577,6 +1761,16 @@ fn handle_live_session_ended(
     {
         return outcome;
     }
+    // An earlier part's save was wanted and failed. That wish stands, and it
+    // is one meeting, so all of it is saved now, whatever the setting.
+    let force_save = force_save
+        || state.0.lock().is_ok_and(|runtime| {
+            runtime.engine.history_session() == session
+                && runtime
+                    .engine
+                    .capture_ids()
+                    .is_some_and(|ids| store.save_outstanding(&ids))
+        });
     if !force_save && mode == AfterSessionKeep::Off {
         drop_unsaved_session(store, state, recordings, session);
         return StopOutcome::None;
@@ -1608,7 +1802,7 @@ fn handle_live_session_ended(
         if !force_save && mode == AfterSessionKeep::Ask {
             // Until the person decides, the recovery file holds the whole
             // session, so a crash before then loses nothing.
-            write_recovery(store, &runtime.engine);
+            write_recovery_in(store, recordings, &runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1638,17 +1832,17 @@ fn handle_live_session_ended(
     {
         return StopOutcome::None;
     }
-    match publish_session(
+    match keep_session(
         &mut runtime,
         keeping_state,
         store,
         notes,
+        recordings,
         session,
         &title,
         false,
         content,
         allowance,
-        |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
     ) {
         Ok((_, audio_save_error)) => {
             runtime.end_prompt = Some(EndPrompt {
@@ -1666,14 +1860,15 @@ fn handle_live_session_ended(
                 state: EndPromptState::Ask,
                 transcript_lines: counts.0,
                 has_notes: counts.1,
-                error: Some(error.message().into()),
+                error: Some(error),
             });
             StopOutcome::Publish
         }
     }
 }
 
-/// Don't save: nothing of `session` stays on disk.
+/// Don't save: nothing of `session` stays on disk. Its recording goes first,
+/// as the text on screen can still be kept, and then names what was deleted.
 fn drop_unsaved_session(
     store: &Store,
     state: &AppState,
@@ -1681,6 +1876,13 @@ fn drop_unsaved_session(
     session: u64,
 ) {
     crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);
+    let ids = state.0.lock().ok().and_then(|runtime| {
+        let ended = runtime.engine.history_session() == session && !runtime.live_session_running();
+        ended.then(|| runtime.engine.capture_ids())?
+    });
+    if let Some(ids) = ids {
+        let _ = store.discard_copies(&ids);
+    }
     clear_recovery_unless_live_in(state, store);
 }
 
@@ -1744,15 +1946,13 @@ fn update_resumed_meeting_in(
         }
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
-            if write_recovery(store, &runtime.engine) {
-                text_stored(&mut runtime.engine, &id, &content);
-            }
+            let waits = leave_waiting(store, recordings, &mut runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
                 transcript_lines: counts.0,
                 has_notes: counts.1,
-                error: Some(error.message().into()),
+                error: Some(not_saved(error, waits)),
             });
             Some(StopOutcome::ResumedFailed)
         }
@@ -1762,6 +1962,13 @@ fn update_resumed_meeting_in(
 /// The recovery file's contents for `engine`'s session so far, if it has
 /// any.
 fn recovery_of(engine: &crate::engine::Engine) -> Option<Recovery> {
+    recovery_of_in(crate::recording_lifecycle::state(), engine)
+}
+
+fn recovery_of_in(
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &crate::engine::Engine,
+) -> Option<Recovery> {
     let (kept_id, include_application) = engine
         .resumed_kept()
         .map_or((None, false), |(id, include)| {
@@ -1771,16 +1978,49 @@ fn recovery_of(engine: &crate::engine::Engine) -> Option<Recovery> {
         title: engine.meeting_title().map(str::to_string),
         kept_id,
         content: engine.meeting_so_far(include_application)?,
-        recording: crate::recording_lifecycle::recovered_audio(
+        recording: crate::recording_lifecycle::recovered_audio_in(
+            recordings,
             engine.session(),
             engine.meeting_offset_ms(),
         ),
     })
 }
 
+/// Leaves the ended session waiting after its save failed. Its notes and focus
+/// are then stored in the copy, under the kept meeting it continues or, without
+/// one, its own recording ID. False if the disk refused the copy too.
+fn leave_waiting(
+    store: &Store,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &mut crate::engine::Engine,
+) -> bool {
+    let Some(copy) = recovery_of_in(recordings, engine) else {
+        return false;
+    };
+    if store.write_recovery(&copy).is_err() {
+        return false;
+    }
+    let owner = copy
+        .kept_id
+        .unwrap_or_else(|| engine.recording_id().to_owned());
+    text_stored(engine, &owner, &copy.content);
+    true
+}
+
 /// Whether the recovery file now holds the session so far.
+#[cfg(any(test, feature = "native-acceptance-host"))]
 fn write_recovery(store: &Store, engine: &crate::engine::Engine) -> bool {
-    recovery_of(engine).is_some_and(|recovery| store.write_recovery(&recovery).is_ok())
+    write_recovery_in(store, crate::recording_lifecycle::state(), engine)
+}
+
+/// As `write_recovery`, naming the recording in `recordings`.
+fn write_recovery_in(
+    store: &Store,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &crate::engine::Engine,
+) -> bool {
+    recovery_of_in(recordings, engine)
+        .is_some_and(|recovery| store.write_recovery(&recovery).is_ok())
 }
 
 /// Removes the recovery file, unless a live session is writing it now.
@@ -2005,10 +2245,8 @@ pub(crate) async fn answer_recovery(
         (recovery, queued, decision)
     })
     .await?;
-    if queued || decision.is_err() {
-        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-            keeping.finish_decision(&app.state::<Store>(), offer_id, recovery, decision.is_err());
-        }
+    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+        keeping.finish_decision(&app.state::<Store>(), offer_id, recovery, decision.is_err());
     }
     let _ = app.emit_to("main", "meeting-history:changed", ());
     decision.map_err(|error| match error {
@@ -2142,18 +2380,18 @@ pub(crate) async fn respond_to_end_prompt(
             let worker = app.clone();
             let result = blocking(&app, move |store| {
                 let state = worker.state::<AppState>();
-                let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
-                publish_session(
+                let mut runtime = state.0.lock().map_err(|_| message(Error::Unreadable))?;
+                keep_session(
                     &mut runtime,
                     &worker.state::<Keeping>(),
                     store,
                     &worker.state::<crate::saved_meeting_notes::SavedNotes>(),
+                    crate::recording_lifecycle::state(),
                     session,
                     &title,
                     false,
                     content,
                     allowance,
-                    |id| crate::recording_lifecycle::attach(store, session, id),
                 )
             })
             .await?;
@@ -2204,8 +2442,7 @@ pub(crate) async fn respond_to_end_prompt(
                     });
                     Ok(())
                 }
-                Err(error) => {
-                    let msg = error.message().to_string();
+                Err(msg) => {
                     if let Ok(mut runtime) = state.0.lock() {
                         if let Some(p) =
                             runtime.end_prompt.as_mut().filter(|p| p.session == session)
@@ -2541,6 +2778,8 @@ mod cue_history_status_tests {
     #[test]
     fn fixed_write_issue_is_optional_on_existing_status_only() {
         let mut status = Status {
+            copy_waits: false,
+            updates_saved: false,
             deleted_continuation: false,
             availability: Availability::On,
             cue_outcome_history_issue: None,
@@ -4030,6 +4269,7 @@ mod stop_path_privacy_tests {
             if had_prior_recovery {
                 // Even if a prior recovery.json existed before switching to Don't keep,
                 // the stop path must clear it and leave nothing on disk.
+                store.begin_capture(&engine);
                 write_recovery(&store, &engine);
                 assert!(folder.path().join("recovery.json").is_file());
             } else {
@@ -4375,13 +4615,19 @@ mod stop_path_privacy_tests {
         runtime.engine.state.notes = "Fictional new delivery".into();
         runtime.engine.end();
         write_recovery(&store, &runtime.engine);
-        let newer = reopen().read_recovery().unwrap();
-        assert_ne!(newer.content.recording_ids, original.content.recording_ids);
+        let copies = || {
+            let newest = fs::read(folder.path().join("meetings/recovery.json")).unwrap();
+            // The failed save waits in front of the newer session.
+            assert_eq!(reopen().read_recovery().unwrap(), original);
+            newest
+        };
+        let newer = copies();
+        assert!(String::from_utf8_lossy(&newer).contains("Fictional new delivery"));
         assert!(matches!(
             attempt(&mut runtime, content, allowance),
             Err(Error::Revision)
         ));
-        assert_eq!(reopen().read_recovery().unwrap(), newer);
+        assert_eq!(copies(), newer);
         assert!(store.list(None).meetings.is_empty());
     }
 
@@ -4455,6 +4701,7 @@ mod stop_path_privacy_tests {
         let folder = TempFolder::new("dont-keep-live-list");
         let store = Store::open(Some(folder.path().to_path_buf()), false);
         let (mut engine, session) = fictional_topic_session();
+        store.begin_capture(&engine);
         // Mid-session recovery.json contains the live-list topic.
         write_recovery(&store, &engine);
         let recovery_text = fs::read_to_string(folder.path().join("recovery.json")).unwrap();

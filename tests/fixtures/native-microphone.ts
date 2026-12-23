@@ -125,6 +125,8 @@ const applicationAudio: unknown[] = [];
 /** The arguments of each start_live_session call. */
 const liveStarts: unknown[] = [];
 /** Each resume_live_session call, with the meeting title it continued. */
+const homeAnswers: (boolean | null)[] = [];
+let homeNotice: string | undefined;
 const resumes: (string | null)[] = [];
 // Opt-in macOS Calendar prompt settings and answers.
 let calendarSettings = {
@@ -1860,6 +1862,10 @@ mockIPC(
         await beginStart(session.meetingTitle ?? undefined, false, true);
         return;
       case 'return_to_notebook_home': {
+        homeAnswers.push(
+          (args as Commands['return_to_notebook_home'] | undefined)?.discard ??
+            null,
+        );
         if (
           session.live &&
           (session.status === 'running' || session.status === 'paused')
@@ -1913,7 +1919,7 @@ mockIPC(
           ]);
         }
         await preparedFixture.answered();
-        return copy;
+        return { ...copy, notice: homeNotice };
       }
       case 'stop_live_session':
         await send({ status: 'stopping', canStart: false, activity: 'quiet' });
@@ -2293,6 +2299,10 @@ declare global {
       start: typeof startLive;
       /** The stand-in's current session, for assertions. */
       session: () => Snapshot;
+      /** For each return home, whether it was a confirmed Discard. */
+      homeAnswers: () => (boolean | null)[];
+      /** What Rust adds to the next returns home. */
+      setHomeNotice: (notice: string) => void;
       /** A fictional replay the app labels as simulated; captures nothing. */
       simulate: typeof simulate;
       say: typeof say;
@@ -2488,6 +2498,10 @@ window.nameTest = {
 window.liveTest = {
   start: startLive,
   session: () => structuredClone(session),
+  homeAnswers: () => [...homeAnswers],
+  setHomeNotice: (notice) => {
+    homeNotice = notice;
+  },
   simulate,
   say,
   publish,

@@ -139,6 +139,15 @@ impl App {
     }
 
     fn stop(&self, mode: AfterSessionKeep, force_save: bool) -> StopOutcome {
+        let outcome = self.stop_as_app(mode, force_save);
+        if outcome == StopOutcome::Publish {
+            self.checkpoint();
+        }
+        outcome
+    }
+
+    /// Stops, leaving on disk only what the app itself writes.
+    fn stop_as_app(&self, mode: AfterSessionKeep, force_save: bool) -> StopOutcome {
         let session = {
             let mut runtime = self.state.0.lock().unwrap();
             let engine = &mut runtime.engine;
@@ -151,7 +160,7 @@ impl App {
             engine.return_to_ready_if_empty();
             engine.session()
         };
-        let outcome = handle_live_session_ended(
+        handle_live_session_ended(
             &self.store,
             mode,
             &self.state,
@@ -160,15 +169,15 @@ impl App {
             &self.recordings,
             session,
             force_save,
-        );
-        if outcome == StopOutcome::Publish {
-            self.checkpoint();
-        }
-        outcome
+        )
     }
 
     /// The recovery file as the app writes it, from this test's recording.
     fn checkpoint(&self) {
+        self.try_checkpoint().unwrap();
+    }
+
+    fn try_checkpoint(&self) -> Result<(), Error> {
         let runtime = self.state.0.lock().unwrap();
         let engine = &runtime.engine;
         let mut copy = recovery_of(engine).unwrap();
@@ -177,7 +186,7 @@ impl App {
             engine.session(),
             engine.meeting_offset_ms(),
         );
-        self.store.write_recovery(&copy).unwrap();
+        self.store.write_recovery(&copy).map(|_| ())
     }
 
     /// Keep meeting, as the dock and the notebook ask for it.
@@ -557,12 +566,18 @@ fn a_crash_in_either_part_recovers_every_part_or_discards_every_part() {
                 let offer = offer.unwrap();
                 assert_eq!(audio_files(&data.0), offsets.len());
                 assert_eq!(live_recordings(&data.meetings()).len(), 1);
-                if keep {
-                    let saved = save_recovery(&store, offer.clone()).unwrap();
-                    finish_recovery_offer(&store, &offer, Some(&saved.id));
+                let app = App {
+                    store,
+                    data,
+                    ..App::new()
+                };
+                app.keeping.0.lock().unwrap().recovery = Some(offer);
+                let saved = answer(&app, keep).unwrap();
+                let (data, store) = (app.data, app.store);
+                assert_eq!(saved.is_some(), keep);
+                if let Some(saved) = saved {
                     assert_eq!(audio(&data.meetings(), &saved.id), (offsets, vec![]));
                 } else {
-                    finish_recovery_offer(&store, &offer, None);
                     assert_eq!(audio_files(&data.0), 0);
                 }
                 assert!(live_recordings(&data.meetings()).is_empty());
@@ -1456,3 +1471,6 @@ fn speakers_named_in_meetings_after_a_failed_update_keep_their_names() {
         }
     }
 }
+
+#[path = "waiting_offers_tests.rs"]
+mod waiting_offers_tests;

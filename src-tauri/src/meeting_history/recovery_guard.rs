@@ -10,6 +10,7 @@ pub(super) const PENDING: &str = "undecided";
 thread_local! {
     static INTERRUPT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     static FAIL_UNLINK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static REFUSE_DISCARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -18,6 +19,14 @@ pub(super) fn interrupt(point: &str) {
         INTERRUPT.set(None);
         panic!("interrupted at {point}");
     }
+}
+
+#[cfg(test)]
+pub(super) fn refuse_discard() -> Result<(), Error> {
+    if REFUSE_DISCARD.replace(false) {
+        return Err(Error::Write);
+    }
+    Ok(())
 }
 
 impl Store {
@@ -206,6 +215,9 @@ impl Store {
             }
             return Err(Error::Write);
         }
+        if let Some((_, source)) = &moved {
+            self.release_recording(source);
+        }
         #[cfg(test)]
         interrupt("after publication");
         if let Some(offset) = lost {
@@ -313,6 +325,11 @@ impl Store {
             }
             let _ = fs::remove_file(path);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refuse_discard_for_test(&self) {
+        REFUSE_DISCARD.set(true);
     }
 
     #[cfg(test)]
@@ -470,10 +487,9 @@ impl Store {
         if !root.join(RECOVERY).try_exists().unwrap_or(true) {
             return false;
         }
-        // A second crash waits behind the older offer. Shelve it before
-        // replacing the checkpoint or deciding the older copy, even when
-        // it needs no deletion warning. Never queue this capture's writer.
-        Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(root, &r))
+        // An unanswered offer waits. Shelve it before replacing the
+        // checkpoint or deciding a copy. Never queue this capture's writer.
+        Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(&r))
     }
 
     /// A launch offer can outlive a later meeting, including its Stop.
@@ -490,20 +506,9 @@ impl Store {
             return;
         };
         // Saved just now, by the answer itself, counts as answered.
-        let answered = match self.owner(&copy) {
-            Owner::Session => false,
-            Owner::Meeting => true,
-            Owner::Undecided => !self.protected_checkpoint(root, &copy),
-        };
-        if answered && &copy.into_offer() == offer {
+        if !matches!(self.owner(&copy), Owner::Session) && &copy.into_offer() == offer {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
-    }
-
-    pub(super) fn protected_recovery(&self) -> bool {
-        self.root.as_deref().is_some_and(|root| {
-            root.join(PENDING).try_exists().unwrap_or(true) || self.protected_current(root)
-        })
     }
 
     /// A newer checkpoint may have displaced the deleted meeting's offer, or
@@ -530,11 +535,99 @@ impl Store {
 
     pub(super) fn shelve_uncertain(&self, root: &Path) -> Result<(), Error> {
         if self.protected_current(root) {
-            let dir = root.join(PENDING);
-            owner_only_dir(&dir).map_err(|_| Error::Write)?;
-            fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
+            self.queue_checkpoint(root)?;
         }
         Ok(())
+    }
+
+    /// One rename: after a crash or a refusal the copy is in one place or the
+    /// other, never in neither. Another running copy of the app can own it.
+    /// Overwriting its checkpoint would lose it if that copy crashed, so it
+    /// is set aside as well, not offered while its recording is locked, and
+    /// each later one takes the place of the one before.
+    pub(super) fn queue_checkpoint(&self, root: &Path) -> Result<(), Error> {
+        let dir = root.join(PENDING);
+        owner_only_dir(&dir).map_err(|_| Error::Write)?;
+        let queued = dir.join(new_id()?);
+        fs::rename(root.join(RECOVERY), &queued).map_err(|_| Error::Write)?;
+        #[cfg(test)]
+        interrupt("after queueing");
+        self.drop_superseded(root, &queued);
+        Ok(())
+    }
+
+    /// Removes queued copies of the same recording that `newest` holds all of.
+    /// Its audio is named by `newest` too, so none is touched.
+    pub(super) fn drop_superseded(&self, root: &Path, newest: &Path) {
+        if !root.join(PENDING).exists() {
+            return;
+        }
+        let Some(newer) = Self::read_copy(newest) else {
+            return;
+        };
+        for path in Self::copies(root).unwrap_or_default() {
+            if path == newest || path == root.join(RECOVERY) {
+                continue;
+            }
+            let superseded = Self::read_copy(&path).is_some_and(|older| {
+                Self::supersedes(&newer, &older) && !Self::begun(root, &path, &older)
+            });
+            if superseded {
+                let _ = fs::remove_file(path);
+            }
+        }
+        let _ = fs::remove_dir(root.join(PENDING));
+    }
+
+    /// At launch: a crash can leave a queued copy beside a later one.
+    pub(crate) fn drop_every_superseded(&self) {
+        let Some(root) = self.root.as_deref() else {
+            return;
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return;
+        };
+        let mut paths = Self::copies(root).unwrap_or_default();
+        // A rename keeps the time a copy was written.
+        paths.sort_by_cached_key(|path| {
+            std::cmp::Reverse(fs::metadata(path).and_then(|meta| meta.modified()).ok())
+        });
+        for path in paths {
+            self.drop_superseded(root, &path);
+        }
+    }
+
+    /// Whether a Keep of the queued copy at `path` began: it finishes under
+    /// that name only, so nothing may take its place.
+    fn begun(root: &Path, path: &Path, copy: &Recovery) -> bool {
+        let Some(operation) = path.file_name().and_then(|name| name.to_str()) else {
+            return true;
+        };
+        Self::partial_standalone(root, operation)
+            || copy.kept_id.as_ref().is_some_and(|parent| {
+                let stage = root.join(parent).join(AUDIO).join(operation);
+                stage.try_exists().unwrap_or(true)
+                    || match read_meeting(&Self::meeting_path(root, parent), parent) {
+                        Found::Meeting(meeting) => {
+                            meeting.recovery_receipts.iter().any(|id| id == operation)
+                        }
+                        _ => true,
+                    }
+            })
+    }
+
+    /// Deletes the copy at `path` and the audio only it names. Renaming it is
+    /// the decision, as for a discarded offer. False if it is still there.
+    pub(super) fn discard_copy(&self, root: &Path, path: &Path) -> bool {
+        let dir = root.join(PENDING);
+        let retired = new_id()
+            .ok()
+            .filter(|_| owner_only_dir(&dir).is_ok())
+            .map(|id| dir.join(format!("discard-{id}")))
+            .filter(|retired| fs::rename(path, retired).is_ok());
+        let path = retired.as_deref().unwrap_or(path);
+        self.finish_discard(path);
+        !path.exists()
     }
 
     pub(crate) fn queued(&self, copy: &Recovery) -> bool {
@@ -555,15 +648,7 @@ impl Store {
         let (path, original) = {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
             self.ensure_current_deletion_epoch(root)?;
-            if copy.kept_id.is_some()
-                && Self::read_recovery_at(root).is_some_and(|r| &r.into_offer() == copy)
-            {
-                let dir = root.join(PENDING);
-                owner_only_dir(&dir).map_err(|_| Error::Write)?;
-                fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
-            } else {
-                self.shelve_uncertain(root)?;
-            }
+            self.shelve_uncertain(root)?;
             self.pending_copies()
                 .into_iter()
                 .find(|(_, r)| &r.clone().into_offer() == copy)

@@ -10,14 +10,16 @@
 //! - Joins the kept meeting when the session is kept, auto-saved, updated by
 //!   Resume, or recovered after a crash; is deleted when the session is not
 //!   kept, as soon as a session ends with nothing to keep (no transcript, no
-//!   notes), when a different session starts, or when its recovery is discarded.
-//!   A crash leaves the folder; the next launch keeps it only if the recovery
-//!   file names it.
+//!   notes), when a different session starts (unless its save was wanted and
+//!   failed: then it waits with its recovery copy), or when its recovery is
+//!   discarded.
+//!   A crash leaves the folder; a launch keeps it only while a recovery copy
+//!   names it.
 
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{real_dir, RecoveredAudio, Store},
+    meeting_history::{real_dir, LetGo, RecoveredAudio, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -89,8 +91,8 @@ fn folder_name(dir: &std::path::Path) -> Option<String> {
     dir.file_name()?.to_str().map(str::to_string)
 }
 
-/// At launch: delete what an earlier run left, except the recording the
-/// recovery file names.
+/// At launch: delete what an earlier run left, except the recordings that
+/// recovery copies name.
 pub(crate) fn clean_at_launch(store: &Store, keep: Option<&str>) {
     store.clean_recordings(keep);
 }
@@ -327,11 +329,6 @@ pub(crate) fn attach_in(
         .then_some("This session’s audio wasn’t saved.")
 }
 
-/// Attach the current recording using the same store that saved the text.
-pub(crate) fn attach(store: &Store, session: u64, id: &str) -> Option<&'static str> {
-    attach_in(&STATE, store, session, id)
-}
-
 /// The finished recording of `session`, taken out of `state`; any other
 /// session's is left where it is.
 fn take_ended_for(state: &mut State, session: u64) -> Option<Ended> {
@@ -346,8 +343,72 @@ pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session:
     discard_taken(state, store, |state| take_ended_for(state, session));
 }
 
-/// Deletes any finished recording in `state` that will not be kept.
+/// Why a confirmed Discard was refused. It can be tried again.
+#[derive(Debug, PartialEq)]
+pub(crate) enum DiscardRefused {
+    /// The text may remain, and any audio does.
+    Whole,
+    /// The text remains, but its audio is already deleted.
+    AudioGone,
+}
+
+/// Lets the ended `session`, whose meeting was recorded as `ids`, go. False if
+/// the queue could not be checked for another copy of it.
+pub(crate) fn let_go_in(
+    state: &Mutex<State>,
+    store: &Store,
+    session: u64,
+    ids: &[String],
+    how: LetGo,
+) -> Result<bool, DiscardRefused> {
+    let mut checked = true;
+    if how == LetGo::Discarded {
+        checked = store.discard_copies(ids).map_err(|_| {
+            if audio_gone(state, store, session) {
+                DiscardRefused::AudioGone
+            } else {
+                DiscardRefused::Whole
+            }
+        })?;
+        discard_ended_for_in(state, store, session);
+    }
+    discard_ended_in(state, store);
+    Ok(checked)
+}
+
+/// Whether the ended `session` had audio that is now deleted. A Keep then notes
+/// it as missing.
+fn audio_gone(state: &Mutex<State>, store: &Store, session: u64) -> bool {
+    let dir = state.lock().ok().and_then(|guard| {
+        let ended = guard.ended.as_ref().filter(|e| e.session == session)?;
+        Some(ended.dir.clone())
+    });
+    if let Some(dir) = dir {
+        if dir.try_exists().unwrap_or(true) {
+            return false;
+        }
+        discard_ended_for_in(state, store, session);
+    }
+    state.lock().is_ok_and(|guard| {
+        let lost = guard.lost.as_ref();
+        lost.is_some_and(|(lost, _)| *lost == session)
+    })
+}
+
+/// The ended session is left (`LetGo::Left`): deletes its finished recording
+/// in `state`, unless its save was wanted and failed. Then it waits on disk
+/// with the recovery copy that names it.
 pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
+    let dir = state
+        .lock()
+        .ok()
+        .and_then(|guard| Some(guard.ended.as_ref()?.dir.clone()));
+    if dir.is_some_and(|dir| store.recording_waits(&dir)) {
+        if let Ok(mut guard) = state.lock() {
+            guard.ended = None;
+        }
+        return;
+    }
     discard_taken(state, store, |state| state.ended.take());
 }
 
@@ -374,21 +435,9 @@ fn discard_taken(
     }
 }
 
-/// Deletes a finished recording that will not be kept.
-pub(crate) fn discard_ended(app: &tauri::AppHandle) {
-    let Some(store) = app.try_state::<Store>() else {
-        return;
-    };
-    discard_ended_in(&STATE, &store);
-}
-
 /// The recording of `session`, running or finished, as the recovery file
 /// names it. For a resumed unsaved meeting that is the first part's folder,
 /// which holds the later parts too.
-pub(crate) fn recovered_audio(session: u64, offset_ms: u64) -> Option<RecoveredAudio> {
-    recovered_audio_in(&STATE, session, offset_ms)
-}
-
 pub(crate) fn recovered_audio_in(
     state: &Mutex<State>,
     session: u64,

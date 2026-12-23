@@ -581,7 +581,18 @@ fn item(provider: Provider, id: &str, marker: &str) -> ContextItem {
     }
 }
 
-/// Every file under `root`, with its bytes.
+/// Whether `path` is a recording's lock file: `.recording/<id>.lock`.
+fn is_recording_lock(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|dir| dir.file_name().is_some_and(|name| name == ".recording"))
+        && path
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_suffix(".lock"))
+            .is_some_and(crate::meeting_history::valid_id)
+}
+
+/// Every file under `root`, with its bytes. Windows lets nobody read a locked
+/// file, so a recording's lock is listed by name and checked to be empty.
 fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut stack = vec![root.to_path_buf()];
@@ -593,6 +604,9 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
+            } else if is_recording_lock(&path) {
+                assert_eq!(fs::metadata(&path).unwrap().len(), 0, "{path:?}");
+                found.insert(path, Vec::new());
             } else {
                 found.insert(path.clone(), fs::read(&path).unwrap());
             }
@@ -616,7 +630,8 @@ fn holding(root: &Path, marker: &str) -> Vec<PathBuf> {
 /// Directories under `root/.recording`, the live and unkept recordings.
 fn live_recordings(meetings: &Path) -> Vec<PathBuf> {
     fs::read_dir(meetings.join(".recording"))
-        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .map(|entries| entries.flatten().map(|e| e.path()))
+        .map(|paths| paths.filter(|path| path.is_dir()).collect())
         .unwrap_or_default()
 }
 
@@ -840,6 +855,8 @@ fn deleting_a_meeting_keeps_a_recovered_transcript_of_another_meeting() {
             recovery_file
         );
         assert_eq!(files(&data.meetings().join(".recording")), before);
+        let answered = store.read_recovery().unwrap();
+        finish_recovery_offer(&store, &answered, None);
     }
 }
 
@@ -860,12 +877,17 @@ fn a_live_sessions_recovery_file_survives_deleting_the_meeting_an_old_offer_cont
         ..Runtime::default()
     });
     assert!(state.0.lock().unwrap().live_session_running());
-    let live = Recovery {
+    let mut live = Recovery {
         title: Some(format!("{RECOVERED} planning")),
         kept_id: None,
         content: offer.content.clone(),
         recording: None,
     };
+    {
+        let runtime = state.0.lock().unwrap();
+        store.begin_capture(&runtime.engine);
+        live.content.recording_ids = runtime.engine.capture_ids().unwrap();
+    }
     store.write_recovery(&live).unwrap();
 
     store.delete(&deleted).unwrap();
@@ -1154,11 +1176,9 @@ fn check_older_offer_cleanup(action: OlderOffer) {
         }
     } else {
         let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
-        assert!(!store.queued(&offer) && !store.uncertain_recovery(&offer));
+        // The later checkpoint moved it out of the way, not away.
+        assert!(store.queued(&offer) && !store.uncertain_recovery(&offer));
         if matches!(action, OlderOffer::DeleteAllBeforeKeep) {
-            // The launch offer is now only in the pending worker. The later
-            // Ask checkpoint is the only transcript Delete all sees on disk.
-            assert_eq!(store.read_recovery(), Some(expected));
             delete_all_in(&store, &state, &keeping, None).unwrap();
             let result = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false);
             let reopened = Store::open(Some(data.meetings()), false);
@@ -1189,11 +1209,14 @@ fn older_offer_cleanup_compares_the_contents_even_without_a_live_capture() {
     let store = Store::open(Some(data.meetings()), false);
     let recordings = Mutex::new(recording_lifecycle::State::default());
     let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
+    store.begin_capture(&engine);
     write_recovery(&store, &engine);
     let offer = store.read_recovery().unwrap();
     let mut updated = offer.clone();
     updated.content.transcript[0].text = "The crates ship on Monday.".into();
     store.write_recovery(&updated).unwrap();
+    drop(store);
+    let store = Store::open(Some(data.meetings()), false);
     store.clear_answered_recovery(&offer);
     assert_eq!(store.read_recovery(), Some(updated.clone()));
     store.clear_answered_recovery(&updated);
@@ -1868,6 +1891,7 @@ fn queued_crash(data: &DataFolder) -> (Store, Recovery, Recovery) {
     let mut old = crashed_session(&store, RECOVERED, None);
     old.content.recording_ids.clear();
     old.content.started_at_ms = 1000;
+    fs::remove_file(data.meetings().join("recovery.json")).unwrap();
     store.write_recovery(&old).unwrap();
     let newer = crashed_session(&store, SIBLING, None);
     let disk = Store::open(Some(data.meetings()), false);

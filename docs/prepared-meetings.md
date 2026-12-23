@@ -114,8 +114,9 @@ place of the ended meeting's notes and focus.
   is written if the meeting is not saved, or if its notes or focus no longer say
   what the session stored there. A field you emptied is emptied there too.
 - **Not saved.** If a field holds anything that is then in neither the saved
-  meeting, its preparation nor the recovery copy of a resumed meeting that could
-  not be updated, it goes on showing that, read-only and marked
+  meeting, its preparation nor the
+  [recovery copy](meeting-history.md#keeping-a-meeting) of a meeting that could
+  not be saved or updated, it goes on showing that, read-only and marked
   **Not saved**, with **Copy text** and **Show current notes** (or focus). This
   includes sessions that are not kept, words typed at the moment a session starts
   by itself or from a call, Focus lines that were refused, and Focus typed in a
@@ -128,7 +129,8 @@ place of the ended meeting's notes and focus.
   Focus lines on screen this way.
 - **Deletion.** Deleting the saved meeting the text came from takes it off the
   screen, also refused Focus lines kept when you returned home, and
-  **Delete all meetings** takes all such text. Either brings your own
+  **Delete all meetings** takes all such text. Discarding a meeting that waited
+  after a failed save leaves such text on screen until you show the current one. Either brings your own
   waiting notes back if the ended meeting is among those deleted; they are not
   part of it. Reloading the window or quitting loses text that is not saved.
 - The companion is sent none of this.

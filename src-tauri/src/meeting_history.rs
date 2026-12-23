@@ -1583,6 +1583,8 @@ mod commitments;
 mod deletions;
 mod missing_audio;
 mod ownership;
+pub(crate) use ownership::LetGo;
+mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;
 pub(crate) use resumed_audio::real_dir;
@@ -1623,7 +1625,8 @@ pub struct Store {
     deletion_counter: AtomicU64,
     series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
-    capture: Mutex<Option<ownership::Capture>>,
+    captures: Mutex<ownership::Captures>,
+    recording_locks: recording_lock::Held,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1664,7 +1667,8 @@ impl Store {
             deletion_counter: AtomicU64::new(0),
             series_repair_failed: AtomicBool::new(false),
             availability: Mutex::new(availability),
-            capture: Mutex::new(None),
+            captures: Mutex::default(),
+            recording_locks: recording_lock::Held::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -2095,6 +2099,11 @@ impl Store {
         }
         if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
+        }
+        // The first Keep ever has no list yet. Finishing an interrupted one
+        // needs the list as it was before, so an empty one comes first.
+        if reviewed_id.is_some() && !Self::index_path(&root).exists() {
+            Self::write_index_data(&root, &index_data)?;
         }
         let mut meeting = Meeting {
             recovery_receipts: Vec::new(),
@@ -3002,6 +3011,8 @@ impl Store {
         }
         self.shelve_uncertain(&root)?;
         write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)?;
+        // Another running copy of the app can have queued an earlier one.
+        self.drop_superseded(&root, &root.join(RECOVERY));
         self.record_cue_history_outcome(outcome);
         Ok(outcome)
     }
@@ -3027,14 +3038,28 @@ impl Store {
 
     /// The next copy the person can decide on, oldest queued one first.
     pub(crate) fn next_offer(&self) -> Option<Recovery> {
-        let root = self.root.clone()?;
-        let _guard = self.lock.lock().ok()?;
+        self.offers().into_iter().next()
+    }
+
+    /// How many more copies wait for an answer beside `offer`.
+    pub(crate) fn others_waiting(&self, offer: &Recovery) -> usize {
+        self.offers().iter().filter(|copy| *copy != offer).count()
+    }
+
+    fn offers(&self) -> Vec<Recovery> {
+        let Some(root) = self.root.as_deref() else {
+            return Vec::new();
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return Vec::new();
+        };
         self.pending_copies()
             .into_iter()
             .map(|(_, copy)| copy)
-            .chain(Self::read_recovery_at(&root))
-            .find(|copy| self.can_offer(copy))
+            .chain(Self::read_recovery_at(root))
+            .filter(|copy| self.can_offer(copy))
             .map(Recovery::into_offer)
+            .collect()
     }
 
     /// Recovering progress cannot invent terminal worker outcomes.
@@ -3064,9 +3089,13 @@ impl Store {
             return Err(Error::Off);
         }
         self.finish_deleted_recordings();
-        let dir = root.join(RECORDINGS).join(new_id()?);
-        resumed_audio::own_dir(&root.join(RECORDINGS))?;
-        owner_only_dir(&dir).map_err(|_| Error::Write)?;
+        let recordings = root.join(RECORDINGS);
+        resumed_audio::own_dir(&recordings)?;
+        let dir = recordings.join(self.claim_recording(&recordings)?);
+        if owner_only_dir(&dir).is_err() {
+            self.release_recording(&dir);
+            return Err(Error::Write);
+        }
         Ok(dir)
     }
 
@@ -3109,6 +3138,7 @@ impl Store {
         let part = Self::available_part(&audio)?;
         self.audio_metadata.revoke(Some(id));
         fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        self.release_recording(recording);
         Ok(part)
     }
 
@@ -3129,17 +3159,21 @@ impl Store {
             .collect()
     }
 
-    /// Deletes every live recording folder except `keep`: what a session
-    /// that ended without being kept, or a crash, left behind.
+    /// Deletes every live recording folder except `keep`, those a recovery
+    /// copy names and those another running copy of the app is making: what a
+    /// session that ended without being kept, or a crash, left behind.
     pub fn clean_recordings(&self, keep: Option<&str>) {
         let Some(root) = self.root.clone() else {
             return;
         };
         self.finish_deleted_recordings();
-        // No orphan cleanup while ownership of a checkpoint is uncertain or this Store is stale.
-        if self.protected_recovery() || matches!(self.deletion_state(&root), DeletionState::Stale) {
+        if matches!(self.deletion_state(&root), DeletionState::Stale) {
             return;
         }
+        // A copy that cannot be read may name any of them.
+        let Some(named) = self.named_recordings(&root) else {
+            return;
+        };
         if !real_dir(&root.join(RECORDINGS)) {
             return;
         }
@@ -3148,10 +3182,15 @@ impl Store {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if keep.is_some_and(|keep| name.to_str() == Some(keep)) {
+            if self.clean_recording_lock(&entry.path())
+                || name.to_str().is_some_and(|name| {
+                    keep == Some(name) || named.contains(name) || self.recorded_elsewhere(name)
+                })
+            {
                 continue;
             }
             let _ = fs::remove_dir_all(entry.path());
+            self.release_recording(&entry.path());
         }
     }
 
@@ -3243,6 +3282,7 @@ impl Store {
                 ids.extend(copy.content.recording_ids);
             }
         }
+        self.release_every_recording();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
         self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.series_repair_failed.store(false, Ordering::Release);

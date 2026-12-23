@@ -125,6 +125,44 @@ test('discarding one recovery starts a separate decision for the next', async ({
   await expect(region.getByRole('heading')).toBeFocused();
 });
 
+test('several unsaved meetings say how many wait and are answered one at a time', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&waiting-recoveries=2');
+  const region = offer(page);
+  const keep = region.getByRole('button', { name: 'Keep in Meetings' });
+  await expect(region).toHaveCount(1);
+  await expect(region).toContainText('21 min');
+  await expect(region).toContainText(
+    '2 more unsaved meetings are waiting. They are offered one at a time after this one. Each stays on this Mac, with any audio, until you answer.',
+  );
+  await expect(keep).toHaveAccessibleDescription(/2 more unsaved meetings/);
+  await region.getByRole('button', { name: 'Discard', exact: true }).click();
+  // Leaving it for now changes nothing.
+  await region.getByRole('button', { name: 'Keep it for now' }).click();
+  await expect(region).toContainText('2 more unsaved meetings');
+  await region.getByRole('button', { name: 'Discard', exact: true }).click();
+  await region.getByRole('button', { name: 'Discard for good' }).click();
+
+  await expect(region.getByRole('heading')).toBeFocused();
+  await expect(region).toContainText('2 min');
+  await expect(region).toContainText(
+    '1 more unsaved meeting is waiting. It is offered after this one. Each stays on this Mac, with any audio, until you answer.',
+  );
+  await keep.click();
+  await expect(region).toContainText('1 min');
+  await expect(region).not.toContainText('waiting');
+  await expect(region).toContainText(
+    'It stays on this Mac, with any audio, until you answer.',
+  );
+  await expect(keep).toHaveAccessibleDescription(/until you answer/);
+  await keep.click();
+  await expect(region).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
+});
+
 test('a failed recovery decision leaves the next meeting free of the old error', async ({
   page,
 }) => {
@@ -187,7 +225,7 @@ test('after a crash, the unsaved transcript is offered once and Keep adds it to 
   await expect(offer(page)).toBeVisible();
   await expect(offer(page)).toContainText('21 min · 2 lines');
   await expect(offer(page)).toContainText(
-    'TalkQTE closed before this meeting was saved.',
+    '21 min · 2 lines. This meeting was not saved.',
   );
   // Counts only: never the transcript's words.
   await expect(offer(page)).not.toContainText('orchard gate');
@@ -298,6 +336,14 @@ test('a deleted parent leaves only an explicit new transcript choice', async ({
   await expect(
     page.getByRole('button', { name: 'Stay', exact: true }),
   ).toBeFocused();
+  const question = page.getByRole('group', { name: 'Start another session?' });
+  await expect(question.locator('#return-home-detail')).toHaveText(
+    'This session hasn’t been saved to Meetings. Starting another session deletes its transcript, notes and any audio.',
+  );
+  await expect(question.getByRole('button')).toHaveText([
+    'Stay',
+    'Discard & start',
+  ]);
   expect(await page.evaluate(() => window.captureTest.liveStarts.length)).toBe(
     0,
   );
