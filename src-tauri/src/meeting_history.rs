@@ -2096,6 +2096,11 @@ impl Store {
         if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
+        // The first Keep ever has no list yet. Finishing an interrupted one
+        // needs the list as it was before, so an empty one comes first.
+        if reviewed_id.is_some() && !Self::index_path(&root).exists() {
+            Self::write_index_data(&root, &index_data)?;
+        }
         let mut meeting = Meeting {
             recovery_receipts: Vec::new(),
             id: match reviewed_id {

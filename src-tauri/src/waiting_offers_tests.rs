@@ -354,3 +354,25 @@ fn a_queued_offer_whose_saved_meeting_cannot_be_read_returns_when_it_can() {
         assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
     }
 }
+
+#[test]
+fn a_crash_in_the_first_keep_ever_does_not_hide_the_meeting() {
+    for point in [
+        "before standalone attachment",
+        "before standalone index commit",
+    ] {
+        let app = crashed(AfterSessionKeep::Ask);
+        app.start(Some(SIBLING), true, false);
+        app.checkpoint();
+        assert!(!app.root().join("index.json").exists());
+        app.store.interrupt_linked_for_test(point);
+        let keep = std::panic::AssertUnwindSafe(|| answer(&app, true));
+        assert!(std::panic::catch_unwind(keep).is_err());
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        let list = app.store.list(None);
+        assert_eq!((list.meetings.len(), list.unreadable), (1, 0), "{point}");
+        let id = list.meetings[0].id.clone();
+        assert_eq!(audio(&app.root(), &id), (vec![0], vec![]));
+        assert_eq!(on_screen(&app), showing(SIBLING, 0));
+    }
+}

@@ -139,6 +139,15 @@ impl App {
     }
 
     fn stop(&self, mode: AfterSessionKeep, force_save: bool) -> StopOutcome {
+        let outcome = self.stop_as_app(mode, force_save);
+        if outcome == StopOutcome::Publish {
+            self.checkpoint();
+        }
+        outcome
+    }
+
+    /// Stops, leaving on disk only what the app itself writes.
+    fn stop_as_app(&self, mode: AfterSessionKeep, force_save: bool) -> StopOutcome {
         let session = {
             let mut runtime = self.state.0.lock().unwrap();
             let engine = &mut runtime.engine;
@@ -151,7 +160,7 @@ impl App {
             engine.return_to_ready_if_empty();
             engine.session()
         };
-        let outcome = handle_live_session_ended(
+        handle_live_session_ended(
             &self.store,
             mode,
             &self.state,
@@ -160,11 +169,7 @@ impl App {
             &self.recordings,
             session,
             force_save,
-        );
-        if outcome == StopOutcome::Publish {
-            self.checkpoint();
-        }
-        outcome
+        )
     }
 
     /// The recovery file as the app writes it, from this test's recording.
