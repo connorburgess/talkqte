@@ -6,6 +6,33 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Resumed audio, waiting offers and last edits — 23 December 2026
+
+Reviewed the descriptions, diffs and source of [#954 to #959](https://github.com/connorburgess/talkqte/compare/d25e6780...127477e7). All are merged; none has been accepted in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
+
+- **Resume before saving (U6, #956).** Every recorded part [stays until the person decides](meeting-history.md#keeping-a-meeting), and keeping the meeting saves them in order. If a crash comes between saving the text and moving the audio, the next launch finishes the move. [Tests](../src-tauri/src/resumed_audio_tests.rs) use synthetic audio.
+- **Waiting offers (P3, U6, #958).** An unanswered **Unsaved meeting found**, or a meeting whose save failed, waits with its audio through later meetings and launches. [One table of tests](../src-tauri/src/waiting_offers_tests.rs) checks which ways of leaving a meeting are an answer. The cost is unencrypted text and audio that stay with no time limit.
+- **A person's own notes (U6, #957).** After a prepared meeting, the next start [opens the person's own notes](prepared-meetings.md#when-a-start-opens-other-text) and writes the ended meeting's last edits to its saved copy. Text stored nowhere stays on screen, marked **Not saved**. [Browser tests](../tests/start-from-ended.spec.ts) use a stand-in for the native side.
+- **Meetings list (U6, U7, #959).** Opening a meeting moves focus to **Back to meetings** in the same update. A deletion, rename or move that finishes after the page was left refreshes [the list now shown](../tests/meeting-history.spec.ts).
+- **Resizing (V4, #954)** is recorded under [window resizing](#reading-stop-and-recovery--22-december-2026) below.
+- **CI (#955).** Browser tests run in [three parts per engine](repository-setup.md#automated-checks). The change also corrects an action pin in the release workflow; no release has been published with it.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md), [kept meetings](meeting-history.md) and [prepared meetings](prepared-meetings.md) with source at `127477e7`. Confirmed what deletes a recovery copy and its audio, that waiting copies have no time limit, what launch cleanup leaves, and what **Don’t save** deletes. Corrected: PRIVACY.md said that later notes reach a saved meeting only through **Update saved meeting**, that a start always keeps the notes on screen, and, in one place, that **Don’t save** deletes every part even after an earlier part's save failed.
+
+**Native Mac checks still open.** Use an isolated profile and fictional material. Steps refer to the [22 December list](#reading-stop-and-recovery--22-december-2026).
+
+1. Playback with a fresh clock (step 6).
+2. Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
+3. The missing-audio notice (steps 4 and 6).
+4. Leave an **Unsaved meeting found** offer unanswered, hold another meeting, quit and relaunch. The offer must return with its audio.
+5. End a prepared meeting, change its notes, then start a session without a prepared meeting. The person's own notes must appear and the saved meeting must hold the change.
+6. Delete a meeting in Meetings by keyboard, leave the page and return. Check the list and where focus goes.
+7. A connected calendar (step 7).
+8. VoiceOver on the paths above.
+9. The microphone and camera handover on **Start live session** (step 5).
+
+**Next readiness blocker (P3, U6):** no built app has shown that waiting text and audio survive a quit and go when discarded. Checks 2 and 4, followed by **Discard** and a look at the data folder, would settle it.
+
 ## Reading, Stop and recovery — 22 December 2026
 
 Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932, then [#935 to #940](https://github.com/connorburgess/talkqte/compare/fdc9f441...32fdf479) and [#942](https://github.com/connorburgess/talkqte/compare/760e7f22...12a56d65), and [#943, #944 and #946 to #952](https://github.com/connorburgess/talkqte/compare/6ae94beb...57cb1994). All are merged; none has been accepted in the native Mac app. This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
@@ -24,7 +51,7 @@ Reviewed source and fictional test cases across [20 first-parent merges](https:/
 
 **Starting while dictating (T4).** A start is [checked before it ends dictation or the camera check](live-start-cancellation.md#dictation-and-the-camera-check), so a refused one leaves them running. An admitted one waits up to eight seconds for both devices, and the notebook saves the last dictated words first (#948). Tests use fictional devices.
 
-**Switching meetings (U6, T4).** Notes, Focus and the title are [read-only while another meeting opens](prepared-meetings.md#while-a-meeting-opens), so typing stays with the meeting it was meant for, and a switch that fails changes nothing and says why (#951). A waiting Start goes ahead only for the meeting or notes the person chose. Attendees are read afterwards, so a quick start can have no speaker-side suggestions. [Browser tests](../tests/notes-field-hold.spec.ts) use fictional meetings and a stand-in for the native side. A connected calendar, a slow attendee read and VoiceOver are unchecked, and [four known gaps](prepared-meetings.md#while-a-meeting-opens) remain.
+**Switching meetings (U6, T4).** Notes, Focus and the title are [read-only while another meeting opens](prepared-meetings.md#while-a-meeting-opens), so typing stays with the meeting it was meant for, and a switch that fails changes nothing and says why (#951). A waiting Start goes ahead only for the meeting or notes the person chose. Attendees are read afterwards, so a quick start can have no speaker-side suggestions. [Browser tests](../tests/notes-field-hold.spec.ts) use fictional meetings and a stand-in for the native side. A connected calendar, a slow attendee read and VoiceOver are unchecked, and [known gaps](prepared-meetings.md#while-a-meeting-opens) remain.
 
 **Window resizing (V4).** The notebook columns [fit the window in the first frame](panel-sizing.md) after it narrows (#950), and the notes and cues take their final widths in the first frame after the sidebar changes width. [Browser tests](../tests/panels.spec.ts) check both frames, the sidebar's by keyboard; the installed app has not been checked.
 

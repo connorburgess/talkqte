@@ -34,12 +34,12 @@ and Start carries them into its session.
 - **30 days after the meeting ends**, checked whenever the file is read or written
   (already-expired entries are removed rather than written).
   At most 200 meetings are kept; beyond that the oldest go first.
-- **On Delete all meetings** (Settings → Meetings & storage).
+- **On Delete all meetings** (Settings → **Meetings & storage**).
 - **On Reset settings.**
-- **Without a separate setting.** Settings → **After a live session ends** →
-  **Don't keep** does not stop preparation: these are notes, focus, and session
-  type set before the call, kept until one of the events above. To keep nothing,
-  unselect the meeting before editing.
+- **Without a separate setting.** Settings → **Meetings & storage** → **After a
+  live session ends** → **Don’t save** does not stop preparation: these are notes,
+  focus, and session type set before the call, kept until one of the events above.
+  To keep nothing, unselect the meeting before editing.
 
 ## The free working copy
 
@@ -121,7 +121,8 @@ place of the ended meeting's notes and focus.
   includes sessions that are not kept, words typed at the moment a session starts
   by itself or from a call, Focus lines that were refused, and Focus typed in a
   session that ended with nothing heard and no notes. The session, or the
-  notebook, already has its own notes meanwhile.
+  notebook, already has its own notes meanwhile. The ended session's own line,
+  **Not saved — …**, is about the whole meeting instead.
 - **Late saves.** Every save of Notes, Focus or Session type names the text it is
   for. The app refuses one that arrives after a start, a deletion or the end of a
   session with nothing in it has replaced that text.
