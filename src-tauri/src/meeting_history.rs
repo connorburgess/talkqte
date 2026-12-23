@@ -1671,6 +1671,20 @@ impl WriteOutcome {
     }
 }
 
+/// What becomes of a change that reached the meeting's own file when the list
+/// could not be written after it.
+#[derive(Clone, Copy, PartialEq)]
+enum Unlisted {
+    /// It stays, and the error is reported.
+    Report,
+    /// The file is put back as it was, and the error is reported. If the disk
+    /// refuses that too, it is `Saved`.
+    Undo,
+    /// It is saved. Every reader takes the text from the meeting's file, and
+    /// the list catches up when this meeting next changes.
+    Saved,
+}
+
 /// The kept meetings and most recent completed diagnostic write for this launch.
 pub struct Store {
     root: Option<PathBuf>,
@@ -2276,6 +2290,15 @@ impl Store {
         id: &str,
         apply: impl FnOnce(&mut Meeting, &[String]) -> Result<(), Error>,
     ) -> Result<Meeting, Error> {
+        self.change_meeting_or(Unlisted::Report, id, apply)
+    }
+
+    fn change_meeting_or(
+        &self,
+        unlisted: Unlisted,
+        id: &str,
+        apply: impl FnOnce(&mut Meeting, &[String]) -> Result<(), Error>,
+    ) -> Result<Meeting, Error> {
         if !valid_id(id) {
             return Err(Error::Missing);
         }
@@ -2284,7 +2307,11 @@ impl Store {
         let Some(position) = index_data.meetings.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
-        let mut meeting = match read_meeting(&Self::meeting_path(&root, id), id) {
+        let path = Self::meeting_path(&root, id);
+        let before = (unlisted == Unlisted::Undo)
+            .then(|| read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable))
+            .transpose()?;
+        let mut meeting = match read_meeting(&path, id) {
             Found::Meeting(meeting) => *meeting,
             Found::Newer => return Err(Error::Newer),
             Found::Unreadable => return Err(Error::Unreadable),
@@ -2298,9 +2325,26 @@ impl Store {
         self.withdraw_question(Some(&meeting.id));
         let outcome = Self::write_meeting(&root, &mut meeting)?;
         index_data.meetings[position] = meeting.summary();
-        Self::write_index_data(&root, &index_data)?;
+        if let Err(error) = Self::write_index_data(&root, &index_data) {
+            #[cfg(test)]
+            recovery_guard::interrupt("before undoing an update");
+            let undone = before.is_some_and(|before| Self::put_back(&path, &before));
+            #[cfg(test)]
+            recovery_guard::interrupt("after undoing an update");
+            if undone || unlisted == Unlisted::Report {
+                return Err(error);
+            }
+        }
         self.record_cue_history_outcome(outcome);
         Ok(meeting)
+    }
+
+    fn put_back(path: &Path, before: &[u8]) -> bool {
+        #[cfg(test)]
+        if recovery_guard::refuse_undo() {
+            return false;
+        }
+        write_atomic(path, before).is_ok()
     }
 
     fn change(
@@ -2472,9 +2516,33 @@ impl Store {
     }
 
     /// Replaces a kept meeting's content with a newer copy of the same
-    /// session, keeping its title and folder.
+    /// session, keeping its title and folder. An error means that the meeting
+    /// is as it was before, so what is discarded after it was never added.
     pub fn update(&self, id: &str, content: Content) -> Result<Summary, Error> {
-        self.change(id, |meeting, _| self.apply_update(meeting, content))
+        self.update_or(Unlisted::Undo, id, content)
+    }
+
+    /// As `update`, for a resumed part. `copied`: a recovery copy holds it. If
+    /// none does, a part that reached the meeting's file stays there.
+    pub(crate) fn update_resumed(
+        &self,
+        id: &str,
+        content: Content,
+        copied: bool,
+    ) -> Result<Summary, Error> {
+        let unlisted = if copied {
+            Unlisted::Undo
+        } else {
+            Unlisted::Saved
+        };
+        self.update_or(unlisted, id, content)
+    }
+
+    fn update_or(&self, unlisted: Unlisted, id: &str, content: Content) -> Result<Summary, Error> {
+        self.change_meeting_or(unlisted, id, |meeting, _| {
+            self.apply_update(meeting, content)
+        })
+        .map(|meeting| meeting.summary())
     }
 
     /// As `update`, if the meeting's notes and focus are still `stored`:
@@ -2485,13 +2553,14 @@ impl Store {
         stored: &(String, Vec<String>),
         content: Content,
     ) -> Result<Summary, Error> {
-        self.change(id, |meeting, _| {
+        self.change_meeting_or(Unlisted::Undo, id, |meeting, _| {
             let now = &meeting.content;
             if (&now.notes, &now.focus) != (&stored.0, &stored.1) {
                 return Err(Error::Revision);
             }
             self.apply_update(meeting, content)
         })
+        .map(|meeting| meeting.summary())
     }
 
     /// Whether the meeting's file holds this text, also when a write of it

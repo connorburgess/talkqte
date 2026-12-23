@@ -1009,7 +1009,7 @@ pub(crate) async fn update_kept_session_meeting(
                         kept.title = summary.title.clone();
                         kept.content = content;
                     }
-                    // Only the listing failed: a retry must know this text.
+                    // It holds this text all the same: a retry must know it.
                     Err(_) => (kept.content.notes, kept.content.focus) = own_text(&content),
                 }
             }
@@ -1985,8 +1985,9 @@ fn update_resumed_meeting_in(
     let id = id.to_owned();
     let content = runtime.engine.keepable_meeting(include_application)?;
     let counts = runtime.engine.end_prompt_counts()?;
-    name_recording_first(store, recordings, &runtime.engine);
-    let result = store.update(&id, content.clone());
+    // First, so that a refused update can be undone without losing the part.
+    let copied = write_recovery_in(store, recordings, &runtime.engine);
+    let result = store.update_resumed(&id, content.clone(), copied);
     if matches!(result, Err(Error::Missing)) {
         runtime.engine.retire_continuation(Some(&id));
         crate::recording_lifecycle::discard_ended_for_in(recordings, store, session);

@@ -1258,3 +1258,6 @@ fn an_interrupted_keep_is_not_replaced_by_a_later_copy_of_it() {
     app.checkpoint();
     assert_eq!(names(), before);
 }
+
+#[path = "half_saved_update_tests.rs"]
+mod half_saved_update_tests;
