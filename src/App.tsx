@@ -110,6 +110,7 @@ import { BuildVersion } from './components/BuildVersion';
 import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
 import type { HistoryStatus } from './lib/meetingHistory';
+import { leaveQuestion } from './lib/leaveSession';
 import {
   failure,
   SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
@@ -166,6 +167,7 @@ import { CalendarPrompt } from './components/CalendarPrompt';
 import { CallEndPrompt } from './components/CallEndPrompt';
 import { EndPrompt } from './components/EndPrompt';
 import { CallPromptSetting } from './components/CallPromptSetting';
+import { UnsavedText, unsavedReason } from './components/UnsavedText';
 import { CalendarSettings } from './components/CalendarSettings';
 import {
   CalendarAgenda,
@@ -1362,6 +1364,14 @@ function keepTranscriptFocus(line: HTMLElement | null) {
   };
 }
 
+/** What native answers a save for text that is no longer open. */
+const TEXT_REPLACED = 'Other notes are open now.';
+const focusLines = (focus: string) =>
+  focus
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 function Notebook() {
   const [measureShell, shellWidth] = useElementWidth();
   // Layout preferences, never meeting data: kept in the settings file.
@@ -1793,8 +1803,19 @@ function Notebook() {
   const [hold, setHold] = useState('');
   const [holdNoticed, setHoldNoticed] = useState(false);
   const opening = useRef(0);
+  /** `state.text` as Notes and Focus show it: which text a save is for. */
+  const shownText = useRef<number | undefined>(undefined);
   const lastOpening = useRef<Promise<unknown>>(Promise.resolve());
   const openError = useRef('');
+  // A Start that replaces an ended session's text holds the fields too, from
+  // when it is sent: what is typed after that would go into the new text.
+  const startHolds = useRef(false);
+  const statusNow = useRef(state?.status);
+  statusNow.current = state?.status;
+  const held = () => opening.current > 0 || startHolds.current;
+  const freeFields = () => {
+    if (!held()) setHold('');
+  };
   const holdFields = (reason: string, open: () => Promise<void>) => {
     // Notes are saved with each key, Focus on leaving it. Only the first hold
     // submits it: by the next, native may hold another meeting's text.
@@ -1817,7 +1838,8 @@ function Notebook() {
             );
           await open();
         } finally {
-          if (--opening.current === 0) setHold('');
+          opening.current--;
+          freeFields();
         }
       });
     lastOpening.current = done;
@@ -1826,7 +1848,7 @@ function Notebook() {
   // Buttons that change this text do nothing meanwhile. They look it, and say
   // so, only once the reason is shown, and never lose the keyboard to it.
   const whenFree = (act: () => void) => () => {
-    if (opening.current === 0) act();
+    if (!held()) act();
   };
   const heldButton = holdNoticed
     ? { 'aria-disabled': true, 'data-held': '' }
@@ -1874,7 +1896,10 @@ function Notebook() {
     void holdFields(
       `Read-only while ${next ? next.title : 'your own notes'} ${next ? 'opens' : 'open'}.`,
       async () => {
+        const from =
+          preparedCalendarEventRef.current?.title ?? 'your own notes';
         const copy = await openPreparedMeeting(next);
+        const refused = refusedFocus();
         // Rendered now: what comes next reads the text from the render.
         flushSync(() => {
           if (copy) applyWorkingCopy(copy);
@@ -1885,6 +1910,7 @@ function Notebook() {
           if (opening.current === 1) wantedCalendarEvent.current = next;
           setPreparedCalendar(next);
           onShown();
+          if (copy && refused) keepRefused(refused, from);
         });
       },
     )
@@ -2229,6 +2255,12 @@ function Notebook() {
             if (!startCancelled.current) throw e;
           }
         }
+        if (start === 'start_live_session' && statusNow.current === 'ended') {
+          if (document.activeElement === focusField.current)
+            submitFocus.current();
+          startHolds.current = true;
+          setHold('Read-only while the session starts.');
+        }
         // Read only now: a meeting that just opened brought its own title.
         await bridge
           .command(start, title(), () => {
@@ -2252,6 +2284,10 @@ function Notebook() {
           })
           .catch((e: unknown) => {
             if (!(e instanceof Error && e.message === START_WAITS)) throw e;
+          })
+          .finally(() => {
+            startHolds.current = false;
+            freeFields();
           });
       }
       removedMeanwhile.current = null;
@@ -3011,10 +3047,12 @@ function Notebook() {
       setFocusError('');
       return Promise.resolve(true);
     }
+    const text = shownText.current ?? 0;
     const promise = bridge
-      .command('set_focus', { lines })
+      .command('set_focus', { lines, text })
       .then(() => {
-        confirmedFocus.current = value;
+        // Other text may have opened before this answer.
+        if (shownText.current === text) confirmedFocus.current = value;
         if (pendingFocusSave.current?.promise === promise) setFocusError('');
         return true;
       })
@@ -3104,11 +3142,7 @@ function Notebook() {
     if (document.hasFocus() && document.activeElement === document.body)
       suggestionList.current?.focus();
   }, [suggestions]);
-  const currentFocusLines = () =>
-    focus
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
+  const currentFocusLines = () => focusLines(focus);
   // The engine keeps five lines; the ticks are capped to what still fits.
   const roomForSuggestions = Math.max(0, 5 - currentFocusLines().length);
   const suggestFocus = async () => {
@@ -3340,6 +3374,127 @@ function Notebook() {
         : current,
     );
   };
+  // Text of earlier meetings that a start replaced and that is stored nowhere,
+  // oldest first. It stays in its field, read-only, until the person has seen
+  // it; `notes` and `focus` are already the current text.
+  const [unsavedTexts, setUnsavedTexts] = useState<
+    {
+      field: 'notes' | 'focus';
+      from?: string;
+      /** The saved meeting it is from, if returning home closed that one. */
+      meeting?: string;
+      /** The number of the text a start opened over it. */
+      until?: number;
+      text: string;
+    }[]
+  >([]);
+  const unsaved = {
+    notes: unsavedTexts.find(({ field }) => field === 'notes'),
+    focus: unsavedTexts.find(({ field }) => field === 'focus'),
+  };
+  const focusNow = useRef(focus);
+  focusNow.current = focus;
+  /** Focus lines native refused, so stored nowhere. Asked before other text
+   * is applied. */
+  const refusedFocus = () => {
+    const lines = focusLines(focusNow.current).join('\n');
+    return lines && lines !== confirmedFocus.current ? focusNow.current : '';
+  };
+  /** Keeps them on screen over the text just opened. */
+  const keepRefused = (
+    text: string,
+    from: string | undefined,
+    meeting?: string,
+  ) => {
+    setUnsavedTexts((shown) => [
+      ...shown,
+      { field: 'focus', from, meeting, text },
+    ]);
+    setFocusError('');
+    setFocusExpanded(true);
+    setNotice(unsavedReason('focus', from, false));
+  };
+  /** Refused only because other text opened: that is shown by then. */
+  const notesNotSaved = (problem: unknown) => {
+    if (!String(problem).includes(TEXT_REPLACED)) setError(String(problem));
+  };
+  // In the same frame as the new text: no key can fall between the two.
+  useLayoutEffect(() => {
+    if (!state) return;
+    const before = shownText.current;
+    shownText.current = state.text;
+    if (before === undefined || before === state.text) return;
+    // Not there if the text was deleted: then it goes.
+    const old = state.replaced?.find(({ text }) => text === state.text);
+    const title = old?.title;
+    const lostNotes =
+      old && notes.trim() && ![old.notes, state.notes].includes(notes)
+        ? notes
+        : undefined;
+    const lines = focusLines(focus).join('\n');
+    const lostFocus =
+      old &&
+      lines &&
+      ![old.focus, state.focus].some((f) => f?.join('\n') === lines)
+        ? focus
+        : undefined;
+    pendingFocusSave.current = null;
+    applyWorkingCopy({
+      notes: state.notes,
+      focus: state.focus,
+      sessionMode: state.sessionMode ?? 'meeting',
+    });
+    setFocusError('');
+    setSuggestions(null);
+    setTicked([]);
+    if (lostNotes === undefined && lostFocus === undefined) return;
+    const until = state.text ?? 0;
+    // A session that heard nothing goes back to the notebook's own text.
+    const inSession = state.live;
+    // Said together: the notice of its end alone would replace the other.
+    const ended = !inSession && sessionWas.current === 'running';
+    if (ended) sessionWas.current = null;
+    setUnsavedTexts((shown) => [
+      ...shown,
+      ...(lostNotes === undefined
+        ? []
+        : [{ field: 'notes' as const, from: title, until, text: lostNotes }]),
+      ...(lostFocus === undefined
+        ? []
+        : [{ field: 'focus' as const, from: title, until, text: lostFocus }]),
+    ]);
+    if (lostFocus !== undefined) setFocusExpanded(true);
+    setNotice(
+      [
+        ended && 'Live session ended.',
+        lostNotes !== undefined && unsavedReason('notes', title, inSession),
+        lostFocus !== undefined && unsavedReason('focus', title, inSession),
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+  }, [state?.text]);
+  // Deleting the meeting it came from takes it off the screen too.
+  useEffect(() => {
+    setUnsavedTexts((shown) =>
+      shown.filter(
+        ({ until }) =>
+          until === undefined ||
+          state?.replaced?.some(({ text }) => text === until),
+      ),
+    );
+  }, [state?.replaced?.length]);
+  const showCurrent = (field: 'notes' | 'focus') => {
+    flushSync(() => {
+      setUnsavedTexts((shown) =>
+        shown.filter((text) => text !== unsaved[field]),
+      );
+      setNotice('');
+    });
+    const editor = field === 'notes' ? notesEditor.current : focusField.current;
+    editor?.focus();
+    editor?.setSelectionRange(editor.value.length, editor.value.length);
+  };
   const lastClear = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (
@@ -3365,15 +3520,22 @@ function Notebook() {
     );
     return () => window.clearTimeout(timer);
   }, [notes, focus, state?.sessionMode, preparedCalendarEvent]);
+  const dictatedInto = useRef<number | undefined>(undefined);
   const dictation = useDictation((event) => {
+    // Words spoken for text that a start has since replaced.
+    // (Unknown after a reload, when they are for the text on screen.)
+    if (![undefined, shownText.current].includes(dictatedInto.current)) return;
     if (event.target === 'notes') {
       setNotes((current) => {
         const next = appendDictatedText(current, event.text, 20_000);
         if (next === current) return current;
         engineNotes.current = next;
         void bridge
-          .command('update_notes', { notes: next })
-          .catch((e: unknown) => setError(String(e)));
+          .command('update_notes', {
+            notes: next,
+            text: shownText.current ?? 0,
+          })
+          .catch(notesNotSaved);
         return next;
       });
     } else {
@@ -3561,6 +3723,15 @@ function Notebook() {
             : ''}
     </p>
   ) : null;
+  // "into the session", so 12:40 is not taken for a time of day.
+  const recoveryCopyWarning = state?.recoveryCopy ? (
+    <p className="live-header-notice-line" role="status">
+      {state.recoveryCopy.lastAtMs === undefined
+        ? 'No recovery copy of this session yet. If TalkQTE closes now, its transcript and notes can be lost.'
+        : `Recovery copy not updated since ${clockTime(state.recoveryCopy.lastAtMs)} into the session. If TalkQTE closes now, later transcript and notes can be lost.`}{' '}
+      Check {thisDevice(platform)}’s free disk space.
+    </p>
+  ) : null;
   useEffect(() => {
     if (!isEnded) {
       setConfirmNewSession(false);
@@ -3664,6 +3835,12 @@ function Notebook() {
     ) {
       return { reason: 'Finishing dictation…', visibleHint: false };
     }
+    if (unsaved[target] !== undefined) {
+      return {
+        reason: `Show the current ${target} before dictating.`,
+        visibleHint: false,
+      };
+    }
     if (dictation.active && dictation.state?.target !== target) {
       return {
         reason: 'Stop dictating before switching fields.',
@@ -3685,6 +3862,7 @@ function Notebook() {
       void dictation.stop();
     } else {
       lastDictationTarget.current = target;
+      dictatedInto.current = shownText.current;
       void dictation.start(target);
     }
   };
@@ -3837,7 +4015,10 @@ function Notebook() {
   const prepareExport = () =>
     void run(async () => {
       engineNotes.current = notes;
-      await bridge.command('update_notes', { notes });
+      await bridge.command('update_notes', {
+        notes,
+        text: shownText.current ?? 0,
+      });
       setPreview(await bridge.exportPreview());
     });
   const copyExport = async () => {
@@ -3937,17 +4118,31 @@ function Notebook() {
       )}
     </>
   ) : null;
-  const executeReturnToNotebookHome = async (saveFirst = false) => {
+  // `discard` only from the confirmation: Rust then deletes the meeting, and
+  // otherwise only leaves it.
+  const executeReturnToNotebookHome = async (
+    how: 'leave' | 'save' | 'discard',
+  ) => {
     if (returningHome) return;
     setReturningHome(true);
     setEndedUpdateError('');
     setError('');
     startFor.current = null;
+    let notice = '';
+    let refused = '';
+    const from = state?.meetingTitle;
+    const meeting = sessionHistory?.kept?.id;
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
-        if (saveFirst) await updateKeptSessionMeeting();
-        const copy = await bridge.returnToNotebookHome();
-        if (copy) flushSync(() => applyWorkingCopy(copy));
+        if (how === 'save') await updateKeptSessionMeeting();
+        const copy = await bridge.returnToNotebookHome(how === 'discard');
+        if (!copy) return;
+        notice = copy.notice ?? '';
+        refused = refusedFocus();
+        flushSync(() => {
+          applyWorkingCopy(copy);
+          if (refused) keepRefused(refused, from, meeting);
+        });
       });
       setConfirmReturnHome(false);
       setShowEchoes(false);
@@ -3957,9 +4152,15 @@ function Notebook() {
       if (confirmNewSession) {
         setConfirmNewSession(false);
         launchNewSession();
+        if (notice) setError(notice);
         return;
       }
-      setNotice('Returned to Notebook home.');
+      if (notice) setError(notice);
+      setNotice(
+        refused
+          ? `Returned to Notebook home. ${unsavedReason('focus', from, false)}`
+          : 'Returned to Notebook home.',
+      );
       focusSessionHeading();
     } catch (problem) {
       setError(
@@ -3986,6 +4187,11 @@ function Notebook() {
       setEndedUpdateBusy(false);
     }
   };
+  const leaving = leaveQuestion(
+    confirmNewSession ? 'newSession' : 'home',
+    sessionHistory,
+    state?.meetingNotes,
+  );
   const cancelReturnHome = () => {
     setConfirmNewSession(false);
     setConfirmReturnHome(false);
@@ -4005,7 +4211,7 @@ function Notebook() {
       !sessionHistory.kept.changed &&
       !hasDraftOrWriting;
     if (savedCleanly) {
-      void executeReturnToNotebookHome(false);
+      void executeReturnToNotebookHome('leave');
     } else {
       setConfirmNewSession(false);
       returnHomeTrigger.current = trigger;
@@ -4189,6 +4395,7 @@ function Notebook() {
             unifiedLiveHeader &&
             !!(
               state.recording?.stopped ||
+              state.recoveryCopy ||
               transcriptionStopText(state.transcription) ||
               applicationEndedText(state.sources) ||
               microphoneUnavailableText(state.sources) ||
@@ -4361,6 +4568,7 @@ function Notebook() {
                           </p>
                         )}
                         {recordingWarning}
+                        {recoveryCopyWarning}
                         {transcriptionLowText(state.transcription) && (
                           <p className="live-header-notice-line">
                             {transcriptionLowText(state.transcription)}
@@ -4629,7 +4837,9 @@ function Notebook() {
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
                                       : `${heardStatus(state.sources)} · ${audioKept}`
-                                : 'Not saved — clears on next session, return home, or quit.'
+                                : sessionHistory?.copyWaits
+                                  ? `Not saved — a copy stays on ${thisDevice(platform)} until you save or discard it.`
+                                  : 'Not saved — you can lose it if you start another session, return home or quit.'
                               : simulated
                                 ? 'Fictional replay · nothing is captured'
                                 : capture.state?.source?.mayBeCapturing
@@ -4794,27 +5004,13 @@ function Notebook() {
                         }}
                       >
                         <p id="return-home-title" className="end-session-title">
-                          {confirmNewSession
-                            ? 'Discard the new transcript and start another session?'
-                            : sessionHistory?.kept?.changed &&
-                                state.meetingNotes !== 'draft' &&
-                                state.meetingNotes !== 'writing'
-                              ? 'Save changes before returning to Notebook?'
-                              : 'Return to Notebook home?'}
+                          {leaving.title}
                         </p>
                         <p
                           id="return-home-detail"
                           className="end-session-detail"
                         >
-                          {confirmNewSession
-                            ? 'The new lines have not been saved. Choose Stay to keep them first.'
-                            : state.meetingNotes === 'writing'
-                              ? 'Meeting notes are still generating and haven’t been kept yet.'
-                              : state.meetingNotes === 'draft'
-                                ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
-                                : sessionHistory?.kept?.changed
-                                  ? 'Changes can include updated topics, notes or transcript edits. Discarding changes leaves the saved meeting as it is.'
-                                  : 'This session hasn’t been saved to Meetings. Returning to Notebook home clears it from memory.'}
+                          {leaving.detail}
                         </p>
                         <div className="end-session-actions">
                           <button
@@ -4827,35 +5023,27 @@ function Notebook() {
                           >
                             Stay
                           </button>
-                          {sessionHistory?.kept?.changed &&
-                            state.meetingNotes !== 'draft' &&
-                            state.meetingNotes !== 'writing' && (
-                              <button
-                                type="button"
-                                className="primary-button"
-                                disabled={returningHome || endedUpdateBusy}
-                                onClick={() =>
-                                  void executeReturnToNotebookHome(true)
-                                }
-                              >
-                                Save &amp; return home
-                              </button>
-                            )}
+                          {leaving.save && (
+                            <button
+                              type="button"
+                              className="primary-button"
+                              disabled={returningHome || endedUpdateBusy}
+                              onClick={() =>
+                                void executeReturnToNotebookHome('save')
+                              }
+                            >
+                              Save &amp; return home
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="secondary-button end-session-end"
                             disabled={returningHome || endedUpdateBusy}
                             onClick={() =>
-                              void executeReturnToNotebookHome(false)
+                              void executeReturnToNotebookHome('discard')
                             }
                           >
-                            {sessionHistory?.kept?.changed &&
-                            state.meetingNotes !== 'draft' &&
-                            state.meetingNotes !== 'writing'
-                              ? 'Discard changes'
-                              : confirmNewSession
-                                ? 'Discard & start'
-                                : 'Discard & return home'}
+                            {leaving.discard}
                           </button>
                         </div>
                       </div>
@@ -5252,31 +5440,57 @@ function Notebook() {
                       id="meeting-notes"
                       className="note-editor"
                       placeholder="What would you like to remember?"
-                      value={notes}
-                      readOnly={!!hold}
-                      aria-describedby={hold ? 'fields-held' : undefined}
+                      value={unsaved.notes?.text ?? notes}
+                      readOnly={!!hold || unsaved.notes !== undefined}
+                      aria-describedby={
+                        hold
+                          ? 'fields-held'
+                          : unsaved.notes !== undefined
+                            ? 'notes-unsaved'
+                            : undefined
+                      }
                       maxLength={20_000}
                       onChange={(e) => {
                         // A key pressed just before the field turned read-only.
-                        if (opening.current > 0) return;
+                        if (held()) return;
                         const value = e.target.value;
                         setNotes(value);
                         engineNotes.current = value;
                         void bridge
-                          .command('update_notes', { notes: value })
-                          .catch((e: unknown) => setError(String(e)));
+                          .command('update_notes', {
+                            notes: value,
+                            text: shownText.current ?? 0,
+                          })
+                          .catch(notesNotSaved);
                       }}
                     />
+                    {unsaved.notes !== undefined && (
+                      <UnsavedText
+                        id="notes-unsaved"
+                        field="notes"
+                        from={unsaved.notes.from}
+                        text={unsaved.notes.text}
+                        inSession={sessionLive}
+                        onShowCurrent={() => showCurrent('notes')}
+                      />
+                    )}
                     <div className="editor-footer">
                       <span className="editor-footer-label">
                         {holdNoticed
                           ? hold
-                          : preparedCalendarEvent && !sessionLive
-                            ? 'Kept for this meeting'
-                            : 'Working copy'}
+                          : unsaved.notes !== undefined
+                            ? 'Not saved'
+                            : preparedCalendarEvent && !sessionLive
+                              ? 'Kept for this meeting'
+                              : 'Working copy'}
                       </span>
                       <div className="editor-footer-actions">
-                        <span>{notes.length.toLocaleString()} / 20,000</span>
+                        <span>
+                          {(
+                            unsaved.notes?.text ?? notes
+                          ).length.toLocaleString()}{' '}
+                          / 20,000
+                        </span>
                         {!isEnded && showExport && (
                           <button
                             ref={exportButton}
@@ -6155,9 +6369,12 @@ function Notebook() {
                       busy={busy || startPending}
                       prepared={!!preparedCalendarEvent && !sessionLive}
                       onChange={async (mode) => {
-                        if (opening.current > 0)
+                        if (held())
                           throw new Error(hold || 'Try again in a moment.');
-                        await bridge.command('set_session_mode', { mode });
+                        await bridge.command('set_session_mode', {
+                          mode,
+                          text: shownText.current ?? 0,
+                        });
                         if (preparedCalendarEventRef.current && !sessionLive) {
                           setPreparedMarkersRevision((n) => n + 1);
                         }
@@ -6175,18 +6392,19 @@ function Notebook() {
                                 : 'Add up to 5 topics to match cues. Saved meetings and local recovery files can include these topics.'}
                         </p>
                       </div>
-                      {focus.trim().length > 0 && (
-                        <button
-                          ref={clearButton}
-                          type="button"
-                          className="text-button"
-                          disabled={busy}
-                          {...heldButton}
-                          onClick={whenFree(clearFocus)}
-                        >
-                          Clear
-                        </button>
-                      )}
+                      {focus.trim().length > 0 &&
+                        unsaved.focus === undefined && (
+                          <button
+                            ref={clearButton}
+                            type="button"
+                            className="text-button"
+                            disabled={busy}
+                            {...heldButton}
+                            onClick={whenFree(clearFocus)}
+                          >
+                            Clear
+                          </button>
+                        )}
                     </div>
                     {endedFocus !== null &&
                       endedFocus.length > 0 &&
@@ -6203,15 +6421,15 @@ function Notebook() {
                         <textarea
                           id="meeting-focus"
                           ref={focusField}
-                          aria-describedby={`${hold ? 'fields-held ' : ''}meeting-focus-help${
+                          aria-describedby={`${hold ? 'fields-held ' : ''}${unsaved.focus === undefined ? '' : 'focus-unsaved '}meeting-focus-help${
                             focusError ? ' meeting-focus-error' : ''
                           }`}
-                          readOnly={!!hold}
-                          value={focus}
+                          readOnly={!!hold || unsaved.focus !== undefined}
+                          value={unsaved.focus?.text ?? focus}
                           rows={3}
                           spellCheck={false}
                           onChange={(e) => {
-                            if (opening.current > 0) return;
+                            if (held()) return;
                             focusEdit.current++;
                             setFocus(e.target.value);
                           }}
@@ -6221,7 +6439,7 @@ function Notebook() {
                               return;
                             }
                             // Submitted when the fields were held.
-                            if (opening.current > 0) return;
+                            if (held()) return;
                             if (
                               !clearButton.current ||
                               e.relatedTarget !== clearButton.current
@@ -6269,6 +6487,16 @@ function Notebook() {
                           )}
                         </button>
                       </div>
+                      {unsaved.focus !== undefined && (
+                        <UnsavedText
+                          id="focus-unsaved"
+                          field="focus"
+                          from={unsaved.focus.from}
+                          text={unsaved.focus.text}
+                          inSession={sessionLive}
+                          onShowCurrent={() => showCurrent('focus')}
+                        />
+                      )}
                       {focusDictationFeedback && (
                         <p
                           className={
@@ -6307,40 +6535,42 @@ function Notebook() {
                           leave the field to try again, or Clear.
                         </p>
                       )}
-                      {canSuggest && suggestions === null && (
-                        <div className="suggest-focus">
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            ref={suggestionButton}
-                            disabled={busy}
-                            // Keep keyboard focus while waiting; the handler guards repeats.
-                            aria-disabled={suggesting || undefined}
-                            onClick={() => void suggestFocus()}
-                          >
-                            {suggesting
-                              ? 'Asking Granola…'
-                              : 'Suggest from Granola'}
-                          </button>
-                          {suggesting && (
-                            <p className="small muted" role="status">
-                              Waiting for suggestions. You can keep working or
-                              disconnect in Prior context.
+                      {canSuggest &&
+                        suggestions === null &&
+                        unsaved.focus === undefined && (
+                          <div className="suggest-focus">
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              ref={suggestionButton}
+                              disabled={busy}
+                              // Keep keyboard focus while waiting; the handler guards repeats.
+                              aria-disabled={suggesting || undefined}
+                              onClick={() => void suggestFocus()}
+                            >
+                              {suggesting
+                                ? 'Asking Granola…'
+                                : 'Suggest from Granola'}
+                            </button>
+                            {suggesting && (
+                              <p className="small muted" role="status">
+                                Waiting for suggestions. You can keep working or
+                                disconnect in Prior context.
+                              </p>
+                            )}
+                            {suggestionError && (
+                              <p role="alert">
+                                {suggestionError} Ask again, or type your own
+                                focus.
+                              </p>
+                            )}
+                            <p className="small muted">
+                              Asks Granola’s assistant once about your last 30
+                              days of notes. Nothing else leaves{' '}
+                              {thisDevice(platform)}.
                             </p>
-                          )}
-                          {suggestionError && (
-                            <p role="alert">
-                              {suggestionError} Ask again, or type your own
-                              focus.
-                            </p>
-                          )}
-                          <p className="small muted">
-                            Asks Granola’s assistant once about your last 30
-                            days of notes. Nothing else leaves{' '}
-                            {thisDevice(platform)}.
-                          </p>
-                        </div>
-                      )}
+                          </div>
+                        )}
                       {suggestions !== null && (
                         <fieldset
                           className="suggest-focus"
@@ -6469,6 +6699,9 @@ function Notebook() {
                 followUpWarningId={followUp.draft.dirty ? sourceId : undefined}
                 onDeleted={(id) => {
                   if (id === sourceId) removeFollowUp();
+                  setUnsavedTexts((shown) =>
+                    shown.filter(({ meeting }) => meeting !== id),
+                  );
                   if (
                     looseEndsRef.current.some(
                       (item) =>
@@ -6483,6 +6716,9 @@ function Notebook() {
                     );
                   }
                 }}
+                onChangedAfterLeaving={() =>
+                  setHistoryRevision((count) => count + 1)
+                }
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
                 checklistKeys={looseEndsKeys}
@@ -7000,6 +7236,7 @@ function Notebook() {
                 warnFollowUp={!!sourceId && followUp.draft.dirty}
                 onDeleted={() => {
                   if (sourceId) removeFollowUp();
+                  setUnsavedTexts([]);
                   setHistoryRevision((r) => r + 1);
                 }}
                 deletionWaits={deletionWaits}

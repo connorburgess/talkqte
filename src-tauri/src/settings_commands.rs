@@ -162,12 +162,15 @@ pub(crate) fn set_speaker_sides_from_attendees(
 
 /// What Reset settings removes from disk: the settings file and the notes
 /// and focus prepared for calendar meetings. Kept meetings, their recordings
-/// and recovery file, integrations and Keychain items are not touched.
+/// and recovery file, integrations and Keychain items are not touched. What
+/// an ended session's preparation alone still held is then stored nowhere.
 pub(crate) fn reset_stored(
     store: &Store,
     prepared: Option<&crate::prepared_meetings::Store>,
+    engine: &mut crate::engine::Engine,
 ) -> Result<(), String> {
     store.reset()?;
+    engine.forget_prepared_text();
     match prepared {
         Some(prepared) => prepared.clear(),
         None => Ok(()),
@@ -193,6 +196,7 @@ pub(crate) async fn reset_settings(
             &store,
             app.try_state::<crate::prepared_meetings::Store>()
                 .as_deref(),
+            &mut runtime.engine,
         )?;
         apply(&mut runtime, &Settings::default());
         crate::companion::reset_drag(&app);

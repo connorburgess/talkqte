@@ -250,6 +250,19 @@ export interface ExportSelection {
 }
 export interface Snapshot extends CueSnapshot {
   clearedWorkingCopy?: number;
+  /** Goes up each time a start, a deletion or the end of a session that heard
+   * nothing opens other notes and focus than those the notebook showed. */
+  text?: number;
+  /** The text before each of those, by the `text` that replaced it, until its
+   * meeting is deleted: what is stored nowhere else, the notebook goes on
+   * showing. */
+  replaced?: {
+    title?: string;
+    text: number;
+    /** What is stored of it. Only the latest has these. */
+    notes?: string;
+    focus?: string[];
+  }[];
   /** Settings: the agenda time check near the end of a calendar meeting
    * (on unless turned off). */
   timeCheck?: boolean;
@@ -262,6 +275,9 @@ export interface Snapshot extends CueSnapshot {
   /** This session's local audio recording, while it records or after it
    * stopped. */
   recording?: { on: boolean; captured?: boolean; stopped?: string };
+  /** Present while the disk keeps refusing this session's recovery copy;
+   * `lastAtMs` is the session clock at the last good one, if any. */
+  recoveryCopy?: { lastAtMs?: number };
   /** Main-only invalidation; proposal bodies are queried separately. */
   speakerNameRevision?: number;
   session: string;
@@ -313,13 +329,14 @@ export type Commands = {
   inspect_cue: { id: string };
   set_companion_position: { value: CueSnapshot['companionPosition'] };
   set_question_size: { value: CueSnapshot['questionSize'] };
-  update_notes: { notes: string };
+  /** This and the two below name the text they are for (`Snapshot.text`). */
+  update_notes: { notes: string; text: number };
   set_sensitivity: { value: Snapshot['sensitivity'] };
   set_mention_cues: { enabled: boolean };
   set_time_check: { enabled: boolean };
   set_record_audio: { enabled: boolean };
   set_user_name: { name: string | null };
-  set_focus: { lines: string[] };
+  set_focus: { lines: string[]; text: number };
   /** Makes a Home agenda meeting's saved notes, focus, and session type the
    * notebook's; returns them. */
   select_prepared_meeting: {
@@ -334,7 +351,7 @@ export type Commands = {
   prepared_meeting_markers: {
     meetings: { occurrenceKey: string; startEpochS: number }[];
   };
-  set_session_mode: { mode: SessionMode };
+  set_session_mode: { mode: SessionMode; text: number };
   set_overlay: { enabled: boolean };
   set_companion_notes_peek: { open: boolean };
   set_companion_transcript_peek: { open: boolean };
@@ -367,7 +384,7 @@ export type Commands = {
   /** Continue the meeting that just ended, into the same saved meeting. */
   resume_live_session: { checkOnly?: boolean } | undefined;
   /** Dismiss the ended session and return to default Notebook Home (Ready). */
-  return_to_notebook_home: undefined;
+  return_to_notebook_home: { discard: boolean };
   turn_off_processing: undefined;
   respond_to_call_prompt: {
     id: number;

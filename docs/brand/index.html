@@ -6708,7 +6708,11 @@
               <code>Keep meeting</code>, <code>Write notes</code>, and
               <code>Dismiss</code>, briefly confirming <code>Kept</code>. If
               audio attachment fails, the card stays open for the listener to
-              dismiss. Lab runs and <code>off</code> attach no prompt.
+              dismiss. If a save fails, whatever the mode,
+              <code>Meeting ended</code> adds “The meeting could not be saved.
+              It waits on this Mac, with any audio, and TalkQTE will offer it
+              again.” above <code>Keep meeting</code>. Lab runs and
+              <code>off</code> attach no prompt.
             </div>
             <div class="dock-prompt-spec" id="dock-calendar-prompt">
               <div class="dock-prompt-meta">
@@ -7288,7 +7292,12 @@
                 <div>
                   <div class="panel-h2">Live session ended</div>
                   <p class="panel-muted">
-                    Not saved — clears on next session, return home, or quit.
+                    Not saved — you can lose it if you start another session,
+                    return home or quit.
+                  </p>
+                  <p class="panel-muted">
+                    After a failed save: Not saved — a copy stays on this Mac
+                    until you save or discard it.
                   </p>
                 </div>
                 <div class="nb-session-actions">
@@ -7314,7 +7323,7 @@
                 <strong class="panel-h3">Return to Notebook home?</strong>
                 <p class="panel-muted">
                   This session hasn’t been saved to Meetings. Returning to
-                  Notebook home clears it from memory.
+                  Notebook home deletes its transcript, notes and any audio.
                 </p>
                 <div class="nb-session-actions">
                   <button type="button" class="nb-btn">Stay</button>
@@ -7322,6 +7331,25 @@
                     Discard &amp; return home
                   </button>
                 </div>
+                <p class="panel-muted">
+                  With draft meeting notes: Returning to Notebook home deletes
+                  its transcript, notes, draft meeting notes and any audio.
+                </p>
+                <p class="panel-muted">
+                  While they are written: Returning to Notebook home deletes its
+                  transcript, notes and any audio, and stops the meeting notes
+                  being written.
+                </p>
+                <p class="panel-muted">
+                  Refused after the audio went: The audio was deleted, but the
+                  transcript could not be. Try again.
+                </p>
+                <p class="panel-muted">
+                  Closed without a readable queue: Discarded. TalkQTE could not
+                  check for older copies, so one may be offered again.
+                </p>
+              </div>
+              <div class="panel-section">
                 <p class="panel-muted">
                   Open: focus starts on Stay. Stay or Escape closes the
                   confirmation and returns focus to the same Notebook sidebar
@@ -7356,6 +7384,12 @@
                     Update saved meeting
                   </button>
                 </div>
+                <p class="panel-muted">
+                  Refused, in every state of the meeting notes: The saved
+                  meeting has been changed since, so it was left as it is. Copy
+                  your text from here to keep it, or return to Notebook and
+                  discard your changes.
+                </p>
               </div>
               <div class="panel-section">
                 <strong class="panel-h3"
@@ -7373,6 +7407,38 @@
                   <button type="button" class="sk-btn is-danger">
                     Discard changes
                   </button>
+                </div>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Return to Notebook home?</strong>
+                <p class="panel-muted">
+                  With draft meeting notes: Returning to Notebook home deletes
+                  the draft meeting notes and your changes since the save. The
+                  saved meeting stays.
+                </p>
+                <p class="panel-muted">
+                  While they are written: Returning to Notebook home stops the
+                  meeting notes being written. The saved meeting stays.
+                </p>
+                <div class="nb-session-actions">
+                  <button type="button" class="nb-btn">Stay</button>
+                  <button type="button" class="nb-btn">
+                    Discard &amp; return home
+                  </button>
+                </div>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3"
+                  >Resumed, but the saved meeting could not be updated</strong
+                >
+                <p class="panel-muted">
+                  The resumed part hasn’t been saved. Returning to Notebook home
+                  deletes its transcript, notes and any audio. The saved meeting
+                  stays.
+                </p>
+                <div class="nb-session-actions">
+                  <button type="button" class="nb-btn">Stay</button>
+                  <button type="button" class="nb-btn">Discard changes</button>
                 </div>
               </div>
             </article>
@@ -7434,10 +7500,11 @@
                     <p class="panel-muted">
                       Saving… / Saved / The new transcript could not be saved.
                     </p>
-                    <p>Discard the new transcript and start another session?</p>
+                    <p>Start another session?</p>
                     <p>
-                      The new lines have not been saved. Choose Stay to keep
-                      them first.
+                      This session hasn’t been saved to Meetings. Starting
+                      another session deletes its transcript, notes and any
+                      audio.
                     </p>
                     <span class="sk-btn-secondary">Stay</span>
                     <span class="sk-btn-secondary">Discard &amp; start</span>
@@ -7457,10 +7524,10 @@
               <div class="panel-section">
                 <strong class="panel-h3">Unsaved meeting found</strong>
                 <p>
-                  Nov 30, 2026, 2:05 PM · 21 min · 2 lines. TalkQTE closed
-                  before this meeting was saved. Keeping it updates the saved
-                  meeting it continued.
+                  Nov 30, 2026, 2:05 PM · 21 min · 2 lines. This meeting was not
+                  saved. Keeping it updates the saved meeting it continued.
                 </p>
+                <p>It stays on this Mac, with any audio, until you answer.</p>
                 <span class="sk-btn-primary">Keep in Meetings</span>
                 <span class="sk-btn-secondary">Discard</span>
                 <p role="alert">
@@ -7470,15 +7537,42 @@
               <div class="panel-section">
                 <strong class="panel-h3">Unsaved meeting found</strong>
                 <p>
-                  Dec 1, 2026, 9:00 AM · 2 min · 2 lines. TalkQTE closed before
-                  this meeting was saved. Keeping it adds it to Meetings on this
-                  Mac.
+                  Dec 1, 2026, 9:00 AM · 2 min · 2 lines. This meeting was not
+                  saved. Keeping it adds it to Meetings on this Mac.
                 </p>
+                <p>It stays on this Mac, with any audio, until you answer.</p>
                 <span class="sk-btn-primary">Keep in Meetings</span>
                 <span class="sk-btn-secondary">Discard</span>
                 <p class="panel-muted">
                   Each new offer starts at its heading with a separate decision.
                   Only a retry shows the earlier error.
+                </p>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Unsaved meeting found</strong>
+                <p>
+                  Nov 30, 2026, 2:05 PM · 21 min · 2 lines. This meeting was not
+                  saved. Keeping it adds it to Meetings on this Mac.
+                </p>
+                <p>
+                  2 more unsaved meetings are waiting. They are offered one at a
+                  time after this one. Each stays on this Mac, with any audio,
+                  until you answer.
+                </p>
+                <span class="sk-btn-primary">Keep in Meetings</span>
+                <span class="sk-btn-secondary">Discard</span>
+                <p class="panel-muted">
+                  With one behind it: “1 more unsaved meeting is waiting. It is
+                  offered after this one.” The last offer shows no count, only
+                  that it stays until you answer.
+                </p>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Offer withdrawn, message only</strong>
+                <p role="alert">
+                  The recovery you answered is part of the meeting open now, so
+                  nothing was changed. It is saved or discarded with that
+                  meeting.
                 </p>
               </div>
             </article>
@@ -7540,6 +7634,75 @@
                     previous session’s notice is not retained locally. If
                     transcription has also stopped, no continuation claim is
                     shown.
+                  </p>
+                </div>
+              </div>
+            </article>
+            <article class="panel-card" id="recovery-copy-states">
+              <div class="panel-card-tag mono-label">
+                <span>Current session · No up-to-date recovery copy</span>
+                <span>Built · fictional example</span>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Live session in progress</strong>
+                <p class="panel-muted" role="status">
+                  Recovery copy not updated since 12:40 into the session. If
+                  TalkQTE closes now, later transcript and notes can be lost.
+                  Check this Mac’s free disk space.
+                </p>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >Live session in progress · No copy yet</strong
+                  >
+                  <p class="panel-muted" role="status">
+                    No recovery copy of this session yet. If TalkQTE closes now,
+                    its transcript and notes can be lost. Check this Mac’s free
+                    disk space.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >Live session in progress · With the audio warning</strong
+                  >
+                  <p class="panel-muted" role="status">
+                    Audio recording stopped: the recording timing could not be
+                    saved to this Mac's disk. The transcript continues.
+                  </p>
+                  <p class="panel-muted" role="status">
+                    Recovery copy not updated since 12:40 into the session. If
+                    TalkQTE closes now, later transcript and notes can be lost.
+                    Check this Mac’s free disk space.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3">Finishing live session</strong>
+                  <p class="panel-muted" role="status">
+                    Recovery copy not updated since 12:40 into the session. If
+                    TalkQTE closes now, later transcript and notes can be lost.
+                    Check this Mac’s free disk space.
+                  </p>
+                  <p class="panel-muted" role="status">
+                    No recovery copy of this session yet. If TalkQTE closes now,
+                    its transcript and notes can be lost. Check this Mac’s free
+                    disk space.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >Copy written, or session ended</strong
+                  >
+                  <p class="panel-muted">
+                    The line goes without a message. After Stop, the usual
+                    saved, not saved or <strong>Keep meeting</strong> text says
+                    where the session stands. The companion never shows it.
                   </p>
                 </div>
               </div>
@@ -13717,8 +13880,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
           focus are saved, inline neutral preparation card (Join, one primary
           Start live session, Unselect), prior-context match notice, link
           availability notes, all-day preparation, per-meeting Kept for this
-          meeting footer state, and read-only fields while another meeting opens
-          or fails to open</a
+          meeting footer state, read-only fields while another meeting opens or
+          fails to open, and an ended meeting's text marked Not saved</a
         >
       </p>
     </section>

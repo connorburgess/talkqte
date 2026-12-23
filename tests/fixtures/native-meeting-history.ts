@@ -127,6 +127,10 @@ let offerId = 0;
 const deletedDuringRecovery = location.search.includes(
   'delete-during-recovery',
 );
+/** Unsaved meetings behind the first one: `&waiting-recoveries=2`. */
+let waitingRecoveries = Number(
+  new URLSearchParams(location.search).get('waiting-recoveries') ?? 0,
+);
 const retryRecovery = location.search.includes('retry-recovery');
 let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
   preloaded.standInRecovery ?? null;
@@ -351,6 +355,7 @@ function topicText(snapshot: Snapshot) {
 let sessionKept: {
   id: string;
   notes: string;
+  focus: string[];
   topics: string;
   session: number;
   audioSaveError?: string;
@@ -360,6 +365,8 @@ let audioAttachFails = location.search.includes('audio-attach-failed');
 const lostSessionAudio = new Set<string>();
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+/** How Rust reports an ended session that is not saved. */
+let unsaved: { copyWaits?: boolean; updatesSaved?: boolean } = {};
 let nextPositionFailure: string | null = null;
 let holdVerification = false;
 let releaseVerification: (() => void) | undefined;
@@ -523,6 +530,30 @@ export function resetAfterSessionKeep() {
   autoPriorContext = true;
 }
 
+/** Which of the session's text its saved meeting holds. */
+export function savedText(session: number) {
+  return sessionKept?.session === session ? sessionKept : null;
+}
+
+/** As a start does: an ended session's last edits go to its saved meeting, if
+ * that still holds what the session stored. A blank field counts only when the
+ * person emptied it. Returns what is stored then. */
+export function addLastEdits(
+  session: number,
+  old: Snapshot,
+  emptied: { notes: boolean; focus: boolean },
+) {
+  const stored = savedText(session);
+  const meeting = meetings.find((item) => item.id === stored?.id);
+  if (stored && meeting && meeting.notes === stored.notes) {
+    if (old.notes.trim() || emptied.notes)
+      meeting.notes = stored.notes = old.notes;
+    if (old.focus.length > 0 || emptied.focus) stored.focus = [...old.focus];
+    if (meeting.focus) meeting.focus = [...stored.focus];
+  }
+  return stored;
+}
+
 export function currentSavedId(session: number) {
   return sessionKept?.session === session ? sessionKept.id : null;
 }
@@ -564,6 +595,7 @@ function saveSessionMeeting(
   sessionKept = {
     id: meeting.id,
     notes: current.notes,
+    focus: [...current.focus],
     topics: topicText(current),
     session,
     audioSaveError: audioAttachFails
@@ -772,6 +804,13 @@ window.savedNotesTest = {
   },
 };
 
+/** For other stand-ins: the notebook did not ask for this, so `calls` omits it. */
+export function storedMeeting(id: string) {
+  const meeting = meetings.find((item) => item.id === id);
+  if (!meeting) throw 'That meeting is no longer kept.';
+  return structuredClone(meeting);
+}
+
 export function command(
   name: string,
   args: unknown,
@@ -811,6 +850,7 @@ export function command(
             current().notes !== sessionKept!.notes ||
             topicText(current()) !== sessionKept!.topics,
         },
+        ...(kept ? {} : unsaved),
         recovery: recovery && {
           offerId,
           retryOf: retryRecovery && offerId === 1 ? 0 : undefined,
@@ -820,6 +860,7 @@ export function command(
           continuesKept: deletedDuringRecovery && offerId === 0,
           uncertainSource:
             location.search.includes('two-recoveries') && offerId === 0,
+          waiting: waitingRecoveries,
         },
       };
     }
@@ -849,6 +890,13 @@ export function command(
       if (!found) return null;
       if ((args as { offerId: number }).offerId !== offerId)
         throw new Error('Stale offer');
+      if (location.search.includes('recovery-of-current')) {
+        // It became part of the open meeting, so it is withdrawn.
+        recovery = null;
+        offerId++;
+        void emit('meeting-history:changed');
+        throw 'The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.';
+      }
       if (offerId === 0 && (deletedDuringRecovery || retryRecovery)) {
         // A failed answer can advance to an independent checkpoint, or
         // offer a retry with a fresh decision ID for the same checkpoint.
@@ -871,7 +919,9 @@ export function command(
       recovery =
         location.search.includes('two-recoveries') && offerId === 0
           ? { ...found, durationMs: 120000 }
-          : null;
+          : waitingRecoveries > 0
+            ? { ...found, durationMs: 60_000 * waitingRecoveries-- }
+            : null;
       offerId++;
       if (!keep) return null;
       const id = window.historyTest.add(found);
@@ -919,9 +969,12 @@ export function command(
     case 'update_kept_session_meeting': {
       const meeting = meetings.find((item) => item.id === sessionKept?.id);
       if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.notes !== sessionKept!.notes)
+        throw 'The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and discard your changes.';
       meeting.notes = current().notes;
       meeting.revision += 1;
       sessionKept!.notes = current().notes;
+      sessionKept!.focus = [...current().focus];
       sessionKept!.topics = topicText(current());
       return summary(meeting);
     }
@@ -953,11 +1006,7 @@ export function command(
       };
     }
     case 'open_kept_meeting': {
-      const meeting = meetings.find(
-        (item) => item.id === (args as { id: string }).id,
-      );
-      if (!meeting) throw 'That meeting is no longer kept.';
-      const response = structuredClone(meeting);
+      const response = storedMeeting((args as { id: string }).id);
       if (holdOpen) {
         holdOpen = false;
         openHeld = true;
@@ -2082,6 +2131,8 @@ declare global {
     historyTest: {
       calls: typeof calls;
       meetings: () => KeptMeeting[];
+      /** The newest meeting's notes, as if edited in Meetings. */
+      editNotes: (notes: string) => void;
       folders: () => string[];
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
@@ -2093,6 +2144,7 @@ declare global {
       setAfterSessionKeep: (value: AfterSessionKeep) => void;
       setUnreadable: (count: number) => void;
       failNext: (message: string) => void;
+      setUnsaved: (value: typeof unsaved) => void;
       failNextPosition: (message: string) => void;
       reopen: (id: string) => Promise<void>;
       setAudioAttachFails: (fails: boolean) => void;
@@ -2158,6 +2210,9 @@ window.historyTest = {
     release?.();
   },
   meetings: () => structuredClone(meetings),
+  editNotes: (notes) => {
+    meetings[0].notes = notes;
+  },
   folders: () => [...folders],
   exports: () => [...exported],
   add: (meeting) => {
@@ -2183,6 +2238,9 @@ window.historyTest = {
   },
   setUnreadable: (count) => {
     unreadable = count;
+  },
+  setUnsaved: (value) => {
+    unsaved = value;
   },
   failNext: (message) => {
     failNext = message;

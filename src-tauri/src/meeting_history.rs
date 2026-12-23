@@ -432,6 +432,29 @@ impl ListItem {
 }
 
 impl Content {
+    /// Once this meeting continues `saved`, the speakers `saved` holds can
+    /// only be renamed, joined or split in Meetings, so its labels win. The
+    /// speakers heard since are not in it and keep this copy's.
+    pub(crate) fn take_saved_speakers(&mut self, saved: &Content) {
+        if saved.recording_ids.is_empty()
+            || saved.recording_ids.len() >= self.recording_ids.len()
+            || !self.recording_ids.starts_with(&saved.recording_ids)
+        {
+            return;
+        }
+        let known: std::collections::HashSet<u32> = saved
+            .transcript
+            .iter()
+            .filter_map(|line| line.speaker_id)
+            .chain(saved.speaker_names.keys().copied())
+            .chain(saved.speaker_merges.keys().copied())
+            .collect();
+        self.speaker_names.retain(|id, _| !known.contains(id));
+        self.speaker_names.extend(saved.speaker_names.clone());
+        self.speaker_merges.retain(|id, _| !known.contains(id));
+        self.speaker_merges.extend(saved.speaker_merges.clone());
+    }
+
     pub(crate) fn normalize_cue_history(&mut self) {
         if let Some(history) = &mut self.cue_outcome_history {
             history.normalize(self.duration_ms);
@@ -1124,6 +1147,10 @@ pub enum Placement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     PendingRecovery,
+    /// The answered recovery copy belongs to the session open now.
+    CurrentMeeting,
+    /// It belongs to a saved meeting, and only its audio still has to follow.
+    AlreadySaved,
     /// A lab run, or no Application Support directory.
     Off,
     /// The history was written by a newer TalkQTE and is read-only here.
@@ -1160,6 +1187,8 @@ pub enum Error {
 impl Error {
     pub fn message(self) -> &'static str {
         match self {
+            Error::CurrentMeeting => "The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.",
+            Error::AlreadySaved => "The recovery you answered is already saved in Meetings, so nothing was changed. Any audio still waiting is added when TalkQTE next opens.",
             Error::Off => "Kept meetings are not available in this launch.",
             Error::Newer => "Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.",
             Error::Full => "You have kept 1,000 meetings. Delete one to keep another.",
@@ -1553,7 +1582,12 @@ struct RecoveryFileOut<'a> {
 mod commitments;
 mod deletions;
 mod missing_audio;
+mod ownership;
+pub(crate) use ownership::LetGo;
+mod recording_lock;
 mod recovery_guard;
+mod resumed_audio;
+pub(crate) use resumed_audio::real_dir;
 mod series;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
@@ -1591,7 +1625,8 @@ pub struct Store {
     deletion_counter: AtomicU64,
     series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
-    capture: Mutex<Option<Vec<String>>>,
+    captures: Mutex<ownership::Captures>,
+    recording_locks: recording_lock::Held,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1632,7 +1667,8 @@ impl Store {
             deletion_counter: AtomicU64::new(0),
             series_repair_failed: AtomicBool::new(false),
             availability: Mutex::new(availability),
-            capture: Mutex::new(None),
+            captures: Mutex::default(),
+            recording_locks: recording_lock::Held::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -2064,6 +2100,11 @@ impl Store {
         if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
         }
+        // The first Keep ever has no list yet. Finishing an interrupted one
+        // needs the list as it was before, so an empty one comes first.
+        if reviewed_id.is_some() && !Self::index_path(&root).exists() {
+            Self::write_index_data(&root, &index_data)?;
+        }
         let mut meeting = Meeting {
             recovery_receipts: Vec::new(),
             id: match reviewed_id {
@@ -2119,7 +2160,7 @@ impl Store {
             .and_then(|(_, audio)| audio)
             .map(|audio| {
                 let dir = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-                if !dir.try_exists().map_err(|_| Error::Write)? {
+                if !self.recording_present(&dir)? {
                     return Ok(None);
                 }
                 let part = self.attach_audio_locked(&meeting.id, &dir, audio.offset_ms)?;
@@ -2377,10 +2418,55 @@ impl Store {
         self.change(id, |meeting, _| self.apply_update(meeting, content))
     }
 
+    /// As `update`, if the meeting's notes and focus are still `stored`:
+    /// anything else was written since `content` was read.
+    pub(crate) fn update_unless_changed(
+        &self,
+        id: &str,
+        stored: &(String, Vec<String>),
+        content: Content,
+    ) -> Result<Summary, Error> {
+        self.change(id, |meeting, _| {
+            let now = &meeting.content;
+            if (&now.notes, &now.focus) != (&stored.0, &stored.1) {
+                return Err(Error::Revision);
+            }
+            self.apply_update(meeting, content)
+        })
+    }
+
+    /// Whether the meeting's file holds this text, also when a write of it
+    /// failed only at the index.
+    pub(crate) fn holds_own_text(&self, id: &str, text: &(String, Vec<String>)) -> bool {
+        self.open_meeting(id).is_ok_and(|meeting| {
+            (&meeting.content.notes, &meeting.content.focus) == (&text.0, &text.1)
+        })
+    }
+
+    /// Replaces a kept meeting's own notes and focus, and nothing else, if
+    /// they are still `stored`.
+    pub(crate) fn replace_own_text(
+        &self,
+        id: &str,
+        stored: &(String, Vec<String>),
+        text: &(String, Vec<String>),
+    ) -> Result<Summary, Error> {
+        self.change(id, |meeting, _| {
+            let content = &mut meeting.content;
+            if (&content.notes, &content.focus) != (&stored.0, &stored.1) {
+                return Err(Error::Revision);
+            }
+            content.notes.clone_from(&text.0);
+            content.focus.clone_from(&text.1);
+            Ok(())
+        })
+    }
+
     fn apply_update(&self, meeting: &mut Meeting, content: Content) -> Result<(), Error> {
         let mut content = content;
         self.check_capture(self.root.as_deref().ok_or(Error::Off)?, &content)?;
         content.normalize_timing();
+        content.take_saved_speakers(&meeting.content);
         let incoming = content.clone();
         if meeting
             .content
@@ -2831,7 +2917,7 @@ impl Store {
             // A failed unlink is safe: readers and writers consult the same record.
             let _ = fs::remove_file(root.join(RECOVERY));
         }
-        self.remove_linked_offers(&root, id);
+        self.remove_deleted_copies(&root, &deleted);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
         let _ = prepared.commit();
@@ -2925,6 +3011,8 @@ impl Store {
         }
         self.shelve_uncertain(&root)?;
         write_atomic(&root.join(RECOVERY), &bytes).map_err(|_| Error::Write)?;
+        // Another running copy of the app can have queued an earlier one.
+        self.drop_superseded(&root, &root.join(RECOVERY));
         self.record_cue_history_outcome(outcome);
         Ok(outcome)
     }
@@ -2948,7 +3036,34 @@ impl Store {
         Some(recovery)
     }
 
+    /// The next copy the person can decide on, oldest queued one first.
+    pub(crate) fn next_offer(&self) -> Option<Recovery> {
+        self.offers().into_iter().next()
+    }
+
+    /// How many more copies wait for an answer beside `offer`.
+    pub(crate) fn others_waiting(&self, offer: &Recovery) -> usize {
+        self.offers().iter().filter(|copy| *copy != offer).count()
+    }
+
+    fn offers(&self) -> Vec<Recovery> {
+        let Some(root) = self.root.as_deref() else {
+            return Vec::new();
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return Vec::new();
+        };
+        self.pending_copies()
+            .into_iter()
+            .map(|(_, copy)| copy)
+            .chain(Self::read_recovery_at(root))
+            .filter(|copy| self.can_offer(copy))
+            .map(Recovery::into_offer)
+            .collect()
+    }
+
     /// Recovering progress cannot invent terminal worker outcomes.
+    #[cfg(test)]
     pub fn read_recovery(&self) -> Option<Recovery> {
         let root = self.root.clone()?;
         let _guard = self.lock.lock().ok()?;
@@ -2973,9 +3088,14 @@ impl Store {
         if self.availability() != Availability::On {
             return Err(Error::Off);
         }
-        let dir = root.join(RECORDINGS).join(new_id()?);
-        owner_only_dir(&root.join(RECORDINGS)).map_err(|_| Error::Write)?;
-        owner_only_dir(&dir).map_err(|_| Error::Write)?;
+        self.finish_deleted_recordings();
+        let recordings = root.join(RECORDINGS);
+        resumed_audio::own_dir(&recordings)?;
+        let dir = recordings.join(self.claim_recording(&recordings)?);
+        if owner_only_dir(&dir).is_err() {
+            self.release_recording(&dir);
+            return Err(Error::Write);
+        }
         Ok(dir)
     }
 
@@ -2988,10 +3108,12 @@ impl Store {
     /// Moves a finished recording folder into kept meeting `id`, as its next
     /// part (`audio/0`, `audio/1`, …), noting where the part starts in the
     /// meeting. The meeting must exist.
+    #[cfg(any(test, feature = "native-acceptance-host"))]
     pub fn attach_audio(&self, id: &str, recording: &Path, offset_ms: u64) -> Result<(), Error> {
         if !valid_id(id) || !self.is_recording_dir(recording) {
             return Err(Error::Missing);
         }
+        crate::audio_recording::Manifest::read(recording).ok_or(Error::Unreadable)?;
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         self.attach_audio_locked(id, recording, offset_ms)
             .map(|_| ())
@@ -3008,50 +3130,51 @@ impl Store {
         if !Self::meeting_path(&root, id).exists() {
             return Err(Error::Missing);
         }
-        let mut manifest =
-            crate::audio_recording::Manifest::read(recording).ok_or(Error::Unreadable)?;
-        manifest.offset_ms = offset_ms;
-        manifest.write(recording).map_err(|_| Error::Write)?;
+        // Parts of an earlier recording come before this one.
+        self.settle_audio_locked(id);
+        resumed_audio::prepare_recording(recording, offset_ms)?;
         let audio = root.join(id).join(AUDIO);
-        owner_only_dir(&audio).map_err(|_| Error::Write)?;
-        let part = (0..MAX_AUDIO_PARTS)
-            .map(|n| audio.join(n.to_string()))
-            .find(|path| !path.exists())
-            .ok_or(Error::Full)?;
+        resumed_audio::own_dir(&audio)?;
+        let part = Self::available_part(&audio)?;
         self.audio_metadata.revoke(Some(id));
         fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        self.release_recording(recording);
         Ok(part)
     }
 
     /// The parts of kept meeting `id`'s local audio recording, in order, with
     /// each part's folder. Empty when it has none.
     pub fn audio_parts(&self, id: &str) -> Vec<(PathBuf, crate::audio_recording::Manifest)> {
+        self.settle_audio(id);
+        self.read_audio_parts(id)
+    }
+
+    fn read_audio_parts(&self, id: &str) -> Vec<(PathBuf, crate::audio_recording::Manifest)> {
         let Some(root) = self.root.clone().filter(|_| valid_id(id)) else {
             return Vec::new();
         };
         let audio = root.join(id).join(AUDIO);
-        (0..MAX_AUDIO_PARTS)
-            .map(|n| audio.join(n.to_string()))
-            .take_while(|path| path.exists())
+        resumed_audio::numbered(&audio)
             .filter_map(|path| crate::audio_recording::Manifest::read(&path).map(|m| (path, m)))
             .collect()
     }
 
-    /// Deletes a live recording folder that will not be kept.
-    pub fn discard_recording(&self, recording: &Path) {
-        if self.is_recording_dir(recording) {
-            let _ = fs::remove_dir_all(recording);
-        }
-    }
-
-    /// Deletes every live recording folder except `keep`: what a session
-    /// that ended without being kept, or a crash, left behind.
+    /// Deletes every live recording folder except `keep`, those a recovery
+    /// copy names and those another running copy of the app is making: what a
+    /// session that ended without being kept, or a crash, left behind.
     pub fn clean_recordings(&self, keep: Option<&str>) {
         let Some(root) = self.root.clone() else {
             return;
         };
-        // No orphan cleanup while ownership of a checkpoint is uncertain or this Store is stale.
-        if self.protected_recovery() || matches!(self.deletion_state(&root), DeletionState::Stale) {
+        self.finish_deleted_recordings();
+        if matches!(self.deletion_state(&root), DeletionState::Stale) {
+            return;
+        }
+        // A copy that cannot be read may name any of them.
+        let Some(named) = self.named_recordings(&root) else {
+            return;
+        };
+        if !real_dir(&root.join(RECORDINGS)) {
             return;
         }
         let Ok(entries) = fs::read_dir(root.join(RECORDINGS)) else {
@@ -3059,16 +3182,24 @@ impl Store {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if keep.is_some_and(|keep| name.to_str() == Some(keep)) {
+            if self.clean_recording_lock(&entry.path())
+                || name.to_str().is_some_and(|name| {
+                    keep == Some(name) || named.contains(name) || self.recorded_elsewhere(name)
+                })
+            {
                 continue;
             }
             let _ = fs::remove_dir_all(entry.path());
+            self.release_recording(&entry.path());
         }
     }
 
     fn is_recording_dir(&self, path: &Path) -> bool {
         self.root.as_ref().is_some_and(|root| {
-            path.parent() == Some(&root.join(RECORDINGS))
+            let recordings = root.join(RECORDINGS);
+            path.parent() == Some(&recordings)
+                && real_dir(&recordings)
+                && real_dir(path)
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())
@@ -3090,7 +3221,7 @@ impl Store {
             return;
         };
         if copy.kept_id.is_none()
-            && copy.content.recording_ids == saved.recording_ids
+            && self.in_session(&copy)
             && copy.content.started_at_ms == saved.started_at_ms
             && copy.content.duration_ms <= saved.duration_ms
             && self.current_capture(saved)
@@ -3151,6 +3282,7 @@ impl Store {
                 ids.extend(copy.content.recording_ids);
             }
         }
+        self.release_every_recording();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
         self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.series_repair_failed.store(false, Ordering::Release);

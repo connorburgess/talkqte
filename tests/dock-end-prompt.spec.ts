@@ -96,6 +96,30 @@ test('default auto-save saves on stop and shows Meeting saved in the companion d
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 });
 
+test('a failed save says that the meeting waits, and Keep stays in reach', async ({
+  page,
+}) => {
+  await openCompanion(page);
+  await page.evaluate(() => window.historyTest.setAfterSessionKeep('ask'));
+  await endLiveSession(page);
+  // As Rust says it (`not_saved`).
+  const waits =
+    'The meeting could not be saved. It waits on this Mac, with any audio, and TalkQTE will offer it again.';
+  await page.evaluate(
+    (error) =>
+      window.liveTest.publish({
+        endPrompt: { ...window.liveTest.session().endPrompt!, error },
+      }),
+    waits,
+  );
+  const card = page.getByRole('region', { name: 'Meeting ended' });
+  await expect(card.getByRole('alert')).toHaveText(waits);
+  for (const name of ['Keep meeting', 'Dismiss'])
+    await expect(card.getByRole('button', { name })).toBeInViewport({
+      ratio: 1,
+    });
+});
+
 const missingAudio = 'This session’s audio wasn’t saved.';
 
 for (const mode of ['auto', 'ask'] as const) {
