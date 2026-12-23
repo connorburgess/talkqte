@@ -188,19 +188,10 @@ test('deletion while held fails closed without recreating the meeting', async ({
     .getByRole('button', { name: 'Save edit', exact: true })
     .click();
   await page.evaluate(async () => {
-    const { invoke } = (
-      window as unknown as {
-        __TAURI_INTERNALS__: {
-          invoke: (
-            command: string,
-            args: Record<string, unknown>,
-          ) => Promise<unknown>;
-        };
-      }
-    ).__TAURI_INTERNALS__;
-    await invoke('delete_kept_meeting', {
-      id: window.historyTest.meetings()[0].id,
-    });
+    // Deleted elsewhere, as from the companion, which announces it.
+    await window.historyTest.deleteExternal(
+      window.historyTest.meetings()[0].id,
+    );
     window.historyTest.releaseEdit();
   });
   await expect(section(page)).toHaveCount(0);
