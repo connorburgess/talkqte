@@ -581,7 +581,18 @@ fn item(provider: Provider, id: &str, marker: &str) -> ContextItem {
     }
 }
 
-/// Every file under `root`, with its bytes.
+/// Whether `path` is a recording's lock file: `.recording/<id>.lock`.
+fn is_recording_lock(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|dir| dir.file_name().is_some_and(|name| name == ".recording"))
+        && path
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_suffix(".lock"))
+            .is_some_and(crate::meeting_history::valid_id)
+}
+
+/// Every file under `root`, with its bytes. Windows lets nobody read a locked
+/// file, so a recording's lock is listed by name and checked to be empty.
 fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut stack = vec![root.to_path_buf()];
@@ -593,6 +604,9 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
+            } else if is_recording_lock(&path) {
+                assert_eq!(fs::metadata(&path).unwrap().len(), 0, "{path:?}");
+                found.insert(path, Vec::new());
             } else {
                 found.insert(path.clone(), fs::read(&path).unwrap());
             }
