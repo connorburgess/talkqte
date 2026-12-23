@@ -907,3 +907,37 @@ test('actual native detector handles docs, toolchain, renamed Rust files and mis
   commit();
   assert.deepEqual(detect(beforeMixed), [true, 'native=true']);
 });
+
+// While a Mac's display is off, Playwright's WebKit there keeps every trace
+// screenshot until the browser quits, and has used up the memory that way.
+test('failed tests keep a trace, without screenshots only for WebKit on macOS', async () => {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    for (const platform of ['darwin', 'linux']) {
+      Object.defineProperty(process, 'platform', { ...real, value: platform });
+      // The config reads the platform when it loads, so load it afresh.
+      const { default: config } = await import(
+        `../playwright.config.ts?platform=${platform}`
+      );
+      for (const project of config.projects) {
+        const trace = project.use.trace ?? config.use.trace;
+        const { mode, screenshots = true } =
+          typeof trace === 'string' ? { mode: trace } : trace;
+        assert.deepEqual(
+          { mode, screenshots },
+          {
+            mode: 'retain-on-failure',
+            screenshots: !(platform === 'darwin' && project.name === 'webkit'),
+          },
+          `${project.name} on ${platform}`,
+        );
+      }
+      assert.deepEqual(
+        config.projects.map(({ name }) => name),
+        ['chromium', 'webkit'],
+      );
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', real);
+  }
+});
