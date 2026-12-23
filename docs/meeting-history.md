@@ -120,6 +120,8 @@ meetings/                 mode 700
   .recording/<id>/        a live session's recording, the same three files,
                           until it is kept or deleted; `part-<offsetMs>/`
                           holds each part resumed before the first was kept
+  .recording/<id>.lock    mode 600, empty, locked by the running app that made
+                          the recording until it is kept or deleted
   recovery.json           mode 600, latest checkpoint, possibly from Stop
   undecided/              recovery copies awaiting a decision, one file each
 ```
@@ -191,6 +193,15 @@ checkpoint does not reach is deleted. Under the other settings it is offered wit
 the meeting, and choosing **Don’t save** later does not remove it. Deleting a recording first renames its folder to
 `.recording/deleted-<id>`, so no recovery can keep it. If files remain, TalkQTE
 tries again when it next deletes or starts a recording, and at launch.
+
+**Two copies of the app on one folder** (`src-tauri/src/meeting_history/recording_lock.rs`),
+such as an installed app beside a development run. Each copy holds an advisory
+lock beside every recording it makes. Launch cleanup in another copy leaves a
+locked recording alone and does not offer its meeting. The system releases the
+lock when the app quits or crashes, and the next launch treats the recording as
+any other. On a disk without file locks, and with an older build, there is no
+such protection. A session without a local recording has no lock, and **Delete
+all meetings** in either copy still removes everything.
 
 `audio-missing.json` (`src-tauri/src/meeting_history/missing_audio.rs`) holds
 `{"version":1,"offsetsMs":[720000]}`: start times only, no meeting content or

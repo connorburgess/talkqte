@@ -206,6 +206,9 @@ impl Store {
             }
             return Err(Error::Write);
         }
+        if let Some((_, source)) = &moved {
+            self.release_recording(source);
+        }
         #[cfg(test)]
         interrupt("after publication");
         if let Some(offset) = lost {

@@ -1583,6 +1583,7 @@ mod commitments;
 mod deletions;
 mod missing_audio;
 mod ownership;
+mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;
 pub(crate) use resumed_audio::real_dir;
@@ -1624,6 +1625,7 @@ pub struct Store {
     series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
     captures: Mutex<ownership::Captures>,
+    recording_locks: recording_lock::Held,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1665,6 +1667,7 @@ impl Store {
             series_repair_failed: AtomicBool::new(false),
             availability: Mutex::new(availability),
             captures: Mutex::default(),
+            recording_locks: recording_lock::Held::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -3039,9 +3042,13 @@ impl Store {
             return Err(Error::Off);
         }
         self.finish_deleted_recordings();
-        let dir = root.join(RECORDINGS).join(new_id()?);
-        resumed_audio::own_dir(&root.join(RECORDINGS))?;
-        owner_only_dir(&dir).map_err(|_| Error::Write)?;
+        let recordings = root.join(RECORDINGS);
+        resumed_audio::own_dir(&recordings)?;
+        let dir = recordings.join(self.claim_recording(&recordings)?);
+        if owner_only_dir(&dir).is_err() {
+            self.release_recording(&dir);
+            return Err(Error::Write);
+        }
         Ok(dir)
     }
 
@@ -3084,6 +3091,7 @@ impl Store {
         let part = Self::available_part(&audio)?;
         self.audio_metadata.revoke(Some(id));
         fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        self.release_recording(recording);
         Ok(part)
     }
 
@@ -3104,9 +3112,9 @@ impl Store {
             .collect()
     }
 
-    /// Deletes every live recording folder except `keep` and those a recovery
-    /// copy names: what a session that ended without being kept, or a crash,
-    /// left behind.
+    /// Deletes every live recording folder except `keep`, those a recovery
+    /// copy names and those another running copy of the app is making: what a
+    /// session that ended without being kept, or a crash, left behind.
     pub fn clean_recordings(&self, keep: Option<&str>) {
         let Some(root) = self.root.clone() else {
             return;
@@ -3127,13 +3135,15 @@ impl Store {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if name
-                .to_str()
-                .is_some_and(|name| keep == Some(name) || named.contains(name))
+            if self.clean_recording_lock(&entry.path())
+                || name.to_str().is_some_and(|name| {
+                    keep == Some(name) || named.contains(name) || self.recorded_elsewhere(name)
+                })
             {
                 continue;
             }
             let _ = fs::remove_dir_all(entry.path());
+            self.release_recording(&entry.path());
         }
     }
 
@@ -3225,6 +3235,7 @@ impl Store {
                 ids.extend(copy.content.recording_ids);
             }
         }
+        self.release_every_recording();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
         self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.series_repair_failed.store(false, Ordering::Release);

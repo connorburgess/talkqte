@@ -307,6 +307,9 @@ impl Store {
         let Some(dir) = self.recording_dir(&audio.folder) else {
             return true;
         };
+        if self.recorded_elsewhere(&audio.folder) {
+            return false;
+        }
         let offset = audio.offset_ms;
         match self.recording_present(&dir) {
             Ok(true) if self.join_recording(id, &dir, &[offset]).is_ok() => {}
@@ -347,6 +350,7 @@ impl Store {
             Some(marked) => remove(&marked),
             None => remove(path),
         }
+        self.release_recording(path);
     }
 
     /// Removes recordings whose deletion was decided but did not finish.

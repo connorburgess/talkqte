@@ -184,9 +184,13 @@ impl Store {
         .then_some(*meeting)
     }
 
-    /// Whether the person can be asked about `copy`.
+    /// Whether the person can be asked about `copy`. Not while another running
+    /// copy of the app holds its recording: that session is not over.
     pub(crate) fn can_offer(&self, copy: &Recovery) -> bool {
-        self.recovery_allowed(copy) && matches!(self.owner(copy), Owner::Undecided)
+        let mut recording = copy.recording.iter();
+        self.recovery_allowed(copy)
+            && matches!(self.owner(copy), Owner::Undecided)
+            && !recording.any(|audio| self.recorded_elsewhere(&audio.folder))
     }
 
     /// Refuses an answer about a copy that is not the person's to decide.

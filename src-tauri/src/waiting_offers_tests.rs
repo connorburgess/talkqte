@@ -5,7 +5,8 @@ use super::*;
 
 /// Quits or crashes now, and launches again with the offer on screen.
 fn relaunched(app: App, mode: AfterSessionKeep) -> App {
-    let App { data, .. } = app;
+    let App { data, store, .. } = app;
+    drop(store); // The process ended, and its locks with it.
     let store = Store::open(Some(data.meetings()), false);
     App {
         keeping: keeping_at_launch(&store, mode),
@@ -472,4 +473,59 @@ fn an_unanswered_ask_is_left_whether_or_not_an_older_offer_waits() {
         assert_eq!(waiting, if older { 3 } else { 0 });
         assert_eq!(audio_files(&app.root()), waiting + 1);
     }
+}
+
+/// An installed build beside a development run, on the same data.
+#[test]
+fn a_second_copy_of_the_app_leaves_a_recording_in_progress() {
+    for mode in MODES {
+        for (waiting, checkpointed) in [(false, false), (true, false), (true, true)] {
+            let app = if waiting { crashed(mode) } else { App::new() };
+            let root = app.root();
+            app.start(Some(SIBLING), true, false);
+            if checkpointed {
+                app.checkpoint();
+            }
+            let before = audio_files(&root);
+            let other = Store::open(Some(root.clone()), false);
+            let keeping = keeping_at_launch(&other, mode);
+            assert_eq!(audio_files(&root), before);
+            // Nor does it offer the meeting still being recorded.
+            assert_eq!(keeping.0.lock().unwrap().waiting, 0);
+            assert_eq!(
+                keeping.0.lock().unwrap().recovery.is_some(),
+                waiting,
+                "{mode:?}"
+            );
+            drop(other);
+            app.stop(AfterSessionKeep::Auto, false);
+            let id = app.store.list(None).meetings[0].id.clone();
+            assert_eq!(audio(&root, &id), (vec![0], vec![]));
+        }
+    }
+}
+
+#[test]
+fn a_second_copy_under_dont_save_leaves_a_resumed_part_in_progress() {
+    let app = App::unsaved_first_part();
+    let root = app.root();
+    let second = app.start(Some(SIBLING), true, true);
+    let _ = launch(&root, AfterSessionKeep::Off);
+    assert_eq!(audio_files(&root), 2);
+    app.stop(AfterSessionKeep::Ask, false);
+    let (id, _) = app.keep();
+    assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
+    assert_eq!(live_recordings(&root), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_crash_lets_go_of_its_recording() {
+    let app = App::new();
+    let root = app.root();
+    app.start(Some(RECOVERED), true, false);
+    let _ = launch(&root, AfterSessionKeep::Off);
+    assert_eq!(audio_files(&root), 1);
+    let app = relaunched(app, AfterSessionKeep::Off);
+    assert_eq!(audio_files(&app.root()), 0);
+    assert_eq!(live_recordings(&root), Vec::<PathBuf>::new());
 }

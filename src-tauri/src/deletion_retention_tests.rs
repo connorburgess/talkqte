@@ -616,7 +616,8 @@ fn holding(root: &Path, marker: &str) -> Vec<PathBuf> {
 /// Directories under `root/.recording`, the live and unkept recordings.
 fn live_recordings(meetings: &Path) -> Vec<PathBuf> {
     fs::read_dir(meetings.join(".recording"))
-        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .map(|entries| entries.flatten().map(|e| e.path()))
+        .map(|paths| paths.filter(|path| path.is_dir()).collect())
         .unwrap_or_default()
 }
 
