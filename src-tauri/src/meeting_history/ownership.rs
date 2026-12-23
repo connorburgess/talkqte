@@ -30,7 +30,8 @@ pub(super) enum Owner {
 ///
 /// - **Answers** (`Discarded`): a confirmed Discard, on the way home or to a
 ///   new session, and a Stop under Don't save, where the setting answers,
-///   Its text and audio go at once. Delete, Delete all and Keep answer too, for the
+///   unless an earlier part's save was wanted (`save_outstanding`). Its text
+///   and audio go at once. Delete, Delete all and Keep answer too, for the
 ///   saved meetings they name, through the deletion record and the save.
 /// - **Leaving** (`Left`): starting another meeting, or going home when there
 ///   was nothing to ask. A question not answered goes with it. A save that
@@ -129,7 +130,7 @@ impl Store {
     }
 
     /// Whether a save of the meeting recorded as `ids`, or of an earlier part
-    /// of it, was wanted and failed.
+    /// of it, was wanted and failed. That wish stands when it is resumed.
     pub(crate) fn save_outstanding(&self, ids: &[String]) -> bool {
         self.captures
             .lock()

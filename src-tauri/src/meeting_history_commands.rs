@@ -1605,6 +1605,16 @@ fn handle_live_session_ended(
     {
         return outcome;
     }
+    // An earlier part's save was wanted and failed. That wish stands, and it
+    // is one meeting, so all of it is saved now, whatever the setting.
+    let force_save = force_save
+        || state.0.lock().is_ok_and(|runtime| {
+            runtime.engine.history_session() == session
+                && runtime
+                    .engine
+                    .capture_ids()
+                    .is_some_and(|ids| store.save_outstanding(&ids))
+        });
     if !force_save && mode == AfterSessionKeep::Off {
         drop_unsaved_session(store, state, recordings, session);
         return StopOutcome::None;

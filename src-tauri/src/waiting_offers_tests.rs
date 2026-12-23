@@ -774,6 +774,51 @@ fn a_discard_the_disk_refuses_says_so_and_leaves_the_meeting_open() {
     assert_eq!(audio_files(&root), 0);
 }
 
+/// The wish to save stands until it succeeds or the person discards.
+#[test]
+fn a_meeting_resumed_after_a_failed_save_is_saved_at_its_next_stop() {
+    for first in MODES {
+        for second in MODES {
+            for refused in [false, true] {
+                let app = App::new();
+                app.start(Some(RECOVERED), true, false);
+                failed_save(&app, first);
+                assert!(said(&app).contains(WAITS), "{}", said(&app));
+                let later = app.start(Some(SIBLING), true, true);
+                if refused {
+                    app.store.fail_next_index_commit_for_test();
+                }
+                let outcome = app.stop_as_app(second, false);
+                let root = app.root();
+                let app = if refused {
+                    assert_eq!(outcome, StopOutcome::Publish);
+                    assert!(said(&app).contains(WAITS));
+                    meet(&app, "Marlgate", AfterSessionKeep::Off);
+                    let app = relaunched(app, second);
+                    assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+                    answer(&app, true).unwrap();
+                    app
+                } else {
+                    assert_eq!(outcome, StopOutcome::Kept, "{first:?} {second:?}");
+                    let app = relaunched(app, second);
+                    assert_eq!(on_screen(&app), NOTHING);
+                    app
+                };
+                let id = app.store.list(None).meetings[0].id.clone();
+                let saved = app.store.open_meeting(&id).unwrap().content;
+                assert_eq!(saved.transcript.len(), 2);
+                assert_eq!(audio(&root, &id), (vec![0, later], vec![]));
+            }
+        }
+    }
+    // Nobody wanted this one saved.
+    let app = App::unsaved_first_part();
+    app.start(Some(SIBLING), true, true);
+    app.stop_as_app(AfterSessionKeep::Off, false);
+    assert_eq!(audio_files(&app.root()), 0);
+    assert!(holding(&app.data.0, RECOVERED).is_empty());
+}
+
 #[test]
 fn a_refused_keep_waits_under_every_setting_and_says_so() {
     for mode in MODES {
