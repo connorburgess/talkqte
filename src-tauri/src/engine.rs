@@ -539,11 +539,65 @@ struct NoteTerms {
     terms: Vec<String>,
 }
 
+/// What a save for text that is no longer open is told.
+pub const TEXT_REPLACED: &str = "Other notes are open now.";
+
+/// Text the notebook showed until a session's start, or the end of one with
+/// nothing in it, opened other text in its place:
+/// where it came from, and what its saved meeting or its preparation holds of
+/// it. The main window goes on showing a field that says anything else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplacedText {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The value of `Snapshot::text` from which other text was open.
+    pub text: u64,
+    #[serde(skip)]
+    meeting: Option<String>,
+    /// What is stored of it. Only the latest has these: the window compares
+    /// them once, at the start that replaced it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Vec<String>>,
+}
+
+/// An ended session's notes and focus when a start replaced them, or when it
+/// went back to the notebook because it heard nothing. A blank one is none
+/// unless the person emptied it.
+#[derive(Debug)]
+pub(crate) struct LastEdits {
+    pub(crate) session: u64,
+    pub(crate) notes: Option<String>,
+    pub(crate) focus: Option<Vec<String>>,
+    /// What the saved meeting it continued holds, if it heard nothing.
+    pub(crate) resumed: Option<StoredText>,
+}
+
+/// This session's notes and focus as last stored, and the saved meeting they
+/// belong to, or the recording of a meeting that waits because it could not be
+/// saved; none when it is a meeting's preparation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StoredText {
+    pub(crate) meeting: Option<String>,
+    pub(crate) notes: String,
+    pub(crate) focus: Vec<String>,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleared_working_copy: Option<u64>,
+    /// Names the notes and focus open now: it changes when a start, a deletion
+    /// or the end of a session with nothing in it replaces them. A save says which text it is for, and is
+    /// refused for any other. Selecting a meeting does not change it: the
+    /// notebook sends that in order with its saves.
+    pub text: u64,
+    /// The text before each of those, until its meeting is deleted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<ReplacedText>,
     pub revision: u64,
     /// Main-window session token for commands that edit meeting identity.
     pub session: String,
@@ -575,6 +629,10 @@ pub struct Snapshot {
     /// stopped. Absent when the session is not recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording: Option<RecordingState>,
+    /// Present while the disk keeps refusing the running session's recovery
+    /// copy. Main window only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_copy: Option<StaleRecoveryCopy>,
     /// True for a live session fed by transcription.
     pub live: bool,
     /// True when the live session was started automatically when a call began.
@@ -698,6 +756,16 @@ pub struct RecordingState {
     /// Why recording stopped before the session did, as a fixed sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+}
+
+/// The running session has no up-to-date recovery copy. Says only when the
+/// last one was made: never what failed or where.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleRecoveryCopy {
+    /// The session clock at this session's last good copy, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_at_ms: Option<u64>,
 }
 
 /// Where a live session's audio is transcribed, when that is not this device.
@@ -1009,6 +1077,11 @@ pub struct Engine {
     still_open_shown: bool,
     /// The calendar meeting this session started from, for the time check.
     meeting_window: Option<MeetingWindow>,
+    stored_text: Option<StoredText>,
+    last_edits: Option<LastEdits>,
+    /// Whether the person's own last save left Notes or Focus blank.
+    notes_emptied: bool,
+    focus_emptied: bool,
     /// Whether this meeting's time check was shown; then Still open is not,
     /// and the reverse.
     time_check_shown: bool,
@@ -1125,6 +1198,8 @@ impl Engine {
             speaker_suggestions: Default::default(),
             state: Snapshot {
                 cleared_working_copy: None,
+                text: 0,
+                replaced: Vec::new(),
                 revision: 0,
                 session: "0".into(),
                 title: script.title.clone(),
@@ -1144,6 +1219,7 @@ impl Engine {
                 time_check_available: time_check::TIME_CHECK_ENABLED,
                 record_audio: false,
                 recording: None,
+                recovery_copy: None,
                 live: script.segments.is_empty() && script.duration_ms == u64::MAX,
                 auto_started: false,
                 cues_paused: false,
@@ -1208,6 +1284,10 @@ impl Engine {
             reminders_shown: 0,
             still_open_shown: false,
             meeting_window: None,
+            stored_text: None,
+            last_edits: None,
+            notes_emptied: false,
+            focus_emptied: false,
             time_check_shown: false,
             #[cfg(test)]
             fake_epoch_ms: None,
@@ -1714,6 +1794,7 @@ impl Engine {
         self.ended_automatically = None;
         self.microphone_backend = None;
         self.state.recording = None;
+        self.state.recovery_copy = None;
         self.resumed = None;
         self.detached_saved = false;
         self.deleted_continuation = false;
@@ -1776,6 +1857,7 @@ impl Engine {
         self.invalidate_evaluation();
         self.evaluated_cue = None;
         self.state.status = Status::Ended;
+        self.state.recovery_copy = None;
         self.state.cues_paused = false;
         self.cues_after_ms = None;
         self.state.cue = None;
@@ -1791,6 +1873,8 @@ impl Engine {
             || self.state.status != Status::Ended
             || !self.state.transcript.is_empty()
             || !self.state.notes.trim().is_empty()
+            // The unsaved part this session continued still needs an answer.
+            || self.resumed.as_ref().is_some_and(|resumed| resumed.unsaved)
         {
             return;
         }
@@ -1802,6 +1886,19 @@ impl Engine {
         self.state.description.clear();
         self.state.auto_started = false;
         self.state.sources = None;
+        // Nothing was added to the saved meeting it continued, so only the
+        // person's last edits still go there.
+        let saved = self.resumed_kept().and_then(|(id, _)| {
+            let stored = self.stored_text.clone()?;
+            (stored.meeting.as_deref() == Some(id)).then_some(stored)
+        });
+        self.last_edits = saved.map(|saved| LastEdits {
+            resumed: Some(saved),
+            ..self.own_edits()
+        });
+        // What is on screen is no longer the meeting it continued: deleting
+        // that one must not clear it.
+        self.resumed = None;
         self.changed();
     }
 
@@ -3223,6 +3320,16 @@ impl Engine {
         }
     }
 
+    /// Shows or clears the recovery copy notice. True if that changed it.
+    pub(crate) fn set_recovery_copy(&mut self, notice: Option<StaleRecoveryCopy>) -> bool {
+        let changed = self.state.recovery_copy != notice;
+        if changed {
+            self.state.recovery_copy = notice;
+            self.changed();
+        }
+        changed
+    }
+
     /// A short "Mentioned you" cue when a line names the listener without
     /// asking them anything: a plain mention ("Mara did that last week") or
     /// a statement put to them ("Mara, I'm still chasing the supplier").
@@ -3340,8 +3447,141 @@ impl Engine {
             return Err("Notes can contain up to 20,000 characters.".into());
         }
         self.state.notes = notes;
+        self.notes_emptied = false;
         self.changed();
         Ok(())
+    }
+
+    /// The person's own change of Notes, for the text numbered `text`. Blank
+    /// notes sent again as they were are no choice to empty them.
+    pub(crate) fn edit_notes(&mut self, text: u64, notes: String) -> Result<(), String> {
+        self.check_text(text)?;
+        let had = self.notes_emptied || !self.state.notes.trim().is_empty();
+        self.update_notes(notes)?;
+        self.notes_emptied = had && self.state.notes.trim().is_empty();
+        Ok(())
+    }
+
+    /// As `edit_notes`, for Focus.
+    pub(crate) fn edit_focus(&mut self, text: u64, lines: Vec<String>) -> Result<(), String> {
+        self.check_text(text)?;
+        let had = self.focus_emptied || !self.state.focus.is_empty();
+        self.set_focus(lines)?;
+        self.focus_emptied = had && self.state.focus.is_empty();
+        Ok(())
+    }
+
+    /// The preparations are gone, and what only they held is stored nowhere.
+    pub(crate) fn forget_prepared_text(&mut self) {
+        self.stored_text.take_if(|text| text.meeting.is_none());
+    }
+
+    /// This session's notes and focus are now stored, in saved meeting
+    /// `meeting` or its recovery copy or, without one, in the preparation it
+    /// started from.
+    pub(crate) fn text_stored(
+        &mut self,
+        meeting: Option<String>,
+        notes: String,
+        focus: Vec<String>,
+    ) {
+        self.stored_text = Some(StoredText {
+            meeting,
+            notes,
+            focus,
+        });
+    }
+
+    /// Saved meeting `deleted`, or every one, is gone, and its text with it.
+    pub(crate) fn forget_stored_text(&mut self, deleted: Option<&str>) {
+        let gone =
+            |meeting: &Option<String>| deleted.is_none_or(|id| meeting.as_deref() == Some(id));
+        self.stored_text.take_if(|text| gone(&text.meeting));
+        self.state.replaced.retain(|text| !gone(&text.meeting));
+    }
+
+    /// Refuses a save meant for text that is no longer open.
+    pub fn check_text(&self, text: u64) -> Result<(), String> {
+        if text == self.state.text {
+            Ok(())
+        } else {
+            Err(TEXT_REPLACED.into())
+        }
+    }
+
+    pub(crate) fn take_last_edits(&mut self) -> Option<LastEdits> {
+        self.last_edits.take()
+    }
+
+    /// The last edits are now stored in saved meeting `id`: the text the last
+    /// start replaced, or what is still open after a resume that heard nothing.
+    pub(crate) fn last_edits_stored(&mut self, id: &str, notes: String, focus: Vec<String>) {
+        let mut open = self.stored_text.iter();
+        if open.any(|text| text.meeting.as_deref() == Some(id)) {
+            self.text_stored(Some(id.to_owned()), notes, focus);
+        } else if let Some(replaced) = self.state.replaced.last_mut() {
+            replaced.notes = Some(notes);
+            replaced.focus = Some(focus);
+        }
+    }
+
+    /// Opens other notes, focus and session type than `previous` showed.
+    pub(crate) fn open_text(&mut self, previous: &Engine, text: crate::WorkingCopy) {
+        let (replaced, last_edits) = previous.closed_text();
+        self.show_text(replaced, last_edits, text);
+    }
+
+    /// As `open_text`, over the text this engine shows itself.
+    pub(crate) fn open_text_here(&mut self, text: crate::WorkingCopy) {
+        let (replaced, last_edits) = self.closed_text();
+        let last_edits = self.last_edits.take().or(last_edits);
+        self.stored_text = None;
+        self.show_text(replaced, last_edits, text);
+    }
+
+    /// What is known of the text shown here once other text opens.
+    fn closed_text(&self) -> (Vec<ReplacedText>, Option<LastEdits>) {
+        let (old, stored) = (&self.state, &self.stored_text);
+        let mut replaced = old.replaced.clone();
+        for earlier in &mut replaced {
+            earlier.notes = None;
+            earlier.focus = None;
+        }
+        replaced.push(ReplacedText {
+            text: old.text + 1,
+            title: old.meeting_title.clone(),
+            meeting: stored.as_ref().and_then(|text| text.meeting.clone()),
+            notes: stored.as_ref().map(|text| text.notes.clone()),
+            focus: stored.as_ref().map(|text| text.focus.clone()),
+        });
+        // Not for a session saved as its transcript only, by choice.
+        let last_edits = (!self.detached_saved).then(|| self.own_edits());
+        (replaced, last_edits)
+    }
+
+    fn own_edits(&self) -> LastEdits {
+        let text = &self.state;
+        LastEdits {
+            session: self.history_session(),
+            notes: (self.notes_emptied || !text.notes.trim().is_empty())
+                .then(|| text.notes.clone()),
+            focus: (self.focus_emptied || !text.focus.is_empty()).then(|| text.focus.clone()),
+            resumed: None,
+        }
+    }
+
+    fn show_text(
+        &mut self,
+        replaced: Vec<ReplacedText>,
+        last_edits: Option<LastEdits>,
+        text: crate::WorkingCopy,
+    ) {
+        self.state.text = replaced.last().map_or(self.state.text, |last| last.text);
+        self.state.replaced = replaced;
+        self.last_edits = last_edits;
+        let _ = self.update_notes(text.notes);
+        let _ = self.set_focus(text.focus);
+        let _ = self.set_session_mode(text.session_mode);
     }
 
     /// Synchronizes the validated, explicitly selected context store. Preserve
@@ -3542,6 +3782,7 @@ impl Engine {
             }
             terms.push(line_terms);
         }
+        self.focus_emptied = false;
         // A line kept through an edit keeps whether the conversation touched it.
         self.focus_touched = lines
             .iter()

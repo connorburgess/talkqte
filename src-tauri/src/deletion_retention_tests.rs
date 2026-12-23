@@ -383,116 +383,6 @@ fn deleting_a_meeting_removes_its_missing_audio_note_for_good() {
     }
 }
 
-/// Stops a first part without saving it, resumes, stops and keeps, through
-/// the same stop handler the app uses. Returns the kept meeting's playable
-/// and missing offsets, and where the second part started.
-fn keep_after_unsaved_resume(
-    mode: AfterSessionKeep,
-    record_second: bool,
-    block_second: bool,
-) -> (Vec<u64>, Vec<u64>, u64) {
-    let data = DataFolder::new("unsaved-resume");
-    let root = data.meetings();
-    let store = Store::open(Some(root.clone()), false);
-    let recordings = Mutex::new(recording_lifecycle::State::default());
-    let notes = crate::saved_meeting_notes::SavedNotes::default();
-    let keeping = Keeping::default();
-    let stop = |engine: Engine, session| {
-        store.begin_capture(&engine);
-        let state = state_with(Runtime {
-            engine,
-            ..Runtime::default()
-        });
-        handle_live_session_ended(
-            &store,
-            mode,
-            &state,
-            &keeping,
-            &notes,
-            &recordings,
-            session,
-            false,
-        );
-        state
-    };
-    let (first, session) = ended_session(&store, &recordings, RECOVERED, true);
-    let first = stop(first, session);
-    assert!(store.list(None).meetings.is_empty());
-
-    // Starting the continuation deletes the first part's recording.
-    let (mut second, session) = ended_session(&store, &recordings, SIBLING, record_second);
-    if !record_second {
-        let off = recording_lifecycle::start_in(
-            &recordings,
-            &store,
-            session,
-            false,
-            false,
-            Some(synthetic_encoder()),
-            |_| {},
-        );
-        assert!(matches!(off, StartOutcome::Off));
-    }
-    second.continue_meeting(
-        first
-            .0
-            .lock()
-            .unwrap()
-            .engine
-            .resume_point(None, false)
-            .unwrap(),
-    );
-    recording_lifecycle::carry_lost_in(&recordings, session, second.continues_meeting());
-    let offset = second.meeting_offset_ms();
-    recordings.lock().unwrap().set_ended_offset_for_test(offset);
-    assert_eq!(live_recordings(&root).len(), usize::from(record_second));
-    if block_second {
-        block_attachment(&root);
-    }
-    let second = stop(second, session);
-    let mut runtime = second.0.lock().unwrap();
-    let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
-    assert_eq!(content.transcript.len(), 2);
-    let (saved, _) = publish_session(
-        &mut runtime,
-        &keeping,
-        &store,
-        &notes,
-        session,
-        "Fictional planning",
-        false,
-        content,
-        allowance,
-        |id| recording_lifecycle::attach_in(&recordings, &store, session, id),
-    )
-    .unwrap();
-    let reopened = Store::open(Some(root), false);
-    let playable = reopened
-        .audio_parts(&saved.id)
-        .iter()
-        .map(|(_, part)| part.offset_ms)
-        .collect();
-    (playable, reopened.missing_audio(&saved.id), offset)
-}
-
-#[test]
-fn an_unsaved_first_part_lost_to_resume_is_named_once_the_meeting_is_kept() {
-    let (playable, missing, offset) = keep_after_unsaved_resume(AfterSessionKeep::Ask, true, false);
-    assert!(offset > 0);
-    assert_eq!((playable, missing), (vec![offset], vec![0]));
-
-    let (playable, missing, offset) = keep_after_unsaved_resume(AfterSessionKeep::Ask, true, true);
-    assert_eq!((playable, missing), (vec![], vec![0, offset]));
-
-    let (playable, missing, _) = keep_after_unsaved_resume(AfterSessionKeep::Ask, false, false);
-    assert_eq!((playable, missing), (vec![], vec![0]));
-
-    // Don't save deletes each recording at Stop; keeping the text anyway
-    // names both.
-    let (playable, missing, offset) = keep_after_unsaved_resume(AfterSessionKeep::Off, true, false);
-    assert_eq!((playable, missing), (vec![], vec![0, offset]));
-}
-
 #[test]
 fn an_unrelated_new_session_inherits_no_missing_audio() {
     let data = DataFolder::new("unrelated-session");
@@ -500,7 +390,6 @@ fn an_unrelated_new_session_inherits_no_missing_audio() {
     let recordings = Mutex::new(recording_lifecycle::State::default());
     ended_session(&store, &recordings, RECOVERED, true);
     let (engine, session) = ended_session(&store, &recordings, SIBLING, true);
-    recording_lifecycle::carry_lost_in(&recordings, session, engine.continues_meeting());
     let content = engine.keepable_meeting(false).unwrap();
     let id = store.keep("Fictional", content).unwrap().id;
     assert_eq!(
@@ -692,7 +581,18 @@ fn item(provider: Provider, id: &str, marker: &str) -> ContextItem {
     }
 }
 
-/// Every file under `root`, with its bytes.
+/// Whether `path` is a recording's lock file: `.recording/<id>.lock`.
+fn is_recording_lock(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|dir| dir.file_name().is_some_and(|name| name == ".recording"))
+        && path
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_suffix(".lock"))
+            .is_some_and(crate::meeting_history::valid_id)
+}
+
+/// Every file under `root`, with its bytes. Windows lets nobody read a locked
+/// file, so a recording's lock is listed by name and checked to be empty.
 fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut stack = vec![root.to_path_buf()];
@@ -704,6 +604,9 @@ fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
+            } else if is_recording_lock(&path) {
+                assert_eq!(fs::metadata(&path).unwrap().len(), 0, "{path:?}");
+                found.insert(path, Vec::new());
             } else {
                 found.insert(path.clone(), fs::read(&path).unwrap());
             }
@@ -727,7 +630,8 @@ fn holding(root: &Path, marker: &str) -> Vec<PathBuf> {
 /// Directories under `root/.recording`, the live and unkept recordings.
 fn live_recordings(meetings: &Path) -> Vec<PathBuf> {
     fs::read_dir(meetings.join(".recording"))
-        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .map(|entries| entries.flatten().map(|e| e.path()))
+        .map(|paths| paths.filter(|path| path.is_dir()).collect())
         .unwrap_or_default()
 }
 
@@ -951,6 +855,8 @@ fn deleting_a_meeting_keeps_a_recovered_transcript_of_another_meeting() {
             recovery_file
         );
         assert_eq!(files(&data.meetings().join(".recording")), before);
+        let answered = store.read_recovery().unwrap();
+        finish_recovery_offer(&store, &answered, None);
     }
 }
 
@@ -971,12 +877,17 @@ fn a_live_sessions_recovery_file_survives_deleting_the_meeting_an_old_offer_cont
         ..Runtime::default()
     });
     assert!(state.0.lock().unwrap().live_session_running());
-    let live = Recovery {
+    let mut live = Recovery {
         title: Some(format!("{RECOVERED} planning")),
         kept_id: None,
         content: offer.content.clone(),
         recording: None,
     };
+    {
+        let runtime = state.0.lock().unwrap();
+        store.begin_capture(&runtime.engine);
+        live.content.recording_ids = runtime.engine.capture_ids().unwrap();
+    }
     store.write_recovery(&live).unwrap();
 
     store.delete(&deleted).unwrap();
@@ -1191,8 +1102,9 @@ fn older_offer_can_still_be_kept_when_delete_all_is_refused() {
         delete_all_in(&store, &state, &keeping, None).unwrap_err(),
         DELETE_WHILE_LIVE
     );
-    let saved = save_pending_recovery(&store, &state, &keeping, 0, offer.clone(), false).unwrap();
-    finish_recovery_offer(&store, &offer, Some(&saved.id));
+    let saved = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false)
+        .unwrap()
+        .unwrap();
     let reopened = Store::open(Some(data.meetings()), false);
     assert_eq!(reopened.audio_parts(&saved.id).len(), 1);
     assert_eq!(
@@ -1264,13 +1176,11 @@ fn check_older_offer_cleanup(action: OlderOffer) {
         }
     } else {
         let offer = keeping.0.lock().unwrap().take_offer(0).unwrap();
-        assert!(!store.queued(&offer) && !store.uncertain_recovery(&offer));
+        // The later checkpoint moved it out of the way, not away.
+        assert!(store.queued(&offer) && !store.uncertain_recovery(&offer));
         if matches!(action, OlderOffer::DeleteAllBeforeKeep) {
-            // The launch offer is now only in the pending worker. The later
-            // Ask checkpoint is the only transcript Delete all sees on disk.
-            assert_eq!(store.read_recovery(), Some(expected));
             delete_all_in(&store, &state, &keeping, None).unwrap();
-            let result = save_pending_recovery(&store, &state, &keeping, 0, offer, false);
+            let result = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false);
             let reopened = Store::open(Some(data.meetings()), false);
             assert!(reopened.list(None).meetings.is_empty());
             assert!(reopened.read_recovery().is_none());
@@ -1279,12 +1189,12 @@ fn check_older_offer_cleanup(action: OlderOffer) {
             return;
         }
         if matches!(action, OlderOffer::Keep) {
-            let saved =
-                save_pending_recovery(&store, &state, &keeping, 0, offer.clone(), false).unwrap();
-            finish_recovery_offer(&store, &offer, Some(&saved.id));
+            let saved = decide_recovery_in(&store, &state, &keeping, 0, &offer, true, false)
+                .unwrap()
+                .unwrap();
             assert_eq!(store.audio_parts(&saved.id).len(), 1);
         } else {
-            finish_recovery_offer(&store, &offer, None);
+            decide_recovery_in(&store, &state, &keeping, 0, &offer, false, false).unwrap();
         }
     }
     assert!(keeping.0.lock().unwrap().recovery.is_none());
@@ -1299,11 +1209,14 @@ fn older_offer_cleanup_compares_the_contents_even_without_a_live_capture() {
     let store = Store::open(Some(data.meetings()), false);
     let recordings = Mutex::new(recording_lifecycle::State::default());
     let (engine, _) = ended_session(&store, &recordings, RECOVERED, false);
+    store.begin_capture(&engine);
     write_recovery(&store, &engine);
     let offer = store.read_recovery().unwrap();
     let mut updated = offer.clone();
     updated.content.transcript[0].text = "The crates ship on Monday.".into();
     store.write_recovery(&updated).unwrap();
+    drop(store);
+    let store = Store::open(Some(data.meetings()), false);
     store.clear_answered_recovery(&offer);
     assert_eq!(store.read_recovery(), Some(updated.clone()));
     store.clear_answered_recovery(&updated);
@@ -1371,7 +1284,22 @@ fn reset_settings_removes_preferences_and_preparations_and_leaves_meetings_untou
     let meetings = files(&data.meetings());
     let integrations = files(&data.0.join("integrations"));
 
-    crate::settings_commands::reset_stored(&settings, Some(&prepared)).unwrap();
+    // Two ended sessions: one never saved, whose notes the preparation held,
+    // and one that is saved.
+    let mut unsaved = Engine::live();
+    unsaved.update_notes("Fictional seed list.".into()).unwrap();
+    let mut saved = Engine::live();
+    saved.update_notes("Fictional seed list.".into()).unwrap();
+    unsaved.text_stored(None, "Fictional seed list.".into(), vec![]);
+    saved.text_stored(Some("kept".into()), "Fictional seed list.".into(), vec![]);
+    for engine in [&mut unsaved, &mut saved] {
+        crate::settings_commands::reset_stored(&settings, Some(&prepared), engine).unwrap();
+    }
+    for (engine, stored) in [(unsaved, None), (saved, Some("Fictional seed list."))] {
+        let mut next = Engine::live();
+        next.open_text(&engine, crate::working_copy(&Engine::default()));
+        assert_eq!(next.state.replaced[0].notes.as_deref(), stored);
+    }
 
     assert!(!data.0.join("settings.json").exists());
     assert!(!data.prepared_path().exists());
@@ -1963,6 +1891,7 @@ fn queued_crash(data: &DataFolder) -> (Store, Recovery, Recovery) {
     let mut old = crashed_session(&store, RECOVERED, None);
     old.content.recording_ids.clear();
     old.content.started_at_ms = 1000;
+    fs::remove_file(data.meetings().join("recovery.json")).unwrap();
     store.write_recovery(&old).unwrap();
     let newer = crashed_session(&store, SIBLING, None);
     let disk = Store::open(Some(data.meetings()), false);
@@ -1977,7 +1906,7 @@ fn second_crash_survives_both_decisions_autosave_and_launch_cleanup() {
         let data = DataFolder::new("queue");
         let (store, old, newer) = queued_crash(&data);
         store.decide_copy(&old, keep).unwrap();
-        let next = next_offer(&store).expect("second crash must be offered");
+        let next = store.next_offer().expect("second crash must be offered");
         assert_eq!(next.recording, newer.recording);
         assert!(!store.uncertain_recovery(&next));
         let recordings = Mutex::new(recording_lifecycle::State::default());
@@ -2012,7 +1941,7 @@ fn second_crash_survives_both_decisions_autosave_and_launch_cleanup() {
         if let Some(saved) = saved {
             assert_eq!(disk.audio_parts(&saved.id).len(), 1);
         }
-        assert!(next_offer(&disk).is_none());
+        assert!(disk.next_offer().is_none());
         assert!(live_recordings(&data.meetings()).is_empty());
     }
 }
@@ -2117,9 +2046,9 @@ fn active_checkpoint_is_never_offered_after_an_older_decision() {
     let active = recovery_of(&engine).unwrap();
     store.write_recovery(&active).unwrap();
     store.decide_copy(&old, false).unwrap();
-    let next = next_offer(&store).unwrap();
+    let next = store.next_offer().unwrap();
     store.decide_copy(&next, false).unwrap();
-    assert!(next_offer(&store).is_none());
+    assert!(store.next_offer().is_none());
     assert_eq!(
         store.read_recovery().unwrap().content.recording_ids,
         active.content.recording_ids
@@ -2173,7 +2102,7 @@ fn review_linked_unlink() {
     assert_eq!(result.unwrap().unwrap().id, id);
     assert_eq!(s.audio_parts(&id).len(), 1);
     let disk = Store::open(Some(data.meetings()), false);
-    assert!(next_offer(&disk).is_none());
+    assert!(disk.next_offer().is_none());
     assert_eq!(disk.audio_parts(&id).len(), 1);
 }
 
@@ -2541,7 +2470,7 @@ fn followup_unreadable_copy_protects_recording() {
 fn interrupt_standalone(data: &DataFolder, point: &'static str) -> (String, Recovery) {
     let (s, old, newer) = queued_crash(data);
     s.decide_copy(&old, false).unwrap();
-    let r = next_offer(&s).unwrap();
+    let r = s.next_offer().unwrap();
     assert_eq!(r.recording, newer.recording);
     assert!(!s.uncertain_recovery(&r));
     assert!(s.queued(&r));
@@ -2699,7 +2628,7 @@ fn standalone_known_failure_allows_retry_and_interrupted_rollback_keeps_proof() 
         let data = DataFolder::new("rollback");
         let (store, old, _) = queued_crash(&data);
         store.decide_copy(&old, false).unwrap();
-        let copy = next_offer(&store).unwrap();
+        let copy = store.next_offer().unwrap();
         let op = fs::read_dir(data.meetings().join("undecided"))
             .unwrap()
             .next()
@@ -2899,3 +2828,6 @@ fn stale_overlapping_store_cannot_write_or_clobber_after_damaged_record_replacem
         assert_eq!(store2.list(None).meetings.len(), 1);
     }
 }
+
+#[path = "resumed_audio_tests.rs"]
+mod resumed_audio;

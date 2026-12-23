@@ -10,9 +10,10 @@ import {
 import './meeting-history.css';
 import { thisDevice, usePlatform } from '../lib/platform';
 
-/** At launch, after a session that did not end normally (a crash, or a quit
- * mid-meeting): offers to keep its unsaved transcript in Meetings, or to
- * discard it. Shows counts only, never the transcript. */
+/** After a session that was not saved (a crash, a quit mid-meeting, or a save
+ * that failed): offers to keep its unsaved transcript in Meetings, or to
+ * discard it. It waits until answered; several are offered one at a time.
+ * Shows counts only, never the transcript. */
 export function RecoveryOffer({
   historyRevision = 0,
   onAnswered,
@@ -30,6 +31,7 @@ export function RecoveryOffer({
   const [error, setError] = useState<{ offerId: number; message: string }>();
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscard = useRef<HTMLButtonElement>(null);
+  const withdrawn = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -52,7 +54,18 @@ export function RecoveryOffer({
     if (confirmDiscard) cancelDiscard.current?.focus();
   }, [confirmDiscard]);
 
-  if (!offer) return null;
+  // The answered offer is gone, so its card cannot say why.
+  const unexplained = !offer && error?.message;
+  useEffect(() => {
+    if (unexplained) withdrawn.current?.focus();
+  }, [unexplained]);
+
+  if (!offer)
+    return unexplained ? (
+      <p role="alert" ref={withdrawn} tabIndex={-1}>
+        {unexplained}
+      </p>
+    ) : null;
   const answer = (keep: boolean) => {
     setBusy(true);
     setError(undefined);
@@ -74,6 +87,7 @@ export function RecoveryOffer({
       )
       .finally(() => setBusy(false));
   };
+  const waiting = offer.waiting ?? 0;
   const lines = `${offer.lines} ${offer.lines === 1 ? 'line' : 'lines'}`;
   return (
     <section
@@ -85,13 +99,20 @@ export function RecoveryOffer({
       </h2>
       <p className="keep-history-help" id={`${id}-help`}>
         {defaultTitle(offer.startedAtMs).replace(/^Meeting, /, '')} ·{' '}
-        {minutes(offer.durationMs)} · {lines}. TalkQTE closed before this
-        meeting was saved.{' '}
+        {minutes(offer.durationMs)} · {lines}. This meeting was not saved.{' '}
         {offer.uncertainSource &&
           'This copy may contain text from a deleted meeting. '}
         {offer.continuesKept && !offer.uncertainSource
           ? 'Keeping it updates the saved meeting it continued.'
           : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}
+      </p>
+      <p className="keep-history-help" id={`${id}-waiting`}>
+        {waiting === 1 &&
+          '1 more unsaved meeting is waiting. It is offered after this one. '}
+        {waiting > 1 &&
+          `${waiting} more unsaved meetings are waiting. They are offered one at a time after this one. `}
+        {waiting > 0 ? 'Each' : 'It'} stays on {thisDevice(platform)}, with any
+        audio, until you answer.
       </p>
       {confirmDiscard ? (
         <div className="keep-history-actions">
@@ -123,7 +144,7 @@ export function RecoveryOffer({
             type="button"
             className="primary-button"
             disabled={busy}
-            aria-describedby={`${id}-help`}
+            aria-describedby={`${id}-help ${id}-waiting`}
             onClick={() => answer(true)}
           >
             Keep in Meetings

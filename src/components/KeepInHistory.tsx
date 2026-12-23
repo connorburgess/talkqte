@@ -103,6 +103,9 @@ export function KeepInHistory({
       if (next.kept) onJustKept?.();
     } catch (problem) {
       setError(failure(problem, fallback));
+      // A failed save can leave a copy waiting, which the session header says.
+      const next = await historyStatus().catch(() => null);
+      if (next) onStatus?.(next);
     } finally {
       setBusy(false);
     }

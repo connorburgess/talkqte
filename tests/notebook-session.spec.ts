@@ -700,6 +700,11 @@ test('clicking Notebook (sidebar or breadcrumb) from a saved ended session retur
   expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
     2,
   );
+  // Nothing was asked, so neither return is a Discard.
+  expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual([
+    false,
+    false,
+  ]);
 });
 
 test('returning to Notebook Home asks first when an ended session is unsaved or edited after save', async ({
@@ -746,8 +751,14 @@ test('returning to Notebook Home asks first when an ended session is unsaved or 
     .locator('.breadcrumb')
     .getByRole('button', { name: 'Notebook', exact: true })
     .click();
+  await expect(confirm).toContainText(
+    'deletes its transcript, notes and any audio',
+  );
   await confirm.getByRole('button', { name: 'Discard & return home' }).click();
   await expect(title(page)).toHaveText('Ready for a meeting');
+  expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual([
+    true,
+  ]);
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 
   // Edited notes after auto-save offer Save & return home cleanly.
@@ -792,6 +803,172 @@ test('returning to Notebook Home asks first when an ended session is unsaved or 
   expect(
     (await page.evaluate(() => window.historyTest.meetings()))[0].notes,
   ).toBe('Initial note. Added action item.');
+});
+
+const unsavedText = 'This session hasn’t been saved to Meetings.';
+const staysText = 'The saved meeting stays.';
+for (const state of [
+  {
+    name: 'unsaved',
+    detail: `${unsavedText} Returning to Notebook home deletes its transcript, notes and any audio.`,
+  },
+  {
+    name: 'unsaved with draft notes',
+    meetingNotes: 'draft',
+    detail: `${unsavedText} Returning to Notebook home deletes its transcript, notes, draft meeting notes and any audio.`,
+  },
+  {
+    name: 'unsaved while notes are being written',
+    meetingNotes: 'writing',
+    detail: `${unsavedText} Returning to Notebook home deletes its transcript, notes and any audio, and stops the meeting notes being written.`,
+  },
+  {
+    name: 'saved with draft notes',
+    saved: true,
+    meetingNotes: 'draft',
+    detail: `Returning to Notebook home deletes the draft meeting notes. ${staysText}`,
+  },
+  {
+    name: 'saved while notes are being written',
+    saved: true,
+    meetingNotes: 'writing',
+    detail: `Returning to Notebook home stops the meeting notes being written. ${staysText}`,
+  },
+  {
+    name: 'saved with draft notes and later edits',
+    saved: true,
+    edited: true,
+    meetingNotes: 'draft',
+    detail: `Returning to Notebook home deletes the draft meeting notes and your changes since the save. ${staysText}`,
+  },
+  {
+    name: 'saved while notes are being written, with later edits',
+    saved: true,
+    edited: true,
+    meetingNotes: 'writing',
+    detail: `Returning to Notebook home stops the meeting notes being written and discards your changes since the save. ${staysText}`,
+  },
+  {
+    name: 'resumed, and the update failed',
+    updatesSaved: true,
+    discard: 'Discard changes',
+    detail: `The resumed part hasn’t been saved. Returning to Notebook home deletes its transcript, notes and any audio. ${staysText}`,
+  },
+  {
+    name: 'resumed, the update failed, with draft notes',
+    updatesSaved: true,
+    meetingNotes: 'draft',
+    discard: 'Discard changes',
+    detail: `The resumed part hasn’t been saved. Returning to Notebook home deletes its transcript, notes, draft meeting notes and any audio. ${staysText}`,
+  },
+] as {
+  name: string;
+  detail: string;
+  saved?: boolean;
+  edited?: boolean;
+  updatesSaved?: boolean;
+  meetingNotes?: 'draft' | 'writing';
+  discard?: string;
+}[]) {
+  test(`the return home question says what goes – ${state.name}`, async ({
+    page,
+  }) => {
+    await standIn(page, '/?live-from-keys');
+    await page.evaluate(async ({ saved, updatesSaved, meetingNotes }) => {
+      window.historyTest.setAfterSessionKeep(saved ? 'auto' : 'ask');
+      window.historyTest.setUnsaved({ updatesSaved, copyWaits: updatesSaved });
+      await window.liveTest.publish({
+        live: true,
+        status: 'running',
+        cue: null,
+      });
+      await window.liveTest.publish({
+        status: 'ended',
+        elapsedMs: 180_000,
+        notes: 'Check the greenhouse.',
+        transcript: [
+          {
+            id: 'g1',
+            atMs: 4000,
+            speaker: 'You',
+            text: 'We need more seed trays.',
+          },
+        ],
+      });
+      if (meetingNotes) await window.liveTest.publish({ meetingNotes });
+    }, state);
+    await expect(session(page).locator('.session-badge')).toHaveText(
+      state.saved ? 'Saved' : 'In memory',
+    );
+    if (state.edited) {
+      await page.evaluate(() =>
+        window.liveTest.publish({ notes: 'Check the greenhouse twice.' }),
+      );
+      await expect(session(page)).toContainText('Meeting changed since save.');
+    }
+    await page
+      .locator('.breadcrumb')
+      .getByRole('button', { name: 'Notebook', exact: true })
+      .click();
+    const question = page.getByRole('group', {
+      name: 'Return to Notebook home?',
+    });
+    await expect(question.locator('#return-home-detail')).toHaveText(
+      state.detail,
+    );
+    await expect(question.getByRole('button')).toHaveText([
+      'Stay',
+      state.discard ?? 'Discard & return home',
+    ]);
+    await question.getByRole('button').last().click();
+    await expect(title(page)).toHaveText('Ready for a meeting');
+    expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual([
+      true,
+    ]);
+  });
+}
+
+test('after a failed save the ended session says that a copy stays', async ({
+  page,
+}) => {
+  await standIn(page, '/?live-from-keys');
+  await page.evaluate(async () => {
+    window.historyTest.setAfterSessionKeep('ask');
+    await window.liveTest.publish({ live: true, status: 'running', cue: null });
+    await window.liveTest.publish({
+      status: 'ended',
+      elapsedMs: 180_000,
+      transcript: [
+        { id: 'g1', atMs: 4000, speaker: 'You', text: 'Order seed trays.' },
+      ],
+    });
+  });
+  await expect(session(page)).toContainText(
+    'Not saved — you can lose it if you start another session, return home or quit.',
+  );
+  await page.evaluate(() => {
+    window.historyTest.setUnsaved({ copyWaits: true });
+    window.historyTest.failNext('The meeting could not be saved.');
+  });
+  await page.getByRole('button', { name: 'Keep meeting' }).click();
+  await expect(session(page)).toContainText(
+    'Not saved — a copy stays on this Mac until you save or discard it.',
+  );
+  await expect(session(page)).not.toContainText('you can lose it');
+
+  // What Rust could not check is shown once the meeting has closed.
+  const notice =
+    'Discarded. TalkQTE could not check for older copies, so one may be offered again.';
+  await page.evaluate((text) => window.liveTest.setHomeNotice(text), notice);
+  await page
+    .locator('.breadcrumb')
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Discard & return home' }).click();
+  await expect(title(page)).toHaveText('Ready for a meeting');
+  await expect(
+    page.getByRole('alert').filter({ hasText: notice }),
+  ).toBeVisible();
 });
 
 for (const action of ['Update saved meeting', 'Discard changes']) {

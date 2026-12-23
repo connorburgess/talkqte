@@ -1300,3 +1300,185 @@ test('folder keyboard controls and archive filtering preserve meetings when a fo
     .click();
   await expect(list.locator('.history-item')).not.toContainText('Archived');
 });
+
+/** Saved meetings in the list, before anything is opened. */
+async function savedMeeting(page: Page, ...titles: string[]) {
+  await openNative(page);
+  await page.evaluate((titles) => {
+    for (const title of titles)
+      window.historyTest.add({
+        title,
+        startedAtMs: Date.UTC(2031, 4, 6, 9),
+        durationMs: 600_000,
+        sources: 'microphone',
+        transcript: [{ atMs: 1_000, text: 'The fictional gate sticks.' }],
+        notes: '',
+        cues: [],
+      });
+  }, titles);
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await expect(page.locator('.history-item')).toContainText(titles);
+}
+
+test('opening a meeting moves focus once, so a late frame cannot turn Delete into Back', async ({
+  page,
+}) => {
+  await savedMeeting(page, 'Fictional orchard walk');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  // Hold every animation frame from here until they are released together.
+  await page.evaluate(() => {
+    const held: FrameRequestCallback[] = [];
+    const native = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    window.addEventListener(
+      'fictional:release-frames',
+      () => {
+        window.requestAnimationFrame = native;
+        for (const callback of held) callback(performance.now());
+      },
+      { once: true },
+    );
+  });
+  await page.locator('.history-item').press('Enter');
+  await expect(button('Back to meetings')).toBeFocused();
+  await button('Delete meeting…').press('Enter');
+  await button('Delete meeting').focus();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('fictional:release-frames')),
+  );
+  await expect(button('Delete meeting')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('No meetings yet.')).toBeVisible();
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+});
+
+/** Lets a test finish a command after the person has moved on. */
+function holdCommands(page: Page) {
+  /** Holds the next `command` before it reaches the store. */
+  const hold = (command: string) =>
+    page.evaluate((command) => {
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (name: string, ...rest: unknown[]) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const native = internals.invoke;
+      internals.invoke = async (name, ...rest) => {
+        if (name === command) {
+          internals.invoke = native;
+          await new Promise((resolve) =>
+            window.addEventListener('fictional:release', resolve, {
+              once: true,
+            }),
+          );
+        }
+        return native(name, ...rest);
+      };
+    }, command);
+  const release = () =>
+    page.evaluate(() => window.dispatchEvent(new Event('fictional:release')));
+  return { hold, release };
+}
+
+test('a rename or deletion that finishes after leaving Meetings still updates the list there now', async ({
+  page,
+}) => {
+  await savedMeeting(page, 'Fictional orchard walk');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const { hold, release } = holdCommands(page);
+  const leaveAndReturn = async (listed: string) => {
+    await button('Imported context').click();
+    await expect(page.locator('.history-item')).toHaveCount(0);
+    await button('Saved meetings').click();
+    await expect(page.locator('.history-item')).toContainText(listed);
+  };
+
+  await page.locator('.history-item').click();
+  await button('Rename').click();
+  await page
+    .getByRole('textbox', { name: 'Meeting title' })
+    .fill('Fictional orchard survey');
+  await hold('rename_kept_meeting');
+  await button('Save title').click();
+  await leaveAndReturn('Fictional orchard walk');
+  await release();
+  await expect(page.locator('.history-item')).toContainText(
+    'Fictional orchard survey',
+  );
+
+  await page.locator('.history-item').click();
+  await button('Delete meeting…').click();
+  await hold('delete_kept_meeting');
+  await button('Delete meeting').click();
+  await leaveAndReturn('Fictional orchard survey');
+  await release();
+  await expect(page.getByText('No meetings yet.')).toBeVisible();
+});
+
+for (const next of ['searches again', 'opens another meeting'] as const) {
+  test(`a rename that finishes after the person ${next} reads the list for the current search`, async ({
+    page,
+  }) => {
+    await savedMeeting(page, 'Fictional orchard walk', 'Fictional harbour log');
+    const { hold, release } = holdCommands(page);
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    const search = page.getByRole('searchbox', { name: 'Search meetings' });
+    const items = page.locator('.history-item');
+    const harbour = page.getByRole('heading', {
+      name: 'Fictional harbour log',
+    });
+    /** The search text of every list read so far. */
+    const reads = () =>
+      page.evaluate(() =>
+        window.historyTest.calls
+          .filter(({ command }) => command === 'kept_meetings')
+          .map(({ args }) => (args as { query: string | null }).query),
+      );
+
+    await search.fill('orchard');
+    await expect(items).toContainText(['Fictional orchard walk']);
+    await items.click();
+    await button('Rename').click();
+    await page
+      .getByRole('textbox', { name: 'Meeting title' })
+      .fill('Fictional orchard survey');
+    await hold('rename_kept_meeting');
+    await button('Save title').click();
+    // Back waits for the rename, but the dock can open another meeting.
+    await page.evaluate(() =>
+      window.historyTest.reopen(
+        window.historyTest
+          .meetings()
+          .find(({ title }) => title === 'Fictional harbour log')!.id,
+      ),
+    );
+    await expect(harbour).toBeVisible();
+    await button('Back to meetings').click();
+
+    const typed = next === 'searches again' ? 'harbour' : '';
+    const before = (await reads()).length;
+    await search.fill(typed);
+    await expect(items).toHaveCount(typed ? 1 : 2);
+    if (!typed) {
+      await items.filter({ hasText: 'Fictional harbour log' }).click();
+      await expect(harbour).toBeVisible();
+    }
+    // Typing reads the list once; the finished rename reads it once more.
+    expect((await reads()).slice(before)).toEqual([typed || null]);
+    await release();
+    await expect.poll(async () => (await reads()).length).toBe(before + 2);
+    // The reply is on screen before the page is checked.
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 200)));
+    if (typed) await expect(items).toContainText(['Fictional harbour log']);
+    else await expect(harbour).toBeVisible();
+    expect((await reads()).slice(before)).toEqual([
+      typed || null,
+      typed || null,
+    ]);
+  });
+}

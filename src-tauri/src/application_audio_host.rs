@@ -1088,6 +1088,8 @@ pub(crate) mod app {
         let session = begin_session_checked(
             &access,
             control,
+            app.try_state::<crate::prepared_meetings::Store>()
+                .as_deref(),
             availability,
             || controller.try_not_capturing(),
             record_startup,
@@ -1250,6 +1252,7 @@ pub(crate) mod app {
     pub(in crate::application_audio_host) fn begin_session_checked<A: Access>(
         access: &A,
         control: &Control,
+        prepared: Option<&crate::prepared_meetings::Store>,
         availability: Result<(), crate::LiveUnavailable>,
         microphone: impl FnOnce() -> Option<bool>,
         mut report: impl FnMut(
@@ -1286,7 +1289,7 @@ pub(crate) mod app {
                 }
                 return Err(failure);
             }
-            let result = runtime.begin_source_session(control);
+            let result = runtime.begin_source_session_from(control, prepared);
             report(
                 if result.is_ok() {
                     Stage::SessionCreated
