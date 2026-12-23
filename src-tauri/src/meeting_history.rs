@@ -1583,6 +1583,7 @@ mod commitments;
 mod deletions;
 mod missing_audio;
 mod ownership;
+pub(crate) use ownership::LetGo;
 mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;

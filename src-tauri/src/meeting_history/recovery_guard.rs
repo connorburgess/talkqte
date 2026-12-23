@@ -10,6 +10,7 @@ pub(super) const PENDING: &str = "undecided";
 thread_local! {
     static INTERRUPT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     static FAIL_UNLINK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static REFUSE_DISCARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
@@ -18,6 +19,14 @@ pub(super) fn interrupt(point: &str) {
         INTERRUPT.set(None);
         panic!("interrupted at {point}");
     }
+}
+
+#[cfg(test)]
+pub(super) fn refuse_discard() -> Result<(), Error> {
+    if REFUSE_DISCARD.replace(false) {
+        return Err(Error::Write);
+    }
+    Ok(())
 }
 
 impl Store {
@@ -316,6 +325,11 @@ impl Store {
             }
             let _ = fs::remove_file(path);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refuse_discard_for_test(&self) {
+        REFUSE_DISCARD.set(true);
     }
 
     #[cfg(test)]

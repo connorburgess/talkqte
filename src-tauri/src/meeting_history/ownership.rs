@@ -25,6 +25,25 @@ pub(super) enum Owner {
     Undecided,
 }
 
+/// How the ended meeting on screen is let go. The one place that says which
+/// ways of ending or leaving a meeting are an answer about it:
+///
+/// - **Answers** (`Discarded`): a confirmed Discard, on the way home or to a
+///   new session, and a Stop under Don't save, where the setting answers,
+///   Its text and audio go at once. Delete, Delete all and Keep answer too, for the
+///   saved meetings they name, through the deletion record and the save.
+/// - **Leaving** (`Left`): starting another meeting, or going home when there
+///   was nothing to ask. A question not answered goes with it. A save that
+///   was wanted and failed is no question, so that meeting waits.
+/// - **Neither**: Resume continues the same meeting. Reset settings, Not this
+///   one, Dismiss, deleting another meeting, a quit and a crash decide
+///   nothing: what is on disk is offered at the next launch.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LetGo {
+    Discarded,
+    Left,
+}
+
 #[derive(Default)]
 pub(super) struct Captures {
     open: Option<Capture>,
@@ -129,6 +148,8 @@ impl Store {
         let Some(root) = self.root.as_deref() else {
             return Ok(());
         };
+        #[cfg(test)]
+        recovery_guard::refuse_discard()?;
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let paths = Self::copies(root);
         let mut result = paths.as_ref().map(|_| ()).ok_or(Error::Unreadable);

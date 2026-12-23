@@ -367,7 +367,7 @@ export type Commands = {
   /** Continue the meeting that just ended, into the same saved meeting. */
   resume_live_session: { checkOnly?: boolean } | undefined;
   /** Dismiss the ended session and return to default Notebook Home (Ready). */
-  return_to_notebook_home: undefined;
+  return_to_notebook_home: { discard: boolean };
   turn_off_processing: undefined;
   respond_to_call_prompt: {
     id: number;

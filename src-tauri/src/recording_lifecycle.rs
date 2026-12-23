@@ -19,7 +19,7 @@
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{real_dir, RecoveredAudio, Store},
+    meeting_history::{real_dir, Error, LetGo, RecoveredAudio, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -329,11 +329,6 @@ pub(crate) fn attach_in(
         .then_some("This session’s audio wasn’t saved.")
 }
 
-/// Attach the current recording using the same store that saved the text.
-pub(crate) fn attach(store: &Store, session: u64, id: &str) -> Option<&'static str> {
-    attach_in(&STATE, store, session, id)
-}
-
 /// The finished recording of `session`, taken out of `state`; any other
 /// session's is left where it is.
 fn take_ended_for(state: &mut State, session: u64) -> Option<Ended> {
@@ -348,9 +343,26 @@ pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session:
     discard_taken(state, store, |state| take_ended_for(state, session));
 }
 
-/// The ended session is left, by starting another or returning home: deletes
-/// its finished recording in `state`, unless its save was wanted and failed.
-/// Then it waits on disk with the recovery copy that names it.
+/// Lets the ended `session`, whose meeting was recorded as `ids`, go. After an
+/// error it is all still there, or can be discarded again.
+pub(crate) fn let_go_in(
+    state: &Mutex<State>,
+    store: &Store,
+    session: u64,
+    ids: &[String],
+    how: LetGo,
+) -> Result<(), Error> {
+    if how == LetGo::Discarded {
+        store.discard_copies(ids)?;
+        discard_ended_for_in(state, store, session);
+    }
+    discard_ended_in(state, store);
+    Ok(())
+}
+
+/// The ended session is left (`LetGo::Left`): deletes its finished recording
+/// in `state`, unless its save was wanted and failed. Then it waits on disk
+/// with the recovery copy that names it.
 pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
     let dir = state
         .lock()
@@ -386,14 +398,6 @@ fn discard_taken(
     if let Some(dir) = dir {
         store.discard_recording(&dir);
     }
-}
-
-/// Deletes a finished recording that will not be kept.
-pub(crate) fn discard_ended(app: &tauri::AppHandle) {
-    let Some(store) = app.try_state::<Store>() else {
-        return;
-    };
-    discard_ended_in(&STATE, &store);
 }
 
 /// The recording of `session`, running or finished, as the recovery file

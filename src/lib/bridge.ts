@@ -85,13 +85,14 @@ export function replaceText<K extends keyof Commands>(
 }
 
 /** Returns an ended session to default Notebook Home and returns the active
- * working copy (notes, focus, and session type). */
-export async function returnToNotebookHome(): Promise<{
+ * working copy (notes, focus, and session type). `discard`: the person
+ * confirmed Discard, so an unsaved meeting is deleted. */
+export async function returnToNotebookHome(discard: boolean): Promise<{
   notes: string;
   focus: string[];
   sessionMode: SessionMode;
 } | null> {
-  const value = await replaceText('return_to_notebook_home');
+  const value = await replaceText('return_to_notebook_home', { discard });
   const v = value as Partial<{
     notes: unknown;
     focus: unknown;

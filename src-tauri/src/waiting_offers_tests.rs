@@ -414,25 +414,7 @@ fn a_save_that_was_wanted_and_failed_waits_with_its_audio() {
 }
 
 #[test]
-fn a_failed_save_waits_after_returning_home_or_resuming_and_goes_once_kept() {
-    for resumed in [false, true] {
-        let app = App::new();
-        app.start(Some(RECOVERED), true, false);
-        failed_save(&app, AfterSessionKeep::Ask);
-        let mut offsets = vec![0];
-        if resumed {
-            offsets.push(app.start(Some(SIBLING), true, true));
-            app.stop(AfterSessionKeep::Ask, false);
-        }
-        // As Return to Notebook home does.
-        recording_lifecycle::discard_ended_in(&app.recordings, &app.store);
-        meet(&app, "Marlgate", AfterSessionKeep::Auto);
-        let app = relaunched(app, AfterSessionKeep::Ask);
-        assert_eq!(on_screen(&app), showing(RECOVERED, 0));
-        let saved = answer(&app, true).unwrap().unwrap();
-        assert_eq!(audio(&app.root(), &saved.id), (offsets, vec![]));
-    }
-    // A second try that succeeds leaves nothing to offer.
+fn a_failed_save_that_is_kept_later_leaves_nothing_to_offer() {
     let app = App::new();
     app.start(Some(RECOVERED), true, false);
     failed_save(&app, AfterSessionKeep::Auto);
@@ -530,8 +512,197 @@ fn a_crash_lets_go_of_its_recording() {
     assert_eq!(live_recordings(&root), Vec::<PathBuf>::new());
 }
 
+/// Return to Notebook home, `discard` once the person has confirmed Discard.
+fn go_home(app: &App, discard: bool) -> Result<(), String> {
+    let mut runtime = app.state.0.lock().unwrap();
+    go_home_in(&mut runtime, Some(&app.store), &app.recordings, discard).map(|_| ())
+}
+
 fn queued(root: &Path) -> usize {
     fs::read_dir(root.join("undecided")).map_or(0, |entries| entries.count())
+}
+
+/// How the ended meeting stands before it is let go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ended {
+    /// Ask each time, not answered.
+    Asked,
+    /// A save was wanted, and failed.
+    SaveFailed,
+    /// The same, with an earlier checkpoint in the queue as well.
+    SaveFailedAndQueued,
+    /// It continues a saved meeting, which could not be updated.
+    UpdateFailed,
+}
+
+/// Every control and path that ends a meeting or leaves an ended one, and
+/// what each says about a meeting that is not saved. See `ownership::LetGo`.
+#[test]
+fn only_an_answer_deletes_a_meeting_and_only_leaving_lets_go_of_an_unanswered_one() {
+    use Ended::*;
+    type Path = fn(&App, Option<&str>);
+    // Text and audio of the meeting that survive a restart.
+    const GONE: bool = false;
+    const WAITS: bool = true;
+    let discard: Path = |app, _| go_home(app, true).unwrap();
+    let discard_and_start: Path = |app, _| {
+        go_home(app, true).unwrap();
+        meet(app, "Marlgate", AfterSessionKeep::Auto);
+    };
+    let start: Path = |app, _| meet(app, "Marlgate", AfterSessionKeep::Auto);
+    let home: Path = |app, _| {
+        go_home(app, false).unwrap();
+        meet(app, "Marlgate", AfterSessionKeep::Auto);
+    };
+    let resume: Path = |app, _| {
+        app.start(None, true, true);
+    };
+    let delete_another: Path = |app, _| {
+        let id = keep_meeting(&app.store, "Fernhollow", false);
+        delete_meeting_in(&app.store, &app.state, &id).unwrap();
+        forget_deleted_meeting_in(&app.store, &app.keeping, &id);
+    };
+    let delete_parent: Path = |app, parent| {
+        let id = parent.unwrap();
+        delete_meeting_in(&app.store, &app.state, id).unwrap();
+        forget_deleted_meeting_in(&app.store, &app.keeping, id);
+    };
+    let delete_all: Path = |app, _| {
+        delete_all_in(&app.store, &app.state, &app.keeping, None).unwrap();
+    };
+    let reset: Path = |app, _| {
+        let file = app.data.0.join("settings.json");
+        let (settings, _) = crate::settings::Store::open(Some(file), false);
+        crate::settings_commands::reset_stored(&settings, None).unwrap();
+    };
+    let quit: Path = |_, _| {};
+    let table: [(&str, Path, &[Ended], bool); 13] = [
+        // Answers.
+        (
+            "Discard & return home",
+            discard,
+            &[Asked, SaveFailed, SaveFailedAndQueued, UpdateFailed],
+            GONE,
+        ),
+        (
+            "Discard & start",
+            discard_and_start,
+            &[Asked, SaveFailed, SaveFailedAndQueued, UpdateFailed],
+            GONE,
+        ),
+        (
+            "Delete its saved meeting",
+            delete_parent,
+            &[UpdateFailed],
+            GONE,
+        ),
+        (
+            "Delete all",
+            delete_all,
+            &[Asked, SaveFailed, SaveFailedAndQueued, UpdateFailed],
+            GONE,
+        ),
+        // Leaving: it goes unless a save was wanted.
+        ("start another, asked", start, &[Asked], GONE),
+        (
+            "start another, save failed",
+            start,
+            &[SaveFailed, SaveFailedAndQueued, UpdateFailed],
+            WAITS,
+        ),
+        ("home without a question, asked", home, &[Asked], GONE),
+        (
+            "home without a question, save failed",
+            home,
+            &[SaveFailed, SaveFailedAndQueued, UpdateFailed],
+            WAITS,
+        ),
+        // Neither.
+        (
+            "Resume, then a crash",
+            resume,
+            &[Asked, SaveFailed, UpdateFailed],
+            WAITS,
+        ),
+        (
+            "Delete another meeting",
+            delete_another,
+            &[Asked, SaveFailed, UpdateFailed],
+            WAITS,
+        ),
+        (
+            "Reset settings",
+            reset,
+            &[Asked, SaveFailed, UpdateFailed],
+            WAITS,
+        ),
+        ("quit", quit, &[Asked, SaveFailed, UpdateFailed], WAITS),
+        ("quit, queued as well", quit, &[SaveFailedAndQueued], WAITS),
+    ];
+    for (name, path, states, expected) in table {
+        for &state in states {
+            let mode = AfterSessionKeep::Ask;
+            let (app, parent) = if state == UpdateFailed {
+                let (app, id, _) = failed_update(mode);
+                (app, Some(id))
+            } else {
+                let app = App::new();
+                app.start(Some(SIBLING), true, false);
+                if state == SaveFailedAndQueued {
+                    app.checkpoint();
+                    let queue = app.root().join("undecided");
+                    fs::create_dir_all(&queue).unwrap();
+                    let copy = app.root().join("recovery.json");
+                    fs::copy(copy, queue.join("ab".repeat(16))).unwrap();
+                }
+                if state == Asked {
+                    app.stop(mode, false);
+                } else {
+                    failed_save(&app, mode);
+                }
+                (app, None)
+            };
+            let tag = format!("{name} · {state:?}");
+            path(&app, parent.as_deref());
+            let root = app.root();
+            if expected == GONE && !name.contains("asked") {
+                // An answer deletes at once.
+                assert!(holding(&app.data.0, SIBLING).is_empty(), "{tag}");
+            }
+            let app = relaunched(app, mode);
+            assert_eq!(offered(&app).is_some(), expected, "{tag}");
+            assert_eq!(app.keeping.0.lock().unwrap().waiting, 0, "{tag}");
+            assert_eq!(!holding(&root, SIBLING).is_empty(), expected, "{tag}");
+            let waiting: usize = live_recordings(&root).iter().map(|d| audio_files(d)).sum();
+            assert_eq!(waiting > 0, expected, "{tag}");
+            // The audio a saved meeting already has is never touched.
+            if let Some(id) = parent.filter(|_| !name.starts_with("Delete")) {
+                assert_eq!(audio(&root, &id).0, [0], "{tag}");
+            }
+            if expected == WAITS {
+                assert!(answer(&app, true).unwrap().is_some(), "{tag}");
+                assert_eq!(live_recordings(&root), Vec::<PathBuf>::new(), "{tag}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_discard_the_disk_refuses_says_so_and_leaves_the_meeting_open() {
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    failed_save(&app, AfterSessionKeep::Auto);
+    let root = app.root();
+    // The queue cannot be made, and the file cannot be removed.
+    let copy = root.join("recovery.json");
+    let text = fs::read(&copy).unwrap();
+    app.store.refuse_discard_for_test();
+    assert!(go_home(&app, true).unwrap_err().contains("discard"));
+    assert_eq!(fs::read(&copy).unwrap(), text);
+    assert_eq!(audio_files(&root), 1);
+    go_home(&app, true).unwrap();
+    assert!(holding(&app.data.0, SIBLING).is_empty());
+    assert_eq!(audio_files(&root), 0);
 }
 
 /// An installed build and a development run, each in a session.

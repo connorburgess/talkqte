@@ -3937,7 +3937,11 @@ function Notebook() {
       )}
     </>
   ) : null;
-  const executeReturnToNotebookHome = async (saveFirst = false) => {
+  // `discard` only from the confirmation: Rust then deletes the meeting, and
+  // otherwise only leaves it.
+  const executeReturnToNotebookHome = async (
+    how: 'leave' | 'save' | 'discard',
+  ) => {
     if (returningHome) return;
     setReturningHome(true);
     setEndedUpdateError('');
@@ -3945,8 +3949,8 @@ function Notebook() {
     startFor.current = null;
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
-        if (saveFirst) await updateKeptSessionMeeting();
-        const copy = await bridge.returnToNotebookHome();
+        if (how === 'save') await updateKeptSessionMeeting();
+        const copy = await bridge.returnToNotebookHome(how === 'discard');
         if (copy) flushSync(() => applyWorkingCopy(copy));
       });
       setConfirmReturnHome(false);
@@ -4005,7 +4009,7 @@ function Notebook() {
       !sessionHistory.kept.changed &&
       !hasDraftOrWriting;
     if (savedCleanly) {
-      void executeReturnToNotebookHome(false);
+      void executeReturnToNotebookHome('leave');
     } else {
       setConfirmNewSession(false);
       returnHomeTrigger.current = trigger;
@@ -4814,7 +4818,7 @@ function Notebook() {
                                 ? 'Generated meeting notes haven’t been kept yet. Returning to Notebook home clears them.'
                                 : sessionHistory?.kept?.changed
                                   ? 'Changes can include updated topics, notes or transcript edits. Discarding changes leaves the saved meeting as it is.'
-                                  : 'This session hasn’t been saved to Meetings. Returning to Notebook home clears it from memory.'}
+                                  : 'This session hasn’t been saved to Meetings. Returning to Notebook home deletes its transcript, notes and any audio.'}
                         </p>
                         <div className="end-session-actions">
                           <button
@@ -4835,7 +4839,7 @@ function Notebook() {
                                 className="primary-button"
                                 disabled={returningHome || endedUpdateBusy}
                                 onClick={() =>
-                                  void executeReturnToNotebookHome(true)
+                                  void executeReturnToNotebookHome('save')
                                 }
                               >
                                 Save &amp; return home
@@ -4846,7 +4850,7 @@ function Notebook() {
                             className="secondary-button end-session-end"
                             disabled={returningHome || endedUpdateBusy}
                             onClick={() =>
-                              void executeReturnToNotebookHome(false)
+                              void executeReturnToNotebookHome('discard')
                             }
                           >
                             {sessionHistory?.kept?.changed &&

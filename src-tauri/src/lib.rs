@@ -1062,13 +1062,18 @@ async fn unselect_prepared_meeting(
 }
 
 impl Runtime {
+    fn may_go_home(&self) -> Result<(), String> {
+        if self.live_session_open() || self.source_session.is_some() || self.live_source.is_some() {
+            return Err("Stop the live session before returning to Notebook home.".into());
+        }
+        Ok(())
+    }
+
     /// Returns an ended session back to the default Ready state while keeping
     /// any saved meeting intact and restoring any free working copy set aside
     /// for a prepared meeting. Refuses while a live session is active.
     fn reset_to_notebook_home(&mut self) -> Result<WorkingCopy, String> {
-        if self.live_session_open() || self.source_session.is_some() || self.live_source.is_some() {
-            return Err("Stop the live session before returning to Notebook home.".into());
-        }
+        self.may_go_home()?;
         if !self.engine.state.live && self.engine.state.status == engine::Status::Ready {
             return Ok(working_copy(&self.engine));
         }
@@ -1105,6 +1110,7 @@ async fn return_to_notebook_home(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    discard: bool,
 ) -> Result<WorkingCopy, String> {
     if window.label() != "main" {
         return Err("Return to Notebook home from the notebook window.".into());
@@ -1112,11 +1118,15 @@ async fn return_to_notebook_home(
     let copy = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         runtime.sync();
-        let copy = runtime.reset_to_notebook_home()?;
+        let copy = meeting_history_commands::go_home_in(
+            &mut runtime,
+            app.try_state::<meeting_history::Store>().as_deref(),
+            recording_lifecycle::state(),
+            discard,
+        )?;
         publish(&app, &mut runtime);
         copy
     };
-    recording_lifecycle::discard_ended(&app);
     refresh_auto_prior_context_soon(&app);
     companion::refresh(&app);
     Ok(copy)

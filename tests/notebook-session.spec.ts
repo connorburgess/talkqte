@@ -700,6 +700,11 @@ test('clicking Notebook (sidebar or breadcrumb) from a saved ended session retur
   expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
     2,
   );
+  // Nothing was asked, so neither return is a Discard.
+  expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual([
+    false,
+    false,
+  ]);
 });
 
 test('returning to Notebook Home asks first when an ended session is unsaved or edited after save', async ({
@@ -746,8 +751,14 @@ test('returning to Notebook Home asks first when an ended session is unsaved or 
     .locator('.breadcrumb')
     .getByRole('button', { name: 'Notebook', exact: true })
     .click();
+  await expect(confirm).toContainText(
+    'deletes its transcript, notes and any audio',
+  );
   await confirm.getByRole('button', { name: 'Discard & return home' }).click();
   await expect(title(page)).toHaveText('Ready for a meeting');
+  expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual([
+    true,
+  ]);
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 
   // Edited notes after auto-save offer Save & return home cleanly.
