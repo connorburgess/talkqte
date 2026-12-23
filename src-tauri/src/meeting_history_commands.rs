@@ -2000,8 +2000,10 @@ fn leave_waiting(
     if store.write_recovery(&copy).is_err() {
         return false;
     }
-    let owner = copy.kept_id.as_deref().unwrap_or(engine.recording_id());
-    text_stored(engine, &owner.to_owned(), &copy.content);
+    let owner = copy
+        .kept_id
+        .unwrap_or_else(|| engine.recording_id().to_owned());
+    text_stored(engine, &owner, &copy.content);
     true
 }
 
