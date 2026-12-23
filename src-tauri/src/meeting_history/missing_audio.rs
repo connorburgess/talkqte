@@ -74,9 +74,14 @@ impl Store {
         let Some(root) = self.root.clone().filter(|_| valid_id(id)) else {
             return Vec::new();
         };
+        // A part that cannot be moved yet does not play, so it is named too.
+        let waiting = self.settle_audio(id);
         let mut offsets = read(&root.join(id).join(FILE)).unwrap_or_default();
+        offsets.extend(waiting);
+        offsets.sort_unstable();
+        offsets.dedup();
         if !offsets.is_empty() {
-            let saved = self.audio_parts(id);
+            let saved = self.read_audio_parts(id);
             offsets.retain(|offset| !saved.iter().any(|(_, part)| part.offset_ms == *offset));
         }
         offsets
