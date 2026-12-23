@@ -10,6 +10,7 @@ pub(super) const PENDING: &str = "undecided";
 thread_local! {
     static INTERRUPT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     static FAIL_UNLINK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static REFUSE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REFUSE_DISCARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -19,6 +20,14 @@ pub(super) fn interrupt(point: &str) {
         INTERRUPT.set(None);
         panic!("interrupted at {point}");
     }
+}
+
+#[cfg(test)]
+pub(super) fn refuse_copy() -> Result<(), Error> {
+    if REFUSE_COPY.replace(false) {
+        return Err(Error::Write);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -283,6 +292,10 @@ impl Store {
             return Err(Error::Write);
         }
         let target = if committed {
+            // Audio of an earlier part waits: this one goes behind it.
+            if !self.queued_audio(parent).is_empty() {
+                return Err(Error::Write);
+            }
             self.settle_audio_locked(parent);
             Self::available_part(&dir)?
         } else {
@@ -325,6 +338,12 @@ impl Store {
             }
             let _ = fs::remove_file(path);
         }
+    }
+
+    /// The next copy of waiting audio finds no room on the disk.
+    #[cfg(all(test, unix))]
+    pub(crate) fn refuse_copy_for_test(&self) {
+        REFUSE_COPY.set(true);
     }
 
     #[cfg(test)]
@@ -447,9 +466,12 @@ impl Store {
                 // Missing index membership is not evidence of an uncommitted
                 // update. Inspect the canonical receipt independently. Never
                 // insert a parent absent from the index.
-                let Found::Meeting(mut meeting) =
-                    read_meeting(&Self::meeting_path(root, parent), parent)
-                else {
+                let path_of_parent = Self::meeting_path(root, parent);
+                let Found::Meeting(mut meeting) = read_meeting(&path_of_parent, parent) else {
+                    // Its meeting is gone, so nothing can ever take the audio.
+                    if copy.is_audio_only() && matches!(path_of_parent.try_exists(), Ok(false)) {
+                        let _ = fs::remove_file(path);
+                    }
                     return false;
                 };
                 let linked = meeting.recovery_receipts.iter().any(|id| id == operation);
@@ -599,7 +621,7 @@ impl Store {
 
     /// Whether a Keep of the queued copy at `path` began: it finishes under
     /// that name only, so nothing may take its place.
-    fn begun(root: &Path, path: &Path, copy: &Recovery) -> bool {
+    pub(super) fn begun(root: &Path, path: &Path, copy: &Recovery) -> bool {
         let Some(operation) = path.file_name().and_then(|name| name.to_str()) else {
             return true;
         };
@@ -665,6 +687,7 @@ impl Store {
             let uncertain = self.uncertain_recovery(&original);
             let mut content = original.content;
             if let Some(parent) = original.kept_id.as_deref().filter(|_| !uncertain) {
+                self.settle_audio(parent);
                 let (summary, indexed) =
                     self.publish_linked(parent, id, content, original.recording.as_ref())?;
                 if !indexed {

@@ -14,12 +14,13 @@
 //!   failed: then it waits with its recovery copy), or when its recovery is
 //!   discarded.
 //!   A crash leaves the folder; a launch keeps it only while a recovery copy
-//!   names it.
+//!   names it. So does a refused move into the kept meeting, which leaves a
+//!   copy of its own for the next try.
 
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{real_dir, LetGo, RecoveredAudio, Store},
+    meeting_history::{real_dir, Attached, LetGo, RecoveredAudio, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -305,9 +306,13 @@ pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
     }
 }
 
+/// The recording is safe, but not in its saved meeting yet.
+pub(crate) const AUDIO_WAITS: &str =
+    "This session’s audio isn’t in the meeting yet. TalkQTE will try again.";
+
 /// Moves `session`'s finished recording in `state` into kept meeting `id`.
-/// Only a failed attachment needs a warning. Recording can be off. Parts lost
-/// before this session are noted with the meeting only.
+/// Only one that is lost or has to wait needs a word. Recording can be off.
+/// Parts lost before this session are noted with the meeting only.
 pub(crate) fn attach_in(
     state: &Mutex<State>,
     store: &Store,
@@ -325,8 +330,11 @@ pub(crate) fn attach_in(
         .lock()
         .ok()
         .and_then(|mut guard| take_ended_for(&mut guard, session))?;
-    (!store.attach_recording(id, &ended.dir, &ended.offsets))
-        .then_some("This session’s audio wasn’t saved.")
+    match store.attach_recording(id, &ended.dir, &ended.offsets) {
+        Attached::Saved => None,
+        Attached::Waiting => Some(AUDIO_WAITS),
+        Attached::Lost => Some("This session’s audio wasn’t saved."),
+    }
 }
 
 /// The finished recording of `session`, taken out of `state`; any other

@@ -148,18 +148,26 @@ impl App {
 
     /// Stops, leaving on disk only what the app itself writes.
     fn stop_as_app(&self, mode: AfterSessionKeep, force_save: bool) -> StopOutcome {
-        let session = {
-            let mut runtime = self.state.0.lock().unwrap();
-            let engine = &mut runtime.engine;
-            recording_lifecycle::finish_in(
-                &self.recordings,
-                engine.session(),
-                engine.meeting_offset_ms(),
-            );
-            engine.end();
-            engine.return_to_ready_if_empty();
-            engine.session()
-        };
+        let session = self.finish_recording();
+        self.end(session, mode, force_save)
+    }
+
+    /// The first half of a Stop: capture is over and the audio files closed.
+    fn finish_recording(&self) -> u64 {
+        let mut runtime = self.state.0.lock().unwrap();
+        let engine = &mut runtime.engine;
+        recording_lifecycle::finish_in(
+            &self.recordings,
+            engine.session(),
+            engine.meeting_offset_ms(),
+        );
+        engine.end();
+        engine.return_to_ready_if_empty();
+        engine.session()
+    }
+
+    /// The second half: the session is saved, asked about or dropped.
+    fn end(&self, session: u64, mode: AfterSessionKeep, force_save: bool) -> StopOutcome {
         handle_live_session_ended(
             &self.store,
             mode,
@@ -252,6 +260,11 @@ fn audio(root: &Path, id: &str) -> (Vec<u64>, Vec<u64>) {
     }
     let playable = parts.iter().map(|(_, part)| part.offset_ms).collect();
     (playable, store.missing_audio(id))
+}
+
+/// Where the parts start that wait, as a later launch reads them.
+fn waiting(root: &Path, id: &str) -> Vec<u64> {
+    Store::open(Some(root.into()), false).waiting_audio(id)
 }
 
 /// The recorder creates a part's file on its own thread, so a test that
@@ -761,16 +774,17 @@ fn a_full_disk_costs_no_part_of_a_resumed_meeting() {
         };
         fs::create_dir(blocked.join("audio.tmp")).unwrap();
         let (id, error) = app.keep();
-        assert_eq!(error, Some("This session’s audio wasn’t saved."));
+        assert_eq!(error, Some(recording_lifecycle::AUDIO_WAITS));
         assert!(live_recordings(&root).is_empty());
-        // The refused part, and any after it, stay inside the meeting and are
-        // named until the disk lets them be numbered.
+        // The refused part, and any after it, stay inside the meeting and
+        // wait there until the disk lets them be numbered.
         let (plays, waits, refused) = if first {
             (vec![], vec![0, second], 0)
         } else {
             (vec![0], vec![second], second)
         };
-        assert_eq!(audio(&root, &id), (plays, waits));
+        assert_eq!(audio(&root, &id), (plays, vec![]));
+        assert_eq!(waiting(&root, &id), waits);
         assert_eq!(audio_files(&root), 2);
         let waiting = root
             .join(&id)
@@ -1178,10 +1192,10 @@ fn a_crash_while_the_first_part_is_refused_leaves_nothing_unnamed() {
         assert!(offer.is_none());
         let id = store.list(None).meetings[0].id.clone();
         let (playable, missing) = audio(&root, &id);
-        let mut all = [playable.clone(), missing].concat();
+        let mut all = [playable, missing, waiting(&root, &id)].concat();
         all.sort_unstable();
         assert_eq!(all, [0, second]);
-        // Whatever stays on disk is either playable or named.
+        // Whatever stays on disk plays, waits or is named.
         assert!(damaged == (audio_files(&root) == 1));
         assert!(live_recordings(&root).is_empty());
         drop(data);
@@ -1474,3 +1488,6 @@ fn speakers_named_in_meetings_after_a_failed_update_keep_their_names() {
 
 #[path = "waiting_offers_tests.rs"]
 mod waiting_offers_tests;
+
+#[path = "refused_move_tests.rs"]
+mod refused_move_tests;

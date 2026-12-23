@@ -478,7 +478,10 @@ pub(crate) fn meeting_history_status(
         .as_ref()
         .filter(|kept| kept.session == session)
         .map(|kept| SessionKept {
-            audio_save_error: kept.audio_save_error,
+            // Opening the meeting can have moved the audio since.
+            audio_save_error: kept.audio_save_error.filter(|error| {
+                *error != crate::recording_lifecycle::AUDIO_WAITS || store.audio_waits(&kept.id)
+            }),
             id: kept.id.clone(),
             title: kept.title.clone(),
             changed: runtime
@@ -1030,6 +1033,25 @@ pub(crate) async fn open_kept_meeting(
         .map_err(message)
 }
 
+/// Reads kept meeting `id`'s audio, which first moves in any that waits. The
+/// ended session's own notice is asked for again once nothing does.
+async fn reading_audio<T: Send + 'static>(
+    app: &tauri::AppHandle,
+    id: String,
+    read: impl FnOnce(&Store, &str) -> T + Send + 'static,
+) -> Result<T, String> {
+    let (found, moved) = blocking(app, move |store| {
+        let waited = store.audio_waits(&id);
+        let found = read(store, &id);
+        (found, waited && !store.audio_waits(&id))
+    })
+    .await?;
+    if moved {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(found)
+}
+
 /// One part of a kept meeting's local audio recording, for the player:
 /// where it starts in the meeting and how long each track is. No path.
 #[derive(Serialize)]
@@ -1055,9 +1077,9 @@ pub(crate) async fn kept_meeting_audio_parts(
     id: String,
 ) -> Result<Vec<AudioPart>, String> {
     main_only(&window)?;
-    blocking(&app, move |store| {
+    reading_audio(&app, id, |store, id| {
         store
-            .audio_parts(&id)
+            .audio_parts(id)
             .into_iter()
             .enumerate()
             .map(|(part, (dir, manifest))| AudioPart {
@@ -1078,16 +1100,29 @@ pub(crate) async fn kept_meeting_audio_parts(
     .await
 }
 
-/// Where each part of kept meeting `id` starts whose audio was recorded but
-/// not saved; empty when nothing is known to be missing, recording off included.
+/// Where the parts of a kept meeting start that were recorded but do not
+/// play. Both are empty with recording off.
+#[derive(Serialize)]
+pub(crate) struct UnplayedAudio {
+    /// Not saved, for good.
+    lost: Vec<u64>,
+    /// Safe on disk, and moved into the meeting by a later try.
+    waiting: Vec<u64>,
+}
+
+/// The parts of kept meeting `id`'s recording that are lost or still wait.
 #[tauri::command]
 pub(crate) async fn kept_meeting_missing_audio(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     id: String,
-) -> Result<Vec<u64>, String> {
+) -> Result<UnplayedAudio, String> {
     main_only(&window)?;
-    blocking(&app, move |store| store.missing_audio(&id)).await
+    reading_audio(&app, id, |store, id| UnplayedAudio {
+        waiting: store.waiting_audio(id),
+        lost: store.missing_audio(id),
+    })
+    .await
 }
 
 /// The largest track the player is handed at once: far beyond a long

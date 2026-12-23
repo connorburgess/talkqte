@@ -8,6 +8,11 @@
 //! disk in between leaves them inside the meeting's own folder, where the
 //! next look at its audio finishes the job.
 //!
+//! A move can be refused for a while: on Windows, when another program holds
+//! an audio file open. The recording then stays under `.recording`, named by a
+//! queued recovery copy that holds no text, and is tried again when the
+//! meeting is opened, before a later part joins it, and at launch.
+//!
 //! A first part that cannot join as it is (a damaged timing file, a disk that
 //! refuses the new one) is set aside as a part of its own before anything
 //! moves, so it is numbered or named exactly as a later part is.
@@ -18,6 +23,17 @@ const PART: &str = "part-";
 /// A recording being deleted. Renaming to this is the decision; removal is
 /// retried for as long as the folder exists, and nothing can keep it.
 const DELETED: &str = "deleted-";
+
+/// What became of a finished recording when its meeting was saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Attached {
+    Saved,
+    /// Its move was refused. It is on disk, belongs to the meeting and is
+    /// moved by a later try.
+    Waiting,
+    /// Gone, or can never play. The meeting names it.
+    Lost,
+}
 
 /// Whether `path` is itself a folder. Never true for a link to one, so
 /// nothing outside the history folder is read, moved or removed through it.
@@ -36,7 +52,11 @@ pub(super) fn own_dir(path: &Path) -> Result<(), Error> {
 /// A recording's timing. `None` when the file is missing or damaged; an error
 /// when it could not be read and another try may succeed.
 fn timing(dir: &Path) -> Result<Option<Manifest>, Error> {
-    match fs::read(dir.join(MANIFEST)) {
+    let path = dir.join(MANIFEST);
+    if fs::symlink_metadata(&path).is_ok_and(|meta| !meta.is_file()) {
+        return Ok(None);
+    }
+    match fs::read(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(Error::Unreadable),
         _ => Ok(Manifest::read(dir)),
     }
@@ -143,30 +163,191 @@ impl Store {
 
     /// Moves a finished recording and its later parts into kept meeting `id`.
     /// `offsets` is where the parts known to have been recorded start, the
-    /// first part first. Returns whether every part was saved; the meeting
-    /// notes any that was not. If nothing can join it, the recording is
-    /// deleted first, which frees the space the note may need.
-    pub(crate) fn attach_recording(&self, id: &str, recording: &Path, offsets: &[u64]) -> bool {
+    /// first part first. If the move is refused, the recording stays where it
+    /// is and waits for that meeting (`leave_waiting`). Only parts that are
+    /// gone or can never play are given up, and the meeting notes them.
+    pub(crate) fn attach_recording(&self, id: &str, recording: &Path, offsets: &[u64]) -> Attached {
         let mut expected = offsets.to_vec();
         expected.extend(later_parts(recording).iter().map(|(offset, _)| offset));
-        let joined = self.join_recording(id, recording, &expected).is_ok();
-        if !joined {
-            self.discard_recording(recording);
+        // Parts are numbered in order, so this one goes behind any that wait.
+        self.finish_waiting(id);
+        let joined = if self.queued_audio(id).is_empty() {
+            self.join_recording(id, recording, &expected)
+        } else {
+            Err(Error::Write)
+        };
+        if let Err(error) = joined {
+            let first = expected.first().copied().unwrap_or_default();
+            let gone = matches!(self.recording_present(recording), Ok(false));
+            if gone || error == Error::Full || !self.leave_waiting(id, recording, first) {
+                self.discard_recording(recording);
+            }
         }
-        let saved = self.audio_parts(id);
+        // This tries once more, so what plays is read after it.
+        let waiting = self.waiting_audio(id);
+        let saved = self.read_audio_parts(id);
         expected.retain(|at| !saved.iter().any(|(_, part)| part.offset_ms == *at));
-        for offset in &expected {
+        let lost = expected.iter().filter(|at| !waiting.contains(at));
+        for offset in lost {
             let _ = self.note_missing_audio(id, *offset);
         }
-        expected.is_empty()
+        if expected.iter().any(|at| waiting.contains(at)) {
+            Attached::Waiting
+        } else if expected.is_empty() {
+            Attached::Saved
+        } else {
+            Attached::Lost
+        }
+    }
+
+    /// Queues a recovery copy that names `recording` for kept meeting `id`,
+    /// without any of its text: the same file, and the same later try, as
+    /// after a crash between saving the text and moving the audio. A disk too
+    /// full for that can still queue the checkpoint already there. False when
+    /// neither is possible or the meeting is gone, so nothing would own it.
+    fn leave_waiting(&self, id: &str, recording: &Path, offset_ms: u64) -> bool {
+        let (Some(root), Some(folder), Ok(_guard)) = (
+            self.root.as_deref(),
+            recording.file_name().and_then(|name| name.to_str()),
+            self.lock.lock(),
+        ) else {
+            return false;
+        };
+        if self.ensure_current_deletion_epoch(root).is_err() {
+            return false;
+        }
+        let Some(entry) = self
+            .read_index_data(root)
+            .ok()
+            .and_then(|index| index.meetings.into_iter().find(|entry| entry.id == id))
+        else {
+            return false;
+        };
+        let copy = Recovery::audio_only(
+            entry,
+            RecoveredAudio {
+                folder: folder.to_owned(),
+                offset_ms,
+            },
+        );
+        let queued = Self::queue_audio(root, &copy).is_ok();
+        #[cfg(test)]
+        recovery_guard::interrupt("audio left waiting");
+        queued
+            || Self::read_recovery_at(root).is_some_and(|copy| {
+                copy.recording.as_ref().is_some_and(|a| a.folder == folder)
+                    && self.audio_waits_for(&copy).as_deref() == Some(id)
+                    && self.queue_checkpoint(root).is_ok()
+            })
+    }
+
+    fn queue_audio(root: &Path, copy: &Recovery) -> Result<(), Error> {
+        #[cfg(test)]
+        recovery_guard::refuse_copy()?;
+        let bytes = render(&RecoveryFileOut {
+            version: VERSION,
+            recovery: copy,
+        });
+        let path = root.join(recovery_guard::PENDING).join(new_id()?);
+        write_atomic(&path, &bytes).map_err(|_| Error::Write)
+    }
+
+    /// The kept meeting that `copy`'s audio still has to follow, if that is
+    /// all there is left to do for it. Reads only.
+    fn audio_waits_for(&self, copy: &Recovery) -> Option<String> {
+        copy.recording.as_ref()?;
+        if copy.is_audio_only() {
+            let id = copy.kept_id.clone()?;
+            return (self.recovery_allowed(copy) && self.open_meeting_locked(&id).is_ok())
+                .then_some(id);
+        }
+        self.saved_as(copy).map(|meeting| meeting.id)
+    }
+
+    /// The queued copies whose audio still waits for kept meeting `id`, in
+    /// meeting order. One whose Keep began is finished under its own name.
+    pub(super) fn queued_audio(&self, id: &str) -> Vec<(PathBuf, Recovery)> {
+        let Some(root) = self.root.as_deref() else {
+            return Vec::new();
+        };
+        if !root.join(recovery_guard::PENDING).exists() {
+            return Vec::new();
+        }
+        let mut copies: Vec<_> = Self::copies(root)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|path| *path != root.join(RECOVERY))
+            .filter_map(|path| Self::read_copy(&path).map(|copy| (path, copy)))
+            .filter(|(path, copy)| {
+                self.audio_waits_for(copy).as_deref() == Some(id) && !Self::begun(root, path, copy)
+            })
+            .collect();
+        copies.sort_by_key(|(_, copy)| copy.starts_at());
+        copies
+    }
+
+    /// Whether any audio of kept meeting `id` waits outside it. Moves nothing.
+    pub(crate) fn audio_waits(&self, id: &str) -> bool {
+        !self.queued_audio(id).is_empty() || !self.unnumbered(id).is_empty()
+    }
+
+    /// Tries again to move the audio that waits for kept meeting `id`.
+    fn finish_waiting(&self, id: &str) {
+        let copies = self.queued_audio(id);
+        if !copies.is_empty() {
+            self.finish_copies(copies);
+        }
+    }
+
+    /// Moves the audio of these copies into the meetings that hold their text
+    /// and removes each copy that is done. Once one has to wait, so do the
+    /// meeting's later ones, to stay in order.
+    fn finish_copies(&self, mut copies: Vec<(PathBuf, Recovery)>) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        copies.sort_by_key(|(_, copy)| copy.starts_at());
+        let mut blocked = std::collections::HashSet::new();
+        for (path, copy) in copies {
+            let id = if copy.is_audio_only() {
+                self.audio_waits_for(&copy)
+            } else if let Some(meeting) = self.saved_as(&copy) {
+                if !self.list_saved(&root, &meeting) {
+                    blocked.insert(meeting.id);
+                    continue;
+                }
+                Some(meeting.id)
+            } else {
+                None
+            };
+            let Some(id) = id else {
+                continue;
+            };
+            let audio = copy.recording.as_ref();
+            if !blocked.contains(&id) && audio.is_none_or(|audio| self.finish_move(&id, audio)) {
+                let _ = fs::remove_file(path);
+            } else {
+                // The checkpoint is written over; the queue is not.
+                if path == root.join(RECOVERY)
+                    && audio.is_some_and(|audio| !self.recorded_elsewhere(&audio.folder))
+                {
+                    if let Ok(_guard) = self.lock.lock() {
+                        let _ = self.queue_checkpoint(&root);
+                    }
+                }
+                blocked.insert(id);
+            }
+        }
+        let _ = fs::remove_dir(root.join(recovery_guard::PENDING));
     }
 
     fn join_recording(&self, id: &str, recording: &Path, offsets: &[u64]) -> Result<(), Error> {
+        // Checked under the lock: another try can have just moved it.
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         if !valid_id(id) || !self.is_recording_dir(recording) {
             return Err(Error::Missing);
         }
         let first = offsets.first().copied().ok_or(Error::Invalid)?;
-        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         if let Err(error) = self.attach_audio_locked(id, recording, first) {
             if later_parts(recording).is_empty() {
                 return Err(error);
@@ -179,34 +360,25 @@ impl Store {
         Ok(())
     }
 
-    /// Numbers the later parts still inside a kept meeting's recording.
-    /// Returns where the ones start that could not be moved: they stay with
-    /// the meeting for the next attempt. A part that can never play is noted
-    /// as missing and deleted.
-    pub(super) fn settle_audio_locked(&self, id: &str) -> Vec<u64> {
-        let mut waiting = Vec::new();
+    /// Numbers the later parts still inside a kept meeting's recording. One
+    /// that cannot be moved stays with the meeting for the next attempt. A
+    /// part that can never play is noted as missing and deleted.
+    pub(super) fn settle_audio_locked(&self, id: &str) {
         let Some(root) = self.root.clone() else {
-            return waiting;
+            return;
         };
         let audio = root.join(id).join(AUDIO);
-        let current = self.ensure_current_deletion_epoch(&root).is_ok();
-        // Once one has to wait, so do those after it, to stay in order.
-        let mut blocked = !current;
+        if self.ensure_current_deletion_epoch(&root).is_err() {
+            return;
+        }
         for (offset, path) in numbered(&audio).flat_map(|part| later_parts(&part)) {
-            if blocked {
-                waiting.push(offset);
-                continue;
-            }
+            // Once one has to wait, so do those after it, to stay in order.
             let Ok(manifest) = timing(&path) else {
-                blocked = true;
-                waiting.push(offset);
-                continue;
+                return;
             };
             let Some(mut manifest) = manifest else {
                 if self.note_missing_audio_locked(id, offset).is_ok() {
                     remove(&path);
-                } else {
-                    waiting.push(offset);
                 }
                 continue;
             };
@@ -217,30 +389,65 @@ impl Store {
                     fs::rename(&path, part).is_ok()
                 });
             if !moved {
-                blocked = true;
-                waiting.push(offset);
+                return;
             }
         }
-        waiting
     }
 
-    /// Finishes numbering a kept meeting's parts, if any still wait. Returns
-    /// where the ones start that cannot play yet.
-    pub(super) fn settle_audio(&self, id: &str) -> Vec<u64> {
+    /// The parts inside a kept meeting that are not numbered yet.
+    fn unnumbered(&self, id: &str) -> Vec<(u64, PathBuf)> {
         let Some(root) = self.root.as_ref().filter(|_| valid_id(id)) else {
             return Vec::new();
         };
-        let waiting: Vec<u64> = numbered(&root.join(id).join(AUDIO))
+        numbered(&root.join(id).join(AUDIO))
             .flat_map(|part| later_parts(&part))
+            .collect()
+    }
+
+    /// Tries again to move and number whatever of kept meeting `id`'s audio
+    /// still waits.
+    pub(super) fn settle_audio(&self, id: &str) {
+        self.finish_waiting(id);
+        if !self.unnumbered(id).is_empty() {
+            if let Ok(_guard) = self.lock.lock() {
+                self.settle_audio_locked(id);
+            }
+        }
+    }
+
+    /// Where the parts of kept meeting `id` start that are recorded and safe,
+    /// but could not be moved into place yet. They do not play until then.
+    pub fn waiting_audio(&self, id: &str) -> Vec<u64> {
+        self.settle_audio(id);
+        let mut offsets: Vec<u64> = self
+            .unnumbered(id)
+            .into_iter()
+            .filter(|(_, path)| !matches!(timing(path), Ok(None)))
             .map(|(offset, _)| offset)
             .collect();
-        if waiting.is_empty() {
-            return waiting;
+        for audio in self
+            .queued_audio(id)
+            .into_iter()
+            .filter_map(|(_, copy)| copy.recording)
+        {
+            let dir = self.recording_dir(&audio.folder);
+            if let Some(dir) = dir.filter(|dir| real_dir(dir)) {
+                offsets.push(audio.offset_ms);
+                offsets.extend(later_parts(&dir).iter().map(|(offset, _)| offset));
+            }
         }
-        match self.lock.lock() {
-            Ok(_guard) => self.settle_audio_locked(id),
-            Err(_) => waiting,
-        }
+        offsets.sort_unstable();
+        offsets.dedup();
+        offsets
+    }
+
+    /// Parts inside kept meeting `id` that can never play, but whose loss
+    /// could not be noted.
+    pub(super) fn unnoted_audio(&self, id: &str) -> impl Iterator<Item = u64> {
+        self.unnumbered(id)
+            .into_iter()
+            .filter(|(_, path)| matches!(timing(path), Ok(None)))
+            .map(|(offset, _)| offset)
     }
 
     /// Whether recording folder `dir` is there. Anything else in its place,
@@ -254,9 +461,9 @@ impl Store {
     }
 
     /// At launch: a crash after a meeting's text was saved, but before its
-    /// audio moved, leaves a recovery copy that still names the recording.
-    /// The audio joins the meeting and the copy goes, so there is nothing to
-    /// discard, or to keep a second time.
+    /// audio moved, or a move that was refused, leaves a recovery copy that
+    /// still names the recording. The audio joins the meeting and the copy
+    /// goes, so there is nothing to discard, or to keep a second time.
     pub(crate) fn finish_saved_recoveries(&self) {
         let Some(root) = self.root.clone() else {
             return;
@@ -269,18 +476,7 @@ impl Store {
             Err(_) => return,
         };
         copies.extend(Self::read_recovery_at(&root).map(|copy| (root.join(RECOVERY), copy)));
-        for (path, copy) in copies {
-            let Some(meeting) = self.saved_as(&copy) else {
-                continue;
-            };
-            let audio = copy.recording.as_ref();
-            if self.list_saved(&root, &meeting)
-                && audio.is_none_or(|audio| self.finish_move(&meeting.id, audio))
-            {
-                let _ = fs::remove_file(path);
-            }
-        }
-        let _ = fs::remove_dir(root.join(recovery_guard::PENDING));
+        self.finish_copies(copies);
     }
 
     /// An update's crash can also come before the list was written. False
@@ -301,8 +497,8 @@ impl Store {
     }
 
     /// Moves `audio` into kept meeting `id`. False when the disk refused, so
-    /// that the next launch tries again: only audio that is gone or can never
-    /// play is given up, and only once the meeting names it.
+    /// that a later try can follow: only audio that is gone, can never play or
+    /// has no room in the meeting is given up, and only once that is noted.
     fn finish_move(&self, id: &str, audio: &RecoveredAudio) -> bool {
         let Some(dir) = self.recording_dir(&audio.folder) else {
             return true;
@@ -312,14 +508,29 @@ impl Store {
         }
         let offset = audio.offset_ms;
         match self.recording_present(&dir) {
-            Ok(true) if self.join_recording(id, &dir, &[offset]).is_ok() => {}
+            Ok(true) => match self.join_recording(id, &dir, &[offset]) {
+                Ok(()) => {}
+                Err(Error::Full) => {
+                    let mut lost = vec![offset];
+                    lost.extend(later_parts(&dir).iter().map(|(offset, _)| offset));
+                    let noted = lost
+                        .into_iter()
+                        .all(|offset| self.note_missing_audio(id, offset).is_ok());
+                    if noted {
+                        self.discard_recording(&dir);
+                    }
+                    return noted;
+                }
+                Err(_) => return false,
+            },
             Ok(false) => {}
-            _ => return false,
+            Err(_) => return false,
         }
-        self.audio_parts(id)
+        self.read_audio_parts(id)
             .iter()
             .any(|(_, part)| part.offset_ms == offset)
-            || self.missing_audio(id).contains(&offset)
+            || self.unnumbered(id).iter().any(|(at, _)| *at == offset)
+            || self.noted_audio(id).contains(&offset)
             || self.note_missing_audio(id, offset).is_ok()
     }
 

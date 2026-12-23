@@ -166,7 +166,12 @@ fn keep_meeting(store: &Store, marker: &str, record: bool) -> String {
 #[test]
 fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
     for resumed in [false, true] {
-        for (record, blocked) in [(false, false), (true, false), (true, true)] {
+        for (record, blocked, gone) in [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
             let data = DataFolder::new("stop-attachment-notice");
             let root = data.meetings();
             let store = Store::open(Some(root.clone()), false);
@@ -201,6 +206,9 @@ fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
                 assert!(dir.join("audio.json").is_file());
                 fs::create_dir(dir.join("audio.tmp")).unwrap();
             }
+            if gone {
+                lose_recording(&root);
+            }
             let state = state_with(Runtime {
                 engine,
                 ..Runtime::default()
@@ -219,7 +227,11 @@ fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
                 ),
                 StopOutcome::Kept
             );
-            let expected = blocked.then_some("This session’s audio wasn’t saved.");
+            let expected = if gone {
+                Some("This session’s audio wasn’t saved.")
+            } else {
+                blocked.then_some(recording_lifecycle::AUDIO_WAITS)
+            };
             let runtime = state.0.lock().unwrap();
             let prompt = runtime.end_prompt.as_ref().unwrap();
             assert_eq!(prompt.state, EndPromptState::Saved);
@@ -228,7 +240,7 @@ fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
             let saved = kept.kept.as_ref().unwrap();
             assert_eq!(saved.audio_save_error, expected);
             assert_eq!(saved.session, session);
-            assert!(live_recordings(&root).is_empty());
+            assert_eq!(live_recordings(&root).len(), usize::from(blocked));
             let reopened = Store::open(Some(root.clone()), false);
             if let Some(id) = parent {
                 assert_eq!(saved.id, id);
@@ -244,30 +256,30 @@ fn saved_text_survives_missing_audio_and_both_windows_can_report_the_loss() {
             );
             assert_eq!(
                 reopened.audio_parts(&saved.id).len(),
-                usize::from(resumed) + usize::from(record && !blocked)
+                usize::from(resumed) + usize::from(record && !blocked && !gone)
             );
             // Only the part that was recorded and lost is named; with
             // recording off, nothing is claimed.
-            let missing = if blocked { vec![offset] } else { vec![] };
-            assert_eq!(reopened.missing_audio(&saved.id), missing);
+            let named = |named: bool| if named { vec![offset] } else { vec![] };
+            assert_eq!(reopened.missing_audio(&saved.id), named(gone));
+            assert_eq!(reopened.waiting_audio(&saved.id), named(blocked));
         }
     }
 }
 
-/// Fails the next attachment of the one waiting recording.
-fn block_attachment(root: &Path) {
-    let dir = live_recordings(root).pop().unwrap();
-    fs::create_dir(dir.join("audio.tmp")).unwrap();
+/// Takes the one finished recording away before it can be attached.
+fn lose_recording(root: &Path) {
+    fs::remove_dir_all(live_recordings(root).pop().unwrap()).unwrap();
 }
 
 /// Records and finishes a fictional session, then attaches it to `id` at
 /// `offset`. Returns whether the attachment was reported as failed.
-fn attach_part(store: &Store, root: &Path, id: &str, offset: u64, blocked: bool) -> bool {
+fn attach_part(store: &Store, root: &Path, id: &str, offset: u64, lost: bool) -> bool {
     let recordings = Mutex::new(recording_lifecycle::State::default());
     let (_, session) = ended_session(store, &recordings, SIBLING, true);
     recordings.lock().unwrap().set_ended_offset_for_test(offset);
-    if blocked {
-        block_attachment(root);
+    if lost {
+        lose_recording(root);
     }
     recording_lifecycle::attach_in(&recordings, store, session, id).is_some()
 }
@@ -469,7 +481,7 @@ fn a_queued_recovery_whose_recording_is_gone_says_so_once_kept() {
 /// command around them needs a running desktop app, so its prompt and status
 /// reply are not covered here.
 #[test]
-fn ask_mode_keep_saves_the_text_and_records_the_missing_audio() {
+fn ask_mode_keep_saves_the_text_and_says_when_its_audio_waits() {
     for blocked in [false, true] {
         let data = DataFolder::new("ask-attachment-notice");
         let root = data.meetings();
@@ -523,15 +535,15 @@ fn ask_mode_keep_saves_the_text_and_records_the_missing_audio() {
             |id| recording_lifecycle::attach_in(&recordings, &store, session, id),
         )
         .unwrap();
-        let expected = blocked.then_some("This session’s audio wasn’t saved.");
+        let expected = blocked.then_some(recording_lifecycle::AUDIO_WAITS);
         assert_eq!(audio_save_error, expected);
         let kept = keeping.0.lock().unwrap();
         let kept = kept.kept.as_ref().unwrap();
         assert_eq!((kept.session, &kept.id), (session, &saved.id));
         assert_eq!(kept.audio_save_error, expected);
-        assert!(live_recordings(&root).is_empty());
+        assert_eq!(live_recordings(&root).len(), usize::from(blocked));
         let reopened = Store::open(Some(root), false);
-        assert!(reopened.read_recovery().is_none());
+        assert!(reopened.next_offer().is_none());
         assert_eq!(
             reopened
                 .open_meeting(&saved.id)
@@ -541,7 +553,14 @@ fn ask_mode_keep_saves_the_text_and_records_the_missing_audio() {
                 .len(),
             1
         );
-        assert_eq!(reopened.audio_parts(&saved.id).len(), usize::from(!blocked));
+        assert!(reopened.missing_audio(&saved.id).is_empty());
+        if blocked {
+            assert!(store.audio_parts(&saved.id).is_empty());
+            fs::remove_dir(dir.join("audio.tmp")).unwrap();
+        }
+        // The copy of the app that made the recording is still open, so only
+        // that one moves it.
+        assert_eq!(store.audio_parts(&saved.id).len(), 1);
     }
 }
 

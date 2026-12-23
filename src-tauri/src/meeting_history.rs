@@ -161,9 +161,10 @@ const MAX_SPEAKER_NAMES: usize = 200;
 const MAX_QUERY_CHARS: usize = 200;
 
 /// Which capture a meeting used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Sources {
+    #[default]
     Microphone,
     Application,
     Both,
@@ -296,7 +297,7 @@ impl Gap {
 
 /// What an ended session offers to keep, built by the engine with the same
 /// exclusions as the export.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {
     /// One random identity per capture, including earlier resumed parts.
@@ -1551,6 +1552,38 @@ pub struct RecoveredAudio {
 }
 
 impl Recovery {
+    /// A copy that only says where the audio of saved meeting `entry` waits.
+    /// It holds none of the meeting's text, and is never offered.
+    fn audio_only(entry: Summary, recording: RecoveredAudio) -> Self {
+        Self {
+            title: None,
+            kept_id: Some(entry.id),
+            content: Content {
+                recording_ids: entry.recording_ids,
+                started_at_ms: entry.started_at_ms,
+                duration_ms: entry.duration_ms,
+                sources: entry.sources,
+                ..Content::default()
+            },
+            recording: Some(recording),
+        }
+    }
+
+    /// Nothing else names a kept meeting and an audio folder without text: an
+    /// update that failed holds all of the meeting's.
+    fn is_audio_only(&self) -> bool {
+        self.kept_id.is_some()
+            && self.recording.is_some()
+            && self.content.transcript.is_empty()
+            && self.content.notes.trim().is_empty()
+    }
+
+    /// The meeting's start, then the recording's place in it.
+    fn starts_at(&self) -> (u64, u64) {
+        let offset = self.recording.as_ref().map_or(0, |audio| audio.offset_ms);
+        (self.content.started_at_ms, offset)
+    }
+
     fn into_offer(mut self) -> Self {
         if let Some(history) = &mut self.content.cue_outcome_history {
             history.recover();
@@ -1587,7 +1620,7 @@ pub(crate) use ownership::LetGo;
 mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;
-pub(crate) use resumed_audio::real_dir;
+pub(crate) use resumed_audio::{real_dir, Attached};
 mod series;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,

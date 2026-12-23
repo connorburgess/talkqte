@@ -48,16 +48,18 @@ async function open(
   item: typeof meeting,
   audio: ReturnType<typeof part>[],
   missing: number[],
+  waiting: number[] = [],
 ) {
   await page.addInitScript(
-    ([item, audio, missing]) => {
+    ([item, audio, missing, waiting]) => {
       Object.assign(window, {
         standInMeetings: [item],
         standInAudio: { [item.title]: audio },
         standInMissingAudio: { [item.title]: missing },
+        standInWaitingAudio: { [item.title]: waiting },
       });
     },
-    [item, audio, missing] as const,
+    [item, audio, missing, waiting] as const,
   );
   await load(page);
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
@@ -116,6 +118,36 @@ test('several lost parts are named together', async ({ page }) => {
   );
 });
 
+const again = 'TalkQTE will try again when you reopen this meeting.';
+
+test('audio that still waits is never called lost or saved', async ({
+  page,
+}) => {
+  await open(page, meeting, [], [], [0]);
+  const audio = page.getByRole('region', { name: 'Audio', exact: true });
+  await expect(audio).toContainText(
+    `This meeting’s audio isn’t in place yet. ${again}`,
+  );
+  await expect(notice(page)).toHaveCount(0);
+  await expect(audio.getByRole('button')).toHaveCount(0);
+});
+
+test('a resumed meeting tells waiting parts from lost ones', async ({
+  page,
+}) => {
+  await open(page, resumed, [part(0)], [300_000], [720_000, 840_000]);
+  await expect(notice(page)).toHaveText(
+    'The recording that started at 5:00 wasn’t saved.',
+  );
+  await expect(
+    page.getByText(
+      `The recordings that started at 12:00 and 14:00 aren’t in place yet. ${again}`,
+    ),
+  ).toBeVisible();
+  const player = page.getByRole('region', { name: 'Audio', exact: true });
+  await expect(player.getByRole('button', { name: 'Play' })).toBeEnabled();
+});
+
 test('recording off and complete audio make no claim', async ({ page }) => {
   await open(page, resumed, [], []);
   await expect(page.getByText('Back after the break.')).toBeVisible();
@@ -162,9 +194,11 @@ for (const width of [390, 1440]) {
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, resumed, [part(0)], [720_000]);
-    await notice(page).scrollIntoViewIfNeeded();
+    await open(page, resumed, [part(0)], [720_000], [840_000]);
+    const waits = page.getByText(again);
+    await waits.scrollIntoViewIfNeeded();
     await expect(notice(page)).toBeInViewport({ ratio: 1 });
+    await expect(waits).toBeInViewport({ ratio: 1 });
     expect(
       await page.evaluate(
         () =>

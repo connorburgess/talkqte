@@ -14,7 +14,7 @@ pub(super) enum Owner {
     /// that session saves or discards it.
     Session,
     /// A saved meeting that already holds all its text. Only its audio still
-    /// has to follow, at the next launch.
+    /// has to follow, at the next try.
     Meeting,
     /// Nobody: a meeting of this run that the person was asked about, and
     /// left by starting another. It is not offered, and the next checkpoint
@@ -157,13 +157,21 @@ impl Store {
         copy.kept_id.is_some() || self.save_outstanding(&copy.content.recording_ids)
     }
 
+    /// Whether a saved meeting holds all of `copy`'s text.
+    fn only_audio_waits(&self, copy: &Recovery) -> bool {
+        copy.is_audio_only() || self.saved_as(copy).is_some()
+    }
+
     /// Whether a copy of the ended meeting recorded as `ids` waits on disk
     /// because its save failed, to be offered until the person answers.
     pub(crate) fn ended_waits(&self, ids: &[String]) -> bool {
         let copies = self.root.as_deref().and_then(Self::copies);
         copies.into_iter().flatten().any(|path| {
             Self::read_copy(&path).is_some_and(|copy| {
-                of_meeting(ids, &copy) && self.save_wanted(&copy) && self.recovery_allowed(&copy)
+                of_meeting(ids, &copy)
+                    && self.save_wanted(&copy)
+                    && self.recovery_allowed(&copy)
+                    && !self.only_audio_waits(&copy)
             })
         })
     }
@@ -190,7 +198,7 @@ impl Store {
         let mut result = Ok(paths.is_some());
         for path in paths.unwrap_or_else(|| vec![root.join(RECOVERY)]) {
             let own = Self::read_copy(&path)
-                .is_some_and(|copy| of_meeting(ids, &copy) && self.saved_as(&copy).is_none());
+                .is_some_and(|copy| of_meeting(ids, &copy) && !self.only_audio_waits(&copy));
             if own && !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
             }
@@ -236,10 +244,12 @@ impl Store {
         if self.in_session(copy) {
             return Owner::Session;
         }
-        match self.saved_as(copy) {
-            Some(_) => Owner::Meeting,
-            None if self.left_by_this_run(copy) => Owner::Left,
-            None => Owner::Undecided,
+        if self.only_audio_waits(copy) {
+            Owner::Meeting
+        } else if self.left_by_this_run(copy) {
+            Owner::Left
+        } else {
+            Owner::Undecided
         }
     }
 
