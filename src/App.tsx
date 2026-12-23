@@ -6716,6 +6716,9 @@ function Notebook() {
                     );
                   }
                 }}
+                onChangedAfterLeaving={() =>
+                  setHistoryRevision((count) => count + 1)
+                }
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
                 checklistKeys={looseEndsKeys}

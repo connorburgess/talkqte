@@ -973,7 +973,13 @@ mockIPC(
           const updated = historyFixture.currentEndPrompt(historySession);
           await publish({ endPrompt: updated ?? undefined });
         }
-        await emit('meeting-history:changed');
+        // As in Rust, a deletion sends no history event: the page that asked
+        // for it reads the list again.
+        if (
+          command !== 'delete_kept_meeting' &&
+          command !== 'delete_all_kept_meetings'
+        )
+          await emit('meeting-history:changed');
       }
       if (
         command === 'set_auto_prior_context' ||
