@@ -57,10 +57,12 @@ Use your own Google account at [console.cloud.google.com](https://console.cloud.
    **Get started**). Enter the app name `TalkQTE`, your email as user support
    email and developer contact, and save.
 4. **Audience.** Open **Google Auth platform → Audience**. User type:
-   **External**. Publishing status must stay **Testing**; do not press
-   **Publish app**. Under **Test users**, click **Add users**, enter your own
-   Google address (and any other fictional test accounts you use), and **Save**.
-   Up to 100 test users are allowed.
+   **External**. TalkQTE's own project has been **In production** since
+   22 December 2026. A new project starts in **Testing**: under **Test users**,
+   click **Add users**, enter your own Google address (and any other test
+   accounts you use, up to 100), and **Save**. See
+   [Testing and In production](#testing-and-in-production) before you press
+   **Publish app**.
 5. **Data Access.** Open **Google Auth platform → Data Access → Add or Remove
    Scopes**. Add exactly these four, then **Update** and **Save**:
    - `openid`
@@ -86,23 +88,34 @@ repository **secret** `TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET` (**Settings →
 Secrets and variables → Actions → Secrets → New repository secret**). Send the
 secret privately, not in an issue, PR or chat log.
 
-### What Testing means for you
+### Testing and In production
 
-- **Unverified-app screen.** Because the app is not verified by Google, signing
-  in first shows a warning that Google has not verified the app. As a listed
-  test user you can continue past it (the continue link sits under the
-  warning's advanced details; the exact wording is Google's and may change).
-  Anyone not on the test-user list cannot sign in at all. Showing TalkQTE to
-  the public needs Google's verification of the calendar scopes first; that is
-  a separate, later step.
-- **Seven-day limit.** In Testing, a test user's authorization, including the
-  refresh token, expires seven days after consent, because the calendar scopes
-  are more than name, email and profile. After that TalkQTE shows **Reconnect
-  Google Calendar**; signing in again restores the account with its selected
-  calendars. This is expected in Testing, not a bug.
-- Google also offers a **Personal** user type in which only the creating
-  account can sign in, without these limits. It cannot be changed later and
-  excludes every other user, so this guide uses External + Testing.
+**TalkQTE's project is External and In production** (22 December 2026), with the
+talkqte.com home, privacy and terms links and the authorised domain saved. It
+has not been submitted for verification.
+
+- **Who can connect.** Any Google account can try; nobody has to be added by
+  name. Until Google verifies calendar access, at most 100 people in total can
+  connect. That count covers the project's whole life and cannot be reset.
+- **Unverified-app screen.** Google first warns that it has not verified the
+  app. The continue link sits under the warning's advanced details; the exact
+  wording is Google's and may change.
+- **Connected during Testing?** Google documents the seven-day expiry for
+  Testing only. It does not say whether a sign-in made during Testing outlives
+  the switch, so anyone who connected before 22 December 2026 should reconnect
+  once. A connection that syncs past day seven has
+  [not been seen yet](direct-calendars.md#ongoing-sync-and-quota-behavior).
+
+**If you build with your own project in Testing**, only the test users you list
+can sign in, and they see the same kind of warning. Each authorization,
+including the refresh token, expires seven days after consent, because the
+calendar scopes are more than name, email and profile. TalkQTE then shows
+**Reconnect Google Calendar**; signing in again restores the account with its
+selected calendars.
+
+Google also offers a **Personal** user type in which only the creating account
+can sign in, without these limits. It cannot be changed later and excludes every
+other user, so this guide uses External.
 
 ## Microsoft Outlook: register a public desktop app (optional)
 
@@ -193,9 +206,9 @@ Google pages show no "last updated" date; Microsoft dates are the pages' own.
 - [Google: OAuth for desktop apps (loopback, PKCE; lists the client secret as optional, which the token endpoint does not accept for a Desktop client)](https://developers.google.com/identity/protocols/oauth2/native-app)
 - [Google: Configure OAuth consent (Branding, Audience, Data Access)](https://developers.google.com/workspace/guides/configure-oauth-consent)
 - [Google: Create access credentials (Desktop app client)](https://developers.google.com/workspace/guides/create-credentials)
-- [Google: Audience, Testing status, 100 users, seven-day expiry](https://support.google.com/cloud/answer/15549945)
+- [Google: Audience, Testing and In production, 100-user cap, seven-day expiry (rechecked 23 December 2026)](https://support.google.com/cloud/answer/15549945)
 - [Google: Personal user type](https://support.google.com/cloud/answer/15544987)
-- [Google: Unverified apps](https://support.google.com/cloud/answer/7454865)
+- [Google: Unverified apps (rechecked 23 December 2026)](https://support.google.com/cloud/answer/7454865)
 - [Google: Verification requirements](https://support.google.com/cloud/answer/13464321)
 - [Google: Calendar API quickstart (enable link)](https://developers.google.com/workspace/calendar/api/quickstart/python)
 - [Microsoft: Register an application (updated 15 June 2026)](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)

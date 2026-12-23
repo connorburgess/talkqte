@@ -2,6 +2,7 @@
 //! A pending file's random name is also its one explicit save destination,
 //! so retry after an interrupted audio move cannot create a second meeting.
 use super::*;
+use ownership::Owner;
 
 pub(super) const PENDING: &str = "undecided";
 
@@ -108,16 +109,21 @@ impl Store {
             return Err(Error::Unreadable);
         };
         record.check(&meeting.content)?;
+        let mut lost = None;
         if let Some(audio) = &copy.recording {
             let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
             let part = root.join(id).join(AUDIO).join("0");
-            match (source.try_exists(), part.try_exists()) {
+            match (self.recording_present(&source), part.try_exists()) {
+                // It was already gone when this Keep began.
+                (Ok(false), Ok(false)) => lost = Some(audio.offset_ms),
                 (Ok(true), Ok(false)) => {
                     self.attach_audio_locked(id, &source, audio.offset_ms)?;
                 }
                 (Ok(false), Ok(true))
-                    if crate::audio_recording::Manifest::read(&part)
-                        .is_some_and(|m| m.offset_ms == audio.offset_ms) => {}
+                    if real_dir(&part)
+                        && (resumed_audio::holds_only_parts(&part)
+                            || crate::audio_recording::Manifest::read(&part)
+                                .is_some_and(|m| m.offset_ms == audio.offset_ms)) => {}
                 _ => return Err(Error::Unreadable),
             }
         }
@@ -125,6 +131,9 @@ impl Store {
         if let Err(error) = Self::write_index_data(root, index_data) {
             index_data.meetings.remove(0);
             return Err(error);
+        }
+        if let Some(offset) = lost {
+            let _ = self.note_missing_audio_locked(id, offset);
         }
         Ok(())
     }
@@ -167,28 +176,30 @@ impl Store {
         interrupt("before attachment");
         let moved = if let Some(audio) = audio {
             let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-            if !source.is_dir() {
-                return Err(Error::Write);
-            }
-            let mut manifest =
-                crate::audio_recording::Manifest::read(&source).ok_or(Error::Unreadable)?;
-            manifest.offset_ms = audio.offset_ms;
-            manifest.write(&source).map_err(|_| Error::Write)?;
             let dir = root.join(parent).join(AUDIO);
-            owner_only_dir(&dir).map_err(|_| Error::Write)?;
-            Self::available_part(&dir)?;
             let part = dir.join(operation);
             if part.try_exists().map_err(|_| Error::Write)? {
                 return Err(Error::Write);
             }
-            fs::rename(&source, &part).map_err(|_| Error::Write)?;
-            Some((part, source))
+            if self.recording_present(&source)? {
+                resumed_audio::prepare_recording(&source, audio.offset_ms)?;
+                resumed_audio::own_dir(&dir)?;
+                Self::available_part(&dir)?;
+                fs::rename(&source, &part).map_err(|_| Error::Write)?;
+                Some((part, source))
+            } else {
+                None
+            }
         } else {
             None
         };
         #[cfg(test)]
         interrupt("after attachment");
         self.withdraw_question(Some(parent));
+        // The recording is gone: the text can still be kept, and says so.
+        let lost = audio
+            .filter(|_| moved.is_none())
+            .map(|audio| audio.offset_ms);
         if file.commit().is_err() {
             if let Some((part, source)) = moved {
                 let _ = fs::rename(part, source);
@@ -197,6 +208,9 @@ impl Store {
         }
         #[cfg(test)]
         interrupt("after publication");
+        if let Some(offset) = lost {
+            let _ = self.note_missing_audio_locked(parent, offset);
+        }
         // The canonical body now owns the recording and receipt. An index
         // error must not turn this into a second decision.
         let attached = self.reconcile_part(parent, operation, audio, true).is_ok();
@@ -207,11 +221,13 @@ impl Store {
         Ok((meeting.summary(), indexed))
     }
 
-    fn available_part(dir: &Path) -> Result<PathBuf, Error> {
+    pub(super) fn available_part(dir: &Path) -> Result<PathBuf, Error> {
         for n in 0..MAX_AUDIO_PARTS {
             let part = dir.join(n.to_string());
-            if !part.try_exists().map_err(|_| Error::Write)? {
-                return Ok(part);
+            match fs::symlink_metadata(&part) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(part),
+                Err(_) => return Err(Error::Write),
+                Ok(_) => {}
             }
         }
         Err(Error::Full)
@@ -235,24 +251,27 @@ impl Store {
             .join(AUDIO);
         let stage = dir.join(operation);
         let source = self.recording_dir(&audio.folder).ok_or(Error::Invalid)?;
-        let has_source = source.try_exists().map_err(|_| Error::Write)?;
+        let has_source = self.recording_present(&source)?;
         if has_source && !committed {
             return Ok(());
         }
-        if !stage.try_exists().map_err(|_| Error::Write)? {
-            return if committed && !has_source {
-                Ok(())
-            } else {
+        if !real_dir(&dir) || !stage.try_exists().map_err(|_| Error::Write)? {
+            // With no recording left either, the text still can be decided.
+            return if has_source {
                 Err(Error::Write)
+            } else {
+                Ok(())
             };
         }
         if has_source
             || !fs::symlink_metadata(&stage).is_ok_and(|m| m.is_dir())
-            || crate::audio_recording::Manifest::read(&stage).is_none()
+            || (crate::audio_recording::Manifest::read(&stage).is_none()
+                && !resumed_audio::holds_only_parts(&stage))
         {
             return Err(Error::Write);
         }
         let target = if committed {
+            self.settle_audio_locked(parent);
             Self::available_part(&dir)?
         } else {
             source
@@ -261,14 +280,34 @@ impl Store {
         fs::rename(stage, target).map_err(|_| Error::Write)
     }
 
+    /// Whether an undecided copy other than the one at `path` still needs
+    /// this recording. A damaged deletion record can queue an earlier
+    /// checkpoint of a meeting beside its later one.
+    fn named_by_another(&self, path: &Path, audio: &RecoveredAudio) -> bool {
+        let Some(root) = &self.root else {
+            return false;
+        };
+        let queued = fs::read_dir(root.join(PENDING))
+            .into_iter()
+            .flatten()
+            .flatten();
+        queued
+            .filter(|entry| entry.file_name().to_str().is_some_and(valid_id))
+            .map(|entry| entry.path())
+            .chain([root.join(RECOVERY)])
+            .filter(|other| other != path)
+            .filter_map(|other| Self::read_copy(&other))
+            .any(|copy| copy.recording.is_some_and(|a| a.folder == audio.folder))
+    }
+
     fn finish_discard(&self, path: &Path) {
         if let Some(copy) = Self::read_copy(path) {
-            if let Some(audio) = copy.recording {
+            if let Some(audio) = copy.recording.filter(|a| !self.named_by_another(path, a)) {
                 let Some(dir) = self.recording_dir(&audio.folder) else {
                     return;
                 };
                 self.discard_recording(&dir);
-                if dir.try_exists().unwrap_or(true) {
+                if self.recording_present(&dir).unwrap_or(true) {
                     return;
                 }
             }
@@ -290,27 +329,6 @@ impl Store {
             return Err("TalkQTE cannot verify the deletion record, so it cannot safely resume this meeting. Start a new meeting instead.");
         }
         Ok(())
-    }
-
-    // A damaged journal cannot establish trust in a previous run. Only
-    // the exact chain admitted for this capture may continue writing.
-    // Deletion of any constituent recording revokes that exception.
-    pub(crate) fn begin_capture(&self, engine: &crate::engine::Engine) {
-        if let Ok(mut capture) = self.capture.lock() {
-            *capture = engine.capture_ids();
-        }
-    }
-
-    pub(super) fn retire_capture(&self, deleted: &Deleted) {
-        if let Ok(mut capture) = self.capture.lock() {
-            capture.take_if(|ids| ids.iter().any(|id| deleted.contains(id)));
-        }
-    }
-
-    pub(crate) fn current_capture(&self, content: &Content) -> bool {
-        self.capture
-            .lock()
-            .is_ok_and(|current| current.as_ref() == Some(&content.recording_ids))
     }
 
     pub(super) fn check_capture(&self, root: &Path, content: &Content) -> Result<(), Error> {
@@ -337,7 +355,7 @@ impl Store {
         };
         let record = match self.deletion_state(root) {
             DeletionState::Current(record) => record,
-            DeletionState::Damaged => return !self.current_capture(&copy.content),
+            DeletionState::Damaged => return !self.in_session(copy),
             DeletionState::Stale => return true,
         };
         if let Some(id) = &copy.kept_id {
@@ -458,19 +476,6 @@ impl Store {
         Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(root, &r))
     }
 
-    fn protected_checkpoint(&self, root: &Path, copy: &Recovery) -> bool {
-        if self.uncertain_recovery(copy) {
-            return true;
-        }
-        // Both answers to a linked offer need the checkpoint on disk.
-        // Protect it from a different capture, never from its own writer.
-        let Ok(capture) = self.capture.lock() else {
-            return true;
-        };
-        let current = capture.as_ref() == Some(&copy.content.recording_ids);
-        !current && (root.join(PENDING).is_dir() || (capture.is_some() && copy.kept_id.is_some()))
-    }
-
     /// A launch offer can outlive a later meeting, including its Stop.
     /// Compare the actual checkpoint in the same form the reader offered,
     /// holding the writer lock through removal. Never consume a queued copy.
@@ -484,10 +489,13 @@ impl Store {
         let Some(copy) = Self::read_recovery_at(root) else {
             return;
         };
-        if !self.current_capture(&copy.content)
-            && !self.protected_checkpoint(root, &copy)
-            && &copy.into_offer() == offer
-        {
+        // Saved just now, by the answer itself, counts as answered.
+        let answered = match self.owner(&copy) {
+            Owner::Session => false,
+            Owner::Meeting => true,
+            Owner::Undecided => !self.protected_checkpoint(root, &copy),
+        };
+        if answered && &copy.into_offer() == offer {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
     }
@@ -498,9 +506,10 @@ impl Store {
         })
     }
 
-    /// A newer checkpoint may have displaced the deleted parent's offer.
-    /// Retire its queued transcript and audio, without resolving other decisions.
-    pub(super) fn remove_linked_offers(&self, root: &Path, parent: &str) {
+    /// A newer checkpoint may have displaced the deleted meeting's offer, or
+    /// the copy whose audio still had to follow it. Retire its queued
+    /// transcript and audio, without resolving other decisions.
+    pub(super) fn remove_deleted_copies(&self, root: &Path, deleted: &Deleted) {
         let dir = root.join(PENDING);
         if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
             return;
@@ -511,8 +520,7 @@ impl Store {
         for entry in entries.flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file())
                 && entry.file_name().to_str().is_some_and(valid_id)
-                && Self::read_copy(&entry.path())
-                    .is_some_and(|r| r.kept_id.as_deref() == Some(parent))
+                && Self::read_copy(&entry.path()).is_some_and(|copy| !deleted.permits(&copy))
             {
                 self.finish_discard(&entry.path());
             }

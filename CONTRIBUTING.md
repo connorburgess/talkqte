@@ -35,7 +35,7 @@ PLAYWRIGHT_WEBKIT_EXECUTABLE=~/Library/Caches/ms-playwright/webkit-2370/pw_run.s
 
 Leave `PLAYWRIGHT_WEBKIT_EXECUTABLE` unset elsewhere. If port 1420 is already in use, for example by `npm run desktop`, set `PLAYWRIGHT_PORT=1421` to start a separate preview server.
 
-Rust tests cover question expiry, pause, stale responses, saved-question replay, note limits, and the restricted overlay payload. Playwright exercises the notebook in Chromium and WebKit, including export review, keyboard navigation, and a narrow layout with reduced motion. Browser tests do not prove native overlay behavior. Check the actual macOS app when changing native commands, permissions, or windows.
+Rust tests cover question expiry, pause, stale responses, saved-question replay, note limits, and the restricted overlay payload. Playwright exercises the notebook in Chromium and WebKit, including export review, keyboard navigation, and a narrow layout with reduced motion. In CI each engine's tests are split over three jobs; the run summary of **Frontend and browser behavior** gives the total per engine ([details](docs/repository-setup.md#automated-checks)). To repeat one part locally, add its number: `npm test -- --project=webkit --shard=2/3 --workers=2`. Browser tests do not prove native overlay behavior. Check the actual macOS app when changing native commands, permissions, or windows.
 
 Pull-request checks also require an author-matching sign-off trailer on each contribution commit and reject common tool-attribution credits in commit messages and PR text. These automated checks complement human review; they do not establish a contributor's legal identity, verify contributor-agreement acceptance, or catch every possible credit format.
 

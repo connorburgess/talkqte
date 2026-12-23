@@ -49,13 +49,14 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 - **Resume this meeting.** After a live session ends for any reason (a refused key, a failed connection, the minute limit, an automatic stop or the person's own End), the notebook offers **Resume this meeting** beside **Start live session** while the ended session is still the current one and has lines or notes. If another session starts and ends while TalkQTE loads the saved meeting, the earlier Resume request is refused. A successful Resume starts a new live session exactly as **Start live session** does: keys are read again before capture, the session's review is approved again, and its audio goes to transcription again. The new session continues the same meeting:
   - **Appended:** the new session's transcript lines, cues and gaps, with times counted from the meeting's original start; one **gap marker** (`gaps` in the meeting file: where transcription stopped, where it resumed, and a fixed reason such as "the transcription service refused the key.") shown between the two parts in Meetings and in an export ("Not transcribed for 02:10: … The meeting was resumed."). Remote speakers of the new part are numbered after the earlier ones, because a new transcription stream numbers them afresh.
   - **Not appended:** nothing of the earlier part is sent anywhere again. Its lines stay out of the live transcript a cue model reads, so cues use only new speech. The single-session `cueOutcomes` count remains absent from merged meetings; optional bounded [per-session outcome evidence](cue-outcome-history.md) retains distinct snapshots without inventing a combined count.
-  - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If that meeting was deleted before the update, nothing is saved automatically. Review the new lines in the notebook and choose **Keep new transcript only** to create a separate meeting without notes, earlier lines or audio. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
+  - **Where it is kept:** if the earlier part was kept (auto-saved, or kept by the person), the resumed session's end **updates that kept meeting** (`Store::update`, which keeps any local edit of its meeting notes) whatever the after-session setting says, instead of keeping a second meeting. The earlier part is taken from the kept copy on disk, so renamed speakers survive. If an earlier update failed, the kept copy lacks the lines since: those come from the notebook, and the two are combined. For speakers already in the kept meeting, the names, joins and splits in Meetings win, including changes made while the resumed part runs. Speakers heard since keep their names from the notebook. Meeting notes edited in Meetings win; manual notes and Focus come from the notebook. If that meeting was deleted before the update, nothing is saved automatically. Review the new lines in the notebook and choose **Keep new transcript only** to create a separate meeting without notes, earlier lines or audio. If the earlier part was not kept, the resumed session ends like any other, with the whole meeting.
+  - **Audio of an earlier part that was not kept:** with local audio recording on, it stays on this Mac until you decide about the meeting, however often you resume it. Keeping the meeting saves every recorded part in order. Discarding a recovered copy, returning to Notebook home, starting a different session or **Delete all meetings** deletes every part. A Resume that is refused or cancelled deletes nothing. With **Don’t save** chosen when the resumed part stops, every part is deleted at that Stop unless you ask to save. A part that itself stopped under **Don’t save** was deleted then, and Resume cannot bring it back.
 - **Recovery after a crash.** With history available, TalkQTE checks every 15 seconds during capture for new speech, notes, Focus edits, speaker changes, echo decisions or a changed [live Ask count](live-questions.md#follow-ups-and-retention). It can write the meeting so far, title, parent meeting ID and recording folder name to unencrypted `meetings/recovery.json` (mode 600 in the mode-700 folder on macOS and Linux). Audio stays separate. Lab runs skip recovery.
   - **During silence.** The next successful checkpoint reflects speaker renames, resets, joins and splits. **Remove** drops a likely echo and **It was me** keeps it as speech. On resume, an untouched empty Focus inherits earlier topics. Clearing Focus during the continuation clears them in the combined meeting.
   - **After a disk write fails.** The previous snapshot survives. The next eligible check retries with current content even if nobody speaks or edits again. Invalid or oversized snapshots wait for a change. You can lose edits since the last successful write. Stop ends periodic retries. **Don’t save** skips periodic writes, though a failed resumed update can still leave a recovery file.
   - **While you decide.** Under **Ask each time**, Stop can leave a snapshot. A late topic can appear in the notebook without updating it. A successful save clears the matching checkpoint.
   - **At launch.** **Unsaved meeting found** shows date, length and line count without transcript text. **Keep in Meetings** can update the meeting it continues. Read any [source warning](#write-failure-acceptance-and-remaining-recovery-work) before saving a separate copy. **Discard** asks for confirmation with **Keep it for now** focused. Damaged, unsupported or oversized files are skipped.
-  - **Several recoveries.** TalkQTE offers eligible copies from `meetings/undecided` oldest first, ahead of the main checkpoint. A later capture can move an unanswered continuation there. Keeping or discarding it leaves the later checkpoint alone. Deleting the original retires its queued continuation and audio, even with a decision pending. A failed decision shows its error only on that offer or its retry. **Delete all meetings** clears the queue and retires pending decisions.
+  - **Several recoveries.** TalkQTE offers eligible copies from `meetings/undecided` oldest first, ahead of the main checkpoint. A later capture can move an unanswered continuation there. An unanswered copy of a meeting that was never kept is replaced by the later capture’s checkpoint instead: it can still be answered until you quit, then it is gone. Keeping or discarding it leaves the later checkpoint alone. Deleting the original retires its queued continuation and audio, even with a decision pending. A failed decision shows its error only on that offer or its retry. TalkQTE never offers a copy of the meeting open now, or of one already saved. If an answer reaches such a copy anyway, nothing changes and a message says why. **Delete all meetings** clears the queue and retires pending decisions.
 - **Don’t save (`off`).** A new session ending without a save request leaves no entry in Meetings and shows no Keep offer. The explicit, automatic and resumed saves above still apply. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - **Changes after saving.** Later edits to notes, newly kept meeting notes, echo answers and late topic updates can make the ended session differ from the saved meeting. Choose **Update saved meeting** or **Save & return home** to save the changes. **Discard changes** leaves the saved copy as it was. If the saved meeting's notes or focus were changed elsewhere since, the update is refused and nothing is overwritten: copy your text, or choose **Discard changes**. A new session ends that link. If it opens your own notes in place of an ended prepared meeting's, that meeting's changed notes and focus, also emptied ones, first replace those in its saved copy, unless the notes or focus there were changed since; see [prepared meetings](prepared-meetings.md#when-a-start-opens-other-text). Each saved meeting can only be updated from its own session.
 - **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them`, echo labels, inline cue markers controlled by an in-memory **Show cues (N)** toggle, and in-memory **Find in transcript** search and **Speaker** filter), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog (with a local **Copy Markdown** clipboard action).
@@ -115,7 +116,8 @@ meetings/                 mode 700
     call.aac              mode 600, the same, for system or application audio
     audio.json            mode 600, timing and format only (see below)
   .recording/<id>/        a live session's recording, the same three files,
-                          until it is kept or deleted
+                          until it is kept or deleted; `part-<offsetMs>/`
+                          holds each part resumed before the first was kept
   recovery.json           mode 600, latest checkpoint, possibly from Stop
   undecided/              recovery copies awaiting a decision
 ```
@@ -153,10 +155,39 @@ The saved meeting keeps a quieter notice where its audio would play:
 such as **The recording that started at 12:00 wasn’t saved.** Other parts still
 play above it. A later recording that is saved doesn’t clear the notice for the
 earlier one. The notice also appears when a transcript recovered after a restart
-is kept but its recording can’t be. If you stop without saving, choose
-**Resume this meeting** and keep the result, the first part’s recording has
-already been deleted, so the notice names it. A meeting held with local audio recording
-off has no notice.
+is kept but its recording can’t be. If a part stopped under **Don’t save** and
+you later keep the resumed meeting, that part’s recording is already deleted, so
+the notice names it. A meeting held with local audio recording off has no notice.
+
+**Before a resumed meeting is saved** (`src-tauri/src/meeting_history/resumed_audio.rs`),
+its first part owns one folder, `.recording/<id>/`. Each later part records into
+`part-<offsetMs>/` inside it. `recovery.json` keeps its format: it names that one
+folder, which holds every part. Keep moves the folder into the meeting, then
+numbers the later parts after it. If a crash or a full disk interrupts the
+numbering, the parts wait inside the meeting’s own folder, and opening the
+meeting finishes it. Until then the notice names them. A first part that can’t
+join as it is moves into a `part-<offsetMs>/` of its own before the folder
+moves, so it is numbered or named like the others. If it can be neither joined
+nor set aside when you keep the meeting, it is deleted with the other parts, and
+all of them are named. A part whose timing file
+is missing or damaged is named and deleted, and the others still play; this
+includes a queued recovery’s. An older build that opens such a recovery plays
+at most the first part. A link in place of the recording folder or a part is
+never followed: that audio counts as missing.
+
+If saving a resumed part to its kept meeting fails, resuming again keeps the
+link to that meeting: the next Stop updates it with all the text and audio since
+the last save. A session that does not continue that meeting never replaces its
+recovery copy.
+
+A resumed part of a kept meeting in which nothing was heard or noted loses its
+audio at Stop, as an empty new session does. The audio already kept stays.
+
+After a crash, recovery offers the transcript up to the last checkpoint and every
+recorded part. If **Don’t save** is chosen at the next launch, a part the
+checkpoint does not reach is deleted. Deleting a recording first renames its folder to
+`.recording/deleted-<id>`, so no recovery can keep it. If files remain, TalkQTE
+tries again when it next deletes or starts a recording, and at launch.
 
 `audio-missing.json` (`src-tauri/src/meeting_history/missing_audio.rs`) holds
 `{"version":1,"offsetsMs":[720000]}`: start times only, no meeting content or
@@ -172,11 +203,22 @@ the session’s recording warning.
 
 Known limits after a crash:
 
-- Between attaching the audio and clearing the recovery copy: keeping the
-  offered duplicate can claim a loss, although the first copy has the audio.
-- Between saving a queued recovery and writing its notice: no notice appears.
-- After resuming an unsaved meeting: the recovered copy doesn’t name the first
-  part’s deleted recording.
+- Between saving the text and clearing the recovery copy: the next launch
+  recognizes the saved meeting by its recording IDs, moves the audio into it and
+  makes no second offer. If the disk refuses the move, the audio and the copy
+  wait for the next launch; the meeting does not mention the audio until then.
+  While it waits, launch does not clean up unclaimed recordings, so audio left by
+  a later crash under **Don’t save** also stays until a launch at which the move succeeds.
+  Only audio that is missing or can never play is given up, and it is named.
+- The saved meeting can’t be recognized if the recovery has no recording IDs (an
+  older build), or if the meeting list or that meeting can’t be read at that
+  launch. The recovery is then offered. **Keep in Meetings** makes a second
+  meeting that takes the audio, and **Discard** deletes the saved meeting’s audio.
+- Between saving a queued recovery whose recording is gone and writing its
+  notice: no notice appears.
+- After a part stopped under **Don’t save** and the meeting was resumed: the
+  recovered copy doesn’t name that part’s deleted recording. Other earlier parts
+  are recovered with their audio.
 
 For a queued recovery or a recovered continuation, attachment can
 fail before the save completes. The recovery and its recording can remain
@@ -252,13 +294,13 @@ clock does not move for 2.5 seconds, the player starts the same request once on
 a fresh clock. Audio that stops after it began, or a fresh clock that reports
 running without moving, shows the interruption message. If a clock never
 finishes resuming, the 15-second load timeout applies and the message says the
-audio took too long to load.
+audio took too long to load. Seeking, or changing turn or track, while a resumed
+clock is stuck loses that recovery and shows the interruption message.
 
-An earlier WebKit measurement used a constant synthetic signal. It could
-not establish exact seeking for variable-rate recordings. The browser tests
-compare synthetic output against uninterrupted decoding. No native run was
-done for this change. Device output timing and echo already recorded by
-the microphone (**T6**) remain separate checks.
+The browser tests compare synthetic output against uninterrupted decoding.
+Playback, the fresh clock included, has not been checked in the native Mac app.
+Device output timing and echo already recorded by the microphone (**T6**) are
+separate checks.
 
 - **No new dependency.** JSON files with `serde_json`; identifiers are 16
   random bytes as 32 hex digits (`getrandom`), checked before any use in a

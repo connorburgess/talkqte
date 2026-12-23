@@ -146,6 +146,20 @@ test('a failed recovery decision leaves the next meeting free of the old error',
   ).toEqual(['Fictional winter planning']);
 });
 
+test('an answer refused because the recovery is part of the open meeting is explained', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&recovery-of-current');
+  await offer(page).getByRole('button', { name: 'Keep in Meetings' }).click();
+  await expect(offer(page)).toHaveCount(0);
+  const explained = page.getByRole('alert').filter({
+    hasText: 'part of the meeting open now, so nothing was changed',
+  });
+  await expect(explained).toBeVisible();
+  await expect(explained).toBeFocused();
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+});
+
 test('a failed recovery decision keeps the error visible when retrying the same meeting', async ({
   page,
 }) => {

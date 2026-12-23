@@ -53,8 +53,8 @@ starts from a call or automatically. If a session ends with nothing heard and no
 notes, the notebook is ready again and shows the free copy at once, with two
 exceptions, where the ended session stays open and the free copy waits as above:
 a session of an application's audio alone, when that audio stops by itself, and
-**Resume this meeting** for a meeting that was not saved, whose earlier part
-still needs your answer.
+**Resume this meeting** when the earlier part, or its last update, had not been
+saved.
 Whenever the notebook is ready with no meeting selected, the notes on screen are
 your own and no other copy waits.
 Notes, Focus and Session type show it from that moment. Like other working notes, the free copy stays in memory until you quit.
@@ -85,6 +85,7 @@ why, and the reason is part of each field's description throughout.
 - **An event removed once Start is sent:** the meeting stays selected until the
   start has its answer. Your own notes return only if it failed.
 - **Clicking the meeting still shown** while another opens selects it again.
+- **Session type:** a change made meanwhile is refused with the same reason.
 - **Early clicks:** until the reason shows at 0.4 seconds, Dictate, Export, Clear and
   Add suggestions look available but ignore a click.
 - **What it does not wait for:** the meeting's attendees and the ranking of

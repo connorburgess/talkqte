@@ -1373,7 +1373,6 @@ const focusLines = (focus: string) =>
 
 function Notebook() {
   const [measureShell, shellWidth] = useElementWidth();
-  const [measureGrid, gridWidth] = useElementWidth();
   // Layout preferences, never meeting data: kept in the settings file.
   const [preferredListWidth, setPreferredListWidth] = useState<number | null>(
     null,
@@ -1413,6 +1412,7 @@ function Notebook() {
   const listDefault = shellWidth > 1200 ? 248 : shellWidth > 1150 ? 220 : 205;
   const listMax = Math.max(200, Math.min(400, shellWidth - 480));
   const listWidth = boundWidth(preferredListWidth ?? listDefault, 200, listMax);
+  const [measureGrid, gridWidth] = useElementWidth(listWidth);
   const splitContent = shellWidth > 760 && gridWidth >= 600;
   const notesMax = Math.max(260, gridWidth - 28 - 290);
   const notesWidth = boundWidth((gridWidth - 28) * notesRatio, 260, notesMax);

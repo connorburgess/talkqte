@@ -8,8 +8,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { combine, describe, testsIn } from './browser-parts.mjs';
 
 const workflow = readFileSync(
   new URL('../.github/workflows/checks.yml', import.meta.url),
@@ -35,40 +38,61 @@ const ordinaryInputs =
   "(github.event_name != 'workflow_dispatch' || (!inputs.native_host_unit_tests && inputs.expected_host_tool_sha == '' && inputs.expected_host_source_sha == ''))";
 const browserSelection = `${ordinaryInputs} && (${normalSelection})`;
 
-test('both existing browser projects run independently within the existing runner bounds', () => {
+const partList = projects.match(/^        part: \[([\d, ]+)\]$/m);
+assert.ok(partList, 'Missing browser parts');
+const partNumbers = partList[1].split(', ').map(Number);
+const partCount = partNumbers.length;
+
+test('both browser projects run in numbered parts within the runner bounds', () => {
   assert.ok(projects.includes(`    if: ${browserSelection}\n`));
+  assert.ok(
+    projects.includes(
+      `    name: Browser behavior (\${{ matrix.browser }}, part \${{ matrix.part }} of ${partCount})\n`,
+    ),
+  );
+  assert.deepEqual(
+    partNumbers,
+    Array.from({ length: partCount }, (_, index) => index + 1),
+  );
   assert.match(
     projects,
-    /fail-fast: false\n      max-parallel: 2\n      matrix:\n        browser: \[chromium, webkit\]/,
+    /fail-fast: false\n      matrix:\n        browser: \[chromium, webkit\]\n/,
   );
-  assert.match(projects, /runs-on: ubuntu-24\.04\n    timeout-minutes: 35/);
+  // Nothing may add or remove single combinations, or hold parts back.
+  assert.doesNotMatch(projects, /exclude:|include:|max-parallel/);
+  assert.match(projects, /\n    timeout-minutes: 20\n/);
   assert.match(
     projects,
     /image: mcr\.microsoft\.com\/playwright:v1\.65\.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe/,
   );
-  const browserStep = projects
-    .split('\n')
-    .find((line) => line.includes('- run: npm test'));
-  assert.equal(
-    browserStep,
-    '      - run: npm test -- --project=${{ matrix.browser }} --workers=2',
+  // Browser execution is unconditional within each part.
+  assert.ok(
+    projects.includes(
+      '        run: node --test scripts/browser-project-ci.test.mjs\n' +
+        '      - id: browser\n' +
+        `        run: npm test -- --project=\${{ matrix.browser }} --shard=\${{ matrix.part }}/${partCount} --workers=2 --reporter=list,json\n` +
+        '        env:\n',
+    ),
   );
-  // Browser execution is unconditional within each normal matrix lane.
-  assert.match(
-    projects,
-    /run: node --test scripts\/browser-project-ci\.test\.mjs\n      - run: npm test/,
-  );
+  assert.equal(projects.split('npm test').length - 1, 1);
   assert.doesNotMatch(
     projects,
-    /continue-on-error|max-failures|--grep|--retries|--shard/,
-  );
-  assert.match(
-    projects,
-    /name: playwright-traces-\$\{\{ matrix.browser \}\}-\$\{\{ github.run_attempt \}\}/,
+    /continue-on-error|max-failures|--grep|--retries/,
   );
 });
 
-test('every common check and build runs once on Chromium while both lanes install dependencies', () => {
+test('each part saves its results and traces under its own name', () => {
+  const part = `\${{ matrix.browser }}-\${{ matrix.part }}-of-${partCount}-attempt-\${{ github.run_attempt }}`;
+  for (const line of [
+    `          PLAYWRIGHT_JSON_OUTPUT_FILE: browser-results/${part}.json\n`,
+    `          name: browser-results-${part}\n          path: browser-results/\n          if-no-files-found: error\n`,
+    "        if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}\n",
+    '          name: playwright-traces-${{ matrix.browser }}-${{ matrix.part }}-${{ github.run_attempt }}\n',
+  ])
+    assert.ok(projects.includes(line), line);
+});
+
+test('every common check and build runs once on the first Chromium part while every part installs dependencies', () => {
   const common = [
     'npm run test:contributions',
     'npm run test:cue-lab',
@@ -90,13 +114,12 @@ test('every common check and build runs once on Chromium while both lanes instal
     );
     assert.ok(
       projects.includes(
-        `      - if: matrix.browser == 'chromium'\n        run: ${command}\n`,
+        `      - if: matrix.browser == 'chromium' && matrix.part == 1\n        run: ${command}\n`,
       ),
       command,
     );
   }
   assert.equal(projects.split('      - run: npm ci\n').length - 1, 1);
-  assert.equal(aggregate.includes('npm ci'), false);
 });
 
 test('required aggregate runs after failure but preserves lab-only exclusion', () => {
@@ -111,10 +134,25 @@ test('required aggregate runs after failure but preserves lab-only exclusion', (
     ),
   );
   assert.doesNotMatch(aggregate, /continue-on-error/);
+  // The full list comes from Playwright itself, never from the parts.
+  assert.ok(
+    aggregate.includes(
+      '          pattern: browser-results-*\n          path: browser-results\n          merge-multiple: true\n',
+    ),
+  );
+  assert.ok(
+    aggregate.includes(
+      '          npx playwright test --list --reporter=json > full-list.json\n' +
+        '          node scripts/browser-parts.mjs full-list.json browser-results\n' +
+        // Checked even when the totals could not be made.
+        '      - name: Require every browser part\n        if: always()\n',
+    ),
+  );
 });
 
 test('actual aggregate shell rejects failed, cancelled, skipped and unknown dependencies', () => {
   const script = aggregate
+    .split('      - name: Require every browser part\n')[1]
     .split('        run: |\n')[1]
     .split('\n')
     .filter((line) => line.startsWith('          '))
@@ -138,6 +176,169 @@ test('actual aggregate shell rejects failed, cancelled, skipped and unknown depe
       result === 'success' ? 0 : 1,
       `${result}: ${child.stderr}`,
     );
+  }
+});
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+async function listTests(...options) {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      'node_modules/@playwright/test/cli.js',
+      'test',
+      '--list',
+      '--reporter=json',
+      ...options,
+    ],
+    {
+      cwd: root,
+      env: { ...process.env, CI: '1', PLAYWRIGHT_JSON_OUTPUT_FILE: '' },
+      maxBuffer: 64 * 1024 ** 2,
+    },
+  );
+  return JSON.parse(stdout);
+}
+
+function eachTest(report, change) {
+  const walk = (suite) => {
+    for (const spec of suite.specs ?? []) spec.tests.forEach(change);
+    for (const child of suite.suites ?? []) walk(child);
+  };
+  report.suites.forEach(walk);
+}
+
+test('the parts of each engine are the full test list, and any gap is refused', async (t) => {
+  const list = await listTests();
+  const lists = await Promise.all(
+    ['chromium', 'webkit'].flatMap((engine) =>
+      partNumbers.map(async (part) => ({
+        name: `${engine}-${part}-attempt-1.json`,
+        attempt: 1,
+        report: await listTests(
+          `--project=${engine}`,
+          `--shard=${part}/${partCount}`,
+        ),
+      })),
+    ),
+  );
+  // A listing runs nothing, which must not pass as a result.
+  assert.ok(
+    combine(list, lists).problems.some((line) => line.includes('did not run')),
+  );
+  // The same parts as if every listed test had passed.
+  const passed = structuredClone(lists);
+  for (const { report } of passed)
+    eachTest(report, (entry) => {
+      entry.status = 'expected';
+      entry.results = [{ status: 'passed' }];
+    });
+  const { engines, problems } = combine(list, passed);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(
+    engines.map(({ engine }) => engine),
+    ['chromium', 'webkit'],
+  );
+  for (const engine of engines) {
+    assert.ok(engine.listed > 1000, describe(engine));
+    assert.equal(engine.passed, engine.listed);
+    assert.equal(
+      engine.parts.reduce((sum, part) => sum + part.tests, 0),
+      engine.listed,
+    );
+    t.diagnostic(describe(engine));
+  }
+
+  const refuses = (change, expected) => {
+    const parts = structuredClone(passed);
+    const result = combine(list, change(parts) ?? parts);
+    assert.ok(
+      result.problems.some((line) => expected.test(line)),
+      `${expected}: ${result.problems.slice(0, 3).join('\n')}`,
+    );
+    return result;
+  };
+  // A missing part, wherever it is, and a missing engine.
+  for (let index = 0; index < passed.length; index++)
+    refuses((parts) => parts.toSpliced(index, 1), /in no part: /);
+  refuses((parts) => parts.toSpliced(1, 1), /chromium: part 2 of \d+ has no/);
+  refuses((parts) => parts.slice(0, partCount), /webkit: no part has a result/);
+  refuses(() => [], /chromium: no part has a result/);
+  // A part that lost a test, or ran another part's tests as well.
+  refuses((parts) => {
+    parts[0].report.suites.shift();
+  }, /chromium: in no part: /);
+  refuses((parts) => {
+    parts[0].report.suites.push(parts[1].report.suites.at(-1));
+  }, /chromium: ran 2 times: /);
+  refuses((parts) => {
+    parts[1].report.config.shard.total += 1;
+  }, /disagree on how many/);
+  refuses((parts) => [...parts, parts[0]], /report the same part/);
+  refuses((parts) => {
+    parts[0].report.errors = [{ message: 'Fictional crash' }];
+  }, /errors outside its tests/);
+  // Failed and flaky tests stay visible, by name and in the total.
+  for (const [status, field] of [
+    ['unexpected', 'failed'],
+    ['flaky', 'flaky'],
+  ]) {
+    const result = refuses(
+      (parts) => {
+        let first = true;
+        eachTest(parts[0].report, (entry) => {
+          if (first) entry.status = status;
+          first = false;
+        });
+      },
+      new RegExp(`chromium: ${field}: `),
+    );
+    assert.equal(result.engines[0][field], 1);
+    assert.equal(result.engines[1][field], 0);
+  }
+  // A re-run of one part replaces its earlier attempt.
+  const rerun = structuredClone(passed);
+  const broken = structuredClone(passed[0]);
+  broken.report.errors = [{ message: 'Fictional crash' }];
+  rerun.push({ ...rerun[0], name: 'chromium-1-attempt-2.json', attempt: 2 });
+  rerun[0] = broken;
+  assert.deepEqual(combine(list, rerun).problems, []);
+  assert.equal(testsIn(list).length, engines[0].listed + engines[1].listed);
+
+  // The command CI runs, on files as CI names them.
+  const temp = mkdtempSync(join(tmpdir(), 'browser-parts-'));
+  try {
+    const results = join(temp, 'results');
+    mkdirSync(results);
+    writeFileSync(join(temp, 'list.json'), JSON.stringify(list));
+    for (const { name, report } of passed)
+      writeFileSync(join(results, name), JSON.stringify(report));
+    const run = () =>
+      spawnSync(
+        process.execPath,
+        ['scripts/browser-parts.mjs', join(temp, 'list.json'), results],
+        {
+          cwd: root,
+          env: {
+            ...process.env,
+            GITHUB_STEP_SUMMARY: join(temp, 'summary.md'),
+          },
+          encoding: 'utf8',
+        },
+      );
+    const complete = run();
+    assert.equal(complete.status, 0, complete.stderr);
+    assert.match(
+      readFileSync(join(temp, 'summary.md'), 'utf8'),
+      /- webkit: \d+ tests, \d+ passed, 0 failed, 0 flaky, 0 skipped/,
+    );
+    rmSync(join(results, passed.at(-1).name));
+    const missing = run();
+    assert.equal(missing.status, 1);
+    assert.match(missing.stdout, /::error::webkit: part \d+ of \d+ has no/);
+    rmSync(results, { recursive: true });
+    assert.notEqual(run().status, 0);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });
 

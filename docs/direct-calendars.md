@@ -33,8 +33,8 @@ pending refresh/sync; failed token deletion stays fail-closed and is reported.
 Bounds: eight accounts; 100 calendars/account; ten selected calendars/account;
 31-day window; 20 pages/calendar and 5,000 retained events/account; 1 MiB/page; 30-second network
 requests; one in-flight operation/account. Only complete pagination commits a
-new cache/cursor. Overflow/error retains the prior copy marked stale; no partial
-result is described as complete. Dates preserve all-day exclusive end dates and
+new cache/cursor. Overflow or an error refuses the update and keeps what had
+already loaded, marked stale; no partial result is described as complete. Dates preserve all-day exclusive end dates and
 explicit UTC timestamps; invalid/unknown timezones are refused, not guessed.
 Descriptions, attendees, organizers, attachments and response bodies are discarded.
 The one exception is a Google event a session is prepared from: with **Suggest
@@ -69,8 +69,8 @@ or OAuth clients. The following is maintainer setup, separate from end-user cons
 The click-by-click steps, and how the two public client IDs reach a hosted or
 local build, are in [calendar sign-in setup](calendar-signin-setup.md).
 
-- Google: enable Calendar API in a Cloud project, configure consent/audience and
-  test users, register application type **Desktop app**, and supply its public
+- Google: enable Calendar API in a Cloud project, configure consent and
+  audience, register application type **Desktop app**, and supply its public
   client ID at build time through TALKQTE_GOOGLE_CALENDAR_CLIENT_ID and its client
   secret through the repository secret TALKQTE_GOOGLE_CALENDAR_CLIENT_SECRET.
   Google's installed-app page lists client_secret as optional, but on 1 December
@@ -118,9 +118,11 @@ account/calendar selection persists locally, and each account syncs again at
 launch.
 The status event is main-only `direct-calendar:changed`. `lastSyncedAt` uses epoch
 milliseconds; `connectingProvider` identifies the active browser flow. Per-account
-`resultsLimited` is true on overflow; an error retains the previous cache marked
-stale. Settings and Notebook say an earlier schedule is kept only when every
-ticked calendar has loaded; otherwise they say that some, or none, have. There are no partial-complete or native acceptance claims.
+`resultsLimited` is true on overflow. Settings and Notebook say an earlier
+schedule is kept only when every ticked calendar has loaded; otherwise they say
+that some, or none, have. Notebook names only the first account over its limit,
+and while that notice shows it leaves out the one about another account whose
+calendars have not loaded.
 
 The Settings connection controls and Notebook/Schedule glance integration are
 implemented alongside the host. The UI accepts ordered snapshots from one host
@@ -169,11 +171,15 @@ fails for a network or Google server error, the account stays connected and a
 later sync refreshes again. Microsoft accounts and attendee reads do not use
 this retry.
 
-A refused refresh grant still requires sign-in. In Google's **External / Testing**
-mode, [Calendar authorization expires seven days after consent](https://support.google.com/cloud/answer/15549945).
-The app cannot extend that limit. To check longer-lived access, use an approved
-production configuration, connect two test accounts with different selections
-and confirm new events sync after a restart and beyond day seven. Then revoke
+A refused refresh grant still requires sign-in. TalkQTE's Google project has been
+[In production](calendar-signin-setup.md#testing-and-in-production) since 22 December
+2026, though calendar access is not verified. Google documents a
+[seven-day expiry](https://support.google.com/cloud/answer/15549945) for projects
+in Testing only, and the app cannot extend it there. Google does not say whether a
+sign-in made during Testing outlives the switch, so reconnect once if you connected
+before it. Still open: a connection that syncs past day seven. Connect two test
+accounts with different selections and confirm new events sync after a restart
+and beyond day seven. Then revoke
 one account and check that only that account needs reconnection.
 
 Google Calendar can return [HTTP 403 for a request limit](https://developers.google.com/workspace/calendar/api/guides/errors).
@@ -199,8 +205,7 @@ window across token refresh, profile verification, calendar pages, event pages,
 410 reset and original-zone rereads. An already in-flight request remains bounded
 at 30 seconds; a reply after the operation deadline cannot publish new content.
 The 5,000 retained-event ceiling also applies across all selected calendars in
-one account, not 5,000 multiplied by the selection count. Overflow refuses the
-new copy and explicitly marks the previous copy stale.
+one account, not 5,000 multiplied by the selection count.
 
 Microsoft all-day dates are not taken from converted UTC timestamps. The view
 selects original start/end timezones; a bounded read of that exact event requests
@@ -232,18 +237,14 @@ metadata-only addition.
 
 **Settings → Capture & prompts** includes direct **Google Calendar** and
 **Microsoft Outlook** connections for each provider the build has a client ID
-for, explicit per-account calendar selection, automatic sync (at connect,
-launch, return to the window and every five minutes), an optional manual
-refresh, and disconnect. Selected events appear
+for, explicit per-account calendar selection, a manual refresh and disconnect.
+Accounts [sync on their own](#ongoing-sync-and-quota-behavior). Selected events appear
 in the Notebook calendar and Schedule glance; preparing a meeting stays local
 and does not start capture or approve calendar data for model processing.
 **Calendars on this Mac** remains an optional separate connection. In the calendar
 date controls or week strip, Left/Right move by one day and Home/End select the
 first/last visible day. Tab enters the week strip once; shortcuts leave text
 editing and controls outside the calendar unchanged.
-
-See [ongoing sync and limits](#ongoing-sync-and-quota-behavior) for the
-schedule, provider waits and Google's seven-day limit.
 
 ## Google Calendar privacy boundary checks
 
@@ -280,7 +281,7 @@ endpoint (`api_allowlist_rejects_arbitrary_next_links_before_bearer_send`).
   revocation endpoint on Disconnect; the access token travels only as a bearer
   header to the allowlisted calendar and profile addresses (existing tests).
 - *Refresh failure and revocation.* When the person removes TalkQTE's access in
-  their Google account (or a Testing-mode grant expires after seven days), the
+  their Google account (or a grant from a project in Testing expires after seven days), the
   next refresh is refused with `invalid_grant`. Established by test
   (`a_revoked_google_grant_stops_sync_asks_to_reconnect_and_reads_nothing_more`):
   sync stops with the fixed "Sign in again to reconnect" message, the account
@@ -371,6 +372,6 @@ the person renames or deletes it.
 
 **Still open.** A real Google account: which hosts a session contacts, what
 Google returns and retains, whether revocation removes the grant at Google, and
-the Testing-mode seven-day expiry in the app. A built app after a real sync and
+a connection that keeps syncing past day seven. A built app after a real sync and
 after quit: its data folder, Keychain item, webview storage and operating-system
 logs. Microsoft Outlook (hidden) was not part of this check.

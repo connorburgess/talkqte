@@ -3014,16 +3014,19 @@ async fn resume_live_session(
     if window.label() != "main" {
         return Err("Resume the meeting from the notebook.".into());
     }
-    let session = {
+    let (session, kept) = {
         let state = app.state::<AppState>();
         let runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         if runtime.engine.keepable_meeting(false).is_none() {
             return Err("There is no ended meeting to resume.".into());
         }
-        runtime.engine.history_session()
+        let keeping = app.state::<meeting_history_commands::Keeping>();
+        (
+            runtime.engine.history_session(),
+            meeting_history_commands::kept_to_resume(&runtime.engine, &keeping),
+        )
     };
     app.state::<meeting_history::Store>().check_resume()?;
-    let kept = meeting_history_commands::kept_for_session(&app, session);
     let include_application = kept.as_ref().is_some_and(|(_, include)| *include);
     let kept = match kept {
         Some((id, _)) => meeting_history_commands::kept_content(&app, id.clone())

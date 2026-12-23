@@ -875,6 +875,13 @@ export function command(
       if (!found) return null;
       if ((args as { offerId: number }).offerId !== offerId)
         throw new Error('Stale offer');
+      if (location.search.includes('recovery-of-current')) {
+        // It became part of the open meeting, so it is withdrawn.
+        recovery = null;
+        offerId++;
+        void emit('meeting-history:changed');
+        throw 'The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.';
+      }
       if (offerId === 0 && (deletedDuringRecovery || retryRecovery)) {
         // A failed answer can advance to an independent checkpoint, or
         // offer a retry with a fresh decision ID for the same checkpoint.
