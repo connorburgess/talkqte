@@ -626,6 +626,10 @@ pub struct Snapshot {
     /// stopped. Absent when the session is not recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording: Option<RecordingState>,
+    /// Present while the disk keeps refusing the running session's recovery
+    /// copy. Main window only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_copy: Option<StaleRecoveryCopy>,
     /// True for a live session fed by transcription.
     pub live: bool,
     /// True when the live session was started automatically when a call began.
@@ -749,6 +753,16 @@ pub struct RecordingState {
     /// Why recording stopped before the session did, as a fixed sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
+}
+
+/// The running session has no up-to-date recovery copy. Says only when the
+/// last one was made: never what failed or where.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleRecoveryCopy {
+    /// The session clock at this session's last good copy, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_at_ms: Option<u64>,
 }
 
 /// Where a live session's audio is transcribed, when that is not this device.
@@ -1202,6 +1216,7 @@ impl Engine {
                 time_check_available: time_check::TIME_CHECK_ENABLED,
                 record_audio: false,
                 recording: None,
+                recovery_copy: None,
                 live: script.segments.is_empty() && script.duration_ms == u64::MAX,
                 auto_started: false,
                 cues_paused: false,
@@ -1776,6 +1791,7 @@ impl Engine {
         self.ended_automatically = None;
         self.microphone_backend = None;
         self.state.recording = None;
+        self.state.recovery_copy = None;
         self.resumed = None;
         self.detached_saved = false;
         self.deleted_continuation = false;
@@ -1838,6 +1854,7 @@ impl Engine {
         self.invalidate_evaluation();
         self.evaluated_cue = None;
         self.state.status = Status::Ended;
+        self.state.recovery_copy = None;
         self.state.cues_paused = false;
         self.cues_after_ms = None;
         self.state.cue = None;
@@ -3288,6 +3305,16 @@ impl Engine {
             self.state.recording = recording;
             self.changed();
         }
+    }
+
+    /// Shows or clears the recovery copy notice. True if that changed it.
+    pub(crate) fn set_recovery_copy(&mut self, notice: Option<StaleRecoveryCopy>) -> bool {
+        let changed = self.state.recovery_copy != notice;
+        if changed {
+            self.state.recovery_copy = notice;
+            self.changed();
+        }
+        changed
     }
 
     /// A short "Mentioned you" cue when a line names the listener without

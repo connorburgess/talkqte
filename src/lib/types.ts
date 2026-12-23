@@ -275,6 +275,9 @@ export interface Snapshot extends CueSnapshot {
   /** This session's local audio recording, while it records or after it
    * stopped. */
   recording?: { on: boolean; captured?: boolean; stopped?: string };
+  /** Present while the disk keeps refusing this session's recovery copy;
+   * `lastAtMs` is the session clock at the last good one, if any. */
+  recoveryCopy?: { lastAtMs?: number };
   /** Main-only invalidation; proposal bodies are queried separately. */
   speakerNameRevision?: number;
   session: string;
