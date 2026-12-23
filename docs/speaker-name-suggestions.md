@@ -142,7 +142,8 @@ event's attendees: display names and the domain of each email address. The part
 before `@` is dropped at once, rooms are skipped, and at most 100 attendees are kept.
 Only an event already synced from a selected calendar is read, with the access the
 last sync left; background sync still asks for no attendee field. The list is held
-in memory, handed to that meeting's live session at start, and cleared at Stop, when
+in memory, handed to that meeting's live session at start if it has arrived by then
+(a later one is dropped), and cleared at Stop, when
 another meeting is prepared or unselected, on calendar disconnect and when the
 setting is turned off. It is never written to disk and never part of a transcription,
 cue, Ask or notes request.
