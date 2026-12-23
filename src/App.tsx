@@ -74,6 +74,14 @@ import { PermissionCheck } from './components/PermissionCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { copyMarkdownToClipboard } from './lib/copyMarkdown';
 import { KeepInHistory } from './components/KeepInHistory';
+import {
+  cannotSaveAfterStop,
+  cannotSaveBeforeStart,
+  cannotSaveWhileLive,
+  preparedInMemory,
+  unsavedFooter,
+  useHistoryAvailability,
+} from './lib/cannotSave';
 import { RecoveryOffer } from './components/RecoveryOffer';
 import { MeetingHistory } from './components/MeetingHistory';
 import { NameSpeakers } from './components/NameSpeakers';
@@ -3709,6 +3717,11 @@ function Notebook() {
   const deletionWaits =
     isActive || (!!state?.live && state.status === 'paused');
   const isEnded = sessionLive && !live && !preparing && !finishing;
+  const lastKnownHistory = useHistoryAvailability(
+    [view, live, isEnded, historyRevision, settingsEpoch].join(),
+  );
+  // Whether this meeting can be saved, for every line that says so.
+  const history = sessionHistory?.availability ?? lastKnownHistory;
   // Use only the current snapshot: Rust retains the reason through Stop and
   // clears recording state when the next session replaces this one.
   const recordingWarning = state?.recording?.stopped ? (
@@ -4048,6 +4061,11 @@ function Notebook() {
   const resumeMeetingHelp =
     'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
+  const liveUnsavedText = cannotSaveWhileLive(history);
+  const endedUnsavedText =
+    isEnded && !sessionHistory?.copyWaits
+      ? cannotSaveAfterStop(history, (state?.transcript.length ?? 0) > 0)
+      : null;
   // Before Start, the heading carries no provider or source copy (owner, 7
   // Dec: providers differ): only a muted future-tense notice while local audio
   // recording is enabled, and Details, which holds the full wording built from
@@ -4061,6 +4079,8 @@ function Notebook() {
     !!liveStatus?.available;
   const recordingNotice =
     readyDisclosure && platform?.os === 'macos' && !!state?.recordAudio;
+  // Rust records audio only where the meeting can be saved with it.
+  const audioRefused = history !== null && history !== 'on';
   // What hearing means on this platform, before a session.
   const platformHint =
     platform?.os === 'windows' ? (
@@ -4110,12 +4130,15 @@ function Notebook() {
       )}
       {/* After a session the recording line reports that session's
         recording, so this says what new sessions will do. */}
-      {isEnded && state?.recordAudio && platform?.os === 'macos' && (
-        <p className="session-start-disclosure">
-          Audio recording is enabled for new sessions on this Mac. Let the
-          others know.
-        </p>
-      )}
+      {isEnded &&
+        state?.recordAudio &&
+        platform?.os === 'macos' &&
+        !audioRefused && (
+          <p className="session-start-disclosure">
+            Audio recording is enabled for new sessions on this Mac. Let the
+            others know.
+          </p>
+        )}
     </>
   ) : null;
   // `discard` only from the confirmation: Rust then deletes the meeting, and
@@ -4371,7 +4394,7 @@ function Notebook() {
             <EndSessionControl
               stopRef={rememberStop}
               disabled={capture.busy || !capture.state}
-              history={sessionHistory?.availability ?? null}
+              history={history}
               confirmRequest={stopRequested}
               onEnd={() => void capture.stop({ save: true })}
             />
@@ -4396,6 +4419,7 @@ function Notebook() {
             !!(
               state.recording?.stopped ||
               state.recoveryCopy ||
+              liveUnsavedText ||
               transcriptionStopText(state.transcription) ||
               applicationEndedText(state.sources) ||
               microphoneUnavailableText(state.sources) ||
@@ -4456,7 +4480,7 @@ function Notebook() {
                         </div>
                         <p>
                           {preparing
-                            ? state.recordAudio
+                            ? state.recordAudio && !audioRefused
                               ? `Audio will be recorded on ${thisDevice(platform)} once started.`
                               : // The microphone row says how to cancel and the
                                 // Cues panel says it is starting; the sources are
@@ -4569,6 +4593,11 @@ function Notebook() {
                         )}
                         {recordingWarning}
                         {recoveryCopyWarning}
+                        {liveUnsavedText && (
+                          <p className="live-header-notice-line" role="status">
+                            {liveUnsavedText}
+                          </p>
+                        )}
                         {transcriptionLowText(state.transcription) && (
                           <p className="live-header-notice-line">
                             {transcriptionLowText(state.transcription)}
@@ -4599,6 +4628,7 @@ function Notebook() {
                       sources={state?.sources}
                       transcription={state?.transcription}
                       recording={!!state?.recording?.on}
+                      history={history}
                       action={liveCaptureAction}
                     />
                   )}
@@ -4621,6 +4651,7 @@ function Notebook() {
                     sources={state?.sources}
                     transcription={state?.transcription}
                     recording={!!state?.recording?.on}
+                    history={history}
                     action={liveCaptureAction}
                   />
                 )
@@ -4854,8 +4885,22 @@ function Notebook() {
                                       : liveStatus?.reason
                                         ? `Nothing is captured. ${liveStatus.reason}`
                                         : 'Nothing is captured.';
+                        if (endedUnsavedText)
+                          return (
+                            <p
+                              className="live-header-notice-line"
+                              role="status"
+                            >
+                              {endedUnsavedText}
+                            </p>
+                          );
                         return statusLine ? <p>{statusLine}</p> : null;
                       })()
+                    )}
+                    {readyDisclosure && cannotSaveBeforeStart(history) && (
+                      <p className="live-header-notice-line" role="status">
+                        {cannotSaveBeforeStart(history)}
+                      </p>
                     )}
                     {state.live && state.status === 'ended' && recordingWarning}
                     {readyDisclosure && (
@@ -4863,7 +4908,9 @@ function Notebook() {
                         <summary>
                           {recordingNotice && (
                             <span className="session-ready-recording">
-                              Saves audio on Start
+                              {audioRefused
+                                ? 'Audio won’t be recorded'
+                                : 'Saves audio on Start'}
                             </span>
                           )}
                           <span className="session-ready-more">Details</span>
@@ -5184,7 +5231,9 @@ function Notebook() {
                           <p className="session-start-disclosure">
                             {state.recording.on
                               ? 'Recording audio on this Mac.'
-                              : 'Recording stopped.'}
+                              : state.recording.captured === false
+                                ? 'Audio was not recorded.'
+                                : 'Recording stopped.'}
                           </p>
                         )}
                       {isEnded && (canResume || liveStatus?.available) && (
@@ -5255,6 +5304,7 @@ function Notebook() {
                     : undefined
                 }
                 onJoin={joinCalendarMeeting}
+                preparedInMemory={preparedInMemory(history)}
                 loadMarkers={
                   bridge.desktop ? preparedMeetingMarkers : undefined
                 }
@@ -6368,6 +6418,7 @@ function Notebook() {
                       locked={live || simulated || preparing || finishing}
                       busy={busy || startPending}
                       prepared={!!preparedCalendarEvent && !sessionLive}
+                      inMemory={preparedInMemory(history)}
                       onChange={async (mode) => {
                         if (held())
                           throw new Error(hold || 'Try again in a moment.');
@@ -6388,7 +6439,7 @@ function Notebook() {
                             : isEnded
                               ? 'Up to 5 short topics, word-matched for cues during this session.'
                               : preparedCalendarEvent && !sessionLive
-                                ? `Up to 5 short topics you want to cover, word-matched and kept for this meeting on ${thisDevice(platform)}.`
+                                ? `Up to 5 short topics you want to cover, word-matched and kept for this meeting ${preparedInMemory(history) ? 'until you quit' : `on ${thisDevice(platform)}`}.`
                                 : 'Add up to 5 topics to match cues. Saved meetings and local recovery files can include these topics.'}
                         </p>
                       </div>
@@ -6659,14 +6710,21 @@ function Notebook() {
               <ShieldCheck size={15} />
               <p>
                 {live || preparing || finishing
-                  ? 'In memory while running; non-empty live sessions save to Meetings on stop unless changed in Settings.'
+                  ? (unsavedFooter(history, 'live') ??
+                    'In memory while running; non-empty live sessions save to Meetings on stop unless changed in Settings.')
                   : sessionLive
                     ? sessionHistory?.kept
                       ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
-                      : 'In memory until you quit or start another session, unless you save or export it.'
+                      : (unsavedFooter(history, 'ended') ??
+                        'In memory until you quit or start another session, unless you save or export it.')
                     : preparedCalendarEvent
-                      ? `Notes, focus, and session type for this meeting stay on ${thisDevice(platform)} until its session is saved to Meetings, or for 30 days after it.`
-                      : 'Notes stay until you quit. Meetings save locally on Stop; change this in Settings.'}
+                      ? preparedInMemory(history)
+                        ? 'Notes, focus, and session type for this meeting stay until you quit.'
+                        : history === 'newer'
+                          ? `Notes, focus, and session type for this meeting stay on ${thisDevice(platform)} for 30 days after it. Meetings aren’t saved on Stop.`
+                          : `Notes, focus, and session type for this meeting stay on ${thisDevice(platform)} until its session is saved to Meetings, or for 30 days after it.`
+                      : (unsavedFooter(history, 'ready') ??
+                        'Notes stay until you quit. Meetings save locally on Stop; change this in Settings.')}
               </p>
             </footer>
           </div>
@@ -6839,7 +6897,9 @@ function Notebook() {
                       {liveStatus?.cueProvider ?? 'your cue service'} with your
                       keys until you stop or turn off processing.{' '}
                       {state?.recordAudio
-                        ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
+                        ? audioRefused
+                          ? 'Local audio recording is on, but nothing is recorded while meetings can’t be saved.'
+                          : `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
                         : 'Audio is not written to disk unless local audio recording is on (off by default).'}
                     </p>
                   </details>

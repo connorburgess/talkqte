@@ -438,7 +438,7 @@ fn publish(app: &tauri::AppHandle, runtime: &mut Runtime) {
     meeting_history_commands::keep_last_edits(app, runtime);
     runtime.engine.sync_audio_approved();
     let _ = app.emit_to("main", "session:changed", &runtime.engine.state);
-    let cue_state = runtime.cue_snapshot();
+    let cue_state = meeting_history_commands::companion_snapshot(app, runtime);
     let emitted = app.emit_to("cue", "cue:changed", &cue_state).is_ok();
     #[cfg(all(
         debug_assertions,
@@ -587,11 +587,12 @@ fn change_setting(
 #[tauri::command]
 fn snapshot(
     window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<serde_json::Value, String> {
     let runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
     if window.label() == "cue" {
-        serde_json::to_value(runtime.cue_snapshot())
+        serde_json::to_value(meeting_history_commands::companion_snapshot(&app, &runtime))
     } else {
         serde_json::to_value(&runtime.engine.state)
     }

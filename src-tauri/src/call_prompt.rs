@@ -432,6 +432,10 @@ pub struct CallEndPrompt {
     pub reason: CallEndReason,
     /// Initial timeout rounded up to whole minutes, not a countdown.
     pub auto_save_minutes: u64,
+    /// Meetings cannot be saved in this launch, so the card must not offer
+    /// it. Set for the companion only (`companion_snapshot`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cannot_save: bool,
 }
 
 /// Why a [`CallEndPrompt`] is showing.
@@ -548,6 +552,7 @@ impl LiveCallTracker {
             id: self.next_id,
             reason,
             auto_save_minutes: minutes_until(left),
+            cannot_save: false,
         });
         self.prompt_at = Some(now);
     }
