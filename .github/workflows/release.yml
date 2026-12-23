@@ -168,7 +168,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b975a6288c6c904e5c4877e4 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: talkqte-macos-${{ github.sha }}-${{ github.run_attempt }}
           path: release-artifacts

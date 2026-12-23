@@ -194,6 +194,7 @@ fn unless_live<T>(
         return Err(DELETE_WHILE_LIVE.into());
     }
     let result = delete().map_err(message)?;
+    runtime.engine.forget_stored_text(deleted);
     if runtime.engine.delete_notes_source(deleted) {
         runtime.export = None;
     }
@@ -205,7 +206,8 @@ fn unless_live<T>(
     if continued || removed {
         runtime.export = None;
         runtime.end_prompt = None;
-        runtime.free_copy = None;
+        // The person's own waiting notes are no part of any saved meeting:
+        // home shows them now, a continuation's answer or next start later.
         runtime.prepared = None;
         runtime.pending_calendar_title = None;
         if continued && !removed {
@@ -214,6 +216,8 @@ fn unless_live<T>(
             runtime.reset_to_notebook_home()?;
         }
         runtime.engine.state.cleared_working_copy = Some(runtime.engine.state.revision);
+        // A save still on its way for the deleted text is refused.
+        runtime.engine.state.text += 1;
     }
     Ok(result)
 }
@@ -542,6 +546,79 @@ pub(crate) async fn set_auto_prior_context(
     Ok(())
 }
 
+/// Why the ended session was not written over its saved meeting, and what the
+/// person can do where they are told.
+fn update_refused(error: Error) -> String {
+    match error {
+        Error::Revision => "The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and choose Discard changes.".into(),
+        other => message(other),
+    }
+}
+
+/// Saved meeting `id` now holds the session's notes and focus.
+fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) {
+    engine.text_stored(
+        Some(id.to_owned()),
+        content.notes.clone(),
+        content.focus.clone(),
+    );
+}
+
+fn own_text(content: &Content) -> (String, Vec<String>) {
+    (content.notes.clone(), content.focus.clone())
+}
+
+/// Adds what was changed in an ended session's notes and focus after it was
+/// saved to its saved meeting, once a start has replaced them.
+pub(crate) fn keep_last_edits(app: &tauri::AppHandle, runtime: &mut crate::Runtime) {
+    let Some(edits) = runtime.engine.take_last_edits() else {
+        return;
+    };
+    let (Some(store), Some(keeping)) = (app.try_state::<Store>(), app.try_state::<Keeping>())
+    else {
+        return;
+    };
+    if keep_last_edits_in(&store, &keeping, &mut runtime.engine, edits) {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+}
+
+/// Whether anything was written: only over the notes and focus this session
+/// itself stored last. It never saves a meeting that is not saved, and only a
+/// field the person emptied is written blank.
+fn keep_last_edits_in(
+    store: &Store,
+    keeping: &Keeping,
+    engine: &mut crate::engine::Engine,
+    edits: crate::engine::LastEdits,
+) -> bool {
+    let Ok(mut keeping) = keeping.0.lock() else {
+        return false;
+    };
+    let Some(kept) = keeping
+        .kept
+        .as_mut()
+        .filter(|kept| kept.session == edits.session)
+    else {
+        return false;
+    };
+    let stored = own_text(&kept.content);
+    let text = (
+        edits.notes.unwrap_or_else(|| stored.0.clone()),
+        edits.focus.unwrap_or_else(|| stored.1.clone()),
+    );
+    if text == stored
+        || (store.replace_own_text(&kept.id, &stored, &text).is_err()
+            && !store.holds_own_text(&kept.id, &text))
+    {
+        return false;
+    }
+    kept.content.notes.clone_from(&text.0);
+    kept.content.focus.clone_from(&text.1);
+    engine.replaced_text_stored(text.0, text.1);
+    true
+}
+
 // Generation, successful publication and deletion are serialized by the
 // runtime lock. Never await, read a key or contact a provider under it.
 // The engine generation exists before the first save. Reject an old worker
@@ -581,6 +658,7 @@ fn publish_session(
     let audio_save_error = attach(&summary.id);
     store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
+    text_stored(&mut runtime.engine, &summary.id, &content);
     current.kept = Some(Kept {
         audio_save_error,
         session,
@@ -688,6 +766,7 @@ fn keep_new_transcript(
         })?;
     runtime.engine.mark_detached_saved();
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
+    text_stored(&mut runtime.engine, &summary.id, &content);
     current.kept = Some(Kept {
         audio_save_error: None,
         session,
@@ -844,14 +923,19 @@ pub(crate) async fn update_kept_session_meeting(
     app: tauri::AppHandle,
 ) -> Result<Summary, String> {
     main_only(&window)?;
-    let (id, include_application, session) = {
+    let (id, include_application, session, before) = {
         let keeping = app.state::<Keeping>();
         let keeping = keeping
             .0
             .lock()
             .map_err(|_| "Kept meetings are unavailable.")?;
         let kept = keeping.kept.as_ref().ok_or(message(Error::Missing))?;
-        (kept.id.clone(), kept.include_application, kept.session)
+        (
+            kept.id.clone(),
+            kept.include_application,
+            kept.session,
+            own_text(&kept.content),
+        )
     };
     let content = {
         let state = app.state::<AppState>();
@@ -866,16 +950,35 @@ pub(crate) async fn update_kept_session_meeting(
     };
     let stored = content.clone();
     let target = id.clone();
-    let summary = blocking(&app, move |store| store.update(&target, stored))
-        .await?
-        .map_err(message)?;
-    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-        if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
-            kept.content = content;
-            kept.title = summary.title.clone();
+    // Written without the session lock, so a start may add newer last edits
+    // first: then this older copy is refused.
+    let (result, held) = blocking(&app, move |store| {
+        let text = own_text(&stored);
+        let result = store.update_unless_changed(&target, &before, stored);
+        let held = result.is_ok() || store.holds_own_text(&target, &text);
+        (result, held)
+    })
+    .await?;
+    if held {
+        if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
+            if runtime.engine.history_session() == session {
+                text_stored(&mut runtime.engine, &id, &content);
+            }
+        }
+        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+            if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
+                match &result {
+                    Ok(summary) => {
+                        kept.title = summary.title.clone();
+                        kept.content = content;
+                    }
+                    // Only the listing failed: a retry must know this text.
+                    Err(_) => (kept.content.notes, kept.content.focus) = own_text(&content),
+                }
+            }
         }
     }
-    Ok(summary)
+    result.map_err(update_refused)
 }
 
 #[tauri::command]
@@ -1817,6 +1920,7 @@ fn update_resumed_meeting_in(
     match result {
         Ok(summary) => {
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
+            text_stored(&mut runtime.engine, &summary.id, &content);
             let audio_save_error =
                 crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
             if let Ok(mut keeping) = keeping_state.0.lock() {
@@ -1842,6 +1946,9 @@ fn update_resumed_meeting_in(
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
             let waits = write_recovery_in(store, recordings, &runtime.engine);
+            if waits {
+                text_stored(&mut runtime.engine, &id, &content);
+            }
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1881,12 +1988,13 @@ fn recovery_of_in(
     })
 }
 
+/// Whether the recovery file now holds the session so far.
 #[cfg(any(test, feature = "native-acceptance-host"))]
-fn write_recovery(store: &Store, engine: &crate::engine::Engine) {
-    write_recovery_in(store, crate::recording_lifecycle::state(), engine);
+fn write_recovery(store: &Store, engine: &crate::engine::Engine) -> bool {
+    write_recovery_in(store, crate::recording_lifecycle::state(), engine)
 }
 
-/// Whether the recovery file now holds the whole session.
+/// As `write_recovery`, naming the recording in `recordings`.
 fn write_recovery_in(
     store: &Store,
     recordings: &Mutex<crate::recording_lifecycle::State>,
@@ -2683,6 +2791,7 @@ mod cue_history_status_tests {
 mod stop_path_privacy_tests {
     use super::*;
     use crate::{
+        application_audio::Application,
         audio_recording::{self, Encoder, OpenEncoder, Track},
         engine::{Engine, LineOrigin, Segment, SessionSources},
         recording_lifecycle::{self, StartOutcome},
@@ -2882,8 +2991,760 @@ mod stop_path_privacy_tests {
             ));
             assert_eq!(engine.state.meeting_notes, Phase::None);
             assert!(engine.state.cleared_working_copy.is_some());
+            assert_eq!(engine.state.text, 1, "a save still on its way is refused");
             assert!(engine.meeting_notes().draft().is_none());
         }
+    }
+
+    #[test]
+    fn notes_count_as_stored_only_as_the_saved_meeting_holds_them() {
+        for (later, stored) in [(None, true), (Some("Added after the save."), false)] {
+            let folder = TempFolder::new("text-stored");
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            engine.update_notes("Fictional crates.".into()).unwrap();
+            engine.end();
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            assert_eq!(
+                handle_live_session_ended(
+                    &store,
+                    AfterSessionKeep::Auto,
+                    &state,
+                    &Keeping::default(),
+                    &crate::saved_meeting_notes::SavedNotes::default(),
+                    &Mutex::new(recording_lifecycle::State::default()),
+                    session,
+                    false,
+                ),
+                StopOutcome::Kept
+            );
+            let mut runtime = state.0.lock().unwrap();
+            if let Some(notes) = later {
+                runtime.engine.update_notes(notes.into()).unwrap();
+            }
+            let free = crate::working_copy(&Engine::default());
+            let mut next = Engine::default();
+            next.open_text(&runtime.engine, free);
+            assert_eq!(
+                (next.state.replaced[0].notes.as_ref() == Some(&runtime.engine.state.notes)),
+                stored
+            );
+        }
+    }
+
+    #[test]
+    fn a_start_adds_the_last_edits_only_over_what_the_session_stored() {
+        #[derive(PartialEq, Debug)]
+        enum Before {
+            Nothing,
+            Title,
+            Notes,
+            Deleted,
+            Unsaved,
+        }
+        for before in [
+            Before::Nothing,
+            Before::Title,
+            Before::Notes,
+            Before::Deleted,
+            Before::Unsaved,
+        ] {
+            let folder = TempFolder::new("last-edits");
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let keeping = Keeping::default();
+            let (mut engine, session) = live_fictional_session(false);
+            engine.update_notes("Fictional crates.".into()).unwrap();
+            engine
+                .set_focus(vec!["agree the crate order".into()])
+                .unwrap();
+            engine.end();
+            let state = AppState(Mutex::new(Runtime {
+                engine,
+                ..Runtime::default()
+            }));
+            let keep = if before == Before::Unsaved {
+                AfterSessionKeep::Off
+            } else {
+                AfterSessionKeep::Auto
+            };
+            handle_live_session_ended(
+                &store,
+                keep,
+                &state,
+                &keeping,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                &Mutex::new(recording_lifecycle::State::default()),
+                session,
+                false,
+            );
+            let id = keeping
+                .0
+                .lock()
+                .unwrap()
+                .kept
+                .as_ref()
+                .map(|k| k.id.clone());
+            let mut runtime = state.0.lock().unwrap();
+            // The person adds a line and empties Focus, in one write.
+            let added = "Fictional crates. Ask Priya.";
+            runtime.engine.edit_notes(0, added.into()).unwrap();
+            runtime.engine.edit_focus(0, Vec::new()).unwrap();
+            match before {
+                Before::Title => drop(store.rename(id.as_ref().unwrap(), "Orchard").unwrap()),
+                Before::Notes => {
+                    let stored = (
+                        "Fictional crates.".into(),
+                        vec!["agree the crate order".into()],
+                    );
+                    let elsewhere = ("Changed in Meetings.".into(), stored.1.clone());
+                    store
+                        .replace_own_text(id.as_ref().unwrap(), &stored, &elsewhere)
+                        .unwrap();
+                }
+                Before::Deleted => store.delete(id.as_ref().unwrap()).unwrap(),
+                _ => {}
+            }
+            let free = crate::working_copy(&Engine::default());
+            let mut next = Engine::default();
+            next.open_text(&runtime.engine, free);
+            let edits = next.take_last_edits().unwrap();
+            let written = keep_last_edits_in(&store, &keeping, &mut next, edits);
+            assert_eq!(
+                written,
+                matches!(before, Before::Nothing | Before::Title),
+                "{before:?}"
+            );
+            let replaced = &next.state.replaced[0];
+            assert_eq!(replaced.notes.as_deref() == Some(added), written);
+            let saved = store.list(None).meetings;
+            assert_eq!(
+                saved.len(),
+                usize::from(id.is_some() && before != Before::Deleted)
+            );
+            if let (Some(id), true) = (&id, before != Before::Deleted) {
+                let meeting = store.open_meeting(id).unwrap();
+                assert_eq!(meeting.content.focus.is_empty(), written);
+                assert_eq!(meeting.title == "Orchard", before == Before::Title);
+                assert_eq!(
+                    meeting.content.notes,
+                    if written {
+                        added
+                    } else {
+                        "Changed in Meetings."
+                    }
+                );
+                assert!(!meeting.content.transcript.is_empty());
+            }
+            assert!(next.take_last_edits().is_none(), "once");
+        }
+    }
+
+    /// A saved, ended meeting with notes and focus, while a free draft waits.
+    struct Ended {
+        folder: TempFolder,
+        store: Store,
+        keeping: Keeping,
+        state: AppState,
+        id: String,
+    }
+
+    impl Ended {
+        const NOTES: &'static str = "Fictional crates.";
+        const DRAFT: &'static str = "My own draft.";
+
+        fn new(name: &str) -> Self {
+            let folder = TempFolder::new(name);
+            let store = Store::open(Some(folder.path().to_path_buf()), false);
+            let (mut engine, session) = live_fictional_session(false);
+            engine.update_notes(Self::NOTES.into()).unwrap();
+            engine
+                .set_focus(vec!["agree the crate order".into()])
+                .unwrap();
+            engine.end();
+            let mut ended = Self {
+                folder,
+                store,
+                keeping: Keeping::default(),
+                state: AppState(Mutex::new(Runtime {
+                    engine,
+                    free_copy: Some(crate::WorkingCopy {
+                        notes: Self::DRAFT.into(),
+                        focus: vec![],
+                        session_mode: Default::default(),
+                    }),
+                    ..Runtime::default()
+                })),
+                id: String::new(),
+            };
+            assert_eq!(ended.stop(session), StopOutcome::Kept);
+            ended.id = ended.keeping.source_for_session(session).unwrap().unwrap();
+            ended
+        }
+
+        fn stop(&self, session: u64) -> StopOutcome {
+            handle_live_session_ended(
+                &self.store,
+                AfterSessionKeep::Auto,
+                &self.state,
+                &self.keeping,
+                &crate::saved_meeting_notes::SavedNotes::default(),
+                &Mutex::new(recording_lifecycle::State::default()),
+                session,
+                false,
+            )
+        }
+
+        /// The meeting is resumed, and saving it again fails at Stop.
+        fn resumed_and_not_updated(name: &str) -> Self {
+            let ended = Self::new(name);
+            let session = {
+                let mut runtime = ended.state.0.lock().unwrap();
+                let point = runtime
+                    .engine
+                    .resume_point(Some((ended.id.clone(), ended.saved())), false)
+                    .unwrap();
+                let mut next = crate::carry_over(&runtime.engine, Engine::live());
+                next.start().unwrap();
+                next.continue_meeting(point);
+                let session = next.history_session();
+                next.end();
+                runtime.engine = next;
+                session
+            };
+            ended.store.fail_next_summary_commit_for_test(&ended.id);
+            assert_eq!(ended.stop(session), StopOutcome::ResumedFailed);
+            ended
+        }
+
+        fn engine<T>(&self, act: impl FnOnce(&mut Engine) -> T) -> T {
+            act(&mut self.state.0.lock().unwrap().engine)
+        }
+
+        fn saved(&self) -> Content {
+            self.store.open_meeting(&self.id).unwrap().content
+        }
+
+        fn draft(&self) -> Option<String> {
+            let runtime = self.state.0.lock().unwrap();
+            runtime.free_copy.as_ref().map(|free| free.notes.clone())
+        }
+
+        /// The next start, as far as text goes, and whether it wrote any.
+        fn start(&self) -> (Engine, bool) {
+            let mut runtime = self.state.0.lock().unwrap();
+            let free = runtime.free_copy.take().unwrap();
+            let mut next = crate::carry_over(&runtime.engine, Engine::live());
+            next.open_text(&runtime.engine, free);
+            let edits = next.take_last_edits().unwrap();
+            let written = keep_last_edits_in(&self.store, &self.keeping, &mut next, edits);
+            (next, written)
+        }
+    }
+
+    #[test]
+    fn deleting_the_ended_meeting_brings_the_waiting_draft_back() {
+        for all in [false, true] {
+            let ended = Ended::new("draft-back");
+            if all {
+                delete_all_in(&ended.store, &ended.state, &ended.keeping, None).unwrap();
+            } else {
+                delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+            }
+            assert!(ended.store.list(None).meetings.is_empty());
+            ended.engine(|engine| {
+                assert_eq!(engine.state.notes, Ended::DRAFT, "all: {all}");
+                assert_eq!(engine.state.status, crate::engine::Status::Ready);
+            });
+        }
+    }
+
+    /// The person's own draft waits while a meeting with nothing prepared is
+    /// selected.
+    fn selected() -> Runtime {
+        let mut runtime = Runtime::default();
+        runtime
+            .engine
+            .edit_notes(0, Ended::DRAFT.to_string())
+            .unwrap();
+        select(&mut runtime, "b");
+        runtime
+    }
+
+    fn select(runtime: &mut Runtime, key: &str) {
+        let title = format!("Fictional {key}");
+        runtime
+            .apply_selected_prepared(key.into(), (0, 1), title, Default::default(), true)
+            .unwrap();
+    }
+
+    /// As a microphone start does: the meeting is no longer selected.
+    fn begin(runtime: &mut Runtime) -> u64 {
+        let title = runtime.engine.meeting_title().map(str::to_string);
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_meeting_title(Some(title));
+        let session = runtime.install_live_start(&ticket).unwrap();
+        runtime.prepared = None;
+        session
+    }
+
+    /// Stop, or a capture that failed: both end here.
+    fn finish(runtime: &mut Runtime, session: u64) {
+        drop(runtime.take_live_for_stop());
+        assert!(runtime.finish_live_session(session));
+    }
+
+    /// Ready again after nothing was heard.
+    fn empty_session() -> Runtime {
+        let mut runtime = selected();
+        let session = begin(&mut runtime);
+        finish(&mut runtime, session);
+        runtime
+    }
+
+    fn into_runtime(ended: Ended) -> Runtime {
+        ended.state.0.into_inner().unwrap()
+    }
+
+    /// Every way back to a ready notebook with no meeting selected shows the
+    /// person's own notes, and leaves none waiting unseen.
+    #[test]
+    fn a_ready_notebook_with_no_meeting_selected_shows_the_persons_own_notes() {
+        type Way = (&'static str, fn() -> Runtime);
+        let ways: [Way; 13] = [
+            ("unselect", || {
+                let mut runtime = selected();
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("another meeting, then unselect", || {
+                let mut runtime = selected();
+                select(&mut runtime, "c");
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("a cancelled start, then unselect", || {
+                let mut runtime = selected();
+                let ticket = runtime.begin_live_start().unwrap();
+                runtime.live_start.cancel();
+                assert!(runtime.install_live_start(&ticket).is_err());
+                drop(ticket);
+                assert!(runtime.prepared.is_some());
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("an empty session", empty_session),
+            ("an empty session, then home", || {
+                let mut runtime = empty_session();
+                runtime.reset_to_notebook_home().unwrap();
+                runtime
+            }),
+            ("an empty session, another meeting, then unselect", || {
+                let mut runtime = empty_session();
+                select(&mut runtime, "c");
+                runtime.apply_unselect_prepared().unwrap();
+                runtime
+            }),
+            ("an empty session of an application alone", || {
+                let mut runtime = selected();
+                let gate = crate::application_audio::Gate::default();
+                let player = Application::new("fictional-player".into(), "Fictional player".into());
+                let review = gate.review(player.unwrap()).unwrap();
+                let control = review.control();
+                let session = runtime.begin_source_session(&control).unwrap();
+                finish(&mut runtime, session);
+                runtime
+            }),
+            ("an ended session, then home", || {
+                let ended = Ended::new("way-home");
+                let mut runtime = into_runtime(ended);
+                runtime.reset_to_notebook_home().unwrap();
+                runtime
+            }),
+            ("deleting the ended meeting", || {
+                let ended = Ended::new("way-delete");
+                delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+                into_runtime(ended)
+            }),
+            ("deleting every meeting", || {
+                let ended = Ended::new("way-delete-all");
+                delete_all_in(&ended.store, &ended.state, &ended.keeping, None).unwrap();
+                into_runtime(ended)
+            }),
+            ("Reset settings, then home", || {
+                let ended = Ended::new("way-reset");
+                let mut runtime = into_runtime(ended);
+                runtime.engine.forget_prepared_text();
+                runtime.reset_to_notebook_home().unwrap();
+                runtime
+            }),
+            (
+                "deleting a resumed meeting that was not updated, then home",
+                || {
+                    let ended = Ended::resumed_and_not_updated("way-resumed");
+                    delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+                    let mut runtime = into_runtime(ended);
+                    runtime.reset_to_notebook_home().unwrap();
+                    runtime
+                },
+            ),
+            (
+                "an empty resumed session, then deleting its meeting",
+                || {
+                    let ended = Ended::new("way-resumed-empty");
+                    resume_without_notes(&ended);
+                    delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+                    into_runtime(ended)
+                },
+            ),
+        ];
+        for (way, back) in ways {
+            let runtime = back();
+            let state = &runtime.engine.state;
+            assert_eq!(state.status, crate::engine::Status::Ready, "{way}");
+            assert!(!state.live && runtime.prepared.is_none(), "{way}");
+            assert_eq!(state.notes, Ended::DRAFT, "{way}");
+            assert_eq!(state.meeting_title, None, "{way}");
+            assert_eq!(runtime.free_copy, None, "{way}");
+        }
+    }
+
+    /// Resumes a meeting saved without notes, and stops before anything is
+    /// heard.
+    fn resume_without_notes(ended: &Ended) {
+        let mut runtime = ended.state.0.lock().unwrap();
+        runtime.engine.edit_notes(0, String::new()).unwrap();
+        let mut content = ended.saved();
+        content.notes.clear();
+        let request = crate::live_control::ResumeRequest {
+            origin_session: runtime.engine.history_session(),
+            kept: Some((ended.id.clone(), content)),
+            include_application: false,
+        };
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(request));
+        let session = runtime.install_live_start(&ticket).unwrap();
+        assert!(runtime.free_copy.is_some());
+        finish(&mut runtime, session);
+    }
+
+    /// The one empty Stop that stays ended: the part before it is stored
+    /// nowhere yet, so home and the draft wait until that is settled.
+    #[test]
+    fn an_empty_resume_of_an_unsaved_meeting_keeps_it_open_and_the_draft_waiting() {
+        let ended = Ended::new("resumed-unsaved");
+        let mut runtime = ended.state.0.lock().unwrap();
+        let lines = runtime
+            .engine
+            .keepable_meeting(false)
+            .unwrap()
+            .transcript
+            .len();
+        runtime.engine.edit_notes(0, String::new()).unwrap();
+        let request = crate::live_control::ResumeRequest {
+            origin_session: runtime.engine.history_session(),
+            kept: None,
+            include_application: false,
+        };
+        let ticket = runtime
+            .begin_live_start()
+            .unwrap()
+            .with_resume(Some(request));
+        let session = runtime.install_live_start(&ticket).unwrap();
+        drop(ticket);
+        finish(&mut runtime, session);
+        assert_eq!(runtime.engine.state.status, crate::engine::Status::Ended);
+        let content = runtime.engine.keepable_meeting(false).unwrap();
+        assert_eq!(content.transcript.len(), lines);
+        assert_eq!(runtime.free_copy.as_ref().unwrap().notes, Ended::DRAFT);
+        let copy = runtime.reset_to_notebook_home().unwrap();
+        assert_eq!(copy.notes, Ended::DRAFT);
+        assert_eq!(runtime.free_copy, None);
+    }
+
+    #[test]
+    fn notes_typed_after_an_empty_session_belong_to_the_next_start() {
+        let mut runtime = selected();
+        let session = begin(&mut runtime);
+        let during = runtime.engine.state.text;
+        finish(&mut runtime, session);
+        assert_eq!(
+            runtime.engine.edit_notes(during, "late".into()),
+            Err(crate::engine::TEXT_REPLACED.into())
+        );
+        let text = runtime.engine.state.text;
+        runtime
+            .engine
+            .edit_notes(text, "Typed at home since.".into())
+            .unwrap();
+        begin(&mut runtime);
+        assert_eq!(runtime.engine.state.notes, "Typed at home since.");
+        assert_eq!(runtime.engine.state.text, text);
+    }
+
+    #[test]
+    fn focus_typed_in_an_empty_session_is_reported_as_stored_nowhere() {
+        let mut runtime = selected();
+        let session = begin(&mut runtime);
+        let text = runtime.engine.state.text;
+        runtime.engine.text_stored(None, String::new(), vec![]);
+        let line = vec!["agree the crate order".to_string()];
+        runtime.engine.edit_focus(text, line).unwrap();
+        finish(&mut runtime, session);
+        let state = &runtime.engine.state;
+        assert!(state.focus.is_empty());
+        let replaced = state.replaced.last().unwrap();
+        assert_eq!(replaced.text, state.text);
+        assert_eq!(replaced.title.as_deref(), Some("Fictional b"));
+        assert_eq!(replaced.focus, Some(vec![]));
+    }
+
+    /// The selected meeting's typed text while an application-only session of
+    /// it, never saved, is replaced by the next start: what is called stored.
+    fn stored_after_an_application_session(
+        before: impl FnOnce(&Ended, &crate::prepared_meetings::Store),
+    ) -> Option<String> {
+        const TYPED: &str = "Typed for B.";
+        use crate::prepared_meetings::{now_s, Entry};
+        let ended = Ended::new("application-stored");
+        *ended.state.0.lock().unwrap() = selected();
+        let prepared = crate::prepared_meetings::Store::open(None);
+        ended.engine(|engine| engine.edit_notes(0, TYPED.into()).unwrap());
+        let entry = Entry {
+            notes: TYPED.into(),
+            end_epoch_s: now_s() + 3_600,
+            ..Entry::default()
+        };
+        prepared.put("b", entry, now_s()).unwrap();
+        before(&ended, &prepared);
+        let mut runtime = ended.state.0.lock().unwrap();
+        assert_eq!(runtime.engine.state.notes, TYPED);
+        let gate = crate::application_audio::Gate::default();
+        let player = Application::new("fictional-player".into(), "Fictional player".into());
+        let review = gate.review(player.unwrap()).unwrap();
+        let session = runtime
+            .begin_source_session_from(&review.control(), Some(&prepared))
+            .unwrap();
+        assert!(runtime.prepared.is_none());
+        assert!(runtime.end_source_session(session));
+        begin(&mut runtime);
+        assert_eq!(runtime.engine.state.notes, Ended::DRAFT);
+        runtime.engine.state.replaced.last().unwrap().notes.clone()
+    }
+
+    #[test]
+    fn an_application_start_calls_stored_only_what_the_preparation_holds() {
+        let kept = stored_after_an_application_session(|_, _| {});
+        assert_eq!(kept.as_deref(), Some("Typed for B."));
+        let reset = stored_after_an_application_session(|ended, prepared| {
+            ended.engine(|engine| engine.forget_prepared_text());
+            prepared.clear().unwrap();
+        });
+        assert_eq!(reset, None, "Reset settings");
+        let deleted = stored_after_an_application_session(|ended, prepared| {
+            delete_all_in(&ended.store, &ended.state, &ended.keeping, Some(prepared)).unwrap();
+        });
+        assert_eq!(deleted, None, "Delete all meetings");
+    }
+
+    #[test]
+    fn a_refused_update_says_what_can_be_done_there() {
+        let refused = update_refused(Error::Revision);
+        assert!(refused.contains("Copy your text"), "{refused}");
+        assert!(refused.contains("Discard changes"), "{refused}");
+        assert!(!refused.contains("Reopen"), "{refused}");
+        assert_eq!(update_refused(Error::Missing), message(Error::Missing));
+    }
+
+    #[test]
+    fn deleting_another_meeting_changes_neither_text() {
+        let ended = Ended::new("other-deleted");
+        let (mut engine, _) = live_fictional_session(false);
+        engine.end();
+        let other = ended
+            .store
+            .keep("Fictional other", engine.keepable_meeting(false).unwrap())
+            .unwrap();
+        delete_meeting_in(&ended.store, &ended.state, &other.id).unwrap();
+        assert_eq!(
+            ended.engine(|engine| engine.state.notes.clone()),
+            Ended::NOTES
+        );
+        assert_eq!(ended.draft().as_deref(), Some(Ended::DRAFT));
+    }
+
+    #[test]
+    fn deleting_waits_for_a_pending_start_which_then_opens_the_draft() {
+        let ended = Ended::new("pending-start");
+        let ticket = ended.state.0.lock().unwrap().begin_live_start().unwrap();
+        for refused in [
+            delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap_err(),
+            delete_all_in(&ended.store, &ended.state, &ended.keeping, None).unwrap_err(),
+        ] {
+            assert_eq!(refused, DELETE_WHILE_LIVE);
+        }
+        let mut runtime = ended.state.0.lock().unwrap();
+        runtime.install_live_start(&ticket).unwrap();
+        assert_eq!(runtime.engine.state.notes, Ended::DRAFT);
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+    }
+
+    #[test]
+    fn deleting_a_resumed_meeting_that_was_not_updated_leaves_the_draft_waiting() {
+        let ended = Ended::resumed_and_not_updated("resumed-draft");
+        delete_meeting_in(&ended.store, &ended.state, &ended.id).unwrap();
+        let shown = ended.engine(|engine| engine.state.notes.clone());
+        assert_ne!(shown, Ended::NOTES);
+        assert!(
+            shown == Ended::DRAFT || ended.draft().as_deref() == Some(Ended::DRAFT),
+            "shown {shown:?}"
+        );
+    }
+
+    #[test]
+    fn text_of_a_resumed_meeting_counts_as_stored_until_it_is_deleted() {
+        let ended = Ended::resumed_and_not_updated("resumed-stored");
+        let (mut next, _) = ended.start();
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        let replaced = next.state.replaced[0].clone();
+        assert_eq!(replaced.notes.as_deref(), Some(Ended::NOTES));
+        assert_eq!(replaced.focus, Some(ended.saved().focus));
+        next.forget_stored_text(Some("another"));
+        assert_eq!(next.state.replaced.len(), 1);
+        next.forget_stored_text(Some(&ended.id));
+        assert!(next.state.replaced.is_empty());
+    }
+
+    #[test]
+    fn text_only_the_recovery_copy_holds_counts_as_stored_and_later_text_does_not() {
+        let ended = Ended::new("resumed-recovery");
+        let added = "Fictional crates. Added after resuming.";
+        let session = {
+            let mut runtime = ended.state.0.lock().unwrap();
+            let point = runtime
+                .engine
+                .resume_point(Some((ended.id.clone(), ended.saved())), false)
+                .unwrap();
+            let mut next = crate::carry_over(&runtime.engine, Engine::live());
+            next.start().unwrap();
+            next.continue_meeting(point);
+            next.edit_notes(0, added.into()).unwrap();
+            next.end();
+            runtime.engine = next;
+            runtime.engine.history_session()
+        };
+        ended.store.fail_next_summary_commit_for_test(&ended.id);
+        assert_eq!(ended.stop(session), StopOutcome::ResumedFailed);
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        let point = ended.engine(|engine| engine.resume_point(None, false).unwrap());
+        ended.engine(|engine| engine.edit_notes(0, "Later still.".into()).unwrap());
+        let (next, written) = ended.start();
+        assert!(!written);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(added));
+        // Resumed once more, the copy still says what is stored.
+        let mut again = Engine::live();
+        again.start().unwrap();
+        again.continue_meeting(point);
+        let mut after = Engine::live();
+        after.open_text(&again, crate::working_copy(&Engine::default()));
+        assert_eq!(after.state.replaced[0].notes.as_deref(), Some(added));
+        // The next session's own recovery file does not replace that copy.
+        let (other, _) = live_fictional_session(false);
+        ended.store.begin_capture(&other);
+        assert!(write_recovery(&ended.store, &other));
+        fn holds(folder: &std::path::Path, text: &str) -> bool {
+            std::fs::read_dir(folder).unwrap().flatten().any(|entry| {
+                let path = entry.path();
+                if path.is_dir() {
+                    holds(&path, text)
+                } else {
+                    std::fs::read_to_string(&path).is_ok_and(|file| file.contains(text))
+                }
+            })
+        }
+        assert!(holds(ended.folder.path(), added));
+    }
+
+    #[test]
+    fn only_a_field_the_person_emptied_is_emptied_in_the_saved_meeting() {
+        let ended = Ended::new("emptied");
+        ended.engine(|engine| engine.edit_notes(0, String::new()).unwrap());
+        let (next, written) = ended.start();
+        assert!(written);
+        assert_eq!(ended.saved().notes, "");
+        assert_eq!(ended.saved().focus, ["agree the crate order"]);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(""));
+
+        // Blank without the person: also when a save repeats it.
+        let ended = Ended::new("blank");
+        ended.engine(|engine| {
+            engine.update_notes(String::new()).unwrap();
+            engine.set_focus(Vec::new()).unwrap();
+            engine.edit_notes(0, String::new()).unwrap();
+            engine.edit_focus(0, Vec::new()).unwrap();
+        });
+        assert!(!ended.start().1);
+        assert_eq!(ended.saved().notes, Ended::NOTES);
+        assert_eq!(ended.saved().focus, ["agree the crate order"]);
+
+        // Emptied, then written again: the new words.
+        let ended = Ended::new("rewritten");
+        ended.engine(|engine| {
+            engine.edit_notes(0, String::new()).unwrap();
+            engine.edit_notes(0, "Rewritten.".into()).unwrap();
+        });
+        assert!(ended.start().1);
+        assert_eq!(ended.saved().notes, "Rewritten.");
+    }
+
+    #[test]
+    fn a_slower_update_does_not_undo_the_last_edits() {
+        let ended = Ended::new("update-race");
+        let before = own_text(&ended.saved());
+        // Update saved meeting has read this and not yet written it.
+        let older = ended.engine(|engine| {
+            engine.edit_notes(0, "First line.".into()).unwrap();
+            let older = engine.keepable_meeting(false).unwrap();
+            engine.edit_notes(0, "First line. Second.".into()).unwrap();
+            older
+        });
+        assert!(ended.start().1);
+        let late = ended
+            .store
+            .update_unless_changed(&ended.id, &before, older.clone());
+        assert!(matches!(late, Err(Error::Revision)));
+        assert_eq!(ended.saved().notes, "First line. Second.");
+        // Over what it read, it writes.
+        let now = own_text(&ended.saved());
+        ended
+            .store
+            .update_unless_changed(&ended.id, &now, older)
+            .unwrap();
+        assert_eq!(ended.saved().notes, "First line.");
+    }
+
+    #[test]
+    fn last_edits_written_but_not_listed_count_as_stored() {
+        let ended = Ended::new("partial");
+        let added = "Fictional crates. Added.";
+        ended.engine(|engine| engine.edit_notes(0, added.into()).unwrap());
+        ended.store.fail_next_index_commit_for_test();
+        let (next, _) = ended.start();
+        assert_eq!(ended.saved().notes, added);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(added));
+        // A write that failed outright does not.
+        let ended = Ended::new("failed");
+        ended.engine(|engine| engine.edit_notes(0, added.into()).unwrap());
+        ended.store.fail_next_summary_commit_for_test(&ended.id);
+        let (next, written) = ended.start();
+        assert!(!written);
+        assert_eq!(next.state.replaced[0].notes.as_deref(), Some(Ended::NOTES));
     }
 
     #[test]

@@ -609,7 +609,12 @@ fn only_an_answer_deletes_a_meeting_and_only_leaving_lets_go_of_an_unanswered_on
     let reset: Path = |app, _| {
         let file = app.data.0.join("settings.json");
         let (settings, _) = crate::settings::Store::open(Some(file), false);
-        crate::settings_commands::reset_stored(&settings, None).unwrap();
+        crate::settings_commands::reset_stored(
+            &settings,
+            None,
+            &mut app.state.0.lock().unwrap().engine,
+        )
+        .unwrap();
     };
     let quit: Path = |_, _| {};
     let table: [(&str, Path, &[Ended], bool); 13] = [
@@ -883,6 +888,38 @@ fn the_notebook_knows_what_waits_and_what_a_discard_leaves() {
     // Nothing waits once the file is gone.
     fs::remove_file(app.root().join("recovery.json")).unwrap();
     assert_eq!(standing(&app), (false, true));
+}
+
+/// Discard takes the ended meeting's notes and copies, and brings back the
+/// person's own notes, which are no part of it.
+#[test]
+fn a_discard_leaves_the_persons_own_waiting_notes() {
+    for resumed in [false, true] {
+        let (app, parent) = if resumed {
+            let (app, id, _) = failed_update(AfterSessionKeep::Ask);
+            (app, Some(id))
+        } else {
+            let app = App::new();
+            app.start(Some(SIBLING), true, false);
+            failed_save(&app, AfterSessionKeep::Ask);
+            (app, None)
+        };
+        let mut own = crate::working_copy(&Engine::default());
+        own.notes = "My own draft.".into();
+        app.state.0.lock().unwrap().free_copy = Some(own.clone());
+        app.store.refuse_discard_for_test();
+        assert!(go_home(&app, true).is_err());
+        assert_eq!(app.state.0.lock().unwrap().free_copy, Some(own.clone()));
+        go_home(&app, true).unwrap();
+        let runtime = app.state.0.lock().unwrap();
+        assert_eq!(crate::working_copy(&runtime.engine), own);
+        assert_eq!(runtime.free_copy, None);
+        assert!(holding(&app.root(), SIBLING).is_empty());
+        assert_eq!(app.store.list(None).meetings.len(), usize::from(resumed));
+        if let Some(id) = parent {
+            assert_eq!(audio(&app.root(), &id).0, [0]);
+        }
+    }
 }
 
 /// The wish to save stands until it succeeds or the person discards.

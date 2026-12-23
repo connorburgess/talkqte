@@ -355,6 +355,7 @@ function topicText(snapshot: Snapshot) {
 let sessionKept: {
   id: string;
   notes: string;
+  focus: string[];
   topics: string;
   session: number;
   audioSaveError?: string;
@@ -529,6 +530,30 @@ export function resetAfterSessionKeep() {
   autoPriorContext = true;
 }
 
+/** Which of the session's text its saved meeting holds. */
+export function savedText(session: number) {
+  return sessionKept?.session === session ? sessionKept : null;
+}
+
+/** As a start does: an ended session's last edits go to its saved meeting, if
+ * that still holds what the session stored. A blank field counts only when the
+ * person emptied it. Returns what is stored then. */
+export function addLastEdits(
+  session: number,
+  old: Snapshot,
+  emptied: { notes: boolean; focus: boolean },
+) {
+  const stored = savedText(session);
+  const meeting = meetings.find((item) => item.id === stored?.id);
+  if (stored && meeting && meeting.notes === stored.notes) {
+    if (old.notes.trim() || emptied.notes)
+      meeting.notes = stored.notes = old.notes;
+    if (old.focus.length > 0 || emptied.focus) stored.focus = [...old.focus];
+    if (meeting.focus) meeting.focus = [...stored.focus];
+  }
+  return stored;
+}
+
 export function currentSavedId(session: number) {
   return sessionKept?.session === session ? sessionKept.id : null;
 }
@@ -570,6 +595,7 @@ function saveSessionMeeting(
   sessionKept = {
     id: meeting.id,
     notes: current.notes,
+    focus: [...current.focus],
     topics: topicText(current),
     session,
     audioSaveError: audioAttachFails
@@ -936,9 +962,12 @@ export function command(
     case 'update_kept_session_meeting': {
       const meeting = meetings.find((item) => item.id === sessionKept?.id);
       if (!meeting) throw 'That meeting is no longer kept.';
+      if (meeting.notes !== sessionKept!.notes)
+        throw 'The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and choose Discard changes.';
       meeting.notes = current().notes;
       meeting.revision += 1;
       sessionKept!.notes = current().notes;
+      sessionKept!.focus = [...current().focus];
       sessionKept!.topics = topicText(current());
       return summary(meeting);
     }
@@ -2099,6 +2128,8 @@ declare global {
     historyTest: {
       calls: typeof calls;
       meetings: () => KeptMeeting[];
+      /** The newest meeting's notes, as if edited in Meetings. */
+      editNotes: (notes: string) => void;
       folders: () => string[];
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
@@ -2176,6 +2207,9 @@ window.historyTest = {
     release?.();
   },
   meetings: () => structuredClone(meetings),
+  editNotes: (notes) => {
+    meetings[0].notes = notes;
+  },
   folders: () => [...folders],
   exports: () => [...exported],
   add: (meeting) => {
