@@ -130,6 +130,7 @@ export function MeetingHistory({
   refreshKey,
   followUpWarningId,
   onDeleted,
+  onChangedAfterLeaving,
   openRequest,
   deletionWaits = false,
   checklistKeys,
@@ -143,6 +144,9 @@ export function MeetingHistory({
   refreshKey?: number;
   followUpWarningId?: string;
   onDeleted?: (id: string) => void;
+  /** A change finished after this page was left. A page opened since may have
+   * read the list before the change, and Rust does not announce every one. */
+  onChangedAfterLeaving?: () => void;
   openRequest?: { id: string; seq: number } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;
@@ -335,15 +339,17 @@ export function MeetingHistory({
     ++openRequestRef.current;
     setSelected(null);
   };
-  useEffect(
-    () => () => {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       ++openRequestRef.current;
       // Strict Mode replays mount effects. Its retired read must be issued
       // again rather than left marked handled on the retained ref instance.
       handledOpenSeq.current = 0;
-    },
-    [],
-  );
+    };
+  }, []);
   const backButton = useRef<HTMLButtonElement>(null);
   // Focus moves with the render that shows the meeting. A frame callback can
   // run before that render, and focus nothing, or after the person has moved
@@ -389,7 +395,11 @@ export function MeetingHistory({
   // The badge spans all meetings. Reading it scans the store, so refresh it
   // independently on history changes and explicit reloads, never on typing.
   const [countRevision, setCountRevision] = useState(0);
-  const loadList = (search: string) => {
+  const loadList = async (search: string) => {
+    if (!mounted.current) {
+      onChangedAfterLeaving?.();
+      return;
+    }
     setCountRevision((revision) => revision + 1);
     return loadResults(search);
   };
@@ -613,7 +623,7 @@ export function MeetingHistory({
     try {
       const updated = await renameKeptMeeting(selected.id, draftTitle);
       await refreshSelectedContent(updated.id, generation);
-      if (generation !== openRequestRef.current) return;
+      if (generation !== openRequestRef.current) return void loadList(query);
       setDraftTitle(updated.title);
       setRenaming(false);
       setNotice(`Renamed to “${updated.title}”.`);
@@ -814,6 +824,7 @@ export function MeetingHistory({
         setDeleteFailed(false);
         setRenaming(false);
         setNotice(`Deleted “${title}”.`);
+        await loadList(query);
         return;
       }
       clearSelected();
@@ -994,7 +1005,7 @@ export function MeetingHistory({
     try {
       const updated = await setKeptMeetingFolder(meetingId, folder);
       await refreshSelectedContent(updated.id, generation);
-      if (generation !== openRequestRef.current) return;
+      if (generation !== openRequestRef.current) return void loadList(query);
       setNotice(
         updated.folder
           ? `Moved to “${updated.folder}”.`

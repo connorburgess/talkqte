@@ -1351,3 +1351,63 @@ test('opening a meeting moves focus once, so a late frame cannot turn Delete int
   await expect(page.getByText('No meetings yet.')).toBeVisible();
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 });
+
+test('a rename or deletion that finishes after leaving Meetings still updates the list there now', async ({
+  page,
+}) => {
+  await savedMeeting(page, 'Fictional orchard walk');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  /** Holds the next `command` before it reaches the store. */
+  const hold = (command: string) =>
+    page.evaluate((command) => {
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (name: string, ...rest: unknown[]) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const native = internals.invoke;
+      internals.invoke = async (name, ...rest) => {
+        if (name === command) {
+          internals.invoke = native;
+          await new Promise((resolve) =>
+            window.addEventListener('fictional:release', resolve, {
+              once: true,
+            }),
+          );
+        }
+        return native(name, ...rest);
+      };
+    }, command);
+  const release = () =>
+    page.evaluate(() => window.dispatchEvent(new Event('fictional:release')));
+  const leaveAndReturn = async (listed: string) => {
+    await button('Imported context').click();
+    await expect(page.locator('.history-item')).toHaveCount(0);
+    await button('Saved meetings').click();
+    await expect(page.locator('.history-item')).toContainText(listed);
+  };
+
+  await page.locator('.history-item').click();
+  await button('Rename').click();
+  await page
+    .getByRole('textbox', { name: 'Meeting title' })
+    .fill('Fictional orchard survey');
+  await hold('rename_kept_meeting');
+  await button('Save title').click();
+  await leaveAndReturn('Fictional orchard walk');
+  await release();
+  await expect(page.locator('.history-item')).toContainText(
+    'Fictional orchard survey',
+  );
+
+  await page.locator('.history-item').click();
+  await button('Delete meeting…').click();
+  await hold('delete_kept_meeting');
+  await button('Delete meeting').click();
+  await leaveAndReturn('Fictional orchard survey');
+  await release();
+  await expect(page.getByText('No meetings yet.')).toBeVisible();
+});
