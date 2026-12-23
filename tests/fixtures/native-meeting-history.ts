@@ -117,11 +117,13 @@ const preloaded = window as typeof window & {
   /** Where recorded audio was lost, by meeting title. */
   standInMissingAudio?: Record<string, number[]>;
   standInAutoPriorContext?: boolean;
+  /** Whether meetings can be saved in this fictional launch. */
+  standInAvailability?: HistoryAvailability;
 };
 
 /** Every command the notebook invoked, with its arguments. */
 export const calls: { command: string; args: unknown }[] = [];
-let availability: HistoryAvailability = 'on';
+let availability: HistoryAvailability = preloaded.standInAvailability ?? 'on';
 /** An unsaved fictional meeting offered for recovery, as found at launch. */
 let offerId = 0;
 const deletedDuringRecovery = location.search.includes(

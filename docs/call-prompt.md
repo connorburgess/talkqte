@@ -145,7 +145,9 @@ On macOS outside lab runs, either prompt can stop capture and request a
 or **Don’t save**. Choose **Stop & save** to end now or **Keep recording** to
 dismiss the prompt and restart the timer for missing transcript lines.
 The card shows the initial delay, not a countdown. The timer runs even if
-the companion is hidden.
+the companion is hidden. Where [meetings cannot be
+saved](meeting-history.md#keeping-a-meeting), the button is **Stop** and the
+card says that it stops without saving.
 
 - **Call ended** requires a previously active known call app or browser.
   TalkQTE then looks for 12 seconds with neither camera activity nor

@@ -6,6 +6,11 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Meetings that cannot be saved — 23 December 2026
+
+- **Saying so before Start (P3, U6).** With a history from a newer TalkQTE, or no data folder, a session saves nothing. Before this change only Meetings and Settings said so. The notebook now [says it before, during and after the session](meeting-history.md#keeping-a-meeting), and the companion's stop prompts no longer offer a save. [Rust tests](../src-tauri/src/meeting_history_commands.rs) check that such a session leaves the folder unchanged under every after-session setting and can still be exported. [Browser tests](../tests/cannot-save-notice.spec.ts) use a stand-in for the native side.
+- **Next blocker:** none of this has been seen in the native Mac app. **Acceptance check:** in an isolated profile, set a fictional `meetings/index.json` to version 2, start and stop a session with recording on, export it with its transcript, and confirm that the folder is unchanged. Repeat with VoiceOver.
+
 ## Resumed audio, waiting offers and last edits — 23 December 2026
 
 Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com/connorburgess/talkqte/compare/d25e6780...7f47b3fe). All are merged; none has been accepted in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.

@@ -7,6 +7,8 @@ export interface CallEndPromptOffer {
   reason?: 'callEnded' | 'noSpeech';
   /** Initial delay rounded up to minutes. The call-end delay is 45 seconds. */
   autoSaveMinutes?: number;
+  /** Meetings cannot be saved in this launch, so Stop saves nothing. */
+  cannotSave?: boolean;
 }
 export type CallEndPromptAnswer = 'stopAndSave' | 'keepRecording';
 
@@ -23,6 +25,9 @@ export function CallEndPrompt({
 }) {
   const missingLines = prompt.reason === 'noSpeech';
   const minutes = prompt.autoSaveMinutes;
+  const stops = prompt.cannotSave
+    ? 'Stops without saving'
+    : 'Stops and tries to save';
   return (
     <section
       className={`call-prompt call-end-prompt${large ? ' is-large' : ''}`}
@@ -45,8 +50,8 @@ export function CallEndPrompt({
           : 'Camera and mic look inactive.'}
         {minutes !== undefined &&
           (missingLines
-            ? ` Stops and tries to save after ${minutes} min unless a final line arrives.`
-            : ` Stops and tries to save after 45 sec unless activity resumes.`)}
+            ? ` ${stops} after ${minutes} min unless a final line arrives.`
+            : ` ${stops} after 45 sec unless activity resumes.`)}
       </p>
       {/* Neither button takes focus when the card appears, so a stray Enter
           answers nothing. Call resumption withdraws Call ended; a final line withdraws noSpeech. */}
@@ -57,7 +62,7 @@ export function CallEndPrompt({
           disabled={busy}
           onClick={() => onAnswer('stopAndSave')}
         >
-          Stop &amp; save
+          {prompt.cannotSave ? 'Stop' : 'Stop & save'}
         </button>
         <button
           type="button"

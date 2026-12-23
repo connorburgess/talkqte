@@ -941,6 +941,7 @@ mod tests {
             id: 1,
             reason: crate::call_prompt::CallEndReason::CallEnded,
             auto_save_minutes: 10,
+            cannot_save: false,
         });
         assert_eq!(
             Mode::for_snapshot(&snapshot, MicrophoneStatus::Listening),
