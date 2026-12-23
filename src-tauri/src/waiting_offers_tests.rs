@@ -5,8 +5,16 @@ use super::*;
 
 /// Quits or crashes now, and launches again with the offer on screen.
 fn relaunched(app: App, mode: AfterSessionKeep) -> App {
-    let App { data, store, .. } = app;
-    drop(store); // The process ended, and its locks with it.
+    // The process ended: its open audio files close, and its locks go. Windows
+    // moves no folder that holds an open file.
+    let App {
+        data,
+        store,
+        recordings,
+        ..
+    } = app;
+    drop(recordings);
+    drop(store);
     let store = Store::open(Some(data.meetings()), false);
     App {
         keeping: keeping_at_launch(&store, mode),
@@ -1094,8 +1102,14 @@ fn two_running_copies_keep_one_queued_copy_of_each_recording() {
                 assert!(!root.join("recovery.json").exists());
                 assert_eq!(audio_files(&root), 0);
             }
-            let App { data, store, .. } = other;
+            let App {
+                data,
+                store,
+                recordings,
+                ..
+            } = other;
             std::mem::forget(data); // Not its folder to remove.
+            drop(recordings);
             drop(store);
             let app = relaunched(app, mode);
             let (left, saved) = match end {
