@@ -38,6 +38,10 @@ export default defineConfig({
         ...(webkitExecutable
           ? { launchOptions: { executablePath: webkitExecutable } }
           : {}),
+        // With the display off, macOS WebKit keeps every trace screenshot in memory: about 160 MB/s in the playback tests.
+        ...(process.platform === 'darwin'
+          ? { trace: { mode: 'retain-on-failure', screenshots: false } }
+          : {}),
       },
     },
   ],
