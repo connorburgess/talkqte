@@ -774,6 +774,72 @@ fn a_discard_the_disk_refuses_says_so_and_leaves_the_meeting_open() {
     assert_eq!(audio_files(&root), 0);
 }
 
+/// The audio goes before the text that names it, so a Discard can stop between
+/// the two. It says so each time, and a Keep then notes the audio as missing.
+#[cfg(unix)]
+#[test]
+fn a_discard_refused_after_the_audio_went_says_that_it_is_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    failed_save(&app, AfterSessionKeep::Ask);
+    let root = app.root();
+    let mode = |bits| fs::set_permissions(&root, fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o500);
+    let tries = [(); 2].map(|_| go_home(&app, true));
+    mode(0o700);
+    for refused in tries {
+        assert!(refused.unwrap_err().contains("audio was deleted"));
+    }
+    assert_eq!(audio_files(&root), 0);
+    assert!(!holding(&root, SIBLING).is_empty());
+    let (id, _) = app.keep();
+    assert_eq!(audio(&root, &id), (vec![], vec![0]));
+}
+
+/// A queue that is no folder may hold nothing at all: that is said once, and
+/// the meeting, already deleted, closes.
+#[test]
+fn a_queue_that_cannot_be_read_does_not_hold_a_discarded_meeting_open() {
+    for failed in [false, true] {
+        let app = App::new();
+        app.start(Some(SIBLING), true, false);
+        if failed {
+            failed_save(&app, AfterSessionKeep::Ask);
+        } else {
+            app.stop(AfterSessionKeep::Ask, false);
+        }
+        let root = app.root();
+        fs::write(root.join("undecided"), b"").unwrap();
+        let mut runtime = app.state.0.lock().unwrap();
+        let home = go_home_in(&mut runtime, Some(&app.store), &app.recordings, true).unwrap();
+        assert!(home.notice.unwrap().contains("could not check"));
+        drop(runtime);
+        assert!(holding(&root, SIBLING).is_empty());
+        assert_eq!(audio_files(&root), 0);
+    }
+}
+
+/// A queue folder without permissions is opened again, not reported.
+#[cfg(unix)]
+#[test]
+fn a_locked_queue_is_opened_for_a_discard() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    failed_save(&app, AfterSessionKeep::Ask);
+    let root = app.root();
+    let queue = root.join("undecided");
+    fs::create_dir(&queue).unwrap();
+    fs::copy(root.join("recovery.json"), queue.join("ab".repeat(16))).unwrap();
+    fs::set_permissions(&queue, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut runtime = app.state.0.lock().unwrap();
+    let home = go_home_in(&mut runtime, Some(&app.store), &app.recordings, true).unwrap();
+    assert_eq!(home.notice, None);
+    assert!(!queue.exists());
+    assert!(holding(&root, SIBLING).is_empty());
+}
+
 /// Its copy names only the new recording, and its parent is deleted, but it
 /// is still the session on screen.
 #[test]

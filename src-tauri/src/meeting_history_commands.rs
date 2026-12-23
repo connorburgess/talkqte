@@ -483,6 +483,14 @@ pub(crate) fn meeting_history_status(
     })
 }
 
+/// The recording IDs of `engine`'s meeting, or of its new part alone when the
+/// meeting it continued was deleted.
+fn meeting_ids(engine: &crate::engine::Engine) -> Vec<String> {
+    engine
+        .capture_ids()
+        .unwrap_or_else(|| vec![engine.recording_id().to_owned()])
+}
+
 #[tauri::command]
 pub(crate) fn set_after_session_keep(
     window: tauri::WebviewWindow,
@@ -667,6 +675,16 @@ fn keep_new_transcript(
     Ok(summary)
 }
 
+/// Notebook home, with anything the person has to know about the way there.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Home {
+    #[serde(flatten)]
+    copy: crate::WorkingCopy,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<&'static str>,
+}
+
 /// Returns the ended session to Notebook home. `discard` is the person's
 /// confirmed Discard; without it, nothing was asked.
 pub(crate) fn go_home_in(
@@ -674,29 +692,39 @@ pub(crate) fn go_home_in(
     store: Option<&Store>,
     recordings: &Mutex<crate::recording_lifecycle::State>,
     discard: bool,
-) -> Result<crate::WorkingCopy, String> {
+) -> Result<Home, String> {
+    use crate::recording_lifecycle::DiscardRefused;
     runtime.may_go_home()?;
+    let mut notice = None;
     if let Some(store) = store {
         let engine = &runtime.engine;
-        let ids = engine
-            .capture_ids()
-            .unwrap_or_else(|| vec![engine.recording_id().to_owned()]);
         let how = if discard {
             LetGo::Discarded
         } else {
             LetGo::Left
         };
         // Before the session goes, so a refused Discard can be tried again.
-        crate::recording_lifecycle::let_go_in(
+        let checked = crate::recording_lifecycle::let_go_in(
             recordings,
             store,
             engine.history_session(),
-            &ids,
+            &meeting_ids(engine),
             how,
         )
-        .map_err(|_| "This meeting could not be discarded, so nothing was closed. Try again.")?;
+        .map_err(|refused| match refused {
+            DiscardRefused::Whole => {
+                "This meeting could not be discarded, so nothing was closed. Try again."
+            }
+            DiscardRefused::AudioGone => {
+                "The audio was deleted, but the transcript could not be. Try again."
+            }
+        })?;
+        notice = (!checked).then_some(
+            "Discarded. TalkQTE could not check for older copies, so one may be offered again.",
+        );
     }
-    runtime.reset_to_notebook_home()
+    let copy = runtime.reset_to_notebook_home()?;
+    Ok(Home { copy, notice })
 }
 
 /// Keeps the session that just ended, under `title`. The application's

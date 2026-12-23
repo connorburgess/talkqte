@@ -19,7 +19,7 @@
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{real_dir, Error, LetGo, RecoveredAudio, Store},
+    meeting_history::{real_dir, LetGo, RecoveredAudio, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -343,21 +343,56 @@ pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session:
     discard_taken(state, store, |state| take_ended_for(state, session));
 }
 
-/// Lets the ended `session`, whose meeting was recorded as `ids`, go. After an
-/// error it is all still there, or can be discarded again.
+/// Why a confirmed Discard was refused. It can be tried again.
+#[derive(Debug, PartialEq)]
+pub(crate) enum DiscardRefused {
+    /// The text may remain, and any audio does.
+    Whole,
+    /// The text remains, but its audio is already deleted.
+    AudioGone,
+}
+
+/// Lets the ended `session`, whose meeting was recorded as `ids`, go. False if
+/// the queue could not be checked for another copy of it.
 pub(crate) fn let_go_in(
     state: &Mutex<State>,
     store: &Store,
     session: u64,
     ids: &[String],
     how: LetGo,
-) -> Result<(), Error> {
+) -> Result<bool, DiscardRefused> {
+    let mut checked = true;
     if how == LetGo::Discarded {
-        store.discard_copies(ids)?;
+        checked = store.discard_copies(ids).map_err(|_| {
+            if audio_gone(state, store, session) {
+                DiscardRefused::AudioGone
+            } else {
+                DiscardRefused::Whole
+            }
+        })?;
         discard_ended_for_in(state, store, session);
     }
     discard_ended_in(state, store);
-    Ok(())
+    Ok(checked)
+}
+
+/// Whether the ended `session` had audio that is now deleted. A Keep then notes
+/// it as missing.
+fn audio_gone(state: &Mutex<State>, store: &Store, session: u64) -> bool {
+    let dir = state.lock().ok().and_then(|guard| {
+        let ended = guard.ended.as_ref().filter(|e| e.session == session)?;
+        Some(ended.dir.clone())
+    });
+    if let Some(dir) = dir {
+        if dir.try_exists().unwrap_or(true) {
+            return false;
+        }
+        discard_ended_for_in(state, store, session);
+    }
+    state.lock().is_ok_and(|guard| {
+        let lost = guard.lost.as_ref();
+        lost.is_some_and(|(lost, _)| *lost == session)
+    })
 }
 
 /// The ended session is left (`LetGo::Left`): deletes its finished recording

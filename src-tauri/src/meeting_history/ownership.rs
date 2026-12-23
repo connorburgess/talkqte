@@ -66,6 +66,12 @@ struct Capture {
     kept_id: Option<String>,
 }
 
+/// Whether `copy` is of the meeting recorded as `ids`: an earlier state of it,
+/// or the lines kept without its past.
+fn of_meeting(ids: &[String], copy: &Recovery) -> bool {
+    continues(ids, copy) || (!ids.is_empty() && copy.content.recording_ids.last() == ids.last())
+}
+
 /// Whether the meeting recorded as `ids` holds `copy`, or has continued it.
 fn continues(ids: &[String], copy: &Recovery) -> bool {
     let earlier = &copy.content.recording_ids;
@@ -154,21 +160,26 @@ impl Store {
     /// Discards the meeting recorded as `ids`: every copy of it on disk, with
     /// the audio those copies name. A saved meeting's copy is left, as only
     /// its audio still has to follow. An error means some of it may remain.
-    pub(crate) fn discard_copies(&self, ids: &[String]) -> Result<(), Error> {
+    /// False if the queue cannot be read, whatever is tried: the rest is gone.
+    pub(crate) fn discard_copies(&self, ids: &[String]) -> Result<bool, Error> {
         let Some(root) = self.root.as_deref() else {
-            return Ok(());
+            return Ok(true);
         };
         #[cfg(test)]
         recovery_guard::refuse_discard()?;
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
-        let paths = Self::copies(root);
-        let mut result = paths.as_ref().map(|_| ()).ok_or(Error::Unreadable);
+        let paths = Self::copies(root).or_else(|| {
+            owner_only_dir(&root.join(recovery_guard::PENDING)).ok()?;
+            Self::copies(root)
+        });
+        // Without the checkpoint, nothing is known to be gone.
+        if paths.is_none() && root.join(RECOVERY).try_exists().is_err() {
+            return Err(Error::Unreadable);
+        }
+        let mut result = Ok(paths.is_some());
         for path in paths.unwrap_or_else(|| vec![root.join(RECOVERY)]) {
-            let own = Self::read_copy(&path).is_some_and(|copy| {
-                // An earlier state of it, or the lines kept without its past.
-                (continues(ids, &copy) || copy.content.recording_ids.last() == ids.last())
-                    && self.saved_as(&copy).is_none()
-            });
+            let own = Self::read_copy(&path)
+                .is_some_and(|copy| of_meeting(ids, &copy) && self.saved_as(&copy).is_none());
             if own && !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
             }

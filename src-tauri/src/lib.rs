@@ -1111,25 +1111,25 @@ async fn return_to_notebook_home(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     discard: bool,
-) -> Result<WorkingCopy, String> {
+) -> Result<meeting_history_commands::Home, String> {
     if window.label() != "main" {
         return Err("Return to Notebook home from the notebook window.".into());
     }
-    let copy = {
+    let home = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         runtime.sync();
-        let copy = meeting_history_commands::go_home_in(
+        let home = meeting_history_commands::go_home_in(
             &mut runtime,
             app.try_state::<meeting_history::Store>().as_deref(),
             recording_lifecycle::state(),
             discard,
         )?;
         publish(&app, &mut runtime);
-        copy
+        home
     };
     refresh_auto_prior_context_soon(&app);
     companion::refresh(&app);
-    Ok(copy)
+    Ok(home)
 }
 
 #[derive(serde::Deserialize)]

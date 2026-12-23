@@ -3947,10 +3947,12 @@ function Notebook() {
     setEndedUpdateError('');
     setError('');
     startFor.current = null;
+    let notice = '';
     try {
       await holdFields('Read-only while Notebook home opens.', async () => {
         if (how === 'save') await updateKeptSessionMeeting();
         const copy = await bridge.returnToNotebookHome(how === 'discard');
+        notice = copy?.notice ?? '';
         if (copy) flushSync(() => applyWorkingCopy(copy));
       });
       setConfirmReturnHome(false);
@@ -3961,8 +3963,10 @@ function Notebook() {
       if (confirmNewSession) {
         setConfirmNewSession(false);
         launchNewSession();
+        if (notice) setError(notice);
         return;
       }
+      if (notice) setError(notice);
       setNotice('Returned to Notebook home.');
       focusSessionHeading();
     } catch (problem) {
