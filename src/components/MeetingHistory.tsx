@@ -395,13 +395,17 @@ export function MeetingHistory({
   // The badge spans all meetings. Reading it scans the store, so refresh it
   // independently on history changes and explicit reloads, never on typing.
   const [countRevision, setCountRevision] = useState(0);
-  const loadList = async (search: string) => {
+  // A change can finish renders after it was asked for, so the list is read for
+  // the search text shown now, never the text from when the change began.
+  const currentQuery = useRef(query);
+  currentQuery.current = query;
+  const loadList = async () => {
     if (!mounted.current) {
       onChangedAfterLeaving?.();
       return;
     }
     setCountRevision((revision) => revision + 1);
-    return loadResults(search);
+    return loadResults(currentQuery.current);
   };
 
   useEffect(() => {
@@ -623,12 +627,12 @@ export function MeetingHistory({
     try {
       const updated = await renameKeptMeeting(selected.id, draftTitle);
       await refreshSelectedContent(updated.id, generation);
-      if (generation !== openRequestRef.current) return void loadList(query);
+      if (generation !== openRequestRef.current) return void loadList();
       setDraftTitle(updated.title);
       setRenaming(false);
       setNotice(`Renamed to “${updated.title}”.`);
       requestAnimationFrame(() => renameButton.current?.focus());
-      await loadList(query);
+      await loadList();
     } catch (problem) {
       if (generation !== openRequestRef.current) return;
       setError(failure(problem, 'The meeting could not be renamed.'));
@@ -661,7 +665,7 @@ export function MeetingHistory({
       const resolved =
         updated.speakerNames?.[speakerId] ?? `Speaker ${speakerId + 1}`;
       setNotice(`Speaker updated to “${resolved}”.`);
-      await loadList(query);
+      await loadList();
     } catch (problem) {
       if (generation !== openRequestRef.current) return;
       throw new Error(failure(problem, 'The speaker could not be renamed.'));
@@ -737,7 +741,7 @@ export function MeetingHistory({
           ? `Archived “${updated.title}”.`
           : `Unarchived “${updated.title}”.`,
       );
-      await loadList(query);
+      await loadList();
     } catch (problem) {
       if (generation !== openRequestRef.current) return;
       setError(
@@ -766,7 +770,7 @@ export function MeetingHistory({
     setDropTarget(null);
     try {
       await positionKeptMeeting(meetingId, folder, anchorId, placement);
-      await loadList(query);
+      await loadList();
       setNotice(
         `Meeting moved ${anchorId ? placement + ' the selected meeting' : 'to the end of ' + (folder ?? 'Unfiled')}.`,
       );
@@ -824,7 +828,7 @@ export function MeetingHistory({
         setDeleteFailed(false);
         setRenaming(false);
         setNotice(`Deleted “${title}”.`);
-        await loadList(query);
+        await loadList();
         return;
       }
       clearSelected();
@@ -833,7 +837,7 @@ export function MeetingHistory({
       setDeleteFailed(false);
       setRenaming(false);
       setNotice(`Deleted “${title}”.`);
-      await loadList(query);
+      await loadList();
     } catch (problem) {
       pendingListFocus.current = null;
       if (generation !== openRequestRef.current) return;
@@ -931,7 +935,7 @@ export function MeetingHistory({
       setCreatingFolder(false);
       setNewFolderName('');
       setNotice(`Created folder “${createdName}”.`);
-      await loadList(query);
+      await loadList();
       focusFolder(createdName);
     } catch (problem) {
       setError(failure(problem, 'The folder could not be created.'));
@@ -963,7 +967,7 @@ export function MeetingHistory({
       setRenamingFolder(null);
       setDraftFolderName('');
       setNotice(`Renamed folder to “${nextName}”.`);
-      await loadList(query);
+      await loadList();
       focusFolder(nextName);
     } catch (problem) {
       setError(failure(problem, 'The folder could not be renamed.'));
@@ -989,7 +993,7 @@ export function MeetingHistory({
       setNotice(
         `Deleted folder “${target}”. Any meetings inside moved to the top.`,
       );
-      await loadList(query);
+      await loadList();
       focusNewFolder();
     } catch (problem) {
       setError(failure(problem, 'The folder could not be deleted.'));
@@ -1005,13 +1009,13 @@ export function MeetingHistory({
     try {
       const updated = await setKeptMeetingFolder(meetingId, folder);
       await refreshSelectedContent(updated.id, generation);
-      if (generation !== openRequestRef.current) return void loadList(query);
+      if (generation !== openRequestRef.current) return void loadList();
       setNotice(
         updated.folder
           ? `Moved to “${updated.folder}”.`
           : 'Moved to Unfiled / Top.',
       );
-      await loadList(query);
+      await loadList();
     } catch (problem) {
       if (generation !== openRequestRef.current) return;
       setError(failure(problem, 'The meeting could not be moved.'));
@@ -1033,7 +1037,7 @@ export function MeetingHistory({
         onBack={() => {
           setActiveSeriesId(null);
           pendingListFocus.current = '__search__';
-          void loadList(query);
+          void loadList();
         }}
         onOpenMeetingNotes={(target: NoteJumpTarget) => {
           void openMeeting(target.meetingId, {
@@ -1047,11 +1051,11 @@ export function MeetingHistory({
           setNotice(msg);
           onSeriesDissolved?.(dissolvedId);
           pendingListFocus.current = '__search__';
-          void loadList(query);
+          void loadList();
         }}
         onSeriesInvalidated={(invalidId, msg) => {
           onSeriesInvalidated?.(invalidId, msg);
-          void loadList(query);
+          void loadList();
         }}
         checklistKeys={checklistKeys ?? new Set()}
         onToggleChecklistItem={(input) => onToggleChecklistItem?.(input)}
@@ -1137,7 +1141,7 @@ export function MeetingHistory({
                   setNoteReturnSeriesId(null);
                   setHighlightedNoteLine(null);
                   setActiveTab('commitments');
-                  void loadList(query);
+                  void loadList();
                   requestAnimationFrame(() =>
                     commitmentsTabRef.current?.focus(),
                   );
@@ -1439,14 +1443,14 @@ export function MeetingHistory({
             anchor={selected}
             meetings={listing?.meetings ?? []}
             existingSeries={seriesList}
-            onRefresh={() => loadList(query)}
+            onRefresh={() => loadList()}
             onSaved={(saved) => {
               setPickerOpen(false);
               clearSelected();
               setNoteReturnSeriesId(null);
               setHighlightedNoteLine(null);
               setActiveSeriesId(saved.id);
-              void loadList(query);
+              void loadList();
             }}
             onClose={() => {
               setPickerOpen(false);
@@ -1518,7 +1522,7 @@ export function MeetingHistory({
                 ? 'Meeting notes saved locally.'
                 : 'Latest saved content loaded; your draft is kept.',
             );
-            void loadList(query);
+            void loadList();
             if (saved)
               requestAnimationFrame(() =>
                 document
@@ -1557,7 +1561,7 @@ export function MeetingHistory({
                 : current,
             );
             setNotice(announcement);
-            void loadList(query);
+            void loadList();
           }}
         />
 
@@ -1580,7 +1584,7 @@ export function MeetingHistory({
                 )
                 ?.focus(),
             );
-            void loadList(query);
+            void loadList();
           }}
         />
 
@@ -2540,7 +2544,7 @@ export function MeetingHistory({
               type="button"
               className="secondary-button"
               disabled={loading}
-              onClick={() => void loadList(query)}
+              onClick={() => void loadList()}
             >
               {loading ? 'Retrying…' : 'Try again'}
             </button>
@@ -2646,7 +2650,7 @@ export function MeetingHistory({
                   });
                 }}
                 onChanged={() => {
-                  void loadList(query);
+                  void loadList();
                 }}
               />
             </div>
