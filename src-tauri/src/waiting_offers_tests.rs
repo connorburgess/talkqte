@@ -774,6 +774,28 @@ fn a_discard_the_disk_refuses_says_so_and_leaves_the_meeting_open() {
     assert_eq!(audio_files(&root), 0);
 }
 
+/// Its copy names only the new recording, and its parent is deleted, but it
+/// is still the session on screen.
+#[test]
+fn refused_new_lines_are_not_offered_while_their_meeting_is_open() {
+    let app = crashed(AfterSessionKeep::Ask);
+    app.start(Some("Fernhollow"), true, false);
+    app.stop(AfterSessionKeep::Auto, false);
+    let id = app.store.list(None).meetings[0].id.clone();
+    let copy = app.store.open_meeting(&id).unwrap().content;
+    app.start_from(Some(SIBLING), true, true, Some((id.clone(), copy)));
+    app.store.delete(&id).unwrap();
+    app.stop_as_app(AfterSessionKeep::Off, false);
+    app.store.fail_next_index_commit_for_test();
+    assert!(keep_new_lines(&app).unwrap_err().contains(WAITS));
+    answer(&app, false).unwrap();
+    assert_eq!(on_screen(&app), NOTHING);
+    // Leaving it by starting another keeps it waiting.
+    meet(&app, "Marlgate", AfterSessionKeep::Auto);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), showing(SIBLING, 0));
+}
+
 /// The wish to save stands until it succeeds or the person discards.
 #[test]
 fn a_meeting_resumed_after_a_failed_save_is_saved_at_its_next_stop() {

@@ -48,6 +48,9 @@ pub(crate) enum LetGo {
 #[derive(Default)]
 pub(super) struct Captures {
     open: Option<Capture>,
+    /// The recording ID of the session open now. It stays when deleting an
+    /// earlier part takes `open`.
+    own: Option<String>,
     /// The recording ID of every session since launch. A copy that ends with
     /// none of these was found at launch.
     since_launch: std::collections::HashSet<String>,
@@ -78,7 +81,8 @@ impl Store {
             let kept_id = engine.resumed_kept().map(|(id, _)| id.to_owned());
             let ids = engine.capture_ids();
             let own = ids.as_ref().and_then(|ids| ids.last().cloned());
-            captures.since_launch.extend(own);
+            captures.since_launch.extend(own.clone());
+            captures.own = own;
             captures.open = ids.map(|ids| Capture { ids, kept_id });
         }
     }
@@ -89,6 +93,7 @@ impl Store {
         let ids = copy.content.recording_ids.clone();
         let mut captures = self.captures.lock().unwrap();
         captures.since_launch.extend(ids.last().cloned());
+        captures.own = ids.last().cloned();
         captures.open = Some(Capture {
             ids,
             kept_id: copy.kept_id.clone(),
@@ -119,6 +124,10 @@ impl Store {
                 .open
                 .as_ref()
                 .is_some_and(|capture| continues(&capture.ids, copy))
+                || captures
+                    .own
+                    .as_ref()
+                    .is_some_and(|own| copy.content.recording_ids.last() == Some(own))
         })
     }
 
