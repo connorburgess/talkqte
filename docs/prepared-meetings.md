@@ -50,7 +50,11 @@ to another keeps the first free copy. If you start a prepared meeting's session,
 the free copy returns when you go back to Notebook home, or at the next session
 that does not start from a prepared meeting, whether you start it here or it
 starts from a call or automatically. If a session ends with nothing heard and no
-notes, the notebook is ready again and shows the free copy at once.
+notes, the notebook is ready again and shows the free copy at once, with two
+exceptions, where the ended session stays open and the free copy waits as above:
+a session of an application's audio alone, when that audio stops by itself, and
+**Resume this meeting** for a meeting that was not saved, whose earlier part
+still needs your answer.
 Whenever the notebook is ready with no meeting selected, the notes on screen are
 your own and no other copy waits.
 Notes, Focus and Session type show it from that moment. Like other working notes, the free copy stays in memory until you quit.
