@@ -573,7 +573,8 @@ pub(crate) struct LastEdits {
 }
 
 /// This session's notes and focus as last stored, and the saved meeting they
-/// belong to; none when it is a meeting's preparation.
+/// belong to, or the recording of a meeting that waits because it could not be
+/// saved; none when it is a meeting's preparation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StoredText {
     meeting: Option<String>,

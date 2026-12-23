@@ -890,6 +890,45 @@ fn the_notebook_knows_what_waits_and_what_a_discard_leaves() {
     assert_eq!(standing(&app), (false, true));
 }
 
+/// Notes and Focus of a meeting that waits are stored with it: a start that
+/// opens the person's own notes says so, and calls only later edits unsaved.
+/// An unanswered Ask waits for nobody, so its text is stored nowhere.
+#[test]
+fn a_start_calls_only_what_the_waiting_copy_lacks_unsaved() {
+    const NOTES: &str = "Fictional crates.";
+    for (failed, resumed) in [(false, false), (true, false), (true, true)] {
+        let app = App::new();
+        app.start(Some(SIBLING), true, false);
+        let engine = |act: &dyn Fn(&mut Engine)| act(&mut app.state.0.lock().unwrap().engine);
+        engine(&|engine| engine.edit_notes(0, NOTES.into()).unwrap());
+        if failed {
+            failed_save(&app, AfterSessionKeep::Ask);
+        } else {
+            app.stop(AfterSessionKeep::Ask, false);
+        }
+        if resumed {
+            app.start(Some("Marlgate"), true, true);
+        }
+        // Reset settings clears preparations, not this copy.
+        engine(&|engine| engine.forget_prepared_text());
+        engine(&|engine| engine.edit_notes(0, "Added later.".into()).unwrap());
+        let runtime = app.state.0.lock().unwrap();
+        let free = crate::working_copy(&Engine::default());
+        let mut next = crate::carry_over(&runtime.engine, Engine::live());
+        next.open_text(&runtime.engine, free);
+        let edits = next.take_last_edits().unwrap();
+        assert!(!keep_last_edits_in(
+            &app.store,
+            &app.keeping,
+            &mut next,
+            edits
+        ));
+        let stored = next.state.replaced[0].notes.as_deref();
+        assert_eq!(stored, failed.then_some(NOTES), "resumed: {resumed}");
+        assert!(holding(&app.root(), "Added later.").is_empty());
+    }
+}
+
 /// Discard takes the ended meeting's notes and copies, and brings back the
 /// person's own notes, which are no part of it.
 #[test]

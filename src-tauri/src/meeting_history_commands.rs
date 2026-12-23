@@ -555,7 +555,8 @@ fn update_refused(error: Error) -> String {
     }
 }
 
-/// Saved meeting `id` now holds the session's notes and focus.
+/// Saved meeting `id`, or the copy that waits, now holds the session's notes
+/// and focus.
 fn text_stored(engine: &mut crate::engine::Engine, id: &str, content: &Content) {
     engine.text_stored(
         Some(id.to_owned()),
@@ -721,7 +722,7 @@ fn keep_session(
     .map_err(|error| {
         // A session replaced or already kept meanwhile has nothing to write.
         let waits =
-            error != Error::Revision && write_recovery_in(store, recordings, &runtime.engine);
+            error != Error::Revision && leave_waiting(store, recordings, &mut runtime.engine);
         not_saved(error, waits)
     })
 }
@@ -1945,10 +1946,7 @@ fn update_resumed_meeting_in(
         }
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
-            let waits = write_recovery_in(store, recordings, &runtime.engine);
-            if waits {
-                text_stored(&mut runtime.engine, &id, &content);
-            }
+            let waits = leave_waiting(store, recordings, &mut runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1986,6 +1984,25 @@ fn recovery_of_in(
             engine.meeting_offset_ms(),
         ),
     })
+}
+
+/// Leaves the ended session waiting after its save failed. Its notes and focus
+/// are then stored in the copy, under the kept meeting it continues or, without
+/// one, its own recording ID. False if the disk refused the copy too.
+fn leave_waiting(
+    store: &Store,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &mut crate::engine::Engine,
+) -> bool {
+    let Some(copy) = recovery_of_in(recordings, engine) else {
+        return false;
+    };
+    if store.write_recovery(&copy).is_err() {
+        return false;
+    }
+    let owner = copy.kept_id.as_deref().unwrap_or(engine.recording_id());
+    text_stored(engine, &owner.to_owned(), &copy.content);
+    true
 }
 
 /// Whether the recovery file now holds the session so far.
