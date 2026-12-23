@@ -470,10 +470,9 @@ impl Store {
         if !root.join(RECOVERY).try_exists().unwrap_or(true) {
             return false;
         }
-        // A second crash waits behind the older offer. Shelve it before
-        // replacing the checkpoint or deciding the older copy, even when
-        // it needs no deletion warning. Never queue this capture's writer.
-        Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(root, &r))
+        // An unanswered offer waits. Shelve it before replacing the
+        // checkpoint or deciding a copy. Never queue this capture's writer.
+        Self::read_recovery_at(root).is_none_or(|r| self.protected_checkpoint(&r))
     }
 
     /// A launch offer can outlive a later meeting, including its Stop.
@@ -490,20 +489,9 @@ impl Store {
             return;
         };
         // Saved just now, by the answer itself, counts as answered.
-        let answered = match self.owner(&copy) {
-            Owner::Session => false,
-            Owner::Meeting => true,
-            Owner::Undecided => !self.protected_checkpoint(root, &copy),
-        };
-        if answered && &copy.into_offer() == offer {
+        if !matches!(self.owner(&copy), Owner::Session) && &copy.into_offer() == offer {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
-    }
-
-    pub(super) fn protected_recovery(&self) -> bool {
-        self.root.as_deref().is_some_and(|root| {
-            root.join(PENDING).try_exists().unwrap_or(true) || self.protected_current(root)
-        })
     }
 
     /// A newer checkpoint may have displaced the deleted meeting's offer, or
@@ -530,10 +518,19 @@ impl Store {
 
     pub(super) fn shelve_uncertain(&self, root: &Path) -> Result<(), Error> {
         if self.protected_current(root) {
-            let dir = root.join(PENDING);
-            owner_only_dir(&dir).map_err(|_| Error::Write)?;
-            fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
+            Self::queue_checkpoint(root)?;
         }
+        Ok(())
+    }
+
+    /// One rename: after a crash or a refusal the copy is in one place or the
+    /// other, never in neither.
+    pub(super) fn queue_checkpoint(root: &Path) -> Result<(), Error> {
+        let dir = root.join(PENDING);
+        owner_only_dir(&dir).map_err(|_| Error::Write)?;
+        fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
+        #[cfg(test)]
+        interrupt("after queueing");
         Ok(())
     }
 
@@ -555,15 +552,7 @@ impl Store {
         let (path, original) = {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
             self.ensure_current_deletion_epoch(root)?;
-            if copy.kept_id.is_some()
-                && Self::read_recovery_at(root).is_some_and(|r| &r.into_offer() == copy)
-            {
-                let dir = root.join(PENDING);
-                owner_only_dir(&dir).map_err(|_| Error::Write)?;
-                fs::rename(root.join(RECOVERY), dir.join(new_id()?)).map_err(|_| Error::Write)?;
-            } else {
-                self.shelve_uncertain(root)?;
-            }
+            self.shelve_uncertain(root)?;
             self.pending_copies()
                 .into_iter()
                 .find(|(_, r)| &r.clone().into_offer() == copy)

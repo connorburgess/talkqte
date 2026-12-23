@@ -369,10 +369,12 @@ impl Store {
         }
     }
 
-    /// At launch under Don't save: the recovery file can hold a meeting that
-    /// stopped before that choice, but not the part a crash then ended. That
-    /// part's audio goes, as its transcript did.
-    pub(crate) fn drop_parts_after_recovery(&self) {
+    /// At launch, the recovery file can hold a meeting without the last part
+    /// recorded, which a crash ended. Under Don't save (`drop`) that part's
+    /// audio goes, as its transcript did. Otherwise it is offered with the
+    /// meeting, which is queued so that no later launch reads this file again
+    /// and drops the part from an offer still waiting.
+    pub(crate) fn settle_parts_after_recovery(&self, drop: bool) {
         let Some(root) = &self.root else {
             return;
         };
@@ -387,9 +389,15 @@ impl Store {
         else {
             return;
         };
-        for (offset, path) in later_parts(&dir) {
-            if offset >= copy.content.duration_ms {
+        let mut parts = later_parts(&dir);
+        parts.retain(|(offset, _)| *offset >= copy.content.duration_ms);
+        if drop {
+            for (_, path) in parts {
                 self.delete_recording(&path);
+            }
+        } else if !parts.is_empty() {
+            if let Ok(_guard) = self.lock.lock() {
+                let _ = Self::queue_checkpoint(root);
             }
         }
     }

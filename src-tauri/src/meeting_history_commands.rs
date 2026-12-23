@@ -38,9 +38,11 @@ struct KeepingState {
     /// The Markdown previewed from the Meetings view, held so the save
     /// dialog writes exactly what the person reviewed.
     export: Option<String>,
-    /// An unsaved transcript found at launch, offered once for recovery.
-    /// Held here so a new session's recovery file cannot replace it.
+    /// The unsaved transcript offered for recovery now. Its copy waits on
+    /// disk until it is answered.
     recovery: Option<Recovery>,
+    /// How many more wait behind it.
+    waiting: usize,
     offer_id: u64,
     /// A retry gets a new decision ID but can still show the previous error.
     retry_of: Option<u64>,
@@ -59,7 +61,16 @@ impl KeepingState {
                 lines: recovery.content.transcript.len(),
                 continues_kept: recovery.kept_id.is_some(),
                 uncertain_source: store.uncertain_recovery(recovery),
+                waiting: self.waiting,
             })
+    }
+
+    /// Puts `recovery` on screen, and counts those behind it.
+    fn show(&mut self, store: &Store, recovery: Option<Recovery>) {
+        self.waiting = recovery
+            .as_ref()
+            .map_or(0, |offer| store.others_waiting(offer));
+        self.recovery = recovery;
     }
 
     fn take_offer(&mut self, offer_id: u64) -> Result<Recovery, String> {
@@ -88,11 +99,12 @@ impl KeepingState {
         if failed && store.recovery_allowed(&recovery) {
             self.retry_of = Some(offer_id);
         }
-        self.recovery = if failed && store.can_offer(&recovery) {
+        let next = if failed && store.can_offer(&recovery) {
             Some(recovery)
         } else {
             store.next_offer()
         };
+        self.show(store, next);
     }
 }
 
@@ -139,22 +151,27 @@ impl Keeping {
 /// offered at launch that continues it. That offer holds the deleted
 /// meeting's whole transcript, and keeping it would write the meeting back,
 /// so it goes with the meeting, its recording and its matching checkpoint.
+/// The next one waiting, if any, takes its place.
 fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, id: &str) {
-    let offer = keeping.0.lock().ok().and_then(|mut keeping| {
-        if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
-            keeping.kept = None;
-        }
-        keeping.export = None;
-        if keeping.recovery.as_ref().is_some_and(|recovery| {
-            recovery.kept_id.as_deref() == Some(id) || !store.recovery_allowed(recovery)
-        }) {
-            keeping.recovery.take()
-        } else {
-            None
-        }
-    });
-    if let Some(offer) = offer {
+    let Ok(mut keeping) = keeping.0.lock() else {
+        return;
+    };
+    if keeping.kept.as_ref().is_some_and(|kept| kept.id == id) {
+        keeping.kept = None;
+    }
+    keeping.export = None;
+    // Nothing on screen, or an answer still being carried out.
+    let Some(offer) = keeping.recovery.take() else {
+        return;
+    };
+    if offer.kept_id.as_deref() == Some(id) || !store.recovery_allowed(&offer) {
         finish_recovery_offer(store, &offer, None);
+        keeping.offer_id += 1;
+        keeping.retry_of = None;
+        let next = store.next_offer();
+        keeping.show(store, next);
+    } else {
+        keeping.show(store, Some(offer));
     }
 }
 
@@ -311,22 +328,28 @@ pub(crate) struct RecoveryOffer {
     /// It continues a kept meeting, which recovery would update.
     continues_kept: bool,
     uncertain_source: bool,
+    /// How many more unsaved meetings wait to be offered after this one.
+    waiting: usize,
 }
 
 pub(crate) fn manage(app: &tauri::App) {
     let store = Store::for_app(app.handle());
-    // Read once, at launch: a recovery file can only be from an earlier run.
+    // At launch, every recovery copy on disk is from an earlier run.
     let mode = app
         .try_state::<SettingsStore>()
         .map(|settings| settings.saved().after_session_keep)
         .unwrap_or_default();
-    let recovery = recovery_at_launch(&store, mode);
+    let keeping = keeping_at_launch(&store, mode);
     app.manage(store);
-    app.manage(Keeping(Mutex::new(KeepingState {
-        recovery,
-        ..KeepingState::default()
-    })));
+    app.manage(keeping);
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
+}
+
+fn keeping_at_launch(store: &Store, mode: AfterSessionKeep) -> Keeping {
+    let mut keeping = KeepingState::default();
+    let recovery = recovery_at_launch(store, mode);
+    keeping.show(store, recovery);
+    Keeping(Mutex::new(keeping))
 }
 
 /// The unsaved meeting an earlier run left to decide on, if any. Recordings
@@ -334,9 +357,7 @@ pub(crate) fn manage(app: &tauri::App) {
 fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery> {
     store.finish_saved_recoveries();
     let recovery = store.next_offer();
-    if mode == AfterSessionKeep::Off {
-        store.drop_parts_after_recovery();
-    }
+    store.settle_parts_after_recovery(mode == AfterSessionKeep::Off);
     crate::recording_lifecycle::clean_at_launch(
         store,
         recovery
@@ -352,11 +373,7 @@ fn recovery_at_launch(store: &Store, mode: AfterSessionKeep) -> Option<Recovery>
 #[cfg(feature = "native-acceptance-host")]
 pub(crate) fn manage_acceptance(app: &tauri::AppHandle) {
     let store = app.state::<Store>();
-    let recovery = recovery_at_launch(&store, AfterSessionKeep::Ask);
-    app.manage(Keeping(Mutex::new(KeepingState {
-        recovery,
-        ..Default::default()
-    })));
+    app.manage(keeping_at_launch(&store, AfterSessionKeep::Ask));
     app.manage(crate::saved_meeting_notes::SavedNotes::default());
 }
 
@@ -1900,10 +1917,8 @@ pub(crate) async fn answer_recovery(
         (recovery, queued, decision)
     })
     .await?;
-    if queued || decision.is_err() {
-        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-            keeping.finish_decision(&app.state::<Store>(), offer_id, recovery, decision.is_err());
-        }
+    if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
+        keeping.finish_decision(&app.state::<Store>(), offer_id, recovery, decision.is_err());
     }
     let _ = app.emit_to("main", "meeting-history:changed", ());
     decision.map_err(|error| match error {
@@ -3172,6 +3187,7 @@ mod stop_path_privacy_tests {
             if had_prior_recovery {
                 // Even if a prior recovery.json existed before switching to Don't keep,
                 // the stop path must clear it and leave nothing on disk.
+                store.begin_capture(&engine);
                 write_recovery(&store, &engine);
                 assert!(folder.path().join("recovery.json").is_file());
             } else {
@@ -3597,6 +3613,7 @@ mod stop_path_privacy_tests {
         let folder = TempFolder::new("dont-keep-live-list");
         let store = Store::open(Some(folder.path().to_path_buf()), false);
         let (mut engine, session) = fictional_topic_session();
+        store.begin_capture(&engine);
         // Mid-session recovery.json contains the live-list topic.
         write_recovery(&store, &engine);
         let recovery_text = fs::read_to_string(folder.path().join("recovery.json")).unwrap();

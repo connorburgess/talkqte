@@ -1623,7 +1623,7 @@ pub struct Store {
     deletion_counter: AtomicU64,
     series_repair_failed: AtomicBool,
     availability: Mutex<Availability>,
-    capture: Mutex<Option<ownership::Capture>>,
+    captures: Mutex<ownership::Captures>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1664,7 +1664,7 @@ impl Store {
             deletion_counter: AtomicU64::new(0),
             series_repair_failed: AtomicBool::new(false),
             availability: Mutex::new(availability),
-            capture: Mutex::new(None),
+            captures: Mutex::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -2983,14 +2983,28 @@ impl Store {
 
     /// The next copy the person can decide on, oldest queued one first.
     pub(crate) fn next_offer(&self) -> Option<Recovery> {
-        let root = self.root.clone()?;
-        let _guard = self.lock.lock().ok()?;
+        self.offers().into_iter().next()
+    }
+
+    /// How many more copies wait for an answer beside `offer`.
+    pub(crate) fn others_waiting(&self, offer: &Recovery) -> usize {
+        self.offers().iter().filter(|copy| *copy != offer).count()
+    }
+
+    fn offers(&self) -> Vec<Recovery> {
+        let Some(root) = self.root.as_deref() else {
+            return Vec::new();
+        };
+        let Ok(_guard) = self.lock.lock() else {
+            return Vec::new();
+        };
         self.pending_copies()
             .into_iter()
             .map(|(_, copy)| copy)
-            .chain(Self::read_recovery_at(&root))
-            .find(|copy| self.can_offer(copy))
+            .chain(Self::read_recovery_at(root))
+            .filter(|copy| self.can_offer(copy))
             .map(Recovery::into_offer)
+            .collect()
     }
 
     /// Recovering progress cannot invent terminal worker outcomes.
@@ -3085,17 +3099,21 @@ impl Store {
             .collect()
     }
 
-    /// Deletes every live recording folder except `keep`: what a session
-    /// that ended without being kept, or a crash, left behind.
+    /// Deletes every live recording folder except `keep` and those a recovery
+    /// copy names: what a session that ended without being kept, or a crash,
+    /// left behind.
     pub fn clean_recordings(&self, keep: Option<&str>) {
         let Some(root) = self.root.clone() else {
             return;
         };
         self.finish_deleted_recordings();
-        // No orphan cleanup while ownership of a checkpoint is uncertain or this Store is stale.
-        if self.protected_recovery() || matches!(self.deletion_state(&root), DeletionState::Stale) {
+        if matches!(self.deletion_state(&root), DeletionState::Stale) {
             return;
         }
+        // A copy that cannot be read may name any of them.
+        let Some(named) = self.named_recordings(&root) else {
+            return;
+        };
         if !real_dir(&root.join(RECORDINGS)) {
             return;
         }
@@ -3104,7 +3122,10 @@ impl Store {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if keep.is_some_and(|keep| name.to_str() == Some(keep)) {
+            if name
+                .to_str()
+                .is_some_and(|name| keep == Some(name) || named.contains(name))
+            {
                 continue;
             }
             let _ = fs::remove_dir_all(entry.path());

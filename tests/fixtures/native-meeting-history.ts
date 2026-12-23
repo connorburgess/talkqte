@@ -127,6 +127,10 @@ let offerId = 0;
 const deletedDuringRecovery = location.search.includes(
   'delete-during-recovery',
 );
+/** Unsaved meetings behind the first one: `&waiting-recoveries=2`. */
+let waitingRecoveries = Number(
+  new URLSearchParams(location.search).get('waiting-recoveries') ?? 0,
+);
 const retryRecovery = location.search.includes('retry-recovery');
 let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
   preloaded.standInRecovery ?? null;
@@ -820,6 +824,7 @@ export function command(
           continuesKept: deletedDuringRecovery && offerId === 0,
           uncertainSource:
             location.search.includes('two-recoveries') && offerId === 0,
+          waiting: waitingRecoveries,
         },
       };
     }
@@ -878,7 +883,9 @@ export function command(
       recovery =
         location.search.includes('two-recoveries') && offerId === 0
           ? { ...found, durationMs: 120000 }
-          : null;
+          : waitingRecoveries > 0
+            ? { ...found, durationMs: 60_000 * waitingRecoveries-- }
+            : null;
       offerId++;
       if (!keep) return null;
       const id = window.historyTest.add(found);

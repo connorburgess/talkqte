@@ -16,12 +16,24 @@ pub(super) enum Owner {
     /// A saved meeting that already holds all its text. Only its audio still
     /// has to follow, at the next launch.
     Meeting,
-    /// Nobody yet: the person decides.
+    /// Nobody: a meeting of this run that was never kept, left by starting
+    /// another. It is not offered, and the next checkpoint replaces it.
+    Left,
+    /// Nobody yet: the person decides, however long that takes. An earlier
+    /// run left it, or it holds an update a kept meeting still lacks.
     Undecided,
 }
 
+#[derive(Default)]
+pub(super) struct Captures {
+    open: Option<Capture>,
+    /// The recording ID of every session since launch. A copy that ends with
+    /// none of these was found at launch.
+    since_launch: std::collections::HashSet<String>,
+}
+
 /// The session open now.
-pub(super) struct Capture {
+struct Capture {
     ids: Vec<String>,
     /// The kept meeting it updates.
     kept_id: Option<String>,
@@ -38,32 +50,59 @@ impl Store {
     // the exact chain admitted for this capture may continue writing.
     // Deletion of any constituent recording revokes that exception.
     pub(crate) fn begin_capture(&self, engine: &crate::engine::Engine) {
-        if let Ok(mut capture) = self.capture.lock() {
+        if let Ok(mut captures) = self.captures.lock() {
             let kept_id = engine.resumed_kept().map(|(id, _)| id.to_owned());
-            *capture = engine.capture_ids().map(|ids| Capture { ids, kept_id });
+            let ids = engine.capture_ids();
+            let own = ids.as_ref().and_then(|ids| ids.last().cloned());
+            captures.since_launch.extend(own);
+            captures.open = ids.map(|ids| Capture { ids, kept_id });
         }
     }
 
+    /// As if the session open now had written `copy`.
+    #[cfg(test)]
+    pub(super) fn own_for_test(&self, copy: &Recovery) {
+        let ids = copy.content.recording_ids.clone();
+        let mut captures = self.captures.lock().unwrap();
+        captures.since_launch.extend(ids.last().cloned());
+        captures.open = Some(Capture {
+            ids,
+            kept_id: copy.kept_id.clone(),
+        });
+    }
+
     pub(super) fn retire_capture(&self, deleted: &Deleted) {
-        if let Ok(mut capture) = self.capture.lock() {
-            capture.take_if(|capture| capture.ids.iter().any(|id| deleted.contains(id)));
+        if let Ok(mut captures) = self.captures.lock() {
+            captures
+                .open
+                .take_if(|capture| capture.ids.iter().any(|id| deleted.contains(id)));
         }
     }
 
     /// Whether `content`, about to be written, is all of the session open now.
     pub(super) fn current_capture(&self, content: &Content) -> bool {
-        self.capture.lock().is_ok_and(|capture| {
-            capture
+        self.captures.lock().is_ok_and(|captures| {
+            captures
+                .open
                 .as_ref()
                 .is_some_and(|capture| capture.ids == content.recording_ids)
         })
     }
 
     pub(super) fn in_session(&self, copy: &Recovery) -> bool {
-        self.capture.lock().is_ok_and(|capture| {
-            capture
+        self.captures.lock().is_ok_and(|captures| {
+            captures
+                .open
                 .as_ref()
                 .is_some_and(|capture| continues(&capture.ids, copy))
+        })
+    }
+
+    fn left_by_this_run(&self, copy: &Recovery) -> bool {
+        copy.content.recording_ids.last().is_some_and(|id| {
+            self.captures
+                .lock()
+                .is_ok_and(|captures| captures.since_launch.contains(id))
         })
     }
 
@@ -74,6 +113,7 @@ impl Store {
         }
         match self.saved_as(copy) {
             Some(_) => Owner::Meeting,
+            None if copy.kept_id.is_none() && self.left_by_this_run(copy) => Owner::Left,
             None => Owner::Undecided,
         }
     }
@@ -112,13 +152,13 @@ impl Store {
         match self.owner(copy) {
             Owner::Session => Err(Error::CurrentMeeting),
             Owner::Meeting => Err(Error::AlreadySaved),
-            Owner::Undecided => Ok(()),
+            Owner::Left | Owner::Undecided => Ok(()),
         }
     }
 
     /// Whether the checkpoint in `recovery.json` has to survive the session
     /// open now, so it is queued rather than replaced or removed.
-    pub(super) fn protected_checkpoint(&self, root: &Path, copy: &Recovery) -> bool {
+    pub(super) fn protected_checkpoint(&self, copy: &Recovery) -> bool {
         self.uncertain_recovery(copy)
             || match self.owner(copy) {
                 // Its own writer may replace it. Without the link to the kept
@@ -129,18 +169,46 @@ impl Store {
                     self.recording_dir(&audio.folder)
                         .is_some_and(|dir| self.recording_present(&dir).unwrap_or(true))
                 }),
-                Owner::Undecided => {
-                    root.join(recovery_guard::PENDING).is_dir()
-                        || (copy.kept_id.is_some()
-                            && self
-                                .capture
-                                .lock()
-                                .map_or(true, |capture| capture.is_some()))
-                }
+                Owner::Left => false,
+                // Unless it was deleted with its meeting.
+                Owner::Undecided => self.recovery_allowed(copy),
             }
     }
 
+    /// The recording folders that copies on disk still name, whoever owns
+    /// them. `None` when a copy cannot be read, so what it names is unknown.
+    pub(super) fn named_recordings(
+        &self,
+        root: &Path,
+    ) -> Option<std::collections::HashSet<String>> {
+        let mut paths = Vec::new();
+        let checkpoint = root.join(RECOVERY);
+        if checkpoint.try_exists().ok()? {
+            paths.push(checkpoint);
+        }
+        match fs::read_dir(root.join(recovery_guard::PENDING)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry.ok()?;
+                    if entry.file_name().to_str().is_some_and(valid_id) {
+                        paths.push(entry.path());
+                    }
+                }
+            }
+        }
+        let mut named = std::collections::HashSet::new();
+        for path in paths {
+            let copy = Self::read_copy(&path)?;
+            if self.recovery_allowed(&copy) {
+                named.extend(copy.recording.map(|audio| audio.folder));
+            }
+        }
+        Some(named)
+    }
+
     fn session_updates(&self) -> Option<String> {
-        self.capture.lock().ok()?.as_ref()?.kept_id.clone()
+        self.captures.lock().ok()?.open.as_ref()?.kept_id.clone()
     }
 }

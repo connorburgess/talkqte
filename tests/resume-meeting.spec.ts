@@ -125,6 +125,40 @@ test('discarding one recovery starts a separate decision for the next', async ({
   await expect(region.getByRole('heading')).toBeFocused();
 });
 
+test('several unsaved meetings say how many wait and are answered one at a time', async ({
+  page,
+}) => {
+  await withRecovery(page, '/?live&keys=set&waiting-recoveries=2');
+  const region = offer(page);
+  const keep = region.getByRole('button', { name: 'Keep in Meetings' });
+  await expect(region).toHaveCount(1);
+  await expect(region).toContainText('21 min');
+  await expect(region).toContainText(
+    '2 more unsaved meetings are waiting. They are offered one at a time after this one.',
+  );
+  await expect(keep).toHaveAccessibleDescription(/2 more unsaved meetings/);
+  await region.getByRole('button', { name: 'Discard', exact: true }).click();
+  // Leaving it for now changes nothing.
+  await region.getByRole('button', { name: 'Keep it for now' }).click();
+  await expect(region).toContainText('2 more unsaved meetings');
+  await region.getByRole('button', { name: 'Discard', exact: true }).click();
+  await region.getByRole('button', { name: 'Discard for good' }).click();
+
+  await expect(region.getByRole('heading')).toBeFocused();
+  await expect(region).toContainText('2 min');
+  await expect(region).toContainText(
+    '1 more unsaved meeting is waiting. It is offered after this one.',
+  );
+  await keep.click();
+  await expect(region).toContainText('1 min');
+  await expect(region).not.toContainText('waiting');
+  await keep.click();
+  await expect(region).toHaveCount(0);
+  expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
+    2,
+  );
+});
+
 test('a failed recovery decision leaves the next meeting free of the old error', async ({
   page,
 }) => {

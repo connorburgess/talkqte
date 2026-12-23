@@ -56,7 +56,8 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **After a disk write fails.** The previous snapshot survives. The next eligible check retries with current content even if nobody speaks or edits again. Invalid or oversized snapshots wait for a change. You can lose edits since the last successful write. Stop ends periodic retries. **Don’t save** skips periodic writes, though a failed resumed update can still leave a recovery file.
   - **While you decide.** Under **Ask each time**, Stop can leave a snapshot. A late topic can appear in the notebook without updating it. A successful save clears the matching checkpoint.
   - **At launch.** **Unsaved meeting found** shows date, length and line count without transcript text. **Keep in Meetings** can update the meeting it continues. Read any [source warning](#write-failure-acceptance-and-remaining-recovery-work) before saving a separate copy. **Discard** asks for confirmation with **Keep it for now** focused. Damaged, unsupported or oversized files are skipped.
-  - **Several recoveries.** TalkQTE offers eligible copies from `meetings/undecided` oldest first, ahead of the main checkpoint. A later capture can move an unanswered continuation there. An unanswered copy of a meeting that was never kept is replaced by the later capture’s checkpoint instead: it can still be answered until you quit, then it is gone. Keeping or discarding it leaves the later checkpoint alone. Deleting the original retires its queued continuation and audio, even with a decision pending. A failed decision shows its error only on that offer or its retry. TalkQTE never offers a copy of the meeting open now, or of one already saved. If an answer reaches such a copy anyway, nothing changes and a message says why. **Delete all meetings** clears the queue and retires pending decisions.
+  - **How many can wait.** There is no count limit, and none is deleted to make room. Each copy can take up to 16 MB, plus its audio, so disk space is the limit. If the disk refuses to queue an offer, it stays in `recovery.json` and the new session goes without a checkpoint until a later try succeeds. If a Keep is refused, for example at 1,000 saved meetings, the offer keeps waiting. If the saved meeting that a queued offer continues can’t be read, TalkQTE can’t tell whether it already took the update: it hides the offer, keeps its files, and offers it again once that meeting can be read.
+  - **Several recoveries.** TalkQTE offers eligible copies from `meetings/undecided` oldest first, ahead of the main checkpoint. An unanswered offer waits there or in `recovery.json`, with its audio, through later meetings and launches under every after-session setting, until you answer it, delete the meeting it continues or choose **Delete all meetings**. A later capture’s first checkpoint moves it to the queue with one rename; a Stop under **Don’t save** leaves it alone. When others wait, the card says how many, and the next one follows each answer. Answering one leaves the others and the later checkpoint alone. A meeting left by starting a different one in the same run is not an offer: the later checkpoint replaces it. If the app quits or crashes before that checkpoint, it can still be offered. Deleting the original retires its queued continuation and audio, even with a decision pending. A failed decision shows its error only on that offer or its retry. TalkQTE never offers a copy of the meeting open now, or of one already saved. If an answer reaches such a copy anyway, nothing changes and a message says why. **Delete all meetings** clears the queue and retires pending decisions.
 - **Don’t save (`off`).** A new session ending without a save request leaves no entry in Meetings and shows no Keep offer. The explicit, automatic and resumed saves above still apply. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - **Changes after saving.** Later edits to notes, newly kept meeting notes, echo answers and late topic updates can make the ended session differ from the saved meeting. Choose **Update saved meeting** or **Save & return home** to save the changes. **Discard changes** leaves the saved copy as it was. A new session ends that link. Each saved meeting can only be updated from its own session.
 - **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them`, echo labels, inline cue markers controlled by an in-memory **Show cues (N)** toggle, and in-memory **Find in transcript** search and **Speaker** filter), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog (with a local **Copy Markdown** clipboard action).
@@ -119,7 +120,7 @@ meetings/                 mode 700
                           until it is kept or deleted; `part-<offsetMs>/`
                           holds each part resumed before the first was kept
   recovery.json           mode 600, latest checkpoint, possibly from Stop
-  undecided/              recovery copies awaiting a decision
+  undecided/              recovery copies awaiting a decision, one file each
 ```
 
 **Local audio recording** (`src-tauri/src/audio_recording.rs`,
@@ -185,7 +186,8 @@ audio at Stop, as an empty new session does. The audio already kept stays.
 
 After a crash, recovery offers the transcript up to the last checkpoint and every
 recorded part. If **Don’t save** is chosen at the next launch, a part the
-checkpoint does not reach is deleted. Deleting a recording first renames its folder to
+checkpoint does not reach is deleted. Under the other settings it is offered with
+the meeting, and choosing **Don’t save** later does not remove it. Deleting a recording first renames its folder to
 `.recording/deleted-<id>`, so no recovery can keep it. If files remain, TalkQTE
 tries again when it next deletes or starts a recording, and at launch.
 
@@ -207,8 +209,8 @@ Known limits after a crash:
   recognizes the saved meeting by its recording IDs, moves the audio into it and
   makes no second offer. If the disk refuses the move, the audio and the copy
   wait for the next launch; the meeting does not mention the audio until then.
-  While it waits, launch does not clean up unclaimed recordings, so audio left by
-  a later crash under **Don’t save** also stays until a launch at which the move succeeds.
+  Launch still deletes each recording that no recovery copy names, unless a copy
+  can’t be read: then it can’t tell which recording that copy names, and deletes none.
   Only audio that is missing or can never play is given up, and it is named.
 - The saved meeting can’t be recognized if the recovery has no recording IDs (an
   older build), or if the meeting list or that meeting can’t be read at that

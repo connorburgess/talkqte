@@ -162,6 +162,8 @@ export interface HistoryStatus {
     retryOf?: number;
     continuesKept: boolean;
     uncertainSource?: boolean;
+    /** How many more unsaved meetings wait to be offered after this one. */
+    waiting?: number;
   };
 }
 

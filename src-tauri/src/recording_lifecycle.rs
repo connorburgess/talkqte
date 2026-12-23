@@ -11,8 +11,8 @@
 //!   Resume, or recovered after a crash; is deleted when the session is not
 //!   kept, as soon as a session ends with nothing to keep (no transcript, no
 //!   notes), when a different session starts, or when its recovery is discarded.
-//!   A crash leaves the folder; the next launch keeps it only if the recovery
-//!   file names it.
+//!   A crash leaves the folder; a launch keeps it only while a recovery copy
+//!   names it.
 
 use crate::{
     audio_recording::{self, Recorder},
@@ -89,8 +89,8 @@ fn folder_name(dir: &std::path::Path) -> Option<String> {
     dir.file_name()?.to_str().map(str::to_string)
 }
 
-/// At launch: delete what an earlier run left, except the recording the
-/// recovery file names.
+/// At launch: delete what an earlier run left, except the recordings that
+/// recovery copies name.
 pub(crate) fn clean_at_launch(store: &Store, keep: Option<&str>) {
     store.clean_recordings(keep);
 }

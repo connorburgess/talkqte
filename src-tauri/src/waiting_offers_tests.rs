@@ -1,0 +1,356 @@
+//! An unanswered **Unsaved meeting found** offer waits, with its text and
+//! audio, until the person answers it or deletes everything. Fictional
+//! speech and a synthetic encoder, through the app's own functions.
+use super::*;
+
+/// Quits or crashes now, and launches again with the offer on screen.
+fn relaunched(app: App, mode: AfterSessionKeep) -> App {
+    let App { data, .. } = app;
+    let store = Store::open(Some(data.meetings()), false);
+    App {
+        keeping: keeping_at_launch(&store, mode),
+        store,
+        data,
+        ..App::new()
+    }
+}
+
+/// A crash in a recorded meeting, found at the next launch.
+fn crashed(mode: AfterSessionKeep) -> App {
+    let app = App::new();
+    app.start(Some(RECOVERED), true, false);
+    app.checkpoint();
+    relaunched(app, mode)
+}
+
+/// Holds another recorded meeting under `mode`, without answering the offer.
+fn meet(app: &App, word: &str, mode: AfterSessionKeep) {
+    app.start(Some(word), true, false);
+    if mode != AfterSessionKeep::Off {
+        app.checkpoint();
+    }
+    app.stop(mode, false);
+}
+
+/// The word the offer on screen holds.
+fn offered(app: &App) -> Option<String> {
+    let keeping = app.keeping.0.lock().unwrap();
+    let copy = keeping.recovery.as_ref()?;
+    let text = &copy.content.transcript.first()?.text;
+    text.split(' ').nth(1).map(str::to_owned)
+}
+
+/// What is on screen: the offer's word, and how many more wait.
+fn on_screen(app: &App) -> (Option<String>, usize) {
+    (offered(app), app.keeping.0.lock().unwrap().waiting)
+}
+
+fn showing(word: &str, waiting: usize) -> (Option<String>, usize) {
+    (Some(word.into()), waiting)
+}
+
+const NOTHING: (Option<String>, usize) = (None, 0);
+
+#[test]
+fn an_unanswered_offer_outlasts_another_meeting_and_two_relaunches() {
+    for mode in MODES {
+        for keep in [false, true] {
+            let mut app = crashed(mode);
+            for word in [SIBLING, "Marlgate"] {
+                assert_eq!(offered(&app).as_deref(), Some(RECOVERED));
+                meet(&app, word, mode);
+                app = relaunched(app, mode);
+            }
+            assert_eq!(offered(&app).as_deref(), Some(RECOVERED), "{mode:?}");
+            let root = app.root();
+            let before = audio_files(&root);
+            let saved = answer(&app, keep).unwrap();
+            if let Some(saved) = saved {
+                assert_eq!(audio(&root, &saved.id), (vec![0], vec![]));
+                assert_eq!(audio_files(&root), before);
+            } else {
+                assert!(holding(&root, RECOVERED).is_empty());
+                assert_eq!(audio_files(&root), before - 1);
+            }
+        }
+    }
+}
+
+/// Three crashes, none answered. Each later meeting ended in a crash too.
+fn three_waiting(mode: AfterSessionKeep) -> App {
+    let mut app = crashed(mode);
+    for word in [SIBLING, "Marlgate"] {
+        app.start(Some(word), true, false);
+        app.checkpoint();
+        app = relaunched(app, mode);
+    }
+    app
+}
+
+#[test]
+fn three_waiting_offers_are_counted_and_answered_one_at_a_time_while_a_session_runs() {
+    for mode in MODES {
+        for keep in [false, true] {
+            let app = three_waiting(mode);
+            assert_eq!(on_screen(&app), showing(RECOVERED, 2));
+            assert_eq!(audio_files(&app.root()), 3);
+            app.start(Some("Fernhollow"), true, false);
+            if mode != AfterSessionKeep::Off {
+                app.checkpoint();
+            }
+            assert_eq!(on_screen(&app), showing(RECOVERED, 2));
+
+            let first = answer(&app, keep).unwrap();
+            assert_eq!(on_screen(&app), showing(SIBLING, 1));
+            let second = answer(&app, !keep).unwrap();
+            assert_eq!(on_screen(&app), showing("Marlgate", 0));
+            let third = answer(&app, keep).unwrap();
+            assert_eq!(on_screen(&app), NOTHING);
+
+            let root = app.root();
+            for (word, saved) in [(RECOVERED, first), (SIBLING, second), ("Marlgate", third)] {
+                match saved {
+                    Some(saved) => assert_eq!(audio(&root, &saved.id), (vec![0], vec![])),
+                    None => assert!(holding(&root, word).is_empty()),
+                }
+            }
+            // The running session is untouched, and ends as its setting says.
+            app.stop(mode, false);
+            if mode == AfterSessionKeep::Ask {
+                app.keep();
+            }
+            let kept = if keep { 2 } else { 1 };
+            let own = usize::from(mode != AfterSessionKeep::Off);
+            assert_eq!(app.store.list(None).meetings.len(), kept + own);
+            assert_eq!(audio_files(&root), kept + own);
+            if mode == AfterSessionKeep::Off {
+                assert!(holding(&root, "Fernhollow").is_empty());
+            }
+            let app = relaunched(app, mode);
+            assert_eq!(on_screen(&app), NOTHING);
+            assert!(live_recordings(&root).is_empty());
+            assert!(!root.join("undecided").exists());
+        }
+    }
+}
+
+#[test]
+fn an_offer_found_with_two_others_survives_only_some_being_answered() {
+    for mode in MODES {
+        let app = three_waiting(mode);
+        answer(&app, true).unwrap();
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), showing(SIBLING, 1));
+        answer(&app, false).unwrap();
+        let app = relaunched(relaunched(app, mode), mode);
+        assert_eq!(on_screen(&app), showing("Marlgate", 0));
+        assert_eq!(audio_files(&app.root()), 2);
+    }
+}
+
+#[test]
+fn a_crash_while_an_offer_is_set_aside_leaves_it_whole() {
+    for mode in [AfterSessionKeep::Ask, AfterSessionKeep::Auto] {
+        let app = crashed(mode);
+        app.start(Some(SIBLING), true, false);
+        app.store.interrupt_linked_for_test("after queueing");
+        let checkpoint = std::panic::AssertUnwindSafe(|| app.checkpoint());
+        assert!(std::panic::catch_unwind(checkpoint).is_err());
+        // Nothing named the new session's audio yet; the offer's own stays.
+        let app = relaunched(relaunched(app, mode), mode);
+        assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+        assert_eq!(audio_files(&app.root()), 1);
+        let saved = answer(&app, true).unwrap().unwrap();
+        assert_eq!(audio(&app.root(), &saved.id), (vec![0], vec![]));
+    }
+}
+
+#[test]
+fn a_full_disk_costs_the_new_checkpoint_never_the_offer() {
+    // The disk refuses the queue's folder, or the new checkpoint after it.
+    for queued in [false, true] {
+        for mode in [AfterSessionKeep::Ask, AfterSessionKeep::Auto] {
+            let app = crashed(mode);
+            let root = app.root();
+            let refused = if queued {
+                root.join(format!(".recovery.json.{}.tmp", std::process::id()))
+            } else {
+                root.join("undecided")
+            };
+            app.start(Some(SIBLING), true, false);
+            if queued {
+                fs::create_dir(&refused).unwrap();
+            } else {
+                fs::write(&refused, b"").unwrap();
+            }
+            assert_eq!(app.try_checkpoint(), Err(Error::Write));
+            assert!(!holding(&root, RECOVERED).is_empty());
+            assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+            assert_eq!(audio_files(&root), 2);
+            if queued {
+                fs::remove_dir(&refused).unwrap();
+            } else {
+                fs::remove_file(&refused).unwrap();
+            }
+            app.checkpoint();
+            let app = relaunched(app, mode);
+            assert_eq!(on_screen(&app), showing(RECOVERED, 1));
+            assert_eq!(audio_files(&root), 2);
+        }
+    }
+}
+
+#[test]
+fn a_refused_keep_leaves_every_offer_waiting() {
+    for mode in MODES {
+        let app = three_waiting(mode);
+        app.store.fail_next_index_commit_for_test();
+        assert_eq!(answer(&app, true).unwrap_err(), Error::Write);
+        assert_eq!(on_screen(&app), showing(RECOVERED, 2));
+        assert_eq!(audio_files(&app.root()), 3);
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), showing(RECOVERED, 2));
+        let saved = answer(&app, true).unwrap().unwrap();
+        assert_eq!(audio(&app.root(), &saved.id), (vec![0], vec![]));
+    }
+}
+
+#[test]
+fn delete_all_clears_every_waiting_offer_and_its_audio() {
+    for mode in MODES {
+        let app = three_waiting(mode);
+        delete_all_in(&app.store, &app.state, &app.keeping, None).unwrap();
+        assert!(app.keeping.0.lock().unwrap().recovery.is_none());
+        for word in [RECOVERED, SIBLING, "Marlgate"] {
+            assert!(holding(&app.data.0, word).is_empty());
+        }
+        assert_eq!(audio_files(&app.data.0), 0);
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), NOTHING);
+    }
+}
+
+#[test]
+fn a_meeting_left_on_purpose_does_not_come_back_as_an_offer() {
+    let app = crashed(AfterSessionKeep::Ask);
+    meet(&app, SIBLING, AfterSessionKeep::Ask);
+    // Starting another leaves it: its audio goes now, its text next.
+    app.start(Some("Marlgate"), true, false);
+    assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+    answer(&app, false).unwrap();
+    assert_eq!(on_screen(&app), NOTHING);
+    app.checkpoint();
+    assert!(holding(&app.root(), SIBLING).is_empty());
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), showing("Marlgate", 0));
+}
+
+#[test]
+fn leftover_recordings_go_at_launch_while_offers_and_a_saved_meetings_audio_wait() {
+    for mode in MODES {
+        // A saved meeting whose audio the disk refuses to move.
+        let (app, id, at) = crashed_after_text(false);
+        let root = app.root();
+        let refused = live_recordings(&root).pop().unwrap().join("audio.tmp");
+        fs::create_dir(&refused).unwrap();
+        let app = relaunched(app, mode);
+        app.start(Some("Marlgate"), true, false);
+        app.checkpoint();
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), showing("Marlgate", 0));
+        // Then a crash that no checkpoint reached.
+        app.start(Some("Fernhollow"), true, false);
+        assert_eq!(audio_files(&root), 3);
+        let app = relaunched(app, mode);
+        assert_eq!(audio_files(&root), 2);
+        assert_eq!(on_screen(&app), showing("Marlgate", 0));
+        fs::remove_dir(&refused).unwrap();
+        let app = relaunched(app, mode);
+        assert_eq!(audio(&root, &id), (at, vec![]));
+        answer(&app, false).unwrap();
+        assert_eq!(audio_files(&root), 1);
+    }
+}
+
+#[test]
+fn a_copy_that_cannot_be_read_holds_back_the_cleanup() {
+    let app = crashed(AfterSessionKeep::Auto);
+    let root = app.root();
+    fs::write(root.join("recovery.json"), b"{").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Auto);
+    assert_eq!(on_screen(&app), NOTHING);
+    assert_eq!(audio_files(&root), 1);
+}
+
+#[test]
+fn a_part_offered_once_outlasts_a_later_launch_under_dont_save() {
+    for first in [AfterSessionKeep::Ask, AfterSessionKeep::Auto] {
+        let app = App::unsaved_first_part();
+        let second = app.start(Some(SIBLING), true, true);
+        let app = relaunched(relaunched(app, first), AfterSessionKeep::Off);
+        assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+        let saved = answer(&app, true).unwrap().unwrap();
+        assert_eq!(audio(&app.root(), &saved.id), (vec![0, second], vec![]));
+    }
+}
+
+#[test]
+fn deleting_the_meeting_an_offer_continues_brings_up_the_next_one() {
+    let (app, id, _) = failed_update(AfterSessionKeep::Ask);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    app.start(Some("Marlgate"), true, false);
+    app.checkpoint();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(app.keeping.0.lock().unwrap().waiting, 1);
+    delete_meeting_in(&app.store, &app.state, &id).unwrap();
+    forget_deleted_meeting_in(&app.store, &app.keeping, &id);
+    assert_eq!(on_screen(&app), showing("Marlgate", 0));
+    assert_eq!(app.keeping.0.lock().unwrap().offer_id, 1);
+    assert_eq!(audio_files(&app.data.0), 1);
+}
+
+#[test]
+fn a_recovery_file_without_recording_ids_waits_too() {
+    for mode in MODES {
+        let app = App::new();
+        app.start(Some(RECOVERED), true, false);
+        app.checkpoint();
+        let path = app.root().join("recovery.json");
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let content = file["content"].as_object_mut().unwrap();
+        assert!(content.remove("recordingIds").is_some());
+        fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        let mut app = relaunched(app, mode);
+        for word in [SIBLING, "Marlgate"] {
+            meet(&app, word, mode);
+            app = relaunched(app, mode);
+        }
+        assert_eq!(offered(&app).as_deref(), Some(RECOVERED));
+        let saved = answer(&app, true).unwrap().unwrap();
+        assert_eq!(audio(&app.root(), &saved.id), (vec![0], vec![]));
+    }
+}
+
+/// Whether that meeting already took the update cannot be known meanwhile.
+#[test]
+fn a_queued_offer_whose_saved_meeting_cannot_be_read_returns_when_it_can() {
+    for mode in MODES {
+        let (app, id, second) = failed_update(mode);
+        let app = relaunched(app, mode);
+        app.start(Some("Marlgate"), true, false);
+        app.checkpoint();
+        let root = app.root();
+        let body = root.join(&id).join("meeting.json");
+        let good = fs::read(&body).unwrap();
+        fs::write(&body, b"{").unwrap();
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), showing("Marlgate", 0));
+        assert_eq!(audio_files(&root), 3);
+        fs::write(&body, good).unwrap();
+        let app = relaunched(app, mode);
+        assert_eq!(app.keeping.0.lock().unwrap().waiting, 1);
+        assert_eq!(answer(&app, true).unwrap().unwrap().id, id);
+        assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
+    }
+}
