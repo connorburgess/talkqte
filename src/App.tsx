@@ -6897,7 +6897,9 @@ function Notebook() {
                       {liveStatus?.cueProvider ?? 'your cue service'} with your
                       keys until you stop or turn off processing.{' '}
                       {state?.recordAudio
-                        ? `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
+                        ? audioRefused
+                          ? 'Local audio recording is on, but nothing is recorded while meetings can’t be saved.'
+                          : `Local audio recording is on, so each session’s audio is also kept on ${thisDevice(platform)}.`
                         : 'Audio is not written to disk unless local audio recording is on (off by default).'}
                     </p>
                   </details>

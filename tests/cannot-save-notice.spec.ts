@@ -365,3 +365,19 @@ for (const [state, kept, foot] of [
     );
     await expect(page.locator('#meeting-focus-help')).toContainText(kept);
   });
+
+for (const [state, says] of [
+  ['on', 'so each session’s audio is also kept on this Mac.'],
+  ['newer', 'but nothing is recorded while meetings can’t be saved.'],
+  ['unavailable', 'but nothing is recorded while meetings can’t be saved.'],
+] as const)
+  test(`${state}: Settings details say whether audio is kept`, async ({
+    page,
+  }) => {
+    await open(page, state);
+    await page.evaluate(() => window.liveTest.publish({ recordAudio: true }));
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(
+      page.locator('#live-transcription').locator('..'),
+    ).toContainText(`Local audio recording is on, ${says}`);
+  });
