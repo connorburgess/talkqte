@@ -3959,6 +3959,13 @@ mod stop_path_privacy_tests {
             ended.store.begin_capture(engine);
             assert!(write_recovery(&ended.store, engine));
             engine.edit_notes(engine.state.text, String::new()).unwrap();
+            // The disk refuses later copies, and the notebook says so.
+            let last_at_ms = None;
+            engine.set_recovery_copy(Some(StaleRecoveryCopy { last_at_ms }));
+        });
+        ended.engine(|engine| {
+            assert_eq!(engine.state.status, crate::engine::Status::Ready);
+            assert_eq!(engine.state.recovery_copy, None);
         });
         assert_eq!(ended.saved().notes, "");
         let relaunched = Store::open(Some(ended.folder.path().to_path_buf()), false);
