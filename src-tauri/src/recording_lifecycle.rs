@@ -126,6 +126,7 @@ pub(crate) fn start_in(
     let Some(encoder) = encoder else {
         return StartOutcome::Off;
     };
+    let resumed = earlier.is_some();
     let dir = match earlier {
         Some((earlier, offset)) => store.new_recording_part(&earlier, offset),
         None => store.new_recording_dir(),
@@ -137,6 +138,9 @@ pub(crate) fn start_in(
         store.discard_recording(&dir);
         return StartOutcome::Failed;
     };
+    if !resumed {
+        store.hold_recording(&dir);
+    }
     let tee = recorder.tee();
     if let Ok(mut guard) = state.lock() {
         guard.live = Some((session, recorder));
@@ -332,6 +336,7 @@ pub(crate) fn attach_in(
         .lock()
         .ok()
         .and_then(|mut guard| take_ended_for(&mut guard, session))?;
+    store.let_go_of_recording(&ended.dir);
     match store.attach_recording(id, content, &ended.dir, &ended.offsets) {
         Attached::Saved => None,
         Attached::Waiting => Some(AUDIO_WAITS),
@@ -413,7 +418,8 @@ pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
         .lock()
         .ok()
         .and_then(|guard| Some(guard.ended.as_ref()?.dir.clone()));
-    if dir.is_some_and(|dir| store.recording_waits(&dir)) {
+    if let Some(dir) = dir.filter(|dir| store.recording_waits(dir)) {
+        store.let_go_of_recording(&dir);
         if let Ok(mut guard) = state.lock() {
             guard.ended = None;
         }

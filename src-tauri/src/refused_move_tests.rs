@@ -902,35 +902,262 @@ fn audio_that_cannot_be_checked_outlasts_a_discard_and_a_new_session() {
     let held = Refused::folder(&first);
     app.start(Some("Fernhollow"), true, true);
     app.fail_update(&id, AfterSessionKeep::Ask);
-    let (ids, session) = {
-        let runtime = app.state.0.lock().unwrap();
-        let engine = &runtime.engine;
-        (engine.capture_ids().unwrap(), engine.history_session())
-    };
-    let discard = || {
-        let how = crate::meeting_history::LetGo::Discarded;
-        recording_lifecycle::let_go_in(&app.recordings, &app.store, session, &ids, how)
-    };
     set_mode(&root.join("index.json"), 0o000);
-    let refusal = discard();
+    let refusal = discard(&app);
     set_mode(&root.join("index.json"), 0o600);
     assert!(refusal.is_err());
     assert_eq!(app.store.waiting_audio(&id), [0]);
-    discard().unwrap();
+    discard(&app).unwrap();
     assert!(holding(&root, "Fernhollow").is_empty());
     assert_eq!(app.store.waiting_audio(&id), [0]);
     drop(held);
     assert_eq!(playing(&app.store, &id), [0]);
 
     // A meeting whose save failed waits, although its copy cannot be read.
-    let app = App::new();
-    let root = app.root();
-    app.start(Some(RECOVERED), true, false);
+    for update in [false, true] {
+        let app = App::new();
+        let root = app.root();
+        app.start(Some(RECOVERED), true, false);
+        if update {
+            app.stop_as_app(AfterSessionKeep::Auto, false);
+            app.start(Some(SIBLING), true, true);
+        }
+        app.store.fail_next_index_commit_for_test();
+        app.stop_as_app(AfterSessionKeep::Auto, false);
+        let copy = root.join("recovery.json");
+        set_mode(&copy, 0o000);
+        recording_lifecycle::discard_ended_in(&app.recordings, &app.store);
+        set_mode(&copy, 0o600);
+        assert_eq!(audio_files(&root), 1 + usize::from(update));
+    }
+}
+
+/// What the notebook reads of a meeting while a session runs or waits for an
+/// answer: each of these looks for audio that waits.
+#[cfg(unix)]
+type Read = fn(&Store, &str);
+
+#[cfg(unix)]
+const READS: [(&str, Read); 6] = [
+    ("the parts to play", |store, id| drop(store.audio_parts(id))),
+    ("the audio that waits", |store, id| {
+        drop(store.waiting_audio(id));
+    }),
+    ("the audio that is missing", |store, id| {
+        drop(store.missing_audio(id));
+    }),
+    ("the notice after a Stop", |store, id| {
+        store.audio_waits(id);
+    }),
+    ("the meeting", |store, id| drop(store.open_meeting(id))),
+    ("the offers", |store, _| drop(store.next_offer())),
+];
+
+/// A kept meeting and a resumed part whose text reached the meeting's file but
+/// not the list, so the Stop failed. That part's audio is still the session's.
+#[cfg(unix)]
+fn half_saved_update(mode: AfterSessionKeep) -> (App, String, u64) {
+    let app = App::unsaved_first_part();
+    let (id, _) = app.keep();
+    let second = app.start(Some(SIBLING), true, true);
     app.store.fail_next_index_commit_for_test();
+    assert_eq!(app.stop_as_app(mode, false), StopOutcome::ResumedFailed);
+    (app, id, second)
+}
+
+#[cfg(unix)]
+#[test]
+fn reading_a_meeting_never_moves_the_recording_of_the_session_open_now() {
+    for mode in MODES {
+        for checkpointed in [false, true] {
+            for (name, read) in READS {
+                let case = format!("{name}, {mode:?}, checkpoint {checkpointed}");
+                let (app, id, second) = half_saved_update(mode);
+                let root = app.root();
+                let folder = live_recordings(&root);
+                // Ended and unanswered.
+                read(&app.store, &id);
+                assert_eq!(live_recordings(&root), folder, "{case}");
+                // Running.
+                let third = app.start(Some("Fernhollow"), true, true);
+                read(&app.store, &id);
+                if checkpointed {
+                    app.checkpoint();
+                    read(&app.store, &id);
+                }
+                assert_eq!(live_recordings(&root), folder, "{case}");
+                assert_eq!(playing(&app.store, &id), [0], "{case}");
+                // The session decides about it, so nothing says it waits.
+                assert!(app.store.waiting_audio(&id).is_empty(), "{case}");
+                assert!(app.store.missing_audio(&id).is_empty(), "{case}");
+                let outcome = app.stop_as_app(mode, false);
+                assert_eq!(outcome, StopOutcome::Kept, "{case}");
+                let said = app.keeping.0.lock().unwrap();
+                assert_eq!(said.kept.as_ref().unwrap().audio_save_error, None);
+                drop(said);
+                let (data, ..) = app.relaunch(mode);
+                let found = audio(&root, &id);
+                assert_eq!(found, (vec![0, second, third], vec![]), "{case}");
+                assert_settled(&root, &id);
+                drop(data);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_part_can_still_be_discarded_after_its_meeting_was_opened() {
+    for (name, read) in READS {
+        let (app, id, _) = half_saved_update(AfterSessionKeep::Ask);
+        let root = app.root();
+        read(&app.store, &id);
+        discard(&app).unwrap();
+        assert_eq!(audio_files(&root), 1, "{name}");
+        assert_eq!(playing(&app.store, &id), [0], "{name}");
+    }
+}
+
+/// The person's confirmed Discard of the session that ended.
+#[cfg(unix)]
+fn discard(app: &App) -> Result<bool, recording_lifecycle::DiscardRefused> {
+    let (ids, session) = {
+        let runtime = app.state.0.lock().unwrap();
+        let engine = &runtime.engine;
+        (engine.capture_ids().unwrap(), engine.history_session())
+    };
+    let how = crate::meeting_history::LetGo::Discarded;
+    recording_lifecycle::let_go_in(&app.recordings, &app.store, session, &ids, how)
+}
+
+/// A queued file nobody can read says nothing about meetings the person was
+/// asked about and left.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_queued_file_keeps_no_audio_that_nobody_saved() {
+    for mode in MODES {
+        let app = App::new();
+        let root = app.root();
+        let queue = root.join("undecided");
+        fs::create_dir_all(&queue).unwrap();
+        fs::write(queue.join("ab".repeat(16)), b"{damaged").unwrap();
+        let mut saved = 0;
+        for line in [RECOVERED, SIBLING, "Marlgate"] {
+            app.start(Some(line), true, false);
+            saved += usize::from(app.stop(mode, false) == StopOutcome::Kept);
+        }
+        app.start(Some("Fernhollow"), false, false);
+        assert_eq!(saved, if mode == AfterSessionKeep::Auto { 3 } else { 0 });
+        assert_eq!(audio_files(&root), saved, "{mode:?}");
+        assert!(live_recordings(&root).is_empty(), "{mode:?}");
+    }
+}
+
+/// Nothing can be queued, so the checkpoint names the audio that waits.
+#[cfg(unix)]
+#[test]
+fn a_part_recorded_after_audio_that_waits_by_the_checkpoint_goes_behind_it() {
+    for mode in MODES {
+        for (checkpointed, queue_freed) in [(false, false), (true, false), (false, true)] {
+            for opened in [false, true] {
+                let case = format!("{mode:?} {checkpointed} {queue_freed} {opened}");
+                let app = App::unsaved_first_part();
+                let root = app.root();
+                let queue = root.join("undecided");
+                fs::write(&queue, b"in the way").unwrap();
+                let refused = Refused::new(&root);
+                let (id, said) = app.keep();
+                assert_eq!(said, Some(recording_lifecycle::AUDIO_WAITS));
+                assert_eq!(app.store.waiting_audio(&id), [0], "{case}");
+                drop(refused);
+                let second = app.start(Some(SIBLING), true, true);
+                if checkpointed {
+                    let _ = app.try_checkpoint();
+                }
+                if opened {
+                    assert!(!playing(&app.store, &id).contains(&second), "{case}");
+                }
+                if queue_freed {
+                    fs::remove_file(&queue).unwrap();
+                }
+                let outcome = app.stop_as_app(mode, false);
+                assert_eq!(outcome, StopOutcome::Kept, "{case}");
+                let _ = fs::remove_file(&queue);
+                let (data, ..) = app.relaunch(mode);
+                assert_eq!(audio(&root, &id), (vec![0, second], vec![]), "{case}");
+                assert_settled(&root, &id);
+                drop(data);
+            }
+        }
+    }
+}
+
+/// The earlier recording still cannot move, and no file can name the later
+/// one: out of order is better than lost.
+#[cfg(unix)]
+#[test]
+fn a_part_that_can_neither_wait_nor_go_behind_is_kept_all_the_same() {
+    let app = App::unsaved_first_part();
+    let root = app.root();
+    let queue = root.join("undecided");
+    fs::write(&queue, b"in the way").unwrap();
+    let refused = Refused::new(&root);
+    let (id, _) = app.keep();
+    drop(refused);
+    let first = live_recordings(&root).pop().unwrap();
+    let held = Refused::folder(&first);
+    let second = app.start(Some(SIBLING), true, true);
     app.stop_as_app(AfterSessionKeep::Auto, false);
-    let copy = root.join("recovery.json");
-    set_mode(&copy, 0o000);
-    recording_lifecycle::discard_ended_in(&app.recordings, &app.store);
-    set_mode(&copy, 0o600);
-    assert_eq!(audio_files(&root), 1);
+    assert_eq!(playing(&app.store, &id), [second]);
+    assert_eq!(app.store.waiting_audio(&id), [0]);
+    fs::remove_file(&queue).unwrap();
+    drop(held);
+    let (data, ..) = app.relaunch(AfterSessionKeep::Ask);
+    let (mut plays, missing) = audio(&root, &id);
+    plays.sort_unstable();
+    assert_eq!((plays, missing), (vec![0, second], vec![]));
+    assert_settled(&root, &id);
+    drop(data);
+}
+
+/// An update kept after a crash is staged behind audio that waits, and the
+/// meeting's last room goes to that audio.
+#[cfg(unix)]
+#[test]
+fn a_staged_update_without_room_is_given_up_and_every_part_of_it_named() {
+    for at_launch in [false, true] {
+        let (app, id, first) = first_part_waits();
+        let root = app.root();
+        let second = app.start(Some(SIBLING), true, true);
+        app.fail_update(&id, AfterSessionKeep::Ask);
+        let third = app.start(Some("Marlgate"), true, true);
+        app.checkpoint();
+        for n in 0..99 {
+            fs::create_dir_all(root.join(&id).join(format!("audio/{n}"))).unwrap();
+        }
+        let (data, store, offer) = app.relaunch(AfterSessionKeep::Ask);
+        let app = App {
+            store,
+            data,
+            ..App::new()
+        };
+        app.keeping.0.lock().unwrap().recovery = Some(offer.unwrap());
+        answer(&app, true).unwrap().unwrap();
+        assert_eq!(app.store.waiting_audio(&id), [0, second, third]);
+        Refused::free(&first);
+        let (data, store) = if at_launch {
+            let (data, store, offer) = app.relaunch(AfterSessionKeep::Ask);
+            assert!(offer.is_none());
+            (data, store)
+        } else {
+            (app.data, app.store)
+        };
+        assert_eq!(playing(&store, &id), [0], "{at_launch}");
+        assert_eq!(store.missing_audio(&id), [second, third], "{at_launch}");
+        assert!(store.waiting_audio(&id).is_empty(), "{at_launch}");
+        assert!(!store.audio_waits(&id));
+        assert_eq!(audio_files(&root), 1);
+        assert!(!root.join("undecided").exists());
+        drop(data);
+    }
 }

@@ -589,6 +589,9 @@ fn crashed_session(store: &Store, marker: &str, kept_id: Option<&str>) -> Recove
         }),
     };
     store.write_recovery(&recovery).unwrap();
+    // The run that crashed held its recording; the next one holds none.
+    let audio = recovery.recording.as_ref().unwrap();
+    store.let_go_of_recording(&store.recording_dir(&audio.folder).unwrap());
     recovery
 }
 

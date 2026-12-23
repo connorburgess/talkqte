@@ -2087,6 +2087,7 @@ fn leave_waiting(
     recordings: &Mutex<crate::recording_lifecycle::State>,
     engine: &mut crate::engine::Engine,
 ) -> bool {
+    store.recording_unsaved();
     let Some(copy) = recovery_of_in(recordings, engine) else {
         return false;
     };

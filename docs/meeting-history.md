@@ -186,6 +186,11 @@ meeting’s folder. The meeting
 says **This meeting’s audio isn’t in place yet. TalkQTE will try again when you
 reopen this meeting.**, or names the parts of a resumed one.
 
+The recording of the session open now, running, or ended and not yet answered, is
+not waiting audio, even if a failed save already put its text in the meeting.
+Opening the meeting leaves it alone. Only that session’s own Stop, save or
+discard, or deleting its meeting, moves or deletes it.
+
 What waits is named by a recovery copy in `undecided/`, in the same format as
 the others: the meeting’s ID, its recording IDs, times and sources, the
 recording’s folder, and where each of its parts starts, with no title,
@@ -201,10 +206,14 @@ writes `recovery.json`, which names the recording, before it saves the text. If
 the copy can’t be written, `recovery.json` waits in its place, transcript
 included. Only if neither could be written does nothing on disk say whose the
 recording is: it is then named as lost at once and deleted at the next launch.
+There is one exception: a later part that nothing can name, behind one that still
+can’t move, joins the meeting ahead of it, because out of order is better than
+lost.
 
 A recording that is gone, has a missing or damaged timing file, or belongs to a
 meeting that was deleted or already has 100 parts is given up. If there is room
-for only some of its parts, the others are named and deleted. For a live session
+for only some of its parts, the others are named and deleted, also those of a
+recovered update already in the meeting’s folder. For a live session
 the same places then say **This session’s audio wasn’t saved.** If some parts wait and
 others are lost, they say that the audio waits, and the meeting names both.
 

@@ -3191,12 +3191,7 @@ impl Store {
         }
         // Parts of an earlier recording come before this one.
         self.settle_audio_locked(id);
-        resumed_audio::prepare_recording(recording, offset_ms)?;
-        let audio = root.join(id).join(AUDIO);
-        resumed_audio::own_dir(&audio)?;
-        let part = Self::available_part(&audio)?;
-        self.audio_metadata.revoke(Some(id));
-        fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        let part = self.take_recording(recording, offset_ms, id, None)?;
         self.release_recording(recording);
         Ok(part)
     }
@@ -3241,7 +3236,8 @@ impl Store {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if self.clean_recording_lock(&entry.path())
+            if self.session_holds(&entry.path())
+                || self.clean_recording_lock(&entry.path())
                 || name.to_str().is_some_and(|name| {
                     keep == Some(name) || named.contains(name) || self.recorded_elsewhere(name)
                 })
@@ -3286,8 +3282,9 @@ impl Store {
             && self.current_capture(saved)
             && self.recovery_allowed(&copy)
             && !self.uncertain_recovery(&copy)
+            && !self.checkpoint_keeps_audio(&copy)
         {
-            self.retire_checkpoint(root, self.checkpoint_keeps_audio(&copy));
+            let _ = fs::remove_file(root.join(RECOVERY));
         }
     }
 

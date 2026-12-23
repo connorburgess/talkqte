@@ -57,6 +57,18 @@ pub(super) struct Captures {
     /// The recording ID of each of those sessions whose save was asked for,
     /// by its setting, a Stop or a Keep, and failed.
     unsaved: std::collections::HashSet<String>,
+    recording: Option<SessionRecording>,
+}
+
+/// The recording folder of the session open now, running, or ended and not yet
+/// answered. While it is here, that folder is the session's alone: **only the
+/// session's own Stop, save or discard, or the deletion of its meeting, moves,
+/// numbers or deletes it.** A save lets go of it first (`let_go_of_recording`);
+/// `take_recording`, the one way into a meeting, refuses it to all others.
+struct SessionRecording {
+    folder: String,
+    /// The session's save was wanted and failed.
+    unsaved: bool,
 }
 
 /// The session open now.
@@ -135,6 +147,44 @@ impl Store {
                     .as_ref()
                     .is_some_and(|own| copy.content.recording_ids.last() == Some(own))
         })
+    }
+
+    /// The session open now records into `dir` from here on.
+    pub(crate) fn hold_recording(&self, dir: &Path) {
+        if let Ok(mut captures) = self.captures.lock() {
+            let folder = dir.file_name().and_then(|name| name.to_str());
+            captures.recording = folder.map(|folder| SessionRecording {
+                folder: folder.to_owned(),
+                unsaved: false,
+            });
+        }
+    }
+
+    /// The session saved its meeting, or leaves `dir` to its recovery copy.
+    pub(crate) fn let_go_of_recording(&self, dir: &Path) {
+        if let Ok(mut captures) = self.captures.lock() {
+            captures
+                .recording
+                .take_if(|held| dir.ends_with(&held.folder));
+        }
+    }
+
+    /// Whether recording folder `dir` is the session's own.
+    pub(super) fn session_holds(&self, dir: &Path) -> bool {
+        // After another thread's panic, nothing is known to be free.
+        self.captures.lock().map_or(true, |captures| {
+            let held = captures.recording.as_ref();
+            held.is_some_and(|held| dir.ends_with(&held.folder))
+        })
+    }
+
+    /// The save of the session open now was wanted and failed.
+    pub(crate) fn recording_unsaved(&self) {
+        if let Ok(mut captures) = self.captures.lock() {
+            if let Some(held) = &mut captures.recording {
+                held.unsaved = true;
+            }
+        }
     }
 
     /// The save asked for when the session recorded as `ids` ended failed.
@@ -237,9 +287,13 @@ impl Store {
         let Some(copies) = Self::copies(root) else {
             return true;
         };
+        // One that cannot be read may be the copy this session's failed save
+        // left. If no save was wanted, there is none.
+        let unsaved = self.captures.lock().map_or(true, |captures| {
+            captures.recording.as_ref().is_some_and(|held| held.unsaved)
+        });
         copies.iter().any(|path| {
-            // Nor can one that cannot be read be ruled out.
-            Self::read_copy(path).is_none_or(|copy| {
+            Self::read_copy(path).map_or(unsaved, |copy| {
                 self.save_wanted(&copy)
                     && self.not_deleted(&copy)
                     && copy.recording.is_some_and(|audio| name == &*audio.folder)

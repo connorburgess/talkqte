@@ -211,10 +211,8 @@ impl Store {
                 return Err(Error::Write);
             }
             if self.recording_present(&source)? {
-                resumed_audio::prepare_recording(&source, audio.offset_ms)?;
-                resumed_audio::own_dir(&dir)?;
-                Self::available_part(&dir)?;
-                fs::rename(&source, &part).map_err(|_| Error::Write)?;
+                let part =
+                    self.take_recording(&source, audio.offset_ms, parent, Some(operation))?;
                 Some((part, source))
             } else {
                 None
@@ -308,7 +306,15 @@ impl Store {
                 return Err(Error::Write);
             }
             self.settle_audio_locked(parent);
-            Self::available_part(&dir)?
+            match Self::available_part(&dir) {
+                Err(Error::Full) => {
+                    let later = resumed_audio::later_parts(&stage);
+                    let parts = later.iter().map(|(offset, _)| *offset);
+                    let parts = [audio.offset_ms].into_iter().chain(parts);
+                    return self.give_up_locked(parent, &stage, parts);
+                }
+                part => part?,
+            }
         } else {
             source
         };
@@ -565,8 +571,8 @@ impl Store {
             return;
         }
         let keeps_audio = saved && self.checkpoint_keeps_audio(&copy);
-        if &copy.into_offer() == offer {
-            self.retire_checkpoint(root, keeps_audio);
+        if !keeps_audio && &copy.into_offer() == offer {
+            let _ = fs::remove_file(root.join(RECOVERY));
         }
     }
 
@@ -590,16 +596,6 @@ impl Store {
             }
         }
         let _ = fs::remove_dir(dir);
-    }
-
-    /// Removes the checkpoint of a saved meeting, or queues it if its audio
-    /// still needs it. If it cannot be queued, it stays.
-    pub(super) fn retire_checkpoint(&self, root: &Path, keeps_audio: bool) {
-        if keeps_audio {
-            let _ = self.queue_checkpoint(root);
-        } else {
-            let _ = fs::remove_file(root.join(RECOVERY));
-        }
     }
 
     pub(super) fn shelve_uncertain(&self, root: &Path) -> Result<(), Error> {
@@ -734,7 +730,6 @@ impl Store {
             let uncertain = self.uncertain_recovery(&original);
             let mut content = original.content;
             if let Some(parent) = original.kept_id.as_deref().filter(|_| !uncertain) {
-                self.settle_audio(parent);
                 let (summary, indexed) =
                     self.publish_linked(parent, id, content, original.recording.as_ref())?;
                 if !indexed {
