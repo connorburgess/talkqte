@@ -38,12 +38,7 @@ export async function command(name: string, args: unknown, current: Snapshot) {
     ?.saved;
   let stored;
   if (selected && name !== 'cancel_question') {
-    stored = history.command(
-      'open_kept_meeting',
-      { id: selected.id },
-      () => current,
-      () => 1,
-    ) as import('../../src/lib/meetingHistory').KeptMeeting;
+    stored = history.storedMeeting(selected.id);
     if (stored.revision !== selected.revision)
       throw 'The selected saved meeting changed. Reopen it before asking.';
   }
