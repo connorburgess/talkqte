@@ -963,7 +963,7 @@ export function command(
       const meeting = meetings.find((item) => item.id === sessionKept?.id);
       if (!meeting) throw 'That meeting is no longer kept.';
       if (meeting.notes !== sessionKept!.notes)
-        throw 'The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and choose Discard changes.';
+        throw 'The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and discard your changes.';
       meeting.notes = current().notes;
       meeting.revision += 1;
       sessionKept!.notes = current().notes;

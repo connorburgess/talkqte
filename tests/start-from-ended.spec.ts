@@ -590,24 +590,38 @@ test('Focus typed in a session that heard nothing stays on screen', async ({
   await expect(focus(page)).toHaveValue(OWN_FOCUS);
 });
 
-test('a refused update says to copy the text or choose Discard changes', async ({
-  page,
-}) => {
-  await endMeeting(page);
-  await changeSaved(page);
-  await notes(page).fill(`${MEETING} Ask Priya.`);
-  await page.getByRole('button', { name: 'Update saved meeting' }).click();
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Copy your text from here' }),
-  ).toContainText('return to Notebook and choose Discard changes');
-  await expect(notes(page)).toHaveValue(`${MEETING} Ask Priya.`);
-  await page.getByRole('button', { name: 'Notebook' }).first().click();
-  await page.getByRole('button', { name: 'Discard changes' }).click();
-  await expect(notes(page)).toHaveValue(OWN);
-  expect(
-    await page.evaluate(() => window.historyTest.meetings()[0].notes),
-  ).toBe(CHANGED);
-});
+for (const [meetingNotes, discard] of [
+  [undefined, 'Discard changes'],
+  ['draft', 'Discard & return home'],
+  ['writing', 'Discard & return home'],
+] as const) {
+  test(`a refused update says what can be done there – meeting notes ${meetingNotes ?? 'settled'}`, async ({
+    page,
+  }) => {
+    await endMeeting(page);
+    await changeSaved(page);
+    await notes(page).fill(`${MEETING} Ask Priya.`);
+    if (meetingNotes)
+      await page.evaluate(
+        (phase) => window.liveTest.publish({ meetingNotes: phase }),
+        meetingNotes,
+      );
+    await page.getByRole('button', { name: 'Update saved meeting' }).click();
+    // It names no button: the one there depends on the meeting notes.
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Copy your text from here' }),
+    ).toHaveText(
+      'The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and discard your changes.',
+    );
+    await expect(notes(page)).toHaveValue(`${MEETING} Ask Priya.`);
+    await page.getByRole('button', { name: 'Notebook' }).first().click();
+    await page.getByRole('button', { name: discard, exact: true }).click();
+    await expect(notes(page)).toHaveValue(OWN);
+    expect(
+      await page.evaluate(() => window.historyTest.meetings()[0].notes),
+    ).toBe(CHANGED);
+  });
+}
 
 test('focus stored nowhere stays in its own field', async ({ page }) => {
   await endMeeting(page);

@@ -550,7 +550,7 @@ pub(crate) async fn set_auto_prior_context(
 /// person can do where they are told.
 fn update_refused(error: Error) -> String {
     match error {
-        Error::Revision => "The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and choose Discard changes.".into(),
+        Error::Revision => "The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and discard your changes.".into(),
         other => message(other),
     }
 }
@@ -3576,7 +3576,9 @@ mod stop_path_privacy_tests {
     fn a_refused_update_says_what_can_be_done_there() {
         let refused = update_refused(Error::Revision);
         assert!(refused.contains("Copy your text"), "{refused}");
-        assert!(refused.contains("Discard changes"), "{refused}");
+        // The button there has another label while meeting notes are unsettled.
+        assert!(refused.contains("discard your changes"), "{refused}");
+        assert!(!refused.contains("Discard"), "{refused}");
         assert!(!refused.contains("Reopen"), "{refused}");
         assert_eq!(update_refused(Error::Missing), message(Error::Missing));
     }
