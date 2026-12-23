@@ -512,10 +512,46 @@ fn a_crash_lets_go_of_its_recording() {
     assert_eq!(live_recordings(&root), Vec::<PathBuf>::new());
 }
 
+const WAITS: &str = "waits on this";
+
+/// What the companion says after Stop.
+fn said(app: &App) -> String {
+    let runtime = app.state.0.lock().unwrap();
+    let error = runtime.end_prompt.as_ref().and_then(|p| p.error.clone());
+    error.unwrap_or_default()
+}
+
 /// Return to Notebook home, `discard` once the person has confirmed Discard.
 fn go_home(app: &App, discard: bool) -> Result<(), String> {
     let mut runtime = app.state.0.lock().unwrap();
     go_home_in(&mut runtime, Some(&app.store), &app.recordings, discard).map(|_| ())
+}
+
+/// Keep meeting, refused by the disk. Returns what the person is told.
+fn refused_keep(app: &App) -> String {
+    app.store.fail_next_index_commit_for_test();
+    let mut runtime = app.state.0.lock().unwrap();
+    let session = runtime.engine.history_session();
+    let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
+    keep_session(
+        &mut runtime,
+        &app.keeping,
+        &app.store,
+        &app.notes,
+        &app.recordings,
+        session,
+        "Fictional planning",
+        false,
+        content,
+        allowance,
+    )
+    .unwrap_err()
+}
+
+fn keep_new_lines(app: &App) -> Result<Summary, String> {
+    let session = app.state.0.lock().unwrap().engine.history_session();
+    let expected = session.to_string();
+    keep_new_transcript(&app.store, &app.state, &app.keeping, &app.notes, &expected)
 }
 
 fn queued(root: &Path) -> usize {
@@ -687,6 +723,39 @@ fn only_an_answer_deletes_a_meeting_and_only_leaving_lets_go_of_an_unanswered_on
     }
 }
 
+/// Keep new transcript only is an answer: the earlier lines are deleted and
+/// the new ones saved. If that save fails, the new ones wait.
+#[test]
+fn keep_new_transcript_only_waits_when_it_fails_and_goes_when_discarded() {
+    for end in ["quit", "keep", "discard"] {
+        let app = App::unsaved_first_part();
+        let (id, _) = app.keep();
+        let copy = app.store.open_meeting(&id).unwrap().content;
+        app.start_from(Some(SIBLING), true, true, Some((id.clone(), copy)));
+        app.store.delete(&id).unwrap();
+        assert_eq!(
+            app.stop_as_app(AfterSessionKeep::Off, false),
+            StopOutcome::ResumedFailed
+        );
+        app.store.fail_next_index_commit_for_test();
+        assert!(keep_new_lines(&app).unwrap_err().contains(WAITS));
+        match end {
+            "keep" => assert!(keep_new_lines(&app).is_ok()),
+            "discard" => go_home(&app, true).unwrap(),
+            _ => {}
+        }
+        let app = relaunched(app, AfterSessionKeep::Off);
+        assert!(holding(&app.data.0, RECOVERED).is_empty(), "{end}");
+        let expected = (end == "quit").then(|| SIBLING.to_owned());
+        assert_eq!(on_screen(&app), (expected, 0), "{end}");
+        assert_eq!(
+            app.store.list(None).meetings.len(),
+            usize::from(end == "keep")
+        );
+        assert_eq!(audio_files(&app.root()), 0);
+    }
+}
+
 #[test]
 fn a_discard_the_disk_refuses_says_so_and_leaves_the_meeting_open() {
     let app = App::new();
@@ -703,6 +772,60 @@ fn a_discard_the_disk_refuses_says_so_and_leaves_the_meeting_open() {
     go_home(&app, true).unwrap();
     assert!(holding(&app.data.0, SIBLING).is_empty());
     assert_eq!(audio_files(&root), 0);
+}
+
+#[test]
+fn a_refused_keep_waits_under_every_setting_and_says_so() {
+    for mode in MODES {
+        let app = App::new();
+        app.start(Some(SIBLING), true, false);
+        if mode == AfterSessionKeep::Auto {
+            failed_save(&app, mode);
+        } else {
+            app.stop_as_app(mode, false);
+        }
+        assert!(refused_keep(&app).contains(WAITS), "{mode:?}");
+        meet(&app, "Marlgate", AfterSessionKeep::Auto);
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), showing(SIBLING, 0), "{mode:?}");
+        // Don't save had already deleted the audio at Stop.
+        let id = answer(&app, true).unwrap().unwrap().id;
+        let kept = usize::from(mode != AfterSessionKeep::Off);
+        assert_eq!(audio(&app.root(), &id).0.len(), kept);
+    }
+}
+
+/// Nothing promises an offer that is not on disk.
+#[test]
+fn a_failed_save_whose_copy_is_refused_too_promises_nothing() {
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    let temporary = format!(".recovery.json.{}.tmp", std::process::id());
+    fs::create_dir_all(app.root().join(temporary)).unwrap();
+    failed_save(&app, AfterSessionKeep::Auto);
+    assert!(!said(&app).is_empty() && !said(&app).contains(WAITS));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_queue_keeps_the_audio_of_a_meeting_left() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    failed_save(&app, AfterSessionKeep::Auto);
+    let queue = app.root().join("undecided");
+    fs::create_dir_all(&queue).unwrap();
+    fs::rename(
+        app.root().join("recovery.json"),
+        queue.join("ab".repeat(16)),
+    )
+    .unwrap();
+    fs::set_permissions(&queue, fs::Permissions::from_mode(0o000)).unwrap();
+    app.start(Some("Marlgate"), false, false);
+    fs::set_permissions(&queue, fs::Permissions::from_mode(0o700)).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Off);
+    let id = answer(&app, true).unwrap().unwrap().id;
+    assert_eq!(audio(&app.root(), &id), (vec![0], vec![]));
 }
 
 /// An installed build and a development run, each in a session.

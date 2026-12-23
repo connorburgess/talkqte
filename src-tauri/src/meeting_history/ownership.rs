@@ -185,8 +185,11 @@ impl Store {
         let Ok(_guard) = self.lock.lock() else {
             return true;
         };
-        Self::copies(root)
-            .unwrap_or_default()
+        // A queue that cannot be read may hold it.
+        let Some(copies) = Self::copies(root) else {
+            return true;
+        };
+        copies
             .iter()
             .filter_map(|path| Self::read_copy(path))
             .any(|copy| {

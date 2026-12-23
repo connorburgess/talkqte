@@ -62,7 +62,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
     | What you do with an ended meeting that isn’t saved                                         | What it means          | What happens to its text and audio                                                |
     | ------------------------------------------------------------------------------------------ | ---------------------- | --------------------------------------------------------------------------------- |
     | **Discard & return home**, **Discard & start**                                             | Answer                 | Deleted at once, also after a failed save, with every copy in the queue           |
-    | **Keep new transcript only** (the earlier meeting was deleted)                             | Answer                 | The new lines are saved. Notes, audio and earlier lines go |
+    | **Keep new transcript only** (the earlier meeting was deleted)                             | Answer                 | The new lines are saved, or wait if that fails. Notes, audio and earlier lines go |
     | Stop under **Don’t save**                                                                  | Answer, by the setting | Deleted, unless an earlier part’s save was wanted and failed                      |
     | Delete the saved meeting it continues, **Delete all meetings**                             | Answer                 | Deleted                                                                           |
     | Start another meeting                                                                      | Leaving                | An unanswered question goes with it. A failed save waits                          |

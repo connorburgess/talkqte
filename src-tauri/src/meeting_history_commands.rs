@@ -560,7 +560,28 @@ fn publish_session(
     Ok((summary, audio_save_error))
 }
 
+/// What to tell the person about a save that failed. `waits`: the whole
+/// meeting is in the recovery file, which outlasts this session.
+fn not_saved(error: Error, waits: bool) -> String {
+    let error = match error {
+        Error::Write if waits => "The meeting could not be saved.",
+        error => error.message(),
+    };
+    if !waits {
+        return error.into();
+    }
+    format!(
+        "{error} {}",
+        concat!(
+            "It waits on ",
+            crate::platform::this_device!(),
+            ", with any audio, and TalkQTE will offer it again."
+        )
+    )
+}
+
 /// Keeps the ended session with its audio: at Stop, or when the person asks.
+/// If that fails, whatever the setting, the whole meeting waits as an offer.
 /// Returns what to tell the person.
 #[allow(clippy::too_many_arguments)]
 fn keep_session(
@@ -587,7 +608,12 @@ fn keep_session(
         allowance,
         |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
     )
-    .map_err(message)
+    .map_err(|error| {
+        // A session replaced or already kept meanwhile has nothing to write.
+        let waits =
+            error != Error::Revision && write_recovery_in(store, recordings, &runtime.engine);
+        not_saved(error, waits)
+    })
 }
 
 /// Keeps only the lines heard since a meeting that was deleted meanwhile.
@@ -618,7 +644,16 @@ fn keep_new_transcript(
             content.clone(),
             |id| notes.publication(id, allowance),
         )
-        .map_err(message)?;
+        .map_err(|error| {
+            store.save_failed(&content.recording_ids);
+            let copy = Recovery {
+                title: None,
+                kept_id: None,
+                content: content.clone(),
+                recording: None,
+            };
+            not_saved(error, store.write_recovery(&copy).is_ok())
+        })?;
     runtime.engine.mark_detached_saved();
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
     current.kept = Some(Kept {
@@ -1654,7 +1689,6 @@ fn handle_live_session_ended(
             StopOutcome::Kept
         }
         Err(error) => {
-            write_recovery_in(store, recordings, &runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
@@ -1745,13 +1779,13 @@ fn update_resumed_meeting_in(
         }
         Err(error) => {
             // The recovery file keeps the whole meeting until this is fixed.
-            write_recovery_in(store, recordings, &runtime.engine);
+            let waits = write_recovery_in(store, recordings, &runtime.engine);
             runtime.end_prompt = Some(EndPrompt {
                 session,
                 state: EndPromptState::Ask,
                 transcript_lines: counts.0,
                 has_notes: counts.1,
-                error: Some(message(error)),
+                error: Some(not_saved(error, waits)),
             });
             Some(StopOutcome::ResumedFailed)
         }
@@ -1790,14 +1824,14 @@ fn write_recovery(store: &Store, engine: &crate::engine::Engine) {
     write_recovery_in(store, crate::recording_lifecycle::state(), engine);
 }
 
+/// Whether the recovery file now holds the whole session.
 fn write_recovery_in(
     store: &Store,
     recordings: &Mutex<crate::recording_lifecycle::State>,
     engine: &crate::engine::Engine,
-) {
-    if let Some(recovery) = recovery_of_in(recordings, engine) {
-        let _ = store.write_recovery(&recovery);
-    }
+) -> bool {
+    recovery_of_in(recordings, engine)
+        .is_some_and(|recovery| store.write_recovery(&recovery).is_ok())
 }
 
 /// Removes the recovery file, unless a live session is writing it now.
