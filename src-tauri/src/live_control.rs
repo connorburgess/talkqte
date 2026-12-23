@@ -341,9 +341,7 @@ impl Runtime {
         // change cleanly while the engine is still Ready.
         if self.prepared.is_none() && resumed.is_none() {
             if let Some(free) = self.free_copy.take() {
-                let _ = engine.update_notes(free.notes);
-                let _ = engine.set_focus(free.focus);
-                let _ = engine.set_session_mode(free.session_mode);
+                engine.open_text(&self.engine, free);
             }
         }
         let pending_window = self.pending_calendar_window.take();
@@ -979,6 +977,85 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn a_start_that_opens_the_free_copy_says_so_and_which_old_text_is_stored() {
+        let text = |notes: &str, focus: &str| crate::WorkingCopy {
+            notes: notes.into(),
+            focus: vec![focus.into()],
+            session_mode: Default::default(),
+        };
+        let ended = text("Confirm the fictional date.", "agree the launch plan");
+        let free = text("My own note.", "water the greenhouse tomatoes");
+        let start = |runtime: &mut Runtime| {
+            let ticket = runtime.begin_live_start().unwrap();
+            runtime.install_live_start(&ticket).unwrap()
+        };
+        let mut runtime = Runtime::default();
+        let session = start(&mut runtime);
+        assert_eq!(runtime.engine.state.text, 0, "nothing was replaced");
+        let engine = &mut runtime.engine;
+        engine.set_meeting_title(Some("Northwind launch".into()));
+        engine.update_notes(ended.notes.clone()).unwrap();
+        engine.set_focus(ended.focus.clone()).unwrap();
+        engine.text_stored(
+            Some("saved-1".into()),
+            ended.notes.clone(),
+            ended.focus.clone(),
+        );
+        engine
+            .update_notes("A later fictional line.".into())
+            .unwrap();
+        let _ = runtime.take_live_for_stop();
+        assert!(runtime.engine.finish_live_stop(session));
+
+        runtime.free_copy = Some(free.clone());
+        let session = start(&mut runtime);
+        assert_eq!(crate::working_copy(&runtime.engine), free);
+        assert_eq!(runtime.engine.state.text, 1);
+        // A save sent for the old text comes too late; one for this does not.
+        assert_eq!(
+            runtime.engine.check_text(0),
+            Err(engine::TEXT_REPLACED.into())
+        );
+        assert_eq!(runtime.engine.check_text(1), Ok(()));
+        let shown = serde_json::to_value(&runtime.engine.state).unwrap();
+        assert_eq!(
+            shown["replaced"],
+            serde_json::json!([{
+                "title": "Northwind launch",
+                "text": 1,
+                "notes": ended.notes,
+                "focus": ended.focus,
+            }])
+        );
+        // The companion is told nothing of it.
+        let companion = serde_json::to_value(runtime.cue_snapshot()).unwrap();
+        for key in ["text", "replaced", "notes", "focus"] {
+            assert!(companion.get(key).is_none(), "{key}");
+        }
+
+        // Only its own meeting's deletion, or Delete all, takes it away.
+        runtime.engine.forget_stored_text(Some("saved-2"));
+        assert_eq!(runtime.engine.state.replaced.len(), 1);
+        let mut all = carry_over(&runtime.engine, engine::Engine::default());
+        all.forget_stored_text(None);
+        assert!(all.state.replaced.is_empty());
+        // That still holds after another start has opened other text.
+        let _ = runtime.take_live_for_stop();
+        assert!(runtime.engine.finish_live_stop(session));
+        runtime.free_copy = Some(ended);
+        start(&mut runtime);
+        runtime.engine.forget_stored_text(Some("saved-1"));
+        let left: Vec<u64> = runtime
+            .engine
+            .state
+            .replaced
+            .iter()
+            .map(|old| old.text)
+            .collect();
+        assert_eq!(left, [2]);
     }
 
     #[test]

@@ -21,6 +21,9 @@ let freeCopy: {
 } | null = null;
 let pendingStart: string | null = null;
 let started: { session: number; key: string } | null = null;
+/** The preparation the session started from, still stored if it is never
+ * saved. */
+let startedFrom: Entry | null = null;
 let current = {
   notes: '',
   focus: [] as string[],
@@ -53,13 +56,13 @@ const key = (occurrenceKey: string, startEpochS: number) =>
 
 function setEngine(notes: string, focus: string[], sessionMode: SessionMode) {
   current = { notes, focus: [...focus], sessionMode };
-  preview.command('update_notes', { notes });
+  preview.command('update_notes', { notes, text: 0 });
   try {
-    preview.command('set_focus', { lines: focus });
+    preview.command('set_focus', { lines: focus, text: 0 });
   } catch {
-    preview.command('set_focus', { lines: [] });
+    preview.command('set_focus', { lines: [], text: 0 });
   }
-  preview.command('set_session_mode', { mode: sessionMode });
+  preview.command('set_session_mode', { mode: sessionMode, text: 0 });
 }
 
 function save() {
@@ -161,8 +164,12 @@ export function handle(command: string, args: unknown): unknown {
 /** Start: a prepared meeting's session is tied to it once it runs. */
 export function beginStart() {
   pendingStart = selected?.key ?? null;
+  startedFrom = null;
+  if (pendingStart)
+    startedFrom = structuredClone(entries.get(pendingStart) ?? null);
   selected = null;
 }
+export const preparationStarted = () => startedFrom;
 /** A free draft set aside earlier, which a session without a prepared meeting
  * begins with instead of the text on screen. */
 export function takeFreeCopyForStart() {
@@ -172,6 +179,10 @@ export function takeFreeCopyForStart() {
   setEngine(draft.notes, draft.focus, draft.sessionMode);
   return draft;
 }
+/** The same draft once the notebook is ready again: not while a meeting is
+ * still selected. */
+export const takeFreeCopyForReady = () =>
+  selected ? null : takeFreeCopyForStart();
 export function sessionRunning(session: number) {
   if (pendingStart) started = { session, key: pendingStart };
   pendingStart = null;

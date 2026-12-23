@@ -2152,12 +2152,14 @@ fn the_recovery_file_round_trips_owner_only_and_is_removed() {
     let folder = Folder::new("recovery");
     let store = folder.store();
     assert_eq!(store.read_recovery(), None);
-    let recovery = Recovery {
+    let mut recovery = Recovery {
         title: Some("Fictional orchard planning".into()),
         kept_id: None,
         content: content(5_000, "The fictional gate needs a latch."),
         recording: None,
     };
+    recovery.content.recording_ids = vec![new_id().unwrap()];
+    store.own_for_test(&recovery);
     store.write_recovery(&recovery).unwrap();
     let path = folder.root().join(RECOVERY);
     #[cfg(unix)]
@@ -2171,11 +2173,9 @@ fn the_recovery_file_round_trips_owner_only_and_is_removed() {
     assert_eq!(store.read_recovery(), Some(recovery.clone()));
     // Not a kept meeting: the list is untouched.
     assert!(store.list(None).meetings.is_empty());
-    // A later write replaces it.
-    let later = Recovery {
-        content: content(5_000, "Someone can order it by Friday."),
-        ..recovery
-    };
+    // A later write of the same session replaces it.
+    let mut later = recovery;
+    later.content.transcript = content(5_000, "Someone can order it by Friday.").transcript;
     store.write_recovery(&later).unwrap();
     assert_eq!(store.read_recovery(), Some(later));
     store.clear_recovery();
@@ -2560,12 +2560,14 @@ fn cue_issue_is_last_completed_store_write_shared_with_recovery_not_a_selected_m
         saved_before
     );
     assert_eq!(store.cue_outcome_history_issue(), Some(Issue::Limit));
-    let recovery = Recovery {
+    let mut recovery = Recovery {
         title: None,
         kept_id: None,
         content: copy.clone(),
         recording: None,
     };
+    recovery.content.recording_ids = vec![new_id().unwrap()];
+    store.own_for_test(&recovery);
     let mut previous = recovery.clone();
     previous.content.cue_outcome_history = Some(History::unavailable(Issue::Limit));
     store.write_recovery(&previous).unwrap();
@@ -2795,6 +2797,7 @@ fn local_turn_timing_survives_save_update_and_recovery_without_changing_export()
     };
     store.write_recovery(&recovery).unwrap();
     assert_eq!(store.read_recovery(), Some(recovery.clone()));
+    store.clear_answered_recovery(&recovery);
     let mut invalid = recovery;
     invalid.content.transcript[0].end_ms = Some(3_999);
     store.write_recovery(&invalid).unwrap();
@@ -3268,7 +3271,7 @@ fn the_recovery_file_holds_the_kept_meeting_fields_title_and_recording_name_neve
     let kept = store
         .keep("Fictional trellis sync", recovery.content.clone())
         .unwrap();
-    store.clear_recovery();
+    store.clear_answered_recovery(&store.read_recovery().unwrap());
     assert!(!path.exists());
     assert!(store.read_recovery().is_none());
     assert!(folder.root().join(&kept.id).exists());

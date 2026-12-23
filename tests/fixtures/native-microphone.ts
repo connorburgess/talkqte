@@ -125,6 +125,8 @@ const applicationAudio: unknown[] = [];
 /** The arguments of each start_live_session call. */
 const liveStarts: unknown[] = [];
 /** Each resume_live_session call, with the meeting title it continued. */
+const homeAnswers: (boolean | null)[] = [];
+let homeNotice: string | undefined;
 const resumes: (string | null)[] = [];
 // Opt-in macOS Calendar prompt settings and answers.
 let calendarSettings = {
@@ -358,6 +360,12 @@ if (new URLSearchParams(location.search).has('processor'))
 async function endLivePublish() {
   const empty =
     session.transcript.length === 0 && session.notes.trim().length === 0;
+  // As native: ready again shows the person's own waiting notes, as other text.
+  const old = session;
+  const draft = empty ? preparedFixture.takeFreeCopyForReady() : null;
+  const text = (old.text ?? 0) + 1;
+  if (draft) replacedMeetings.set(text, null);
+  const stored = preparedFixture.preparationStarted();
   await publish(
     empty
       ? {
@@ -371,6 +379,20 @@ async function endLivePublish() {
           cuesPaused: false,
           cue: null,
           sources: undefined,
+          ...(draft && {
+            ...draft,
+            text,
+            meetingTitle: undefined,
+            replaced: [
+              ...(old.replaced ?? []),
+              {
+                title: old.meetingTitle,
+                text,
+                notes: stored?.notes,
+                focus: stored?.focus && [...stored.focus],
+              },
+            ],
+          }),
         }
       : { status: 'ended', cue: null, cuesPaused: false },
   );
@@ -421,10 +443,34 @@ async function beginStart(
   }
   // Native aborts a dictation the notebook did not end first.
   if (dictation.status !== 'off') await dictationOff();
+  const preparation = preparedFixture.preparationStarted();
   // A refused start leaves the prepared meeting selected.
   if (!resuming) preparedFixture.beginStart();
   startedFrom.push({ notes: session.notes, focus: [...session.focus] });
-  await startLive({ meetingTitle }, preparedFixture.takeFreeCopyForStart());
+  const old = session;
+  const savedId = historyFixture.currentSavedId(historySession);
+  const draft = resuming ? null : preparedFixture.takeFreeCopyForStart();
+  const text = (old.text ?? 0) + 1;
+  if (draft) replacedMeetings.set(text, savedId ?? null);
+  const stored =
+    draft &&
+    (historyFixture.addLastEdits(historySession, old, emptied) ?? preparation);
+  await startLive(
+    { meetingTitle },
+    draft && {
+      ...draft,
+      text,
+      replaced: [
+        ...(old.replaced ?? []),
+        {
+          title: old.meetingTitle,
+          text,
+          notes: stored?.notes,
+          focus: stored?.focus && [...stored.focus],
+        },
+      ],
+    },
+  );
   if (heldPermission) {
     heldPermission = false;
     await send({
@@ -498,6 +544,17 @@ async function sendDictation(value: Partial<DictationSnapshot>) {
 // Stands in for the Rust live session: no device, stream, or transcription.
 /** Counts sessions, as Rust's session number does, for kept meetings. */
 let historySession = 0;
+/** Native refuses a save for text that is no longer open. */
+function checkText(text: number) {
+  if (text === (session?.text ?? 0)) return;
+  refusedSaves += 1;
+  throw 'Other notes are open now.';
+}
+let refusedSaves = 0;
+/** Whether the window's own last save left the field blank. */
+const emptied = { notes: false, focus: false };
+/** The saved meetings that text replaced by a start came from, by number. */
+const replacedMeetings = new Map<number, string | null>();
 let storedPreparedNotes: DockPreparedNotes | null = null;
 let notesPeekOpen = false;
 let notesPeekCueId: string | null = null;
@@ -758,7 +815,7 @@ async function simulate(value: Partial<Snapshot> = {}) {
 }
 async function startLive(
   options?: { autoStarted?: boolean; meetingTitle?: string },
-  draft?: Pick<Snapshot, 'notes' | 'focus' | 'sessionMode'> | null,
+  draft?: Partial<Snapshot> | null,
 ) {
   const labRun = new URLSearchParams(location.search).has('lab');
   const autoApprove = !!processing.processor && !labRun;
@@ -867,6 +924,17 @@ mockIPC(
         throw 'Delete meetings when no live session is running.';
       const activeSaved = historyFixture.currentSavedId(historySession);
       const hadPrompt = !!session.endPrompt;
+      if (
+        command === 'delete_all_kept_meetings' ||
+        command === 'delete_kept_meeting'
+      )
+        await publish({
+          replaced: session.replaced?.filter(
+            ({ text }) =>
+              command === 'delete_kept_meeting' &&
+              replacedMeetings.get(text) !== (args as { id: string }).id,
+          ),
+        });
       const result = historyFixture.command(
         command,
         args,
@@ -889,15 +957,16 @@ mockIPC(
         ) {
           historySession += 1;
           meetingNotesFixture.meetingNotesTest.reset();
+          // The person's own waiting notes come back.
           await publish({
             status: 'ready',
             live: false,
             transcript: [],
-            notes: '',
-            focus: [],
+            ...preparedFixture.resetToHome(),
             meetingNotes: 'none',
             meetingTitle: undefined,
             clearedWorkingCopy: session.revision + 1,
+            text: (session.text ?? 0) + 1,
             endPrompt: undefined,
           });
         } else if (hadPrompt) {
@@ -1314,17 +1383,18 @@ mockIPC(
           throw new Error('Session type could not be changed. Try again.');
         if (session.status === 'running' || session.status === 'paused')
           throw new Error('Stop the session before changing its mode.');
-        const mode = (args as Commands['set_session_mode']).mode;
+        const { mode, text } = args as Commands['set_session_mode'];
+        checkText(text);
         preparedFixture.sessionModeChanged(
           mode,
           !!(session && session.revision >= 1_000 && session.live),
         );
-        preview.command('set_session_mode', { mode });
+        preview.command('set_session_mode', { mode, text });
         if (session.revision >= 1_000) await publish({ sessionMode: mode });
         return;
       }
       case 'set_focus': {
-        const { lines } = args as Commands['set_focus'];
+        const { lines, text } = args as Commands['set_focus'];
         focusSubmissions.push([...lines]);
         if (heldFocus) {
           heldFocus = false;
@@ -1333,7 +1403,9 @@ mockIPC(
           });
         }
         try {
-          const out = preview.command('set_focus', { lines });
+          checkText(text);
+          const out = preview.command('set_focus', { lines, text });
+          emptied.focus = lines.length === 0;
           preparedFixture.focusChanged(lines, !!session?.live);
           if (
             historyFixture.refreshAutoContext(
@@ -1796,6 +1868,10 @@ mockIPC(
         await beginStart(session.meetingTitle ?? undefined, false, true);
         return;
       case 'return_to_notebook_home': {
+        homeAnswers.push(
+          (args as Commands['return_to_notebook_home'] | undefined)?.discard ??
+            null,
+        );
         if (
           session.live &&
           (session.status === 'running' || session.status === 'paused')
@@ -1849,7 +1925,7 @@ mockIPC(
           ]);
         }
         await preparedFixture.answered();
-        return copy;
+        return { ...copy, notice: homeNotice };
       }
       case 'stop_live_session':
         await send({ status: 'stopping', canStart: false, activity: 'quiet' });
@@ -2083,10 +2159,13 @@ mockIPC(
       case 'save_notes':
         await heldNotes;
         if (command === 'update_notes')
+          checkText((args as Commands['update_notes']).text);
+        if (command === 'update_notes')
           preparedFixture.noteChanged(
             (args as { notes: string }).notes,
             !!(session && session.revision >= 1_000 && session.live),
           );
+        emptied.notes = !(args as { notes: string }).notes.trim();
         if (session && session.revision >= 1_000) {
           session = { ...session, notes: (args as { notes: string }).notes };
         }
@@ -2121,8 +2200,8 @@ preview.connect((value) => {
     });
     return;
   }
-  session = value;
-  void emit('session:changed', value);
+  session = { ...value, text: 0 };
+  void emit('session:changed', session);
   void emit('cue:changed', value);
 });
 
@@ -2179,6 +2258,8 @@ declare global {
       savedSettings: () => typeof savedSettings;
       presence: () => typeof presence;
       /** The menu bar's Start session…, as the native side relays it. */
+      /** A session started without the notebook, as an automatic start is. */
+      startElsewhere: () => Promise<void>;
       menuBarStart: () => Promise<void>;
       /** The menu bar's Stop session…: it only asks in the notebook. */
       menuBarStop: () => Promise<void>;
@@ -2200,6 +2281,8 @@ declare global {
       holdStatus: () => void;
       releaseStatus: () => Promise<void>;
       holdNotes: () => void;
+      /** Saves refused because other text had opened. */
+      refusedSaves: () => number;
       releaseNotes: () => void;
       failStart: (message: string) => void;
       holdStop: () => void;
@@ -2222,6 +2305,10 @@ declare global {
       start: typeof startLive;
       /** The stand-in's current session, for assertions. */
       session: () => Snapshot;
+      /** For each return home, whether it was a confirmed Discard. */
+      homeAnswers: () => (boolean | null)[];
+      /** What Rust adds to the next returns home. */
+      setHomeNotice: (notice: string) => void;
       /** A fictional replay the app labels as simulated; captures nothing. */
       simulate: typeof simulate;
       say: typeof say;
@@ -2305,6 +2392,7 @@ window.calendarTest = {
 };
 window.captureTest = {
   presence: () => structuredClone(presence),
+  startElsewhere: () => beginStart(),
   menuBarStart: () => emit('menu-bar:start-session'),
   menuBarStop: () => emit('menu-bar:stop-session'),
   menuBarOffer: (enabled: boolean) => {
@@ -2354,6 +2442,7 @@ window.captureTest = {
     heldStatus = false;
     await sendProcessing({});
   },
+  refusedSaves: () => refusedSaves,
   holdNotes: () => {
     heldNotes = new Promise<void>((resolve) => {
       releaseNotes = resolve;
@@ -2415,6 +2504,10 @@ window.nameTest = {
 window.liveTest = {
   start: startLive,
   session: () => structuredClone(session),
+  homeAnswers: () => [...homeAnswers],
+  setHomeNotice: (notice) => {
+    homeNotice = notice;
+  },
   simulate,
   say,
   publish,
