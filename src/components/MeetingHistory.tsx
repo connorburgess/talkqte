@@ -1,4 +1,11 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowDownToLine,
   ArrowDown,
@@ -338,6 +345,15 @@ export function MeetingHistory({
     [],
   );
   const backButton = useRef<HTMLButtonElement>(null);
+  // Focus moves with the render that shows the meeting. A frame callback can
+  // run before that render, and focus nothing, or after the person has moved
+  // on, and turn the key meant for another button into Back.
+  const pendingBackFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!selected || !pendingBackFocus.current) return;
+    pendingBackFocus.current = false;
+    backButton.current?.focus();
+  }, [selected]);
 
   const loadResults = async (search: string) => {
     const request = ++listRequest.current;
@@ -554,7 +570,7 @@ export function MeetingHistory({
           }),
         );
       } else {
-        requestAnimationFrame(() => backButton.current?.focus());
+        pendingBackFocus.current = true;
       }
     } catch (problem) {
       if (request !== openRequestRef.current) return;

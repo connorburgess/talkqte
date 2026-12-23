@@ -1300,3 +1300,54 @@ test('folder keyboard controls and archive filtering preserve meetings when a fo
     .click();
   await expect(list.locator('.history-item')).not.toContainText('Archived');
 });
+
+/** A saved meeting in the list, before anything is opened. */
+async function savedMeeting(page: Page, title: string) {
+  await openNative(page);
+  await page.evaluate((title) => {
+    window.historyTest.add({
+      title,
+      startedAtMs: Date.UTC(2031, 4, 6, 9),
+      durationMs: 600_000,
+      sources: 'microphone',
+      transcript: [{ atMs: 1_000, text: 'The fictional orchard gate sticks.' }],
+      notes: '',
+      cues: [],
+    });
+  }, title);
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await expect(page.locator('.history-item')).toContainText(title);
+}
+
+test('opening a meeting moves focus once, so a late frame cannot turn Delete into Back', async ({
+  page,
+}) => {
+  await savedMeeting(page, 'Fictional orchard walk');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  // Hold every animation frame from here until they are released together.
+  await page.evaluate(() => {
+    const held: FrameRequestCallback[] = [];
+    const native = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    window.addEventListener(
+      'fictional:release-frames',
+      () => {
+        window.requestAnimationFrame = native;
+        for (const callback of held) callback(performance.now());
+      },
+      { once: true },
+    );
+  });
+  await page.locator('.history-item').press('Enter');
+  await expect(button('Back to meetings')).toBeFocused();
+  await button('Delete meeting…').press('Enter');
+  await button('Delete meeting').focus();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('fictional:release-frames')),
+  );
+  await expect(button('Delete meeting')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('No meetings yet.')).toBeVisible();
+  expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
+});
