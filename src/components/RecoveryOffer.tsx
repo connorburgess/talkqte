@@ -24,7 +24,6 @@ export function RecoveryOffer({
   const platform = usePlatform();
   const id = useId();
   const [offer, setOffer] = useState<HistoryStatus['recovery'] | null>(null);
-  const [newer, setNewer] = useState(false);
   const [confirmId, setConfirmId] = useState<number | null>(null);
   const confirmDiscard = offer?.offerId === confirmId;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -38,9 +37,7 @@ export function RecoveryOffer({
     let live = true;
     historyStatus()
       .then((status) => {
-        if (!live) return;
-        setOffer(status.recovery ?? null);
-        setNewer(status.availability === 'newer');
+        if (live) setOffer(status.recovery ?? null);
       })
       .catch(() => {
         if (live) setOffer(null);
@@ -105,11 +102,9 @@ export function RecoveryOffer({
         {minutes(offer.durationMs)} · {lines}. This meeting was not saved.{' '}
         {offer.uncertainSource &&
           'This copy may contain text from a deleted meeting. '}
-        {newer
-          ? 'This version can’t save it. Open the newer TalkQTE to keep it.'
-          : offer.continuesKept && !offer.uncertainSource
-            ? 'Keeping it updates the saved meeting it continued.'
-            : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}
+        {offer.continuesKept && !offer.uncertainSource
+          ? 'Keeping it updates the saved meeting it continued.'
+          : `Keeping it adds it to Meetings on ${thisDevice(platform)}.`}
       </p>
       <p className="keep-history-help" id={`${id}-waiting`}>
         {waiting === 1 &&
@@ -145,17 +140,15 @@ export function RecoveryOffer({
         </div>
       ) : (
         <div className="keep-history-actions">
-          {!newer && (
-            <button
-              type="button"
-              className="primary-button"
-              disabled={busy}
-              aria-describedby={`${id}-help ${id}-waiting`}
-              onClick={() => answer(true)}
-            >
-              Keep in Meetings
-            </button>
-          )}
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            aria-describedby={`${id}-help ${id}-waiting`}
+            onClick={() => answer(true)}
+          >
+            Keep in Meetings
+          </button>
           <button
             ref={discardButton}
             type="button"

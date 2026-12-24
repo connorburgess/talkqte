@@ -208,32 +208,6 @@ for (const state of ['newer', 'unavailable', 'labRun'])
     ).toHaveCount(0);
   });
 
-test('a meeting left by a crash is not offered a Keep that a newer folder refuses', async ({
-  page,
-}) => {
-  await open(page, 'newer');
-  await page.evaluate(() =>
-    window.historyTest.setRecovery({
-      title: 'Fictional greenhouse rota',
-      startedAtMs: Date.UTC(2026, 11, 2, 9),
-      durationMs: 600_000,
-      sources: 'microphone',
-      transcribedBy: 'Deepgram',
-      transcript: [{ atMs: 1_000, text: 'Check the fictional door.' }],
-      notes: '',
-      cues: [],
-    }),
-  );
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
-  const offer = page.getByRole('region', { name: 'Unsaved meeting found' });
-  await expect(offer).toContainText('Open the newer TalkQTE to keep it.');
-  await expect(
-    offer.getByRole('button', { name: 'Keep in Meetings' }),
-  ).toHaveCount(0);
-  await expect(offer.getByRole('button', { name: 'Discard' })).toBeVisible();
-});
-
 for (const size of ['standard', 'large'] as const)
   test(`the ${size} stop card offers no save it cannot make`, async ({
     page,
