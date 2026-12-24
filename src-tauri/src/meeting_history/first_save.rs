@@ -118,7 +118,7 @@ fn read_whole(path: &Path, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
 }
 
 /// Whether the file of meeting `id` is known to be gone or damaged.
-fn lost(root: &Path, id: &str) -> bool {
+pub(super) fn lost(root: &Path, id: &str) -> bool {
     match try_read_bounded(&Store::meeting_path(root, id), MAX_MEETING_BYTES) {
         Ok(Some(bytes)) => matches!(parse_meeting(&bytes, id), Found::Unreadable),
         Ok(None) => false,

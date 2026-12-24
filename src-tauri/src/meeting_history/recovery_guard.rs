@@ -463,7 +463,7 @@ impl Store {
             DeletionState::Stale => return true,
         };
         if let Some(id) = &copy.kept_id {
-            if self.open_meeting_locked(id).is_err() {
+            if self.open_meeting_locked(id).is_err() && !self.outlasts_its_meeting(copy) {
                 return true;
             }
         }
@@ -548,7 +548,13 @@ impl Store {
                     if copy.is_audio_only() && self.meeting_gone(parent) {
                         let _ = fs::remove_file(path);
                     }
-                    return false;
+                    // Known to be lost, it takes no update. Audio that a
+                    // crashed Keep staged in its folder goes back to the copy.
+                    return !copy.is_audio_only()
+                        && self.outlasts_its_meeting(copy)
+                        && self
+                            .reconcile_part(parent, operation, copy.recording.as_ref(), false)
+                            .is_ok();
                 };
                 let linked = meeting.recovery_receipts.iter().any(|id| id == operation);
                 let Some(entry_pos) = index_data.meetings.iter().position(|e| &e.id == parent)
@@ -765,8 +771,9 @@ impl Store {
                 return Err(Error::Missing);
             }
             let uncertain = self.uncertain_recovery(&original);
+            let separate = uncertain || self.outlasts_its_meeting(&original);
             let mut content = original.content;
-            if let Some(parent) = original.kept_id.as_deref().filter(|_| !uncertain) {
+            if let Some(parent) = original.kept_id.as_deref().filter(|_| !separate) {
                 let (summary, indexed) =
                     self.publish_linked(parent, id, content, original.recording.as_ref())?;
                 if !indexed {

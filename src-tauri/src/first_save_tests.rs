@@ -1201,25 +1201,6 @@ fn a_keep_is_refused_while_the_list_is_damaged() {
     assert_eq!(audio_files(&app.root()), 1);
 }
 
-/// The queue takes no answer about an update while its meeting is damaged.
-#[test]
-fn an_update_of_a_damaged_meeting_waits_unasked_with_its_files() {
-    let (app, id, second) = failed_update(AfterSessionKeep::Ask);
-    let root = app.root();
-    let body = root.join(&id).join("meeting.json");
-    let good = fs::read(&body).unwrap();
-    for (tag, bytes) in damaged_files(&good) {
-        fs::write(&body, bytes).unwrap();
-        let (_, offer) = launch(&root, AfterSessionKeep::Ask);
-        assert_eq!(offer, None, "{tag}");
-        assert_eq!(audio_files(&root), 2, "{tag}");
-    }
-    fs::write(&body, good).unwrap();
-    let app = relaunched(app, AfterSessionKeep::Ask);
-    assert_eq!(answer(&app, true).unwrap().unwrap().id, id);
-    assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
-}
-
 /// Both meetings are then listed with the same recording.
 #[test]
 fn a_recovery_kept_beside_its_damaged_meeting_is_not_asked_about_again() {
@@ -1292,24 +1273,6 @@ fn a_resumed_part_is_discarded_whole_beside_an_earlier_one_that_cannot_be_read()
     assert_eq!(audio(&root, &id), (vec![0], vec![]));
 }
 
-/// Nor about one whose meeting is gone.
-#[test]
-fn an_update_of_a_meeting_whose_file_is_gone_waits_unasked_with_its_files() {
-    let (app, id, second) = failed_update(AfterSessionKeep::Ask);
-    let root = app.root();
-    let body = root.join(&id).join("meeting.json");
-    let good = fs::read(&body).unwrap();
-    fs::remove_file(&body).unwrap();
-    let app = relaunched(app, AfterSessionKeep::Ask);
-    assert_eq!(on_screen(&app), NOTHING);
-    assert!(!holding(&root, SIBLING).is_empty());
-    assert_eq!(audio_files(&root), 2);
-    fs::write(&body, good).unwrap();
-    let app = relaunched(app, AfterSessionKeep::Ask);
-    assert_eq!(answer(&app, true).unwrap().unwrap().id, id);
-    assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
-}
-
 /// A damaged or missing meeting does not stand for the one being saved. One
 /// that is only unreadable now does.
 #[test]
@@ -1345,3 +1308,6 @@ fn a_keep_beside_a_lost_meeting_that_crashes_is_finished_once() {
         }
     }
 }
+
+#[path = "lost_meeting_update_tests.rs"]
+mod lost_meeting_update_tests;
