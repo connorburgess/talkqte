@@ -8,7 +8,7 @@ The current public objective is to explain the idea with a clearly labeled ficti
 
 ## Interrupted saves and waiting audio — 24 December 2026
 
-Reviewed the descriptions, diffs and source of [#966 and #968 to #971](https://github.com/connorburgess/talkqte/compare/4d0c4260...1eda35a7), and of #972 and #TBD, which were not merged at the time of this review. This review ran no app tests, and none of it has been checked in the native Mac app. Nothing here closes a roadmap item.
+Reviewed the descriptions, diffs and source of [#966 and #968 to #972](https://github.com/connorburgess/talkqte/compare/4d0c4260...06cf89be) and [#973](https://github.com/connorburgess/talkqte/pull/973). All are merged; none has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
 
 What changed for the person (P3, U6):
 
@@ -17,7 +17,7 @@ What changed for the person (P3, U6):
 - **Parts play in the order they start (#970),** also when a later part joined the meeting first. Before, choosing a line in that part played nothing.
 - **A crash during a first save (#971)** no longer leaves text that Meetings doesn't show and **Discard** doesn't remove. The [next launch finishes the save](meeting-history.md#a-crash-during-the-first-save).
 - **Discard no longer deletes the audio of a saved meeting that can't be read (#972).** Its recovery waits without an offer until the meeting can be read. If the file is damaged, the recovery is offered, and **Discard** still deletes that audio.
-- **An update of a damaged or lost meeting is offered (#TBD).** Keeping it makes a second meeting with the whole transcript, but [not everything else](meeting-history.md#known-limits-after-a-crash).
+- **An update of a damaged or lost meeting is offered (#973).** Keeping it makes a second meeting with the whole transcript, but [not everything else](meeting-history.md#known-limits-after-a-crash).
 
 #966 changes a test only.
 
@@ -30,13 +30,13 @@ What changed for the person (P3, U6):
 1. Leave a recovered continuation with audio undecided. In a second recorded meeting under **Ask each time**, correct an echo, rename a speaker, clear Focus and submit one valid question during silence. Force one checkpoint write to fail. Verify the next eligible check saves the edits without further speech, before Stop can write its own snapshot.
 2. Simulate a session ending without a save request (the notebook’s **End and save** would override the setting). Delay Keep on the first recovery until deletion of its parent succeeds. Relaunch and verify only the second recovery remains, with the corrected lines, speaker label, empty Focus and count of one, no chat text and no first recording.
 3. Keep it once and check both voices after a seek, interruption and retry. Repeat the pending Ask focus paths with keyboard and VoiceOver.
-4. Resume a meeting with playable audio and refuse only the new part's move. Both windows must say that the audio isn't in the meeting yet. Dismiss the card, quit and reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen the meeting: both parts must play. Repeat with a damaged timing file: the meeting must name that part as lost. Choose **Open** from both **Meeting saved** and **Kept**. Then delay a Resume while a second session starts and ends, and verify no capture starts.
+4. Resume a meeting with playable audio and refuse only the new part's move. Both windows must say that the audio isn't in the meeting yet. Dismiss the card, quit and reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen the meeting: both parts must play. Repeat, but damage the waiting part's `audio.json` before allowing the move: the meeting must name that part as lost. Choose **Open** from both **Meeting saved** and **Kept**. Then delay a Resume while a second session starts and ends, and verify no capture starts.
 5. Dictate a fictional note and press **Start live session**. Verify the last words are saved and the microphone passes to the session. Repeat with the camera check on, then with a start that is refused.
 6. Play a saved recording, pause it for a while and press **Play**. The app does not show when it changes to a fresh clock, so record any delay before sound and any interruption message.
 7. With a connected test calendar holding only fictional events, type in Notes and Focus, select another meeting and keep typing. Verify each meeting keeps its own text. Repeat with a slow attendee read: the meeting must open without waiting for it, and a session started first must get no speaker-side suggestions. Use VoiceOver to check that a switch longer than 0.4 seconds says why the fields are read-only. Then narrow the window quickly and look for a frame wider than it.
 8. Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
-9. Force TalkQTE to quit during a recorded session, more than 15 seconds after the last speech, and relaunch. Leave **Unsaved meeting found** unanswered, hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard** and look in the data folder: no text or audio of that meeting may remain. Repeat with **Keep in Meetings**: the meeting must be listed once, play its audio and not be offered again.
-10. Resume a saved meeting and make its update fail. Quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
+9. Under **Save automatically** or **Ask each time**, force TalkQTE to quit during a recorded session, more than 15 seconds after the last speech, and relaunch. Leave **Unsaved meeting found** unanswered, hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard** and look in the data folder: no text or audio of that meeting may remain. Repeat with **Keep in Meetings**: the meeting must be listed once, play its audio and not be offered again.
+10. With recording on, resume a saved meeting and make its update fail. Quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
 11. End a prepared meeting, change its notes, then start a session without a prepared meeting. The person's own notes must appear and the saved meeting must hold the change.
 12. Delete a meeting in Meetings by keyboard, leave the page and return. Check the list and where focus goes.
 13. Fill the disk during a session. The recovery copy notice must appear, and go once space is freed.
