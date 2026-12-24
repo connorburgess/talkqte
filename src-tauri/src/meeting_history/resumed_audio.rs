@@ -706,7 +706,8 @@ impl Store {
     /// recorded, which a crash ended. Under Don't save (`drop`) that part's
     /// audio goes, as its transcript did. Otherwise it is offered with the
     /// meeting, which is queued so that no later launch reads this file again
-    /// and drops the part from an offer still waiting.
+    /// and drops the part from an offer still waiting. A copy that cannot be
+    /// read may hold the part, so then it is not dropped.
     pub(crate) fn settle_parts_after_recovery(&self, drop: bool) {
         let Some(root) = &self.root else {
             return;
@@ -725,6 +726,9 @@ impl Store {
         let mut parts = later_parts(&dir);
         parts.retain(|(offset, _)| *offset >= copy.content.duration_ms);
         if drop {
+            if first_save::unplaced_checkpoint(root) || self.named_recordings(root).is_none() {
+                return;
+            }
             for (_, path) in parts {
                 self.delete_recording(&path);
             }

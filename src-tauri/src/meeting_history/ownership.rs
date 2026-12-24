@@ -20,9 +20,21 @@ pub(super) enum Owner {
     /// left by starting another. It is not offered, and the next checkpoint
     /// replaces it, whether or not older offers wait.
     Left,
+    /// Not known now: see `Saving::Unknown`. It is neither offered nor
+    /// deleted, and a later launch looks again.
+    Unknown,
     /// Nobody yet: the person decides, however long that takes. An earlier
     /// run left it, or its save was wanted and failed.
     Undecided,
+}
+
+/// Whether a saved meeting holds a copy's text.
+enum Saving {
+    Saved(Box<Meeting>),
+    /// The list cannot be read, or it names a meeting that would hold the text
+    /// but cannot be read. The copy's audio may be that meeting's.
+    Unknown,
+    Unsaved,
 }
 
 /// How the ended meeting on screen is let go. The one place that says which
@@ -259,8 +271,11 @@ impl Store {
             if !of_meeting(ids, &copy) || self.only_audio_waits(&copy) {
                 continue;
             }
-            // An earlier part may be saved, with audio that waits.
-            if !listed && copy.content.recording_ids.last() != ids.last() {
+            // An earlier part may be saved, with audio that waits. The session
+            // knows that its own was not, unless the list names it by now.
+            let own = copy.content.recording_ids.last() == ids.last();
+            let known = own && (!listed || copy.kept_id.is_some());
+            if !known && matches!(self.saving(&copy), Saving::Unknown) {
                 result = Err(Error::Unreadable);
             } else if !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
@@ -315,6 +330,8 @@ impl Store {
             Owner::Meeting
         } else if self.left_by_this_run(copy) {
             Owner::Left
+        } else if matches!(self.saving(copy), Saving::Unknown) {
+            Owner::Unknown
         } else {
             Owner::Undecided
         }
@@ -323,25 +340,47 @@ impl Store {
     /// The kept meeting that already holds all of `copy`, unless the copy
     /// belongs to a deleted one.
     pub(super) fn saved_as(&self, copy: &Recovery) -> Option<Meeting> {
-        let root = self.root.as_deref()?;
-        let listed = self.read_index_data(root).ok()?.meetings;
-        let entry = listed.iter().find(|entry| {
+        match self.saving(copy) {
+            Saving::Saved(meeting) => Some(*meeting),
+            Saving::Unknown | Saving::Unsaved => None,
+        }
+    }
+
+    fn saving(&self, copy: &Recovery) -> Saving {
+        let Some(root) = self.root.as_deref() else {
+            return Saving::Unsaved;
+        };
+        let Ok(IndexData { meetings, .. }) = self.read_index_data(root) else {
+            return Saving::Unknown;
+        };
+        let Some(entry) = meetings.into_iter().find(|entry| {
             copy.kept_id.as_ref().map_or_else(
                 || continues(&entry.recording_ids, copy),
                 |id| *id == entry.id,
             )
-        })?;
+        }) else {
+            return Saving::Unsaved;
+        };
         let Found::Meeting(mut meeting) =
             read_meeting(&Self::meeting_path(root, &entry.id), &entry.id)
         else {
-            return None;
+            // Once its file is gone, the copy is all there is.
+            return if self.meeting_gone(&entry.id) {
+                Saving::Unsaved
+            } else {
+                Saving::Unknown
+            };
         };
-        meeting.folder = entry.folder.clone();
-        (continues(&meeting.content.recording_ids, copy)
+        meeting.folder = entry.folder;
+        if continues(&meeting.content.recording_ids, copy)
             && meeting.content.started_at_ms == copy.content.started_at_ms
             && meeting.content.duration_ms >= copy.content.duration_ms
-            && self.recovery_allowed(copy))
-        .then_some(*meeting)
+            && self.recovery_allowed(copy)
+        {
+            Saving::Saved(meeting)
+        } else {
+            Saving::Unsaved
+        }
     }
 
     /// Whether the person can be asked about `copy`. Not while another running
@@ -359,6 +398,7 @@ impl Store {
         match self.owner(copy) {
             Owner::Session => Err(Error::CurrentMeeting),
             Owner::Meeting => Err(Error::AlreadySaved),
+            Owner::Unknown => Err(Error::Unreadable),
             Owner::Left | Owner::Undecided if self.first_save_waits(copy) => Err(Error::SaveWaits),
             Owner::Left | Owner::Undecided => Ok(()),
         }
@@ -378,7 +418,7 @@ impl Store {
                 Owner::Meeting => self.checkpoint_keeps_audio(copy),
                 Owner::Left => false,
                 // Unless it was deleted with its meeting.
-                Owner::Undecided => self.recovery_allowed(copy),
+                Owner::Undecided | Owner::Unknown => self.recovery_allowed(copy),
             }
     }
 

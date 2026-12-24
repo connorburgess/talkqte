@@ -81,7 +81,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
     | Resume                                                                                     | Neither                | It continues as one meeting                                                               |
     | **Not this one**, **Dismiss**, delete another meeting, **Reset settings**, quit or a crash | Neither                | What is on disk is offered at the next launch                                             |
 
-  - **How many can wait.** There is no count limit, and none is deleted to make room. Each copy can take up to 16 MB, plus its audio, so disk space is the limit. If the disk refuses to queue an offer, it stays in `recovery.json` and the new session goes without a checkpoint until a later try succeeds. After three refused tries, the live notebook says that it has no recovery copy yet. If a Keep is refused, for example at 1,000 saved meetings, the offer keeps waiting. If the saved meeting that a queued offer continues can’t be read, TalkQTE can’t tell whether it already took the update: it hides the offer, keeps its files, and offers it again once that meeting can be read.
+  - **How many can wait.** There is no count limit, and none is deleted to make room. Each copy can take up to 16 MB, plus its audio, so disk space is the limit. If the disk refuses to queue an offer, it stays in `recovery.json` and the new session goes without a checkpoint until a later try succeeds. After three refused tries, the live notebook says that it has no recovery copy yet. If a Keep is refused, for example at 1,000 saved meetings, the offer keeps waiting. If the saved meeting that a queued offer continues can’t be read, TalkQTE can’t tell whether it already took the update: it hides the offer, keeps its files, and offers it again once that meeting can be read. The same holds for [any recovery that a saved meeting may already hold](#audio-that-waits).
   - **Several recoveries.** TalkQTE offers eligible copies from `meetings/undecided` oldest first, ahead of the main checkpoint. An unanswered offer waits there or in `recovery.json`, with its audio, through later meetings and launches under every after-session setting, until you answer it, delete the meeting it continues or choose **Delete all meetings**. A later capture’s first checkpoint moves it to the queue with one rename; a Stop under **Don’t save** leaves it alone. When others wait, the card says how many, and the next one follows each answer. Answering one leaves the others and the later checkpoint alone. A meeting you were asked about under **Ask each time** and left by starting a different one in the same run is not an offer: the later checkpoint replaces it, whether or not older offers wait. If the app quits or crashes before that checkpoint, it can still be offered. Deleting the original retires its queued continuation and audio, even with a decision pending. A failed decision shows its error only on that offer or its retry. TalkQTE never offers a copy of the meeting open now, or of one already saved. If an answer reaches such a copy anyway, nothing changes and a message says why. **Delete all meetings** clears the queue and retires pending decisions.
 - **Don’t save (`off`).** A new session ending without a save request leaves no entry in Meetings and shows no Keep offer. The explicit, automatic and resumed saves above still apply. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - **Changes after saving.** Later edits to notes, newly kept meeting notes, echo answers and late topic updates can make the ended session differ from the saved meeting. Choose **Update saved meeting** or **Save & return home** to save the changes. **Discard changes** leaves the saved copy as it was. If the update after a Resume failed, it also deletes the resumed part and its audio. If the saved meeting's notes or focus were changed elsewhere since, the update is refused and nothing is overwritten: copy your text, or choose **Discard changes** (**Discard & return home** while meeting notes are a draft or being written). A new session ends that link. If it opens your own notes in place of an ended prepared meeting's, that meeting's changed notes and focus, also emptied ones, first replace those in its saved copy, unless the notes or focus there were changed since; see [prepared meetings](prepared-meetings.md#when-a-start-opens-other-text). Each saved meeting can only be updated from its own session.
@@ -239,6 +239,8 @@ that was already discarded. The same can happen in this build: if an earlier cop
 is offered and discarded while the newer file can't be read, a later launch offers
 the meeting again, without the discarded audio. While such a file waits, a launch
 does not clean up recordings that no copy names, because this file may name one.
+For the same reason, a launch under **Don’t save** then keeps the audio of a last
+part that the earlier copy lacks. Keeping that copy keeps this audio with it.
 
 **Leftovers of earlier builds.** Builds before this change left no mark. Such a
 folder looks the same as a saved meeting whose list was lost, so TalkQTE does not
@@ -324,7 +326,7 @@ noted loses its recording at Stop. Audio already kept stays.
 
 After a crash, recovery offers the transcript up to the last checkpoint and every
 recorded part. If **Don’t save** is chosen at the next launch, a part the
-checkpoint does not reach is deleted. Under the other settings it is offered with
+checkpoint does not reach is deleted, unless a recovery copy can’t be read. Under the other settings it is offered with
 the meeting, and choosing **Don’t save** later does not remove it. Deleting a recording first renames its folder to
 `.recording/deleted-<id>`, so no recovery can keep it. If files remain, TalkQTE
 tries again when it next deletes or starts a recording, and at launch.
@@ -364,9 +366,16 @@ Known limits after a crash:
   can’t be read: then it can’t tell which recording that copy names, and deletes none.
   Only audio that is missing or can never play is given up, and it is named.
 - The saved meeting can’t be recognized if the recovery has no recording IDs (an
-  older build), or if the meeting list or that meeting can’t be read at that
-  launch. The recovery is then offered. **Keep in Meetings** makes a second
+  older build). The recovery is then offered. **Keep in Meetings** makes a second
   meeting that takes the audio, and **Discard** deletes the saved meeting’s audio.
+- If the list names a meeting that the recovery belongs to, but that meeting’s
+  file can’t be read, TalkQTE can’t tell whether the recovery is saved. It keeps
+  the recovery and its audio, doesn’t offer it, and looks again at the next launch.
+  Other recoveries are still offered. If the list itself can’t be read, that is so
+  for every recovery. A file that stays damaged, or was written by a newer version,
+  hides them for as long as it stays so: restore the file, open that newer version,
+  or choose **Delete all meetings**, which deletes them too. If the meeting’s file
+  is gone, the recovery is offered.
 - Between saving a queued recovery whose recording is gone and writing its
   notice: no notice appears.
 - After a part stopped under **Don’t save** and the meeting was resumed: the
@@ -658,7 +667,8 @@ disk or read installed history. They check that:
   (`half_saved_update_tests.rs`);
 - a crash at each step of a first save is finished once at the next launch, or
   leaves nothing after a Discard; a list that is damaged, newer, missing or older
-  costs no saved meeting, and a file that can't be read is left for the next launch
+  costs no saved meeting, and a file that can't be read is left for the next launch,
+  with the audio it may name and without a question about it
   (`first_save_tests.rs`);
 - a Delete whose index can't be prepared leaves the meeting listed, unchanged and
   deletable on retry, and a refused folder removal leaves the list as it was.
