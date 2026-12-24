@@ -118,6 +118,7 @@ Earlier development builds could download a speech model for on-device transcrip
 | "Could not start the microphone check." | The start request did not reach the microphone controller. Try again; if it repeats, quit and relaunch.                                          |
 | "Stop the microphone check first."      | Shown as a hint on the disabled Start live session button: a live session cannot start while the microphone check is on. Choose Stop microphone. |
 | "The file could not be read."           | The chosen notes file could not be opened, or is not UTF-8 text. Check the file and choose it again.                                             |
+| "1 meeting could not be read and was left untouched." | Its file is damaged, missing, unreadable or from a newer TalkQTE, or a save is still unfinished. Quit and reopen TalkQTE. If the message stays, restore the file from a backup or open the newer version. An unsaved copy of that meeting can wait [without being offered](meeting-history.md#known-limits-after-a-crash). |
 | "That question has already passed."     | The question expired or was dismissed before the action reached it. Nothing to do.                                                               |
 
 ## Reporting a problem
