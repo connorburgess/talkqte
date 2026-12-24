@@ -903,11 +903,10 @@ fn audio_that_cannot_be_checked_outlasts_a_discard_and_a_new_session() {
     app.start(Some("Fernhollow"), true, true);
     app.fail_update(&id, AfterSessionKeep::Ask);
     set_mode(&root.join("index.json"), 0o000);
-    let refusal = discard(&app);
+    let checked = discard(&app);
     set_mode(&root.join("index.json"), 0o600);
-    assert!(refusal.is_err());
-    assert_eq!(app.store.waiting_audio(&id), [0]);
-    discard(&app).unwrap();
+    // The part goes whole, and the person hears that an older copy may remain.
+    assert_eq!(checked, Ok(false));
     assert!(holding(&root, "Fernhollow").is_empty());
     assert_eq!(app.store.waiting_audio(&id), [0]);
     drop(held);

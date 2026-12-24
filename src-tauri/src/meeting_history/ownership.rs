@@ -20,9 +20,24 @@ pub(super) enum Owner {
     /// left by starting another. It is not offered, and the next checkpoint
     /// replaces it, whether or not older offers wait.
     Left,
+    /// Not known now: see `Saving::Unknown`. It is neither offered nor
+    /// deleted, and a later launch looks again.
+    Unknown,
     /// Nobody yet: the person decides, however long that takes. An earlier
     /// run left it, or its save was wanted and failed.
     Undecided,
+}
+
+/// Whether a saved meeting holds a copy's text.
+enum Saving {
+    Saved(Box<Meeting>),
+    /// The list cannot be read, or it names a meeting that would hold the text
+    /// but cannot be read. The copy's audio may be that meeting's.
+    Unknown,
+    /// The list names such a meeting, but its file was read in full and holds
+    /// none. The copy may be the only text left, so the person decides.
+    Damaged,
+    Unsaved,
 }
 
 /// How the ended meeting on screen is let go. The one place that says which
@@ -229,7 +244,8 @@ impl Store {
     /// Discards the meeting recorded as `ids`: every copy of it on disk, with
     /// the audio those copies name. A saved meeting's copy is left, as only
     /// its audio still has to follow. An error means some of it may remain.
-    /// False if the queue cannot be read, whatever is tried: the rest is gone.
+    /// False if the queue cannot be read, whatever is tried, or an earlier part
+    /// may be a saved meeting that cannot be read: the rest is gone.
     pub(crate) fn discard_copies(&self, ids: &[String]) -> Result<bool, Error> {
         let Some(root) = self.root.as_deref() else {
             return Ok(true);
@@ -250,7 +266,8 @@ impl Store {
         if paths.is_none() && root.join(RECOVERY).try_exists().is_err() {
             return Err(Error::Unreadable);
         }
-        let mut result = Ok(paths.is_some());
+        let mut checked = paths.is_some();
+        let mut discarded = Vec::new();
         let listed = self.read_index_data(root).is_ok();
         for path in paths.unwrap_or_else(|| vec![root.join(RECOVERY)]) {
             let Some(copy) = Self::read_copy(&path) else {
@@ -259,10 +276,23 @@ impl Store {
             if !of_meeting(ids, &copy) || self.only_audio_waits(&copy) {
                 continue;
             }
-            // An earlier part may be saved, with audio that waits.
-            if !listed && copy.content.recording_ids.last() != ids.last() {
-                result = Err(Error::Unreadable);
-            } else if !self.discard_copy(root, &path) {
+            let own = copy.content.recording_ids.last() == ids.last();
+            match self.saving(&copy) {
+                // Another meeting's last text: the next launch asks about it.
+                Saving::Damaged if !own => {}
+                // It may be saved, with audio that waits.
+                Saving::Unknown if !own => checked = false,
+                // The session knows that its own part was not saved, unless
+                // the list names it by now. Then nothing is deleted.
+                Saving::Unknown if listed && copy.kept_id.is_none() => {
+                    return Err(Error::Unreadable);
+                }
+                _ => discarded.push(path),
+            }
+        }
+        let mut result = Ok(checked);
+        for path in discarded {
+            if !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
             }
         }
@@ -315,6 +345,8 @@ impl Store {
             Owner::Meeting
         } else if self.left_by_this_run(copy) {
             Owner::Left
+        } else if matches!(self.saving(copy), Saving::Unknown) {
+            Owner::Unknown
         } else {
             Owner::Undecided
         }
@@ -323,25 +355,66 @@ impl Store {
     /// The kept meeting that already holds all of `copy`, unless the copy
     /// belongs to a deleted one.
     pub(super) fn saved_as(&self, copy: &Recovery) -> Option<Meeting> {
-        let root = self.root.as_deref()?;
-        let listed = self.read_index_data(root).ok()?.meetings;
-        let entry = listed.iter().find(|entry| {
+        match self.saving(copy) {
+            Saving::Saved(meeting) => Some(*meeting),
+            Saving::Unknown | Saving::Damaged | Saving::Unsaved => None,
+        }
+    }
+
+    fn saving(&self, copy: &Recovery) -> Saving {
+        let Some(root) = self.root.as_deref() else {
+            return Saving::Unsaved;
+        };
+        let Ok(IndexData { meetings, .. }) = self.read_index_data(root) else {
+            return Saving::Unknown;
+        };
+        let holds = |entry: &Summary| {
             copy.kept_id.as_ref().map_or_else(
                 || continues(&entry.recording_ids, copy),
                 |id| *id == entry.id,
             )
-        })?;
-        let Found::Meeting(mut meeting) =
-            read_meeting(&Self::meeting_path(root, &entry.id), &entry.id)
-        else {
-            return None;
         };
-        meeting.folder = entry.folder.clone();
-        (continues(&meeting.content.recording_ids, copy)
+        // A recovery kept beside its damaged meeting has the same IDs.
+        let mut found = Saving::Unsaved;
+        for entry in meetings.into_iter().filter(holds) {
+            match self.saved_in(root, entry, copy) {
+                Saving::Saved(meeting) => return Saving::Saved(meeting),
+                Saving::Damaged if matches!(found, Saving::Unknown) => {}
+                Saving::Unsaved => {}
+                other => found = other,
+            }
+        }
+        found
+    }
+
+    fn saved_in(&self, root: &Path, entry: Summary, copy: &Recovery) -> Saving {
+        let path = Self::meeting_path(root, &entry.id);
+        let bytes = match try_read_bounded(&path, MAX_MEETING_BYTES) {
+            Ok(Some(bytes)) => bytes,
+            // Once its file is gone, the copy is all there is. The queue takes
+            // no answer about an update of it.
+            Err(_) if copy.kept_id.is_none() && self.meeting_gone(&entry.id) => {
+                return Saving::Unsaved;
+            }
+            Ok(None) | Err(_) => return Saving::Unknown,
+        };
+        let mut meeting = match parse_meeting(&bytes, &entry.id) {
+            Found::Meeting(meeting) => meeting,
+            // An update may be in it already, and the queue takes no answer
+            // about one whose meeting cannot be read.
+            Found::Unreadable if copy.kept_id.is_none() => return Saving::Damaged,
+            Found::Unreadable | Found::Newer => return Saving::Unknown,
+        };
+        meeting.folder = entry.folder;
+        if continues(&meeting.content.recording_ids, copy)
             && meeting.content.started_at_ms == copy.content.started_at_ms
             && meeting.content.duration_ms >= copy.content.duration_ms
-            && self.recovery_allowed(copy))
-        .then_some(*meeting)
+            && self.recovery_allowed(copy)
+        {
+            Saving::Saved(meeting)
+        } else {
+            Saving::Unsaved
+        }
     }
 
     /// Whether the person can be asked about `copy`. Not while another running
@@ -359,6 +432,7 @@ impl Store {
         match self.owner(copy) {
             Owner::Session => Err(Error::CurrentMeeting),
             Owner::Meeting => Err(Error::AlreadySaved),
+            Owner::Unknown => Err(Error::Unreadable),
             Owner::Left | Owner::Undecided if self.first_save_waits(copy) => Err(Error::SaveWaits),
             Owner::Left | Owner::Undecided => Ok(()),
         }
@@ -378,7 +452,7 @@ impl Store {
                 Owner::Meeting => self.checkpoint_keeps_audio(copy),
                 Owner::Left => false,
                 // Unless it was deleted with its meeting.
-                Owner::Undecided => self.recovery_allowed(copy),
+                Owner::Undecided | Owner::Unknown => self.recovery_allowed(copy),
             }
     }
 
