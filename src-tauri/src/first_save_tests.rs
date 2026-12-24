@@ -914,16 +914,16 @@ fn a_save_without_recording_ids_is_not_taken_for_a_listed_one() {
     assert_eq!(app.store.list(None).meetings.len(), 2);
 }
 
-/// Makes `path` unreadable. Returns what undoes it.
-fn unreadable(path: &Path, damaged: bool) -> impl FnOnce() {
+/// Locks `path`, or has a newer version write it. Returns what undoes it.
+fn unreadable(path: &Path, newer: bool) -> impl FnOnce() {
     let path = path.to_path_buf();
     let good = fs::read(&path).unwrap();
     #[cfg(unix)]
-    if !damaged {
+    if !newer {
         chmod(&path, 0);
     }
-    if damaged || cfg!(not(unix)) {
-        fs::write(&path, b"{").unwrap();
+    if newer || cfg!(not(unix)) {
+        fs::write(&path, br#"{"version":99}"#).unwrap();
     }
     move || {
         #[cfg(unix)]
@@ -944,8 +944,8 @@ fn tracks(root: &Path) -> usize {
 fn a_saved_meeting_that_cannot_be_read_keeps_its_audio() {
     for mode in MODES {
         for (resumed, list) in [(false, false), (false, true), (true, false), (true, true)] {
-            for damaged in [false, true] {
-                let tag = format!("{mode:?}, {resumed}, list: {list}, damaged: {damaged}");
+            for newer in [false, true] {
+                let tag = format!("{mode:?}, {resumed}, list: {list}, newer: {newer}");
                 let (app, id, at) = crashed_after_text(resumed);
                 let root = app.root();
                 let file = if list {
@@ -953,7 +953,7 @@ fn a_saved_meeting_that_cannot_be_read_keeps_its_audio() {
                 } else {
                     root.join(&id).join("meeting.json")
                 };
-                let restore = unreadable(&file, damaged);
+                let restore = unreadable(&file, newer);
                 let app = relaunched(app, mode);
                 let asked = offered(&app);
                 if asked.is_some() {
@@ -1118,4 +1118,146 @@ fn a_part_that_a_locked_copy_may_hold_is_not_dropped() {
     let app = relaunched(app, AfterSessionKeep::Off);
     let saved = answer(&app, true).unwrap().unwrap();
     assert_eq!(audio(&root, &saved.id), (vec![0, second], vec![]));
+}
+
+/// Files that are read in full, and hold no meeting.
+fn damaged_files(good: &[u8]) -> [(&'static str, Vec<u8>); 4] {
+    [
+        ("empty", Vec::new()),
+        ("cut short", good[..good.len() / 2].to_vec()),
+        ("not JSON", b"fictional".to_vec()),
+        ("wrong shape", br#"{"version":1,"meeting":[]}"#.to_vec()),
+    ]
+}
+
+/// The saved text is known to be lost, and the copy may be all that is left.
+#[test]
+fn a_listed_meeting_whose_file_is_damaged_is_still_asked_about() {
+    for n in 0..4 {
+        for keep in [true, false] {
+            let (app, id, _) = crashed_after_text(false);
+            let root = app.root();
+            let body = root.join(&id).join("meeting.json");
+            let (tag, bytes) = damaged_files(&fs::read(&body).unwrap())[n].clone();
+            fs::write(&body, bytes).unwrap();
+            let app = relaunched(app, AfterSessionKeep::Ask);
+            assert_eq!(on_screen(&app), showing(RECOVERED, 0), "{tag}");
+            let saved = answer(&app, keep).unwrap();
+            assert_eq!(audio_files(&root), usize::from(keep), "{tag}");
+            let app = relaunched(app, AfterSessionKeep::Ask);
+            assert_eq!(on_screen(&app), NOTHING, "{tag}");
+            let list = app.store.list(None);
+            assert_eq!(list.unreadable, 1, "{tag}");
+            assert_eq!(list.meetings.len(), usize::from(keep), "{tag}");
+            if let Some(saved) = saved {
+                assert!(lines(&app, &saved.id)[0].contains(RECOVERED), "{tag}");
+                assert_eq!(audio(&root, &saved.id), (vec![0], vec![]), "{tag}");
+            }
+        }
+    }
+}
+
+/// A newer version can read it, and this one cannot tell what it holds.
+#[test]
+fn a_listed_meeting_of_a_newer_version_or_over_the_limit_is_not_asked_about() {
+    for newer in [true, false] {
+        let (app, id, _) = crashed_after_text(false);
+        let root = app.root();
+        let body = root.join(&id).join("meeting.json");
+        let good = fs::read(&body).unwrap();
+        if newer {
+            fs::write(&body, br#"{"version":99}"#).unwrap();
+        } else {
+            let file = fs::OpenOptions::new().write(true).open(&body).unwrap();
+            file.set_len(1 << 30).unwrap();
+        }
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), NOTHING, "newer: {newer}");
+        fs::write(&body, good).unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), NOTHING, "newer: {newer}");
+        assert_eq!(audio(&root, &id), (vec![0], vec![]), "newer: {newer}");
+    }
+}
+
+/// Nothing can be saved without the list, so there is nothing to offer yet.
+#[test]
+fn a_keep_is_refused_while_the_list_is_damaged() {
+    let app = crashed(AfterSessionKeep::Ask);
+    let copy = app.store.read_recovery().unwrap();
+    let list = app.root().join("index.json");
+    fs::write(&list, b"{").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), NOTHING);
+    assert_eq!(
+        app.store.keep("Fictional", copy.content),
+        Err(Error::Unreadable)
+    );
+    let shown = app.store.list(None);
+    assert_eq!((shown.meetings.len(), shown.unreadable), (0, 1));
+    fs::remove_file(list).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+    assert_eq!(audio_files(&app.root()), 1);
+}
+
+/// The queue takes no answer about an update while its meeting is damaged.
+#[test]
+fn an_update_of_a_damaged_meeting_waits_unasked_with_its_files() {
+    let (app, id, second) = failed_update(AfterSessionKeep::Ask);
+    let root = app.root();
+    let body = root.join(&id).join("meeting.json");
+    let good = fs::read(&body).unwrap();
+    for (tag, bytes) in damaged_files(&good) {
+        fs::write(&body, bytes).unwrap();
+        let (_, offer) = launch(&root, AfterSessionKeep::Ask);
+        assert_eq!(offer, None, "{tag}");
+        assert_eq!(audio_files(&root), 2, "{tag}");
+    }
+    fs::write(&body, good).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(answer(&app, true).unwrap().unwrap().id, id);
+    assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
+}
+
+/// Both meetings are then listed with the same recording.
+#[test]
+fn a_recovery_kept_beside_its_damaged_meeting_is_not_asked_about_again() {
+    for damaged_first in [false, true] {
+        let (app, id, _) = crashed_after_text(false);
+        let root = app.root();
+        fs::write(root.join(&id).join("meeting.json"), b"").unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        crash(&app, LISTED, || answer(&app, true));
+        // The person can order the list.
+        let list = root.join("index.json");
+        let mut index: serde_json::Value =
+            serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+        let ids = index["meetings"].as_array().unwrap().iter();
+        let mut order: Vec<_> = ids.map(|entry| entry["id"].clone()).collect();
+        assert_eq!(order.len(), 2);
+        order.sort_by_key(|entry| (*entry == id.as_str()) != damaged_first);
+        index["order"] = order.into();
+        fs::write(&list, serde_json::to_vec(&index).unwrap()).unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), NOTHING, "{damaged_first}");
+        let saved = app.store.list(None).meetings;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(audio(&root, &saved[0].id), (vec![0], vec![]));
+    }
+}
+
+/// Discarding a resumed part is no answer about the saved part before it.
+#[test]
+fn a_discard_leaves_the_last_text_of_an_earlier_part_whose_file_is_damaged() {
+    let (app, id, _) = crashed_after_text(false);
+    let root = app.root();
+    let mut ids = app.store.open_meeting(&id).unwrap().content.recording_ids;
+    ids.push(crate::meeting_history::new_id().unwrap());
+    fs::write(root.join(&id).join("meeting.json"), b"").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(app.store.discard_copies(&ids), Ok(true));
+    assert_eq!(audio_files(&root), 1);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), showing(RECOVERED, 0));
 }

@@ -34,6 +34,9 @@ enum Saving {
     /// The list cannot be read, or it names a meeting that would hold the text
     /// but cannot be read. The copy's audio may be that meeting's.
     Unknown,
+    /// The list names such a meeting, but its file was read in full and holds
+    /// none. The copy may be the only text left, so the person decides.
+    Damaged,
     Unsaved,
 }
 
@@ -275,7 +278,12 @@ impl Store {
             // knows that its own was not, unless the list names it by now.
             let own = copy.content.recording_ids.last() == ids.last();
             let known = own && (!listed || copy.kept_id.is_some());
-            if !known && matches!(self.saving(&copy), Saving::Unknown) {
+            let saving = self.saving(&copy);
+            if !own && matches!(saving, Saving::Damaged) {
+                // Another meeting's last text: the next launch asks about it.
+                continue;
+            }
+            if !known && matches!(saving, Saving::Unknown) {
                 result = Err(Error::Unreadable);
             } else if !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
@@ -342,7 +350,7 @@ impl Store {
     pub(super) fn saved_as(&self, copy: &Recovery) -> Option<Meeting> {
         match self.saving(copy) {
             Saving::Saved(meeting) => Some(*meeting),
-            Saving::Unknown | Saving::Unsaved => None,
+            Saving::Unknown | Saving::Damaged | Saving::Unsaved => None,
         }
     }
 
@@ -353,23 +361,39 @@ impl Store {
         let Ok(IndexData { meetings, .. }) = self.read_index_data(root) else {
             return Saving::Unknown;
         };
-        let Some(entry) = meetings.into_iter().find(|entry| {
+        let holds = |entry: &Summary| {
             copy.kept_id.as_ref().map_or_else(
                 || continues(&entry.recording_ids, copy),
                 |id| *id == entry.id,
             )
-        }) else {
-            return Saving::Unsaved;
         };
-        let Found::Meeting(mut meeting) =
-            read_meeting(&Self::meeting_path(root, &entry.id), &entry.id)
-        else {
+        // A recovery kept beside its damaged meeting has the same IDs.
+        let mut found = Saving::Unsaved;
+        for entry in meetings.into_iter().filter(holds) {
+            match self.saved_in(root, entry, copy) {
+                Saving::Saved(meeting) => return Saving::Saved(meeting),
+                Saving::Damaged if matches!(found, Saving::Unknown) => {}
+                Saving::Unsaved => {}
+                other => found = other,
+            }
+        }
+        found
+    }
+
+    fn saved_in(&self, root: &Path, entry: Summary, copy: &Recovery) -> Saving {
+        let path = Self::meeting_path(root, &entry.id);
+        let bytes = match try_read_bounded(&path, MAX_MEETING_BYTES) {
+            Ok(Some(bytes)) => bytes,
             // Once its file is gone, the copy is all there is.
-            return if self.meeting_gone(&entry.id) {
-                Saving::Unsaved
-            } else {
-                Saving::Unknown
-            };
+            Err(_) if self.meeting_gone(&entry.id) => return Saving::Unsaved,
+            Ok(None) | Err(_) => return Saving::Unknown,
+        };
+        let mut meeting = match parse_meeting(&bytes, &entry.id) {
+            Found::Meeting(meeting) => meeting,
+            // An update may be in it already, and the queue takes no answer
+            // about one whose meeting cannot be read.
+            Found::Unreadable if copy.kept_id.is_none() => return Saving::Damaged,
+            Found::Unreadable | Found::Newer => return Saving::Unknown,
         };
         meeting.folder = entry.folder;
         if continues(&meeting.content.recording_ids, copy)

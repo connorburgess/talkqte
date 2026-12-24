@@ -1354,14 +1354,19 @@ impl Serialize for MeetingFileOut<'_> {
 
 /// Reads at most `limit` bytes of a regular file.
 fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    let file = fs::File::open(path).ok()?;
-    let meta = file.metadata().ok()?;
+    try_read_bounded(path, limit).ok().flatten()
+}
+
+/// All of a regular file, or `None` if it is no such file or over `limit`.
+fn try_read_bounded(path: &Path, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
+    let file = fs::File::open(path)?;
+    let meta = file.metadata()?;
     if !meta.is_file() || meta.len() > limit {
-        return None;
+        return Ok(None);
     }
     let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= limit).then_some(bytes)
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 /// A file's format version, if it states one.
@@ -1378,10 +1383,12 @@ enum Found {
 }
 
 fn read_meeting(path: &Path, id: &str) -> Found {
-    let Some(bytes) = read_bounded(path, MAX_MEETING_BYTES) else {
-        return Found::Unreadable;
-    };
-    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+    read_bounded(path, MAX_MEETING_BYTES)
+        .map_or(Found::Unreadable, |bytes| parse_meeting(&bytes, id))
+}
+
+fn parse_meeting(bytes: &[u8], id: &str) -> Found {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return Found::Unreadable;
     };
     match version_of(&value) {
