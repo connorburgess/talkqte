@@ -218,6 +218,7 @@ export interface AudioPart {
 }
 export type AudioTrackName = 'microphone' | 'call';
 
+/** In the order the parts start, which `part` need not follow. */
 export function keptMeetingAudioParts(id: string): Promise<AudioPart[]> {
   if (!desktop) return Promise.resolve([]);
   return invoke<AudioPart[]>('kept_meeting_audio_parts', { id });
