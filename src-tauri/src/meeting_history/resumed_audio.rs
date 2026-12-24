@@ -569,7 +569,10 @@ impl Store {
         }
         match self.lock.lock() {
             // Finishes the answers a crash interrupted.
-            Ok(_guard) => drop(self.pending_copies()),
+            Ok(_guard) => {
+                drop(self.pending_copies());
+                self.finish_first_saves(&root);
+            }
             Err(_) => return,
         }
         self.finish_copies(self.saved_copies());

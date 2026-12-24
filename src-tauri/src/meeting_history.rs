@@ -1504,6 +1504,11 @@ impl PreparedWrite {
 
 impl Drop for PreparedWrite {
     fn drop(&mut self) {
+        // A crash runs no cleanup.
+        #[cfg(test)]
+        if std::thread::panicking() {
+            return;
+        }
         let _ = fs::remove_file(&self.temporary);
     }
 }
@@ -1634,6 +1639,7 @@ struct RecoveryFileOut<'a> {
 
 mod commitments;
 mod deletions;
+mod first_save;
 mod missing_audio;
 mod ownership;
 pub(crate) use ownership::LetGo;
@@ -1694,6 +1700,7 @@ pub struct Store {
     availability: Mutex<Availability>,
     captures: Mutex<ownership::Captures>,
     recording_locks: recording_lock::Held,
+    unlisted: Mutex<Vec<first_save::Unlisted>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1736,6 +1743,7 @@ impl Store {
             availability: Mutex::new(availability),
             captures: Mutex::default(),
             recording_locks: recording_lock::Held::default(),
+            unlisted: Mutex::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -2060,7 +2068,7 @@ impl Store {
             .map(str::to_string)
             .collect();
         let mut meetings = Vec::new();
-        let mut unreadable = Self::unresolved_count(&root, &entries);
+        let mut unreadable = Self::unresolved_count(&root, &entries) + self.unlisted_count();
         for entry in entries {
             match read_meeting(&Self::meeting_path(&root, &entry.id), &entry.id) {
                 Found::Meeting(mut meeting) => {
@@ -2134,7 +2142,8 @@ impl Store {
     }
 
     /// Keeps a new meeting. The meeting's file is written before the index,
-    /// so a failure part-way leaves the list as it was.
+    /// so a failure part-way leaves the list as it was. After a crash
+    /// part-way, the next launch finishes it (`first_save`).
     pub fn keep(&self, title: &str, content: Content) -> Result<Summary, Error> {
         self.keep_with_publication(title, content, |_| Ok(()))
     }
@@ -2169,6 +2178,7 @@ impl Store {
             }
         } else {
             self.check_capture(&root, &content)?;
+            self.clear_refused_saves(&root, &content.recording_ids)?;
         }
         if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
@@ -2197,9 +2207,20 @@ impl Store {
         // acquire these same guards in this order and cannot allocate a second
         // allowance in the publication gap.
         let mut publication = bind(&meeting.id)?;
+        let take_back = || {
+            if reviewed_id.is_none() {
+                self.take_back_first_save(&root, &meeting.id, &meeting.content.recording_ids);
+            }
+        };
         let prepared = (|| {
+            // A queued copy names its own destination, which marks it.
+            if reviewed_id.is_none() {
+                Self::mark_first_save(&root, &meeting.id, &bytes)?;
+            }
             let content = PreparedWrite::new(&Self::meeting_path(&root, &meeting.id), &bytes)
                 .map_err(|_| Error::Write)?;
+            #[cfg(test)]
+            recovery_guard::interrupt("before the first save's list is prepared");
             let index = Self::prepare_index_data(&root, &index_data)?;
             Ok::<_, Error>((content, index))
         })();
@@ -2208,6 +2229,7 @@ impl Store {
             Err(error) => {
                 // Neither canonical rename has been attempted.
                 publication.proven_unpublished();
+                take_back();
                 return Err(error);
             }
         };
@@ -2216,17 +2238,22 @@ impl Store {
         // or panic rather than risk reallocation after ambiguous publication.
         if let Some(id) = reviewed_id {
             Self::record_intent(&root, id, &bytes)?;
+            #[cfg(test)]
+            recovery_guard::interrupt("after a queued copy's intent");
         }
         content.commit().map_err(|_| {
             if let Some(id) = reviewed_id {
                 let _ = fs::remove_file(root.join(id).join(".keep-intent"));
             }
+            take_back();
             Error::Write
         })?;
         #[cfg(test)]
         if reviewed.is_some() {
             recovery_guard::interrupt("before standalone attachment");
         }
+        #[cfg(test)]
+        recovery_guard::interrupt("after the first save's file");
         // Attach before publication. Until the index commits, the audio
         // belongs to the undecided copy and must survive a failed Keep.
         let staged = reviewed
@@ -2255,6 +2282,10 @@ impl Store {
             recovery_guard::interrupt("before standalone index commit");
         }
         if index.commit().is_err() {
+            if reviewed_id.is_none() {
+                take_back();
+                return Err(Error::Write);
+            }
             // Keep the proof and body until the recording is back with
             // its pending copy. Never recursively erase an unknown part.
             if let Some((part, dir)) = &moved {
@@ -2274,8 +2305,12 @@ impl Store {
         // Index rename is the exact publication point. No fallible work or
         // allocation intervenes before this infallible notification.
         publication.committed();
+        #[cfg(test)]
+        recovery_guard::interrupt("after the first save's list");
         if let Some(id) = reviewed_id {
             let _ = fs::remove_file(root.join(id).join(".keep-intent"));
+        } else {
+            Self::first_save_listed(&root, &meeting.id);
         }
         // The recovered session was being recorded, but its folder is gone.
         if let Some(audio) = expected_audio.filter(|_| moved.is_none()) {
@@ -3409,6 +3444,7 @@ impl Store {
         }
         self.release_every_recording();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
+        self.forget_unlisted();
         self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.series_repair_failed.store(false, Ordering::Release);
         self.retire_capture(&deleted);

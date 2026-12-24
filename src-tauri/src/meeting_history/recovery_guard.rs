@@ -133,11 +133,15 @@ impl Store {
             return Err(Error::Missing);
         }
         let path = Self::meeting_path(root, id);
+        let dir = root.join(id);
+        let intent = read_bounded(&dir.join(".keep-intent"), 32);
+        first_save::adopt_body(&dir, |body| {
+            let digest = Self::intent_digest(root, id, body);
+            digest.is_some_and(|digest| intent.as_deref() == Some(&digest))
+        });
         let bytes = read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable)?;
         let digest = Self::intent_digest(root, id, &bytes).ok_or(Error::Unreadable)?;
-        if read_bounded(&root.join(id).join(".keep-intent"), 32).as_deref()
-            != Some(digest.as_slice())
-        {
+        if intent.as_deref() != Some(digest.as_slice()) {
             return Err(Error::Revision);
         }
         let Found::Meeting(meeting) = read_meeting(&path, id) else {
@@ -162,6 +166,7 @@ impl Store {
                 _ => return Err(Error::Unreadable),
             }
         }
+        first_save::drop_prepared_lists(root);
         index_data.meetings.insert(0, meeting.summary());
         if let Err(error) = Self::write_index_data(root, index_data) {
             index_data.meetings.remove(0);
@@ -510,6 +515,8 @@ impl Store {
                     }
                     return false;
                 }
+                // Its Keep crashed before the meeting's file was in place.
+                first_save::drop_unpublished(root, operation);
                 let Some(parent) = &copy.kept_id else {
                     return true;
                 };

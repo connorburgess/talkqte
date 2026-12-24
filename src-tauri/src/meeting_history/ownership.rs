@@ -237,6 +237,7 @@ impl Store {
         #[cfg(test)]
         recovery_guard::refuse_discard()?;
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        self.clear_refused_saves(root, ids)?;
         let paths = Self::copies(root).or_else(|| {
             owner_only_dir(&root.join(recovery_guard::PENDING)).ok()?;
             Self::copies(root)
@@ -345,6 +346,7 @@ impl Store {
         let mut recording = copy.recording.iter();
         self.recovery_allowed(copy)
             && matches!(self.owner(copy), Owner::Undecided)
+            && !self.first_save_waits(copy)
             && !recording.any(|audio| self.recorded_elsewhere(&audio.folder))
     }
 
