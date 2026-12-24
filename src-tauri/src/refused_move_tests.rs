@@ -1117,9 +1117,15 @@ fn a_part_that_can_neither_wait_nor_go_behind_is_kept_all_the_same() {
     fs::remove_file(&queue).unwrap();
     drop(held);
     let (data, ..) = app.relaunch(AfterSessionKeep::Ask);
-    let (mut plays, missing) = audio(&root, &id);
-    plays.sort_unstable();
-    assert_eq!((plays, missing), (vec![0, second], vec![]));
+    // The later part keeps the number it was given first.
+    assert_eq!(audio(&root, &id), (vec![second, 0], vec![]));
+    // The player gets them in meeting order, each with its own number.
+    let store = Store::open(Some(root.clone()), false);
+    let listed: Vec<_> = listed_audio(&store, &id)
+        .iter()
+        .map(|part| (part.offset_ms, part.part))
+        .collect();
+    assert_eq!(listed, [(0, 1), (second, 0)]);
     assert_settled(&root, &id);
     drop(data);
 }
