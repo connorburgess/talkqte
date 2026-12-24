@@ -1048,7 +1048,7 @@ fn a_discard_leaves_the_audio_of_an_earlier_part_that_cannot_be_read() {
     let app = relaunched(app, AfterSessionKeep::Ask);
     let discarded = app.store.discard_copies(&ids);
     assert_eq!(audio_files(&root), 1);
-    assert_eq!(discarded, Err(Error::Unreadable));
+    assert_eq!(discarded, Ok(false));
     restore();
     let app = relaunched(app, AfterSessionKeep::Ask);
     assert_eq!(on_screen(&app), NOTHING);
@@ -1260,4 +1260,88 @@ fn a_discard_leaves_the_last_text_of_an_earlier_part_whose_file_is_damaged() {
     assert_eq!(audio_files(&root), 1);
     let app = relaunched(app, AfterSessionKeep::Ask);
     assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+}
+
+/// The app's own Discard. The part before is saved, and its audio waits.
+#[test]
+fn a_resumed_part_is_discarded_whole_beside_an_earlier_one_that_cannot_be_read() {
+    let (app, id, _) = crashed_after_text(false);
+    // The save let go of its recording, which only its copy names now.
+    let app = App {
+        recordings: Mutex::default(),
+        ..app
+    };
+    let root = app.root();
+    let content = app.store.open_meeting(&id).unwrap().content;
+    let kept = Some((id.clone(), content));
+    app.start_from(Some(SIBLING), true, true, kept);
+    app.fail_update(&id, AfterSessionKeep::Ask);
+    assert_eq!(audio_files(&root), 2);
+    assert_eq!(queued(&root), 1);
+    let restore = unreadable(&root.join(&id).join("meeting.json"), true);
+    let home = {
+        let mut runtime = app.state.0.lock().unwrap();
+        go_home_in(&mut runtime, Some(&app.store), &app.recordings, true)
+    };
+    assert!(holding(&root, SIBLING).is_empty(), "{home:?}");
+    assert_eq!(audio_files(&root), 1);
+    assert!(home.unwrap().notice.unwrap().starts_with("Discarded. "));
+    restore();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), NOTHING);
+    assert_eq!(audio(&root, &id), (vec![0], vec![]));
+}
+
+/// Nor about one whose meeting is gone.
+#[test]
+fn an_update_of_a_meeting_whose_file_is_gone_waits_unasked_with_its_files() {
+    let (app, id, second) = failed_update(AfterSessionKeep::Ask);
+    let root = app.root();
+    let body = root.join(&id).join("meeting.json");
+    let good = fs::read(&body).unwrap();
+    fs::remove_file(&body).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), NOTHING);
+    assert!(!holding(&root, SIBLING).is_empty());
+    assert_eq!(audio_files(&root), 2);
+    fs::write(&body, good).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(answer(&app, true).unwrap().unwrap().id, id);
+    assert_eq!(audio(&root, &id), (vec![0, second], vec![]));
+}
+
+/// A damaged or missing meeting does not stand for the one being saved. One
+/// that is only unreadable now does.
+#[test]
+fn a_keep_beside_a_lost_meeting_that_crashes_is_finished_once() {
+    for gone in [false, true] {
+        for unknown in [false, true] {
+            let tag = format!("gone: {gone}, unknown: {unknown}");
+            let (app, id, _) = crashed_after_text(false);
+            let root = app.root();
+            let body = root.join(&id).join("meeting.json");
+            let good = fs::read(&body).unwrap();
+            if gone {
+                fs::remove_file(&body).unwrap();
+            } else {
+                fs::write(&body, b"").unwrap();
+            }
+            let app = relaunched(app, AfterSessionKeep::Ask);
+            crash(&app, WRITTEN, || answer(&app, true));
+            if unknown {
+                fs::write(&body, br#"{"version":99}"#).unwrap();
+            }
+            let app = relaunched(app, AfterSessionKeep::Ask);
+            assert_eq!(on_screen(&app), NOTHING, "{tag}");
+            if unknown {
+                assert!(app.store.list(None).meetings.is_empty(), "{tag}");
+                fs::write(&body, good).unwrap();
+            }
+            let app = relaunched(app, AfterSessionKeep::Ask);
+            let saved = app.store.list(None).meetings;
+            assert_eq!(saved.len(), 1, "{tag}");
+            assert_eq!(saved[0].id == id, unknown, "{tag}");
+            assert_eq!(audio(&root, &saved[0].id), (vec![0], vec![]), "{tag}");
+        }
+    }
 }

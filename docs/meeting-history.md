@@ -66,7 +66,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **A save that failed.** If you or a setting asked to save a meeting and that failed (**Save automatically**, **End and save**, **Stop & save**, a call-end save, **Keep meeting**, **Keep new transcript only**, or the update of a saved meeting), TalkQTE writes it to the recovery file, even under **Don’t save**, and says that it waits. Starting another meeting then leaves its text and audio on disk, and the offer appears at the next launch, or after you answer an older one. If you resume the meeting, the wish to save stands: the next Stop saves all of it as one meeting, whatever the setting, and it waits again if that fails. **Discard** still deletes it. An update of a saved meeting writes the meeting’s file, then the list of meetings. If the list is refused, TalkQTE puts the file back as it was before it says that the update failed, so the saved meeting never holds a part that you can still discard, and anything you change in the saved meeting meanwhile stays. If the file can’t be put back, or no recovery file holds the part, the part stays in the saved meeting and Stop reports it as saved. If TalkQTE crashes before the file is put back, the next launch finishes the update instead of offering it. A [first save](#a-crash-during-the-first-save) is finished in the same way. While it waits, the ended session says that a copy stays until you save or discard it. Later changes to its notes and Focus are not added to that copy; saving again includes them. If the next start opens your own notes instead, those changes [stay on screen, marked **Not saved**](prepared-meetings.md#when-a-start-opens-other-text). Without your own notes to open, the ended meeting’s notes and Focus carry over into the next session. If the disk also refuses the recovery file, the message doesn’t promise an offer, and only an earlier checkpoint, if there is one, can wait.
   - **What counts as an answer.** `LetGo` in `src-tauri/src/meeting_history/ownership.rs` holds this rule, and `waiting_offers_tests.rs` checks it path by path.
 
-    The question before a Discard says what goes, also with draft meeting notes (`src/lib/leaveSession.ts`). A Discard that the disk refuses leaves the meeting open to try again, and says if the audio is already deleted. If only the queue can’t be read, the meeting closes and a message says that an older copy may be offered again. **Discard & start** appears only when the saved meeting that the ended session continued was deleted. Otherwise **Start live session** leaves the ended meeting without asking.
+    The question before a Discard says what goes, also with draft meeting notes (`src/lib/leaveSession.ts`). A Discard that the disk refuses leaves the meeting open to try again, and says if the audio is already deleted. If only the queue can’t be read, or an earlier part of the meeting may be saved but [can’t be read](#audio-that-waits), the meeting closes and a message says that an older copy may be offered again. That earlier part’s copy and audio stay. **Discard & start** appears only when the saved meeting that the ended session continued was deleted. Otherwise **Start live session** leaves the ended meeting without asking.
 
     | What you do with an ended meeting that isn’t saved                                         | What it means          | What happens to its text and audio                                                        |
     | ------------------------------------------------------------------------------------------ | ---------------------- | ----------------------------------------------------------------------------------------- |
@@ -188,7 +188,7 @@ What a launch does with a meeting folder that the list does not name:
 | In the folder                                                                                                | At launch                                                                    |
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | The mark, and the complete file it describes, in place or not yet renamed                                    | Added to the list                                                            |
-| The same, but a listed meeting already holds every part of the recording                                     | Left as it is until that meeting is deleted                                  |
+| The same, but a listed meeting, not known to be damaged or gone, already holds every part of the recording   | Left as it is until that meeting is deleted                                  |
 | The same, but every part of the recording was deleted with the meeting that held it                          | The file and the mark are deleted                                            |
 | The same, but this meeting itself was deleted: its folder came back from a backup                            | Left as it is                                                                |
 | The mark, only files (`.meeting.json.<process>.tmp`) that were read in full and don't match it, and no audio | They and the mark are deleted. The recovery copy is offered, if there is one |
@@ -241,6 +241,8 @@ the meeting again, without the discarded audio. While such a file waits, a launc
 does not clean up recordings that no copy names, because this file may name one.
 For the same reason, a launch under **Don’t save** then keeps the audio of a last
 part that the earlier copy lacks. Keeping that copy keeps this audio with it.
+Cleanup waits for as long as the file is there, which has no end for one that a
+newer version wrote, unless that version or **Delete all meetings** removes it.
 
 **Leftovers of earlier builds.** Builds before this change left no mark. Such a
 folder looks the same as a saved meeting whose list was lost, so TalkQTE does not
@@ -375,12 +377,13 @@ Known limits after a crash:
     and its audio, doesn’t offer it, and looks again at the next launch. Other
     recoveries are still offered.
   - **It was read in full but is damaged** (empty, cut short or not a meeting), or
-    it is gone. The recovery may be the only text left, so it is offered. **Keep in
+    it is gone, and the recovery isn’t an update of that meeting. The recovery may be the only text left, so it is offered. **Keep in
     Meetings** makes a second meeting that takes the audio. **Discard** deletes the
-    recovery and the audio of the damaged meeting. The damaged file stays, and
-    Meetings counts it as one that could not be read.
-  - **It is damaged, and the recovery is an update of that meeting.** The recovery
-    stays hidden with its files, because the update may already be in the meeting.
+    recovery and that meeting’s audio. A damaged file stays, and Meetings counts the
+    meeting as one that could not be read.
+  - **It is damaged or gone, and the recovery is an update of that meeting.** The
+    recovery stays hidden with its files, because the update may already have been
+    in the meeting.
 - If the list itself is damaged or can’t be read, no recovery is offered, and none
   could be kept, because nothing can be saved without the list. Meetings then shows
   no meetings and says that one could not be read.
@@ -388,6 +391,10 @@ Known limits after a crash:
   version, or choose **Delete all meetings**, which deletes the recoveries too.
 - Between saving a queued recovery whose recording is gone and writing its
   notice: no notice appears.
+- If the listed first part of a longer meeting is deleted before a launch finishes
+  that meeting’s [first save](#a-crash-during-the-first-save), the longer meeting is
+  listed with its text but without its audio, no notice says so, and later updates
+  to it are refused.
 - After a part stopped under **Don’t save** and the meeting was resumed: the
   recovered copy doesn’t name that part’s deleted recording. Other earlier parts
   are recovered with their audio.

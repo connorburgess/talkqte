@@ -39,11 +39,12 @@ impl Mark {
         !self.recording_ids.is_empty() && self.recording_ids.iter().all(held)
     }
 
-    /// A listed meeting already holds all of this recording.
-    fn listed_elsewhere(&self, entries: &[Summary]) -> bool {
-        entries
-            .iter()
-            .any(|entry| self.whole(|id| entry.recording_ids.contains(id)))
+    /// A listed meeting already holds all of this recording, as far as its
+    /// file can be read now.
+    fn listed_elsewhere(&self, root: &Path, entries: &[Summary]) -> bool {
+        entries.iter().any(|entry| {
+            self.whole(|id| entry.recording_ids.contains(id)) && !lost(root, &entry.id)
+        })
     }
 
     /// All of it was deleted, with the meetings that held it.
@@ -114,6 +115,15 @@ fn read_whole(path: &Path, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     fs::read(path).map(Some)
+}
+
+/// Whether the file of meeting `id` is known to be gone or damaged.
+fn lost(root: &Path, id: &str) -> bool {
+    match try_read_bounded(&Store::meeting_path(root, id), MAX_MEETING_BYTES) {
+        Ok(Some(bytes)) => matches!(parse_meeting(&bytes, id), Found::Unreadable),
+        Ok(None) => false,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 /// The replacements for `name` in `dir` that `PreparedWrite` never put in
@@ -263,7 +273,7 @@ fn unfinished(root: &Path, entries: Option<&[Summary]>) -> Vec<Option<Mark>> {
             && !deleted.contains(id)
             && mark
                 .as_ref()
-                .is_none_or(|mark| !mark.listed_elsewhere(entries) && !mark.deleted(&deleted))
+                .is_none_or(|mark| !mark.listed_elsewhere(root, entries) && !mark.deleted(&deleted))
     });
     found.into_iter().map(|(_, mark)| mark).collect()
 }
@@ -471,7 +481,7 @@ impl Store {
         }
         // Answered in a build that does not know the mark. The file stays
         // until that meeting is deleted: it can hold more than the copy did.
-        if mark.listed_elsewhere(&data.meetings) || data.meetings.len() >= MAX_MEETINGS {
+        if mark.listed_elsewhere(root, &data.meetings) || data.meetings.len() >= MAX_MEETINGS {
             return;
         }
         #[cfg(test)]
