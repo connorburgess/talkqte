@@ -382,13 +382,21 @@ Known limits after a crash:
     deletes the recovery and that audio. A damaged file stays, and Meetings counts
     the meeting as one that could not be read.
   - **The same, and the recovery is an update of that meeting**, left when the
-    meeting was resumed and its save failed. The recovery holds the text of the
-    earlier parts too, as it was when the meeting was resumed, so the second meeting
-    has the whole text. Its audio is only that of the new part. Audio already in the
+    meeting was resumed and its save failed. The recovery holds the transcript
+    of the earlier parts too, so the second meeting has the whole transcript. Edits
+    to meeting notes, and meeting notes drafted in Meetings, are not in the
+    recovery, whether made before or after the resume: unless the new part has
+    meeting notes of its own, the second meeting shows the unedited original ones,
+    or none. Nothing in the app says so. Other changes made in Meetings after the
+    resume are missing too.
+    Its audio is only that of the new part, and the meeting shows no notice that the
+    earlier parts’ audio is missing. Audio already in the
     damaged meeting’s folder stays there, whatever you answer, and doesn’t play:
     the earlier parts’ and, if an interrupted **Keep in Meetings** had already added
     it, the new part’s. **Delete all meetings** removes it. If the file is put back
     before you answer, **Keep in Meetings** updates that meeting as before.
+    Two waiting updates of the same lost meeting become two meetings, each with the
+    earlier parts’ transcript.
 - If the list itself is damaged or can’t be read, no recovery is offered, and none
   could be kept, because nothing can be saved without the list. Meetings then shows
   no meetings and says that one could not be read.

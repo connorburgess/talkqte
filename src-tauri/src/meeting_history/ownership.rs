@@ -393,7 +393,7 @@ impl Store {
         let bytes = match try_read_bounded(&path, MAX_MEETING_BYTES) {
             Ok(Some(bytes)) => bytes,
             // Once its file is gone, the copy is all there is. An update holds
-            // the text of the parts before it too.
+            // the transcript of the parts before it too.
             Err(_) if self.meeting_gone(&entry.id) => {
                 return if copy.kept_id.is_none() {
                     Saving::Unsaved
@@ -421,8 +421,9 @@ impl Store {
     }
 
     /// Whether `copy` updates a listed meeting whose file is known to be gone
-    /// or damaged. It holds that meeting's text up to its own end, so a Keep
-    /// makes a separate meeting. Reads only.
+    /// or damaged. It holds the whole transcript up to its own end, but no
+    /// edits of the saved meeting notes. A Keep makes a separate meeting.
+    /// Reads only.
     pub(crate) fn outlasts_its_meeting(&self, copy: &Recovery) -> bool {
         let Some((root, id)) = self.root.as_deref().zip(copy.kept_id.as_deref()) else {
             return false;
