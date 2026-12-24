@@ -59,7 +59,7 @@ impl KeepingState {
                 started_at_ms: recovery.content.started_at_ms,
                 duration_ms: recovery.content.duration_ms,
                 lines: recovery.content.transcript.len(),
-                continues_kept: recovery.kept_id.is_some(),
+                continues_kept: recovery.kept_id.is_some() && !store.outlasts_its_meeting(recovery),
                 uncertain_source: store.uncertain_recovery(recovery),
                 waiting: self.waiting,
             })
@@ -2400,8 +2400,8 @@ fn decided_in_queue(store: &Store, recovery: &Recovery) -> bool {
 }
 
 /// The notebook's answer to the recovery offer: keep the unsaved transcript
-/// as a meeting (updating the kept meeting it continued, if that is still
-/// there), or discard it. Either way the offer and its file go.
+/// as a meeting (updating the kept meeting it continued, if that can still be
+/// read), or discard it. Either way the offer and its file go.
 #[tauri::command]
 pub(crate) async fn answer_recovery(
     window: tauri::WebviewWindow,

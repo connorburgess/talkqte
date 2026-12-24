@@ -35,7 +35,8 @@ enum Saving {
     /// but cannot be read. The copy's audio may be that meeting's.
     Unknown,
     /// The list names such a meeting, but its file was read in full and holds
-    /// none. The copy may be the only text left, so the person decides.
+    /// none, or the copy is an update of it and the file is gone. The copy may
+    /// be the only text left, so the person decides.
     Damaged,
     Unsaved,
 }
@@ -391,19 +392,21 @@ impl Store {
         let path = Self::meeting_path(root, &entry.id);
         let bytes = match try_read_bounded(&path, MAX_MEETING_BYTES) {
             Ok(Some(bytes)) => bytes,
-            // Once its file is gone, the copy is all there is. The queue takes
-            // no answer about an update of it.
-            Err(_) if copy.kept_id.is_none() && self.meeting_gone(&entry.id) => {
-                return Saving::Unsaved;
+            // Once its file is gone, the copy is all there is. An update holds
+            // the transcript of the parts before it too.
+            Err(_) if self.meeting_gone(&entry.id) => {
+                return if copy.kept_id.is_none() {
+                    Saving::Unsaved
+                } else {
+                    Saving::Damaged
+                };
             }
             Ok(None) | Err(_) => return Saving::Unknown,
         };
         let mut meeting = match parse_meeting(&bytes, &entry.id) {
             Found::Meeting(meeting) => meeting,
-            // An update may be in it already, and the queue takes no answer
-            // about one whose meeting cannot be read.
-            Found::Unreadable if copy.kept_id.is_none() => return Saving::Damaged,
-            Found::Unreadable | Found::Newer => return Saving::Unknown,
+            Found::Unreadable => return Saving::Damaged,
+            Found::Newer => return Saving::Unknown,
         };
         meeting.folder = entry.folder;
         if continues(&meeting.content.recording_ids, copy)
@@ -415,6 +418,18 @@ impl Store {
         } else {
             Saving::Unsaved
         }
+    }
+
+    /// Whether `copy` updates a listed meeting whose file is known to be gone
+    /// or damaged. It holds the whole transcript up to its own end, but no
+    /// edits of the saved meeting notes. A Keep makes a separate meeting.
+    /// Reads only.
+    pub(crate) fn outlasts_its_meeting(&self, copy: &Recovery) -> bool {
+        let Some((root, id)) = self.root.as_deref().zip(copy.kept_id.as_deref()) else {
+            return false;
+        };
+        let listed = |data: IndexData| data.meetings.iter().any(|entry| entry.id == id);
+        self.read_index_data(root).is_ok_and(listed) && first_save::lost(root, id)
     }
 
     /// Whether the person can be asked about `copy`. Not while another running

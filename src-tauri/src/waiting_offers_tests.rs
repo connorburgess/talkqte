@@ -352,7 +352,7 @@ fn a_queued_offer_whose_saved_meeting_cannot_be_read_returns_when_it_can() {
         let root = app.root();
         let body = root.join(&id).join("meeting.json");
         let good = fs::read(&body).unwrap();
-        fs::write(&body, b"{").unwrap();
+        fs::write(&body, br#"{"version":99}"#).unwrap();
         let app = relaunched(app, mode);
         assert_eq!(on_screen(&app), showing("Marlgate", 0));
         assert_eq!(audio_files(&root), 3);

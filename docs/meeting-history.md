@@ -379,13 +379,26 @@ Known limits after a crash:
     and its audio, doesn’t offer it, and looks again at the next launch. Other
     recoveries are still offered.
   - **It was read in full but is damaged** (empty, cut short or not a meeting), or
-    it is gone, and the recovery isn’t an update of that meeting. The recovery may be the only text left, so it is offered. **Keep in
-    Meetings** makes a second meeting that takes the audio. **Discard** deletes the
-    recovery and that meeting’s audio. A damaged file stays, and Meetings counts the
-    meeting as one that could not be read.
-  - **It is damaged or gone, and the recovery is an update of that meeting.** The
-    recovery stays hidden with its files, because the update may already have been
-    in the meeting.
+    it is gone. The recovery may be the only text left, so it is offered. **Keep in
+    Meetings** makes a second meeting that takes the recovery’s audio. **Discard**
+    deletes the recovery and that audio. A damaged file stays, and Meetings counts
+    the meeting as one that could not be read.
+  - **The same, and the recovery is an update of that meeting**, left when the
+    meeting was resumed and its save failed. The recovery holds the transcript
+    of the earlier parts too, so the second meeting has the whole transcript. Edits
+    to meeting notes, and meeting notes drafted in Meetings, are not in the
+    recovery, whether made before or after the resume: unless the new part has
+    meeting notes of its own, the second meeting shows the unedited original ones,
+    or none. Nothing in the app says so. Other changes made in Meetings after the
+    resume are missing too.
+    Its audio is only that of the new part, and the meeting shows no notice that the
+    earlier parts’ audio is missing. Audio already in the
+    damaged meeting’s folder stays there, whatever you answer, and doesn’t play:
+    the earlier parts’ and, if an interrupted **Keep in Meetings** had already added
+    it, the new part’s. **Delete all meetings** removes it. If the file is put back
+    before you answer, **Keep in Meetings** updates that meeting as before.
+    Two waiting updates of the same lost meeting become two meetings, each with the
+    earlier parts’ transcript.
 - If the list itself is damaged or can’t be read, no recovery is offered, and none
   could be kept, because nothing can be saved without the list. Meetings then shows
   no meetings and says that one could not be read.

@@ -2292,7 +2292,7 @@ fn extra_unreadable_parent() {
     drop(s);
     let body = data.meetings().join(&id).join("meeting.json");
     let original = fs::read(&body).unwrap();
-    fs::write(&body, b"{").unwrap();
+    fs::write(&body, br#"{"version":99}"#).unwrap();
     let disk = Store::open(Some(data.meetings()), false);
     assert!(disk.read_recovery().is_none());
     assert!(disk.decide_copy(&r, false).is_err());
@@ -2370,7 +2370,8 @@ fn extra_receipt_validation_and_compatibility() {
         disk["recoveryReceipts"] = bad;
         fs::write(&body, serde_json::to_vec(&disk).unwrap()).unwrap();
         assert!(s.open_meeting(&id).is_err());
-        assert!(s.read_recovery().is_none());
+        // Its meeting is damaged, so the copy is offered on its own.
+        assert_eq!(s.read_recovery().as_ref(), Some(&r));
     }
     fs::write(&body, serde_json::to_vec(&prior).unwrap()).unwrap();
     s.decide_copy(&r, true).unwrap();
