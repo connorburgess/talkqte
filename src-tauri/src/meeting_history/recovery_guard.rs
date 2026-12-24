@@ -17,6 +17,7 @@ thread_local! {
     static REFUSE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static DURING_ATTACHMENT: std::cell::RefCell<Option<PassingError>> =
         const { std::cell::RefCell::new(None) };
+    static REFUSE_UNDO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REFUSE_DISCARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -34,6 +35,11 @@ pub(super) fn refuse_copy() -> Result<(), Error> {
         return Err(Error::Write);
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn refuse_undo() -> bool {
+    REFUSE_UNDO.replace(false)
 }
 
 #[cfg(test)]
@@ -371,6 +377,12 @@ impl Store {
         begin: impl FnOnce() -> Box<dyn std::any::Any> + 'static,
     ) {
         DURING_ATTACHMENT.set(Some(Box::new(begin)));
+    }
+
+    /// A meeting's file cannot be put back after its list was refused.
+    #[cfg(test)]
+    pub(crate) fn refuse_undo_for_test(&self) {
+        REFUSE_UNDO.set(true);
     }
 
     #[cfg(test)]

@@ -953,15 +953,19 @@ const READS: [(&str, Read); 6] = [
     ("the offers", |store, _| drop(store.next_offer())),
 ];
 
-/// A kept meeting and a resumed part whose text reached the meeting's file but
-/// not the list, so the Stop failed. That part's audio is still the session's.
+/// A kept meeting and a resumed part whose Stop failed. With `text_saved` its
+/// text is in the meeting by now, and its audio is still the session's.
 #[cfg(unix)]
-fn half_saved_update(mode: AfterSessionKeep) -> (App, String, u64) {
+fn failed_part(mode: AfterSessionKeep, text_saved: bool) -> (App, String, u64) {
     let app = App::unsaved_first_part();
     let (id, _) = app.keep();
     let second = app.start(Some(SIBLING), true, true);
     app.store.fail_next_index_commit_for_test();
     assert_eq!(app.stop_as_app(mode, false), StopOutcome::ResumedFailed);
+    if text_saved {
+        let content = app.state.0.lock().unwrap().engine.keepable_meeting(false);
+        app.store.update(&id, content.unwrap()).unwrap();
+    }
     (app, id, second)
 }
 
@@ -972,7 +976,7 @@ fn reading_a_meeting_never_moves_the_recording_of_the_session_open_now() {
         for checkpointed in [false, true] {
             for (name, read) in READS {
                 let case = format!("{name}, {mode:?}, checkpoint {checkpointed}");
-                let (app, id, second) = half_saved_update(mode);
+                let (app, id, second) = failed_part(mode, true);
                 let root = app.root();
                 let folder = live_recordings(&root);
                 // Ended and unanswered.
@@ -1009,12 +1013,13 @@ fn reading_a_meeting_never_moves_the_recording_of_the_session_open_now() {
 #[test]
 fn a_part_can_still_be_discarded_after_its_meeting_was_opened() {
     for (name, read) in READS {
-        let (app, id, _) = half_saved_update(AfterSessionKeep::Ask);
+        let (app, id, _) = failed_part(AfterSessionKeep::Ask, false);
         let root = app.root();
         read(&app.store, &id);
         discard(&app).unwrap();
         assert_eq!(audio_files(&root), 1, "{name}");
         assert_eq!(playing(&app.store, &id), [0], "{name}");
+        assert!(holding(&root, SIBLING).is_empty(), "{name}");
     }
 }
 
