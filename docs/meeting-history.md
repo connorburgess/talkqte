@@ -135,7 +135,7 @@ meetings/                 mode 700
   <id>/meeting.json       mode 600: version and the whole meeting (including
                           optional folder, `notesRevision`, and optional
                           confirmed commitments)
-  <id>/audio-missing.json mode 600, only if recorded audio could not be saved:
+  <id>/audio-missing.json mode 600, only if recorded audio was lost:
                           version and where each lost part starts
   <id>/audio/<part>/      mode 700, only with the local audio recording on:
     microphone.aac        mode 600, AAC-LC mono 16 kHz in ADTS
@@ -147,7 +147,8 @@ meetings/                 mode 700
   .recording/<id>.lock    mode 600, empty, locked by the running app that made
                           the recording until it is kept or deleted
   recovery.json           mode 600, latest checkpoint, possibly from Stop
-  undecided/              recovery copies awaiting a decision, one file each
+  undecided/              recovery copies awaiting a decision, one file each,
+                          and those of audio that waits for a saved meeting
 ```
 
 **Local audio recording** (`src-tauri/src/audio_recording.rs`,
@@ -171,14 +172,52 @@ through a bounded queue (`try_send`, never waiting; a full queue drops the
 chunk, later filled with silence) and encodes on its own thread with macOS's
 AudioToolbox. A write failure stops recording and raises a [notebook warning](product-readiness.md#current-session-recording-warning-acceptance). Transcription can continue independently.
 
-If TalkQTE has already saved the meeting when audio attachment fails, the
-transcript stays in Meetings and TalkQTE tries to delete the unattached
-recording. For a live session, **Saved** in the notebook then appears with
-**This session’s audio wasn’t saved.** The companion shows the same warning
-after automatic save or **Keep meeting**. The **Kept** card stays open for
-you to dismiss. Earlier recordings of a resumed meeting can still play.
+### Audio that waits
 
-The saved meeting keeps a quieter notice where its audio would play:
+If the meeting is saved but the disk refuses to move its
+recording into it, the recording stays in `.recording/`. Notebook and companion
+then say **This session’s audio isn’t in the meeting yet. TalkQTE will try
+again.** beside **Saved** or **Kept**. The **Kept** card stays open for you to
+dismiss. Earlier recordings of a resumed meeting can still play. TalkQTE tries
+again when you open the meeting, before a later part of it is added, and at each
+launch. Later parts wait behind an earlier one, so the order holds. This
+includes a recovered update kept meanwhile, whose audio is already in the
+meeting’s folder. The meeting
+says **This meeting’s audio isn’t in place yet. TalkQTE will try again when you
+reopen this meeting.**, or names the parts of a resumed one.
+
+The recording of the session open now, running, or ended and not yet answered, is
+not waiting audio, even if a failed save already put its text in the meeting.
+Opening the meeting leaves it alone. Only that session’s own Stop, save or
+discard, or deleting its meeting, moves or deletes it.
+
+What waits is named by a recovery copy in `undecided/`, in the same format as
+the others: the meeting’s ID, its recording IDs, times and sources, the
+recording’s folder, and where each of its parts starts, with no title,
+transcript or notes. It is never offered as **Unsaved meeting found** by this
+build. [Builds from before `8c1a2680` offer it](release-path.md#recoverable-upgrades),
+and **Keep** there empties the saved meeting. Deleting the meeting or everything
+deletes it with the recording. The recording is not deleted to make room: the
+text is already saved, and moving the audio needs almost none.
+
+Something that could not be read or written just then never costs the audio: the
+meeting list, the timing file, the deletion record or the copy itself. TalkQTE
+writes `recovery.json`, which names the recording, before it saves the text. If
+the copy can’t be written, `recovery.json` waits in its place, transcript
+included. Only if neither could be written does nothing on disk say whose the
+recording is: it is then named as lost at once and deleted at the next launch.
+There is one exception: a later part that nothing can name, behind one that still
+can’t move, joins the meeting ahead of it, because out of order is better than
+lost.
+
+A recording that is gone, has a missing or damaged timing file, or belongs to a
+meeting that was deleted or already has 100 parts is given up. If there is room
+for only some of its parts, the others are named and deleted, also those of a
+recovered update already in the meeting’s folder. For a live session
+the same places then say **This session’s audio wasn’t saved.** If some parts wait and
+others are lost, they say that the audio waits, and the meeting names both.
+
+The saved meeting keeps a quieter notice for lost audio where it would play:
 **This meeting’s audio wasn’t saved.** For a resumed meeting it names the part,
 such as **The recording that started at 12:00 wasn’t saved.** Other parts still
 play above it. A later recording that is saved doesn’t clear the notice for the
@@ -193,11 +232,10 @@ its first part owns one folder, `.recording/<id>/`. Each later part records into
 folder, which holds every part. Keep moves the folder into the meeting, then
 numbers the later parts after it. If a crash or a full disk interrupts the
 numbering, the parts wait inside the meeting’s own folder, and opening the
-meeting finishes it. Until then the notice names them. A first part that can’t
-join as it is moves into a `part-<offsetMs>/` of its own before the folder
-moves, so it is numbered or named like the others. If it can be neither joined
-nor set aside when you keep the meeting, it is deleted with the other parts, and
-all of them are named. A part whose timing file
+meeting finishes it. Until then the meeting says that they wait. A first part
+that can’t join as it is moves into a `part-<offsetMs>/` of its own before the
+folder moves, so it is numbered or named like the others. If it can be neither
+joined nor set aside, [every part waits](#audio-that-waits). A part whose timing file
 is missing or damaged is named and deleted, and the others still play; this
 includes a queued recovery’s. An older build that opens such a recovery plays
 at most the first part. A link in place of the recording folder or a part is
@@ -248,7 +286,7 @@ Known limits after a crash:
 - Between saving the text and clearing the recovery copy: the next launch
   recognizes the saved meeting by its recording IDs, moves the audio into it and
   makes no second offer. If the disk refuses the move, the audio and the copy
-  wait for the next launch; the meeting does not mention the audio until then.
+  wait for the next try, and the meeting says so.
   Launch still deletes each recording that no recovery copy names, unless a copy
   can’t be read: then it can’t tell which recording that copy names, and deletes none.
   Only audio that is missing or can never play is given up, and it is named.
@@ -277,7 +315,7 @@ and attempts the last metadata save. The recorder leaves existing track bytes
 and the last valid manifest in place. If that final save fails, playback may
 omit a track or stop at an older recorded duration; the returned in-memory
 manifest is not proof of a successful disk save. TalkQTE cannot repair the
-metadata or retry attachment after discarding the recording.
+metadata.
 
 Tests inject these metadata failures in temporary folders. The [native check](product-readiness.md#current-session-recording-warning-acceptance)
 is open.
@@ -410,7 +448,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `meeting_history_status`         | Availability, `afterSessionKeep` (`auto`, `ask`, `off`), `autoPriorContext`, session, saved meeting, audio warning, changes, recovery |
 | `answer_recovery`                | Keep or discard the specified offer by ID, including whether the user saw a source warning                                            |
-| `kept_meeting_missing_audio`     | Where each part starts whose audio was recorded but not saved                                                                         |
+| `kept_meeting_missing_audio`     | Where each part starts whose recorded audio is lost, or still waits to be moved                                                       |
 | `kept_meeting_audio_parts`       | Lists a kept meeting's recorded parts and tracks for playback                                                                         |
 | `kept_meeting_audio`             | Read one track by meeting ID, part and track for notebook playback                                                                    |
 | `set_after_session_keep`         | Persists `afterSessionKeep` (`auto`, `ask`, `off`) in `settings.json`                                                                 |

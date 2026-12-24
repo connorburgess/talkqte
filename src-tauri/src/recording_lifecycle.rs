@@ -14,12 +14,13 @@
 //!   failed: then it waits with its recovery copy), or when its recovery is
 //!   discarded.
 //!   A crash leaves the folder; a launch keeps it only while a recovery copy
-//!   names it.
+//!   names it. So does a refused move into the kept meeting, which leaves a
+//!   copy of its own for the next try.
 
 use crate::{
     audio_recording::{self, Recorder},
     engine::RecordingState,
-    meeting_history::{real_dir, LetGo, RecoveredAudio, Store},
+    meeting_history::{real_dir, Attached, Content, LetGo, RecoveredAudio, Recovery, Store},
     AppState,
 };
 use std::{path::PathBuf, sync::Mutex};
@@ -125,6 +126,7 @@ pub(crate) fn start_in(
     let Some(encoder) = encoder else {
         return StartOutcome::Off;
     };
+    let resumed = earlier.is_some();
     let dir = match earlier {
         Some((earlier, offset)) => store.new_recording_part(&earlier, offset),
         None => store.new_recording_dir(),
@@ -136,6 +138,9 @@ pub(crate) fn start_in(
         store.discard_recording(&dir);
         return StartOutcome::Failed;
     };
+    if !resumed {
+        store.hold_recording(&dir);
+    }
     let tee = recorder.tee();
     if let Ok(mut guard) = state.lock() {
         guard.live = Some((session, recorder));
@@ -151,8 +156,8 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
     };
     let (wanted, resumed_at) = {
         let state = app.state::<AppState>();
+        // Whose the finished recording is cannot be told, so it stays.
         let Ok(runtime) = state.0.lock() else {
-            discard_ended_in(&STATE, &store);
             return;
         };
         let engine = &runtime.engine;
@@ -305,14 +310,20 @@ pub(crate) fn finish(app: &tauri::AppHandle, session: u64) {
     }
 }
 
-/// Moves `session`'s finished recording in `state` into kept meeting `id`.
-/// Only a failed attachment needs a warning. Recording can be off. Parts lost
-/// before this session are noted with the meeting only.
+/// The recording is safe, but not in its saved meeting yet.
+pub(crate) const AUDIO_WAITS: &str =
+    "This session’s audio isn’t in the meeting yet. TalkQTE will try again.";
+
+/// Moves `session`'s finished recording in `state` into kept meeting `id`,
+/// saved as `content`.
+/// Only one that is lost or has to wait needs a word. Recording can be off.
+/// Parts lost before this session are noted with the meeting only.
 pub(crate) fn attach_in(
     state: &Mutex<State>,
     store: &Store,
     session: u64,
     id: &str,
+    content: &Content,
 ) -> Option<&'static str> {
     let lost = state
         .lock()
@@ -325,8 +336,12 @@ pub(crate) fn attach_in(
         .lock()
         .ok()
         .and_then(|mut guard| take_ended_for(&mut guard, session))?;
-    (!store.attach_recording(id, &ended.dir, &ended.offsets))
-        .then_some("This session’s audio wasn’t saved.")
+    store.let_go_of_recording(&ended.dir);
+    match store.attach_recording(id, content, &ended.dir, &ended.offsets) {
+        Attached::Saved => None,
+        Attached::Waiting => Some(AUDIO_WAITS),
+        Attached::Lost => Some("This session’s audio wasn’t saved."),
+    }
 }
 
 /// The finished recording of `session`, taken out of `state`; any other
@@ -403,7 +418,8 @@ pub(crate) fn discard_ended_in(state: &Mutex<State>, store: &Store) {
         .lock()
         .ok()
         .and_then(|guard| Some(guard.ended.as_ref()?.dir.clone()));
-    if dir.is_some_and(|dir| store.recording_waits(&dir)) {
+    if let Some(dir) = dir.filter(|dir| store.recording_waits(dir)) {
+        store.let_go_of_recording(&dir);
         if let Ok(mut guard) = state.lock() {
             guard.ended = None;
         }
@@ -458,9 +474,9 @@ pub(crate) fn recovered_audio_in(
 }
 
 /// A recovered transcript was kept as meeting `id`: its recording joins it.
-pub(crate) fn attach_recovered(store: &Store, audio: &RecoveredAudio, id: &str) {
+pub(crate) fn attach_recovered(store: &Store, copy: &Recovery, audio: &RecoveredAudio, id: &str) {
     if let Some(dir) = store.recording_dir(&audio.folder) {
-        store.attach_recording(id, &dir, &[audio.offset_ms]);
+        store.attach_recording(id, &copy.content, &dir, &[audio.offset_ms]);
     }
 }
 

@@ -121,13 +121,20 @@ test('a failed save says that the meeting waits, and Keep stays in reach', async
 });
 
 const missingAudio = 'This session’s audio wasn’t saved.';
+const waitingAudio =
+  'This session’s audio isn’t in the meeting yet. TalkQTE will try again.';
 
-for (const mode of ['auto', 'ask'] as const) {
-  test(`the companion distinguishes saved text from missing audio after ${mode}`, async ({
+for (const [mode, audio, said] of [
+  ['auto', 'failed', missingAudio],
+  ['ask', 'failed', missingAudio],
+  ['auto', 'waits', waitingAudio],
+  ['ask', 'waits', waitingAudio],
+] as const) {
+  test(`the companion says after ${mode} that the text is saved and its audio ${audio}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 232 });
-    await standIn(page, '/?window=cue&audio-attach-failed');
+    await standIn(page, `/?window=cue&audio-attach-${audio}`);
     await page.evaluate(
       (mode) => window.historyTest.setAfterSessionKeep(mode),
       mode,
@@ -138,7 +145,7 @@ for (const mode of ['auto', 'ask'] as const) {
     const card = page.getByRole('region', {
       name: mode === 'auto' ? 'Meeting saved' : 'Kept',
     });
-    await expect(card.getByRole('alert')).toHaveText(missingAudio);
+    await expect(card.getByRole('alert')).toHaveText(said);
     await expect(card).toContainText('Saved to Meetings.');
     await expect(
       card.getByRole('button', { name: 'Keep meeting' }),

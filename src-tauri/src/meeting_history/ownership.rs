@@ -14,7 +14,7 @@ pub(super) enum Owner {
     /// that session saves or discards it.
     Session,
     /// A saved meeting that already holds all its text. Only its audio still
-    /// has to follow, at the next launch.
+    /// has to follow, at the next try.
     Meeting,
     /// Nobody: a meeting of this run that the person was asked about, and
     /// left by starting another. It is not offered, and the next checkpoint
@@ -57,6 +57,18 @@ pub(super) struct Captures {
     /// The recording ID of each of those sessions whose save was asked for,
     /// by its setting, a Stop or a Keep, and failed.
     unsaved: std::collections::HashSet<String>,
+    recording: Option<SessionRecording>,
+}
+
+/// The recording folder of the session open now, running, or ended and not yet
+/// answered. While it is here, that folder is the session's alone: **only the
+/// session's own Stop, save or discard, or the deletion of its meeting, moves,
+/// numbers or deletes it.** A save lets go of it first (`let_go_of_recording`);
+/// `take_recording`, the one way into a meeting, refuses it to all others.
+struct SessionRecording {
+    folder: String,
+    /// The session's save was wanted and failed.
+    unsaved: bool,
 }
 
 /// The session open now.
@@ -137,6 +149,44 @@ impl Store {
         })
     }
 
+    /// The session open now records into `dir` from here on.
+    pub(crate) fn hold_recording(&self, dir: &Path) {
+        if let Ok(mut captures) = self.captures.lock() {
+            let folder = dir.file_name().and_then(|name| name.to_str());
+            captures.recording = folder.map(|folder| SessionRecording {
+                folder: folder.to_owned(),
+                unsaved: false,
+            });
+        }
+    }
+
+    /// The session saved its meeting, or leaves `dir` to its recovery copy.
+    pub(crate) fn let_go_of_recording(&self, dir: &Path) {
+        if let Ok(mut captures) = self.captures.lock() {
+            captures
+                .recording
+                .take_if(|held| dir.ends_with(&held.folder));
+        }
+    }
+
+    /// Whether recording folder `dir` is the session's own.
+    pub(super) fn session_holds(&self, dir: &Path) -> bool {
+        // After another thread's panic, nothing is known to be free.
+        self.captures.lock().map_or(true, |captures| {
+            let held = captures.recording.as_ref();
+            held.is_some_and(|held| dir.ends_with(&held.folder))
+        })
+    }
+
+    /// The save of the session open now was wanted and failed.
+    pub(crate) fn recording_unsaved(&self) {
+        if let Ok(mut captures) = self.captures.lock() {
+            if let Some(held) = &mut captures.recording {
+                held.unsaved = true;
+            }
+        }
+    }
+
     /// The save asked for when the session recorded as `ids` ended failed.
     pub(crate) fn save_failed(&self, ids: &[String]) {
         if let Ok(mut captures) = self.captures.lock() {
@@ -157,13 +207,21 @@ impl Store {
         copy.kept_id.is_some() || self.save_outstanding(&copy.content.recording_ids)
     }
 
+    /// Whether a saved meeting holds all of `copy`'s text.
+    fn only_audio_waits(&self, copy: &Recovery) -> bool {
+        copy.is_audio_only() || self.saved_as(copy).is_some()
+    }
+
     /// Whether a copy of the ended meeting recorded as `ids` waits on disk
     /// because its save failed, to be offered until the person answers.
     pub(crate) fn ended_waits(&self, ids: &[String]) -> bool {
         let copies = self.root.as_deref().and_then(Self::copies);
         copies.into_iter().flatten().any(|path| {
             Self::read_copy(&path).is_some_and(|copy| {
-                of_meeting(ids, &copy) && self.save_wanted(&copy) && self.recovery_allowed(&copy)
+                of_meeting(ids, &copy)
+                    && self.save_wanted(&copy)
+                    && self.recovery_allowed(&copy)
+                    && !self.only_audio_waits(&copy)
             })
         })
     }
@@ -188,10 +246,18 @@ impl Store {
             return Err(Error::Unreadable);
         }
         let mut result = Ok(paths.is_some());
+        let listed = self.read_index_data(root).is_ok();
         for path in paths.unwrap_or_else(|| vec![root.join(RECOVERY)]) {
-            let own = Self::read_copy(&path)
-                .is_some_and(|copy| of_meeting(ids, &copy) && self.saved_as(&copy).is_none());
-            if own && !self.discard_copy(root, &path) {
+            let Some(copy) = Self::read_copy(&path) else {
+                continue;
+            };
+            if !of_meeting(ids, &copy) || self.only_audio_waits(&copy) {
+                continue;
+            }
+            // An earlier part may be saved, with audio that waits.
+            if !listed && copy.content.recording_ids.last() != ids.last() {
+                result = Err(Error::Unreadable);
+            } else if !self.discard_copy(root, &path) {
                 result = Err(Error::Write);
             }
         }
@@ -221,14 +287,18 @@ impl Store {
         let Some(copies) = Self::copies(root) else {
             return true;
         };
-        copies
-            .iter()
-            .filter_map(|path| Self::read_copy(path))
-            .any(|copy| {
+        // One that cannot be read may be the copy this session's failed save
+        // left. If no save was wanted, there is none.
+        let unsaved = self.captures.lock().map_or(true, |captures| {
+            captures.recording.as_ref().is_some_and(|held| held.unsaved)
+        });
+        copies.iter().any(|path| {
+            Self::read_copy(path).map_or(unsaved, |copy| {
                 self.save_wanted(&copy)
-                    && self.recovery_allowed(&copy)
+                    && self.not_deleted(&copy)
                     && copy.recording.is_some_and(|audio| name == &*audio.folder)
             })
+        })
     }
 
     /// Reads only: callers may hold the store's lock.
@@ -236,10 +306,12 @@ impl Store {
         if self.in_session(copy) {
             return Owner::Session;
         }
-        match self.saved_as(copy) {
-            Some(_) => Owner::Meeting,
-            None if self.left_by_this_run(copy) => Owner::Left,
-            None => Owner::Undecided,
+        if self.only_audio_waits(copy) {
+            Owner::Meeting
+        } else if self.left_by_this_run(copy) {
+            Owner::Left
+        } else {
+            Owner::Undecided
         }
     }
 
@@ -292,16 +364,27 @@ impl Store {
             || match self.owner(copy) {
                 // Its own writer may replace it. Without the link to the kept
                 // meeting it names, the update it holds could not reach it.
-                Owner::Session => copy.kept_id.is_some() && copy.kept_id != self.session_updates(),
-                // Only the audio it names still matters.
-                Owner::Meeting => copy.recording.as_ref().is_some_and(|audio| {
-                    self.recording_dir(&audio.folder)
-                        .is_some_and(|dir| self.recording_present(&dir).unwrap_or(true))
-                }),
+                Owner::Session => {
+                    (copy.kept_id.is_some() && copy.kept_id != self.session_updates())
+                        || (self.only_audio_waits(copy) && self.checkpoint_keeps_audio(copy))
+                }
+                Owner::Meeting => self.checkpoint_keeps_audio(copy),
                 Owner::Left => false,
                 // Unless it was deleted with its meeting.
                 Owner::Undecided => self.recovery_allowed(copy),
             }
+    }
+
+    /// Whether the audio of `copy`, the checkpoint of a saved meeting, is still
+    /// outside that meeting and no queued copy names it. Without the
+    /// checkpoint, the next launch would delete that audio.
+    pub(super) fn checkpoint_keeps_audio(&self, copy: &Recovery) -> bool {
+        let Some((root, audio)) = self.root.as_deref().zip(copy.recording.as_ref()) else {
+            return false;
+        };
+        self.recording_dir(&audio.folder)
+            .is_some_and(|dir| self.recording_present(&dir).unwrap_or(true))
+            && !self.named_by_another(&root.join(RECOVERY), audio)
     }
 
     /// The recording folders that copies on disk still name, whoever owns

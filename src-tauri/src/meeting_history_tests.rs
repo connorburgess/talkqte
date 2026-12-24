@@ -2797,7 +2797,7 @@ fn local_turn_timing_survives_save_update_and_recovery_without_changing_export()
     };
     store.write_recovery(&recovery).unwrap();
     assert_eq!(store.read_recovery(), Some(recovery.clone()));
-    store.clear_answered_recovery(&recovery);
+    store.clear_answered_recovery(&recovery, false);
     let mut invalid = recovery;
     invalid.content.transcript[0].end_ms = Some(3_999);
     store.write_recovery(&invalid).unwrap();
@@ -3271,7 +3271,7 @@ fn the_recovery_file_holds_the_kept_meeting_fields_title_and_recording_name_neve
     let kept = store
         .keep("Fictional trellis sync", recovery.content.clone())
         .unwrap();
-    store.clear_answered_recovery(&store.read_recovery().unwrap());
+    store.clear_answered_recovery(&store.read_recovery().unwrap(), false);
     assert!(!path.exists());
     assert!(store.read_recovery().is_none());
     assert!(folder.root().join(&kept.id).exists());

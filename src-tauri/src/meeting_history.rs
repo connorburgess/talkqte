@@ -161,9 +161,10 @@ const MAX_SPEAKER_NAMES: usize = 200;
 const MAX_QUERY_CHARS: usize = 200;
 
 /// Which capture a meeting used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Sources {
+    #[default]
     Microphone,
     Application,
     Both,
@@ -296,7 +297,7 @@ impl Gap {
 
 /// What an ended session offers to keep, built by the engine with the same
 /// exclusions as the export.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {
     /// One random identity per capture, including earlier resumed parts.
@@ -1551,6 +1552,58 @@ pub struct RecoveredAudio {
 }
 
 impl Recovery {
+    /// A copy that only says where the audio of kept meeting `id`, saved as
+    /// `content`, waits. It holds none of the meeting's text, and is never
+    /// offered. `later` is where the recording's later parts start: each
+    /// begins where the meeting was resumed, which is what a gap says.
+    fn audio_only(id: &str, content: &Content, recording: RecoveredAudio, later: &[u64]) -> Self {
+        let resumed = |at: &u64| Gap {
+            at_ms: *at,
+            until_ms: *at,
+            reason: None,
+        };
+        Self {
+            title: None,
+            kept_id: Some(id.to_owned()),
+            content: Content {
+                recording_ids: content.recording_ids.clone(),
+                started_at_ms: content.started_at_ms,
+                duration_ms: content.duration_ms,
+                sources: content.sources,
+                gaps: later.iter().take(MAX_GAPS).map(resumed).collect(),
+                ..Content::default()
+            },
+            recording: Some(recording),
+        }
+    }
+
+    /// Whether `audio_only` made this copy. A session's own copy, however
+    /// little was said, always states whether its transcript was cut. Every
+    /// build that records audio writes that, and this needs no look at the
+    /// meeting, which may be unreadable.
+    fn is_audio_only(&self) -> bool {
+        self.recording.is_some()
+            && self.kept_id.is_some()
+            && self.content.transcript_cut.is_none()
+            && self.content.transcript.is_empty()
+            && self.content.notes.is_empty()
+            && self.content.focus.is_empty()
+    }
+
+    /// Where the parts start that this copy knows were recorded.
+    fn audio_starts(&self) -> Vec<u64> {
+        let first = self.recording.iter().map(|audio| audio.offset_ms);
+        // Any other copy's gaps also stand for parts without audio.
+        let later = self.content.gaps.iter().filter(|_| self.is_audio_only());
+        first.chain(later.map(|gap| gap.until_ms)).collect()
+    }
+
+    /// The meeting's start, then the recording's place in it.
+    fn starts_at(&self) -> (u64, u64) {
+        let offset = self.recording.as_ref().map_or(0, |audio| audio.offset_ms);
+        (self.content.started_at_ms, offset)
+    }
+
     fn into_offer(mut self) -> Self {
         if let Some(history) = &mut self.content.cue_outcome_history {
             history.recover();
@@ -1587,7 +1640,7 @@ pub(crate) use ownership::LetGo;
 mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;
-pub(crate) use resumed_audio::real_dir;
+pub(crate) use resumed_audio::{real_dir, Attached};
 mod series;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
@@ -1739,6 +1792,12 @@ impl Store {
         FAIL_COMMIT.with(|slot| *slot.borrow_mut() = Some(self.root.as_ref().unwrap().join(INDEX)));
     }
 
+    #[cfg(all(test, unix))]
+    pub(crate) fn fail_next_checkpoint_for_test(&self) {
+        FAIL_COMMIT
+            .with(|slot| *slot.borrow_mut() = Some(self.root.as_ref().unwrap().join(RECOVERY)));
+    }
+
     fn withdraw_question(&self, id: Option<&str>) {
         for withdrawal in [&self.question_withdrawal, &self.notes_withdrawal] {
             let Ok(mut active) = withdrawal.lock() else {
@@ -1785,7 +1844,7 @@ impl Store {
     /// missing index is an empty history.
     pub(super) fn read_index_data(&self, root: &Path) -> Result<IndexData, Availability> {
         let path = Self::index_path(root);
-        if !path.exists() {
+        if !path.try_exists().map_err(|_| Availability::Unavailable)? {
             return Ok(IndexData::default());
         }
         let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Availability::Unavailable)?;
@@ -3132,12 +3191,7 @@ impl Store {
         }
         // Parts of an earlier recording come before this one.
         self.settle_audio_locked(id);
-        resumed_audio::prepare_recording(recording, offset_ms)?;
-        let audio = root.join(id).join(AUDIO);
-        resumed_audio::own_dir(&audio)?;
-        let part = Self::available_part(&audio)?;
-        self.audio_metadata.revoke(Some(id));
-        fs::rename(recording, &part).map_err(|_| Error::Write)?;
+        let part = self.take_recording(recording, offset_ms, id, None)?;
         self.release_recording(recording);
         Ok(part)
     }
@@ -3182,7 +3236,8 @@ impl Store {
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if self.clean_recording_lock(&entry.path())
+            if self.session_holds(&entry.path())
+                || self.clean_recording_lock(&entry.path())
                 || name.to_str().is_some_and(|name| {
                     keep == Some(name) || named.contains(name) || self.recorded_elsewhere(name)
                 })
@@ -3227,6 +3282,7 @@ impl Store {
             && self.current_capture(saved)
             && self.recovery_allowed(&copy)
             && !self.uncertain_recovery(&copy)
+            && !self.checkpoint_keeps_audio(&copy)
         {
             let _ = fs::remove_file(root.join(RECOVERY));
         }

@@ -223,26 +223,38 @@ export function keptMeetingAudioParts(id: string): Promise<AudioPart[]> {
   return invoke<AudioPart[]>('kept_meeting_audio_parts', { id });
 }
 
-/** Where each part starts whose audio was recorded but not saved. Empty when
- * nothing is known to be missing, including with recording off. */
-export function keptMeetingMissingAudio(id: string): Promise<number[]> {
-  if (!desktop) return Promise.resolve([]);
-  return invoke<number[]>('kept_meeting_missing_audio', { id });
+/** Where the parts start that were recorded but do not play: `lost` for good,
+ * or `waiting`, safe on disk until a later try moves them into the meeting.
+ * Both are empty with recording off. */
+export type UnplayedAudio = { lost: number[]; waiting: number[] };
+
+export function keptMeetingMissingAudio(id: string): Promise<UnplayedAudio> {
+  if (!desktop) return Promise.resolve({ lost: [], waiting: [] });
+  return invoke<UnplayedAudio>('kept_meeting_missing_audio', { id });
 }
 
-/** What the saved meeting says about audio it lost, or null. A resumed
- * meeting names the part: the rest may play, or may never have been recorded. */
-export function missingAudioText(
-  offsetsMs: number[],
+/** What the saved meeting says about recorded audio that does not play. A
+ * resumed meeting names the part: the rest may play, or may never have been
+ * recorded. */
+export function unplayedAudioTexts(
+  { lost, waiting }: UnplayedAudio,
   resumed: boolean,
-): string | null {
-  if (offsetsMs.length === 0) return null;
-  if (!resumed && offsetsMs.length === 1)
-    return 'This meeting’s audio wasn’t saved.';
-  const starts = new Intl.ListFormat('en').format(offsetsMs.map(clockTime));
-  return offsetsMs.length === 1
-    ? `The recording that started at ${starts} wasn’t saved.`
-    : `The recordings that started at ${starts} weren’t saved.`;
+): string[] {
+  const whole = !resumed && lost.length + waiting.length === 1;
+  const named = (offsetsMs: number[], one: string, several: string) => {
+    if (whole) return `This meeting’s audio ${one}`;
+    const starts = new Intl.ListFormat('en').format(offsetsMs.map(clockTime));
+    return offsetsMs.length === 1
+      ? `The recording that started at ${starts} ${one}`
+      : `The recordings that started at ${starts} ${several}`;
+  };
+  const again =
+    'in place yet. TalkQTE will try again when you reopen this meeting.';
+  const texts: string[] = [];
+  if (lost.length) texts.push(named(lost, 'wasn’t saved.', 'weren’t saved.'));
+  if (waiting.length)
+    texts.push(named(waiting, `isn’t ${again}`, `aren’t ${again}`));
+  return texts;
 }
 
 /** One track of one part, as bytes for the player only. */

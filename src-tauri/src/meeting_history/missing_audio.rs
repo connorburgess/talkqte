@@ -68,16 +68,20 @@ impl Store {
         write_atomic(&path, &render(&file)).map_err(|_| Error::Write)
     }
 
+    /// The losses noted beside kept meeting `id`, as they were written.
+    pub(super) fn noted_audio(&self, id: &str) -> Vec<u64> {
+        let root = self.root.as_ref().filter(|_| valid_id(id));
+        root.and_then(|root| read(&root.join(id).join(FILE)))
+            .unwrap_or_default()
+    }
+
     /// Where each part of kept meeting `id` starts whose audio was recorded
-    /// but not saved. A part that was attached after all is not missing.
+    /// but not saved. A part that was attached after all is not missing, nor
+    /// is one that still waits (`waiting_audio`).
     pub fn missing_audio(&self, id: &str) -> Vec<u64> {
-        let Some(root) = self.root.clone().filter(|_| valid_id(id)) else {
-            return Vec::new();
-        };
-        // A part that cannot be moved yet does not play, so it is named too.
-        let waiting = self.settle_audio(id);
-        let mut offsets = read(&root.join(id).join(FILE)).unwrap_or_default();
-        offsets.extend(waiting);
+        self.settle_audio(id);
+        let mut offsets = self.noted_audio(id);
+        offsets.extend(self.unnoted_audio(id));
         offsets.sort_unstable();
         offsets.dedup();
         if !offsets.is_empty() {

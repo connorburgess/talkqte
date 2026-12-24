@@ -116,6 +116,7 @@ const preloaded = window as typeof window & {
   standInAudio?: Record<string, AudioPart[]>;
   /** Where recorded audio was lost, by meeting title. */
   standInMissingAudio?: Record<string, number[]>;
+  standInWaitingAudio?: Record<string, number[]>;
   standInAutoPriorContext?: boolean;
   /** Whether meetings can be saved in this fictional launch. */
   standInAvailability?: HistoryAvailability;
@@ -364,7 +365,9 @@ let sessionKept: {
 } | null = null;
 let audioAttachFails = location.search.includes('audio-attach-failed');
 /** Meetings whose own session could not attach its audio. */
+const audioAttachWaits = location.search.includes('audio-attach-waits');
 const lostSessionAudio = new Set<string>();
+const waitingSessionAudio = new Set<string>();
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
 /** How Rust reports an ended session that is not saved. */
@@ -594,6 +597,7 @@ function saveSessionMeeting(
   };
   meetings.unshift(meeting);
   if (audioAttachFails) lostSessionAudio.add(meeting.id);
+  if (audioAttachWaits) waitingSessionAudio.add(meeting.id);
   sessionKept = {
     id: meeting.id,
     notes: current.notes,
@@ -602,7 +606,9 @@ function saveSessionMeeting(
     session,
     audioSaveError: audioAttachFails
       ? 'This session’s audio wasn’t saved.'
-      : undefined,
+      : audioAttachWaits
+        ? 'This session’s audio isn’t in the meeting yet. TalkQTE will try again.'
+        : undefined,
   };
   // Like the native keep paths: only after the saved meeting is recorded,
   // with the notes it holds.
@@ -877,10 +883,15 @@ export function command(
     case 'kept_meeting_missing_audio': {
       const { id } = args as { id: string };
       const meeting = meetings.find((item) => item.id === id);
-      if (lostSessionAudio.has(id)) return [0];
-      return structuredClone(
-        (meeting && preloaded.standInMissingAudio?.[meeting.title]) ?? [],
-      );
+      const title = meeting?.title ?? '';
+      return structuredClone({
+        lost: lostSessionAudio.has(id)
+          ? [0]
+          : (preloaded.standInMissingAudio?.[title] ?? []),
+        waiting: waitingSessionAudio.has(id)
+          ? [0]
+          : (preloaded.standInWaitingAudio?.[title] ?? []),
+      });
     }
     case 'kept_meeting_audio': {
       // A synthetic tone, whichever part or track: no recording is used.

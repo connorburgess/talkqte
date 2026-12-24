@@ -164,7 +164,7 @@ fn forget_deleted_meeting_in(store: &Store, keeping: &Keeping, id: &str) {
     let Some(offer) = keeping.recovery.take() else {
         return;
     };
-    if offer.kept_id.as_deref() == Some(id) || !store.recovery_allowed(&offer) {
+    if offer.kept_id.as_deref() == Some(id) || !store.not_deleted(&offer) {
         finish_recovery_offer(store, &offer, None);
         keeping.offer_id += 1;
         keeping.retry_of = None;
@@ -255,12 +255,12 @@ fn delete_all_in(
 fn finish_recovery_offer(store: &Store, recovery: &Recovery, saved_id: Option<&str>) {
     if let Some(audio) = &recovery.recording {
         if let Some(id) = saved_id {
-            crate::recording_lifecycle::attach_recovered(store, audio, id);
+            crate::recording_lifecycle::attach_recovered(store, recovery, audio, id);
         } else {
             crate::recording_lifecycle::discard_recovered(store, audio);
         }
     }
-    store.clear_answered_recovery(recovery);
+    store.clear_answered_recovery(recovery, saved_id.is_some());
 }
 
 struct Kept {
@@ -478,7 +478,10 @@ pub(crate) fn meeting_history_status(
         .as_ref()
         .filter(|kept| kept.session == session)
         .map(|kept| SessionKept {
-            audio_save_error: kept.audio_save_error,
+            // Opening the meeting can have moved the audio since.
+            audio_save_error: kept.audio_save_error.filter(|error| {
+                *error != crate::recording_lifecycle::AUDIO_WAITS || store.audio_waits(&kept.id)
+            }),
             id: kept.id.clone(),
             title: kept.title.clone(),
             changed: runtime
@@ -661,7 +664,7 @@ fn publish_session(
     include_application: bool,
     content: Content,
     allowance: crate::notes_allowance::Allowance,
-    attach: impl FnOnce(&str) -> Option<&'static str>,
+    attach: impl FnOnce(&str, &Content) -> Option<&'static str>,
 ) -> Result<(Summary, Option<&'static str>), Error> {
     if runtime.engine.history_session() != session
         || runtime.engine.state.status != crate::engine::Status::Ended
@@ -682,7 +685,7 @@ fn publish_session(
         .inspect_err(|_| store.save_failed(&content.recording_ids))?;
     // Finish under the same runtime and Keeping locks as publication. A new
     // session cannot start, and any periodic write has already finished.
-    let audio_save_error = attach(&summary.id);
+    let audio_save_error = attach(&summary.id, &content);
     store.clear_published_checkpoint(&content);
     runtime.engine.bind_notes_source(Some(summary.id.clone()));
     text_stored(&mut runtime.engine, &summary.id, &content);
@@ -733,6 +736,11 @@ fn keep_session(
     content: Content,
     allowance: crate::notes_allowance::Allowance,
 ) -> Result<(Summary, Option<&'static str>), String> {
+    if runtime.engine.history_session() == session
+        && runtime.engine.state.status == crate::engine::Status::Ended
+    {
+        name_recording_first(store, recordings, &runtime.engine);
+    }
     publish_session(
         runtime,
         keeping,
@@ -743,7 +751,9 @@ fn keep_session(
         include_application,
         content,
         allowance,
-        |id| crate::recording_lifecycle::attach_in(recordings, store, session, id),
+        |id, content| {
+            crate::recording_lifecycle::attach_in(recordings, store, session, id, content)
+        },
     )
     .map_err(|error| {
         // A session replaced or already kept meanwhile has nothing to write.
@@ -1030,6 +1040,25 @@ pub(crate) async fn open_kept_meeting(
         .map_err(message)
 }
 
+/// Reads kept meeting `id`'s audio, which first moves in any that waits. The
+/// ended session's own notice is asked for again once nothing does.
+async fn reading_audio<T: Send + 'static>(
+    app: &tauri::AppHandle,
+    id: String,
+    read: impl FnOnce(&Store, &str) -> T + Send + 'static,
+) -> Result<T, String> {
+    let (found, moved) = blocking(app, move |store| {
+        let waited = store.audio_waits(&id);
+        let found = read(store, &id);
+        (found, waited && !store.audio_waits(&id))
+    })
+    .await?;
+    if moved {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(found)
+}
+
 /// One part of a kept meeting's local audio recording, for the player:
 /// where it starts in the meeting and how long each track is. No path.
 #[derive(Serialize)]
@@ -1055,9 +1084,9 @@ pub(crate) async fn kept_meeting_audio_parts(
     id: String,
 ) -> Result<Vec<AudioPart>, String> {
     main_only(&window)?;
-    blocking(&app, move |store| {
+    reading_audio(&app, id, |store, id| {
         store
-            .audio_parts(&id)
+            .audio_parts(id)
             .into_iter()
             .enumerate()
             .map(|(part, (dir, manifest))| AudioPart {
@@ -1078,16 +1107,29 @@ pub(crate) async fn kept_meeting_audio_parts(
     .await
 }
 
-/// Where each part of kept meeting `id` starts whose audio was recorded but
-/// not saved; empty when nothing is known to be missing, recording off included.
+/// Where the parts of a kept meeting start that were recorded but do not
+/// play. Both are empty with recording off.
+#[derive(Serialize)]
+pub(crate) struct UnplayedAudio {
+    /// Not saved, for good.
+    lost: Vec<u64>,
+    /// Safe on disk, and moved into the meeting by a later try.
+    waiting: Vec<u64>,
+}
+
+/// The parts of kept meeting `id`'s recording that are lost or still wait.
 #[tauri::command]
 pub(crate) async fn kept_meeting_missing_audio(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     id: String,
-) -> Result<Vec<u64>, String> {
+) -> Result<UnplayedAudio, String> {
     main_only(&window)?;
-    blocking(&app, move |store| store.missing_audio(&id)).await
+    reading_audio(&app, id, |store, id| UnplayedAudio {
+        waiting: store.waiting_audio(id),
+        lost: store.missing_audio(id),
+    })
+    .await
 }
 
 /// The largest track the player is handed at once: far beyond a long
@@ -1943,6 +1985,7 @@ fn update_resumed_meeting_in(
     let id = id.to_owned();
     let content = runtime.engine.keepable_meeting(include_application)?;
     let counts = runtime.engine.end_prompt_counts()?;
+    name_recording_first(store, recordings, &runtime.engine);
     let result = store.update(&id, content.clone());
     if matches!(result, Err(Error::Missing)) {
         runtime.engine.retire_continuation(Some(&id));
@@ -1954,8 +1997,13 @@ fn update_resumed_meeting_in(
         Ok(summary) => {
             runtime.engine.bind_notes_source(Some(summary.id.clone()));
             text_stored(&mut runtime.engine, &summary.id, &content);
-            let audio_save_error =
-                crate::recording_lifecycle::attach_in(recordings, store, session, &summary.id);
+            let audio_save_error = crate::recording_lifecycle::attach_in(
+                recordings,
+                store,
+                session,
+                &summary.id,
+                &content,
+            );
             if let Ok(mut keeping) = keeping_state.0.lock() {
                 keeping.kept = Some(Kept {
                     audio_save_error,
@@ -2018,6 +2066,19 @@ fn recovery_of_in(
     })
 }
 
+/// Before a save: a file names the session's recording, if it has one, however
+/// the save ends and even if nothing more can be written after it.
+fn name_recording_first(
+    store: &Store,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    engine: &crate::engine::Engine,
+) {
+    let copy = recovery_of_in(recordings, engine);
+    if let Some(copy) = copy.filter(|copy| copy.recording.is_some()) {
+        let _ = store.write_recovery(&copy);
+    }
+}
+
 /// Leaves the ended session waiting after its save failed. Its notes and focus
 /// are then stored in the copy, under the kept meeting it continues or, without
 /// one, its own recording ID. False if the disk refused the copy too.
@@ -2026,6 +2087,7 @@ fn leave_waiting(
     recordings: &Mutex<crate::recording_lifecycle::State>,
     engine: &mut crate::engine::Engine,
 ) -> bool {
+    store.recording_unsaved();
     let Some(copy) = recovery_of_in(recordings, engine) else {
         return false;
     };
@@ -4098,7 +4160,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| None,
+                |_, _| None,
             )
             .unwrap();
             drop(runtime);
@@ -5243,7 +5305,7 @@ mod stop_path_privacy_tests {
             false,
             content,
             allowance,
-            |_| None,
+            |_, _| None,
         )
         .unwrap();
         drop(runtime);
@@ -5286,7 +5348,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| panic!("failed save took the recording"),
+                |_, _| panic!("failed save took the recording"),
             )
         };
         let (content, allowance) = runtime.engine.keepable_with_allowance(false).unwrap();
@@ -5362,7 +5424,7 @@ mod stop_path_privacy_tests {
                 false,
                 content,
                 allowance,
-                |_| {
+                |_, _| {
                     // Replace the file after publication but before cleanup.
                     store.write_recovery(&other).unwrap();
                     expected = Some(fs::read(root.join("recovery.json")).unwrap());
