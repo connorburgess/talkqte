@@ -3347,7 +3347,11 @@ impl Store {
         if matches!(self.deletion_state(&root), DeletionState::Stale) {
             return;
         }
-        // A copy that cannot be read may name any of them.
+        // A copy that a crash kept from its place may name any of them.
+        if first_save::unplaced_checkpoint(&root) {
+            return;
+        }
+        // So may one that cannot be read.
         let Some(named) = self.named_recordings(&root) else {
             return;
         };

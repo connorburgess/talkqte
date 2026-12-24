@@ -85,7 +85,7 @@ impl Deleted {
         let pending = root.join(recovery_guard::PENDING);
         // The copy of an interrupted first save is no question. It must not
         // hold a damaged record in place, which that save waits for.
-        let asks = |copy: Recovery| !first_save::waits(root, None, &copy.content.recording_ids);
+        let asks = |copy: Recovery| !first_save::known_to_wait(root, &copy.content.recording_ids);
         let has_copies = Store::read_recovery_at(root).is_some_and(asks)
             || first_save::unplaced_checkpoint(root)
             || (pending.try_exists().map_err(|_| Error::Unreadable)?

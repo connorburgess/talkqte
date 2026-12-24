@@ -33,11 +33,22 @@ impl Mark {
         self.recording_ids.iter().any(|id| ids.contains(id))
     }
 
-    /// A listed meeting already holds this recording.
+    /// Whether `held` is true of every part of this recording. One part does
+    /// not stand for a longer meeting, and no IDs are no evidence.
+    fn whole(&self, held: impl Fn(&String) -> bool) -> bool {
+        !self.recording_ids.is_empty() && self.recording_ids.iter().all(held)
+    }
+
+    /// A listed meeting already holds all of this recording.
     fn listed_elsewhere(&self, entries: &[Summary]) -> bool {
         entries
             .iter()
-            .any(|entry| self.shares(&entry.recording_ids))
+            .any(|entry| self.whole(|id| entry.recording_ids.contains(id)))
+    }
+
+    /// All of it was deleted, with the meetings that held it.
+    fn deleted(&self, record: &Deleted) -> bool {
+        self.whole(|id| record.contains(id))
     }
 }
 
@@ -121,8 +132,13 @@ fn temporaries(dir: &Path, name: &str) -> std::io::Result<Vec<(PathBuf, u32)>> {
     Ok(found)
 }
 
+/// Whether a recovery copy waits for its place. True also when the folder
+/// cannot be listed: that is not known.
 pub(super) fn unplaced_checkpoint(root: &Path) -> bool {
-    temporaries(root, RECOVERY).is_ok_and(|found| !found.is_empty())
+    match temporaries(root, RECOVERY) {
+        Ok(found) => !found.is_empty(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// The list that the crashed save prepared previews the meeting's text.
@@ -245,10 +261,9 @@ fn unfinished(root: &Path, entries: Option<&[Summary]>) -> Vec<Option<Mark>> {
         let entries = entries.unwrap_or_default();
         text && !entries.iter().any(|entry| &entry.id == id)
             && !deleted.contains(id)
-            && mark.as_ref().is_none_or(|mark| {
-                !mark.listed_elsewhere(entries)
-                    && !mark.recording_ids.iter().any(|id| deleted.contains(id))
-            })
+            && mark
+                .as_ref()
+                .is_none_or(|mark| !mark.listed_elsewhere(entries) && !mark.deleted(&deleted))
     });
     found.into_iter().map(|(_, mark)| mark).collect()
 }
@@ -260,6 +275,13 @@ pub(super) fn waits(root: &Path, entries: Option<&[Summary]>, ids: &[String]) ->
     saves.any(|mark| mark.is_none_or(|mark| mark.shares(ids)))
 }
 
+/// Whether a mark that can be read is of the meeting recorded as `ids`. One
+/// that cannot is no evidence that a copy of it is no question.
+pub(super) fn known_to_wait(root: &Path, ids: &[String]) -> bool {
+    let mut saves = unfinished(root, None).into_iter().flatten();
+    saves.any(|mark| mark.shares(ids))
+}
+
 pub(super) fn waiting_count(root: &Path, entries: &[Summary]) -> usize {
     unfinished(root, Some(entries)).len()
 }
@@ -269,7 +291,7 @@ pub(super) fn waiting_count(root: &Path, entries: &[Summary]) -> usize {
 fn drop_if_deleted(root: &Path, id: &str, mark: &Mark, record: &Deleted, entries: &[Summary]) {
     let path = Store::meeting_path(root, id);
     if !record.contains(id)
-        && mark.recording_ids.iter().any(|id| record.contains(id))
+        && mark.deleted(record)
         && !entries.iter().any(|entry| entry.id == id)
         && !running(mark.process)
         && read_whole(&path, MAX_MEETING_BYTES)
@@ -443,7 +465,7 @@ impl Store {
         if record.contains(id) {
             return;
         }
-        if record.check(&meeting.content).is_err() {
+        if mark.deleted(&record) {
             drop_if_deleted(root, id, mark, &record, &data.meetings);
             return;
         }

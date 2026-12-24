@@ -188,8 +188,8 @@ What a launch does with a meeting folder that the list does not name:
 | In the folder                                                                                                | At launch                                                                    |
 | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | The mark, and the complete file it describes, in place or not yet renamed                                    | Added to the list                                                            |
-| The same, but a listed meeting already holds the recording                                                   | Left as it is until that meeting is deleted                                  |
-| The same, but the recording was deleted with the meeting that held it                                        | The file and the mark are deleted                                            |
+| The same, but a listed meeting already holds every part of the recording                                     | Left as it is until that meeting is deleted                                  |
+| The same, but every part of the recording was deleted with the meeting that held it                          | The file and the mark are deleted                                            |
 | The same, but this meeting itself was deleted: its folder came back from a backup                            | Left as it is                                                                |
 | The mark, only files (`.meeting.json.<process>.tmp`) that were read in full and don't match it, and no audio | They and the mark are deleted. The recovery copy is offered, if there is one |
 | The mark, and a file changed since                                                                           | Left as it is, without the mark: the meeting was in the list once            |
@@ -235,7 +235,10 @@ wrote it, TalkQTE:
 With no `recovery.json` beside it, a complete file may be all there is of the
 meeting, so it is offered, and only the person can discard it. Earlier builds left
 such files for good, so the first launch after an update can ask about a meeting
-that was already discarded.
+that was already discarded. The same can happen in this build: if an earlier copy
+is offered and discarded while the newer file can't be read, a later launch offers
+the meeting again, without the discarded audio. While such a file waits, a launch
+does not clean up recordings that no copy names, because this file may name one.
 
 **Leftovers of earlier builds.** Builds before this change left no mark. Such a
 folder looks the same as a saved meeting whose list was lost, so TalkQTE does not

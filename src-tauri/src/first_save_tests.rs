@@ -794,3 +794,122 @@ fn a_recovery_copy_that_is_being_written_or_cannot_be_read_is_left() {
         assert_eq!(on_screen(&app), showing(SIBLING, 0));
     }
 }
+
+/// Nothing else may name that audio.
+#[cfg(unix)]
+#[test]
+fn the_audio_of_a_recovery_copy_that_waits_for_its_place_stays() {
+    for mode in MODES {
+        for unknown in ["the copy", "the folder"] {
+            let app = crashed_copy(false);
+            let (path, mode_before) = match unknown {
+                "the copy" => (unplaced(&app.root(), "recovery.json"), 0o600),
+                _ => (app.root(), 0o700),
+            };
+            // A folder that can be entered, but not listed.
+            chmod(&path, if mode_before == 0o600 { 0 } else { 0o300 });
+            let app = relaunched(app, mode);
+            chmod(&path, mode_before);
+            assert_eq!(on_screen(&app), NOTHING, "{mode:?}, {unknown}");
+            assert_eq!(audio_files(&app.root()), 1, "{mode:?}, {unknown}");
+            let app = relaunched(app, mode);
+            assert_eq!(on_screen(&app), showing(SIBLING, 0), "{mode:?}, {unknown}");
+            answer(&app, true).unwrap().unwrap();
+            assert_saved_once(&app, SIBLING, unknown);
+        }
+    }
+}
+
+/// A mark that cannot be read may be of any meeting, so it does not show that
+/// a waiting question is none.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_mark_does_not_let_a_damaged_deletion_record_go() {
+    let app = crashed_first_save(WRITTEN, AfterSessionKeep::Ask);
+    let mark = left_folder(&app.root()).join(".first-save");
+    let other = crashed(AfterSessionKeep::Ask);
+    let question = fs::read(other.root().join("recovery.json")).unwrap();
+    fs::write(app.root().join("recovery.json"), question).unwrap();
+    let dir = app.data.0.join("meetings.deletions");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("ids.json"), b"{").unwrap();
+    chmod(&mark, 0);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    chmod(&mark, 0o600);
+    assert_eq!(fs::read(dir.join("ids.json")).unwrap(), b"{");
+    drop(app);
+}
+
+fn lines(app: &App, id: &str) -> Vec<String> {
+    let saved = app.store.open_meeting(id).unwrap().content;
+    let words = saved.transcript.iter().map(|line| line.text.split(' '));
+    words
+        .filter_map(|mut words| words.nth(1).map(str::to_owned))
+        .collect()
+}
+
+/// A meeting of two parts whose first save crashed, beside a listed meeting
+/// that holds only the first one.
+fn longer_than_the_listed_one() -> (App, String) {
+    let app = App::unsaved_first_part();
+    app.start(Some(SIBLING), false, true);
+    crash(&app, WRITTEN, || {
+        app.stop_as_app(AfterSessionKeep::Ask, true)
+    });
+    let body = fs::read(left_folder(&app.root()).join("meeting.json")).unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ids = body["recordingIds"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    let first = Content {
+        recording_ids: vec![ids[0].as_str().unwrap().into()],
+        notes: "Fictional first part.".into(),
+        ..Content::default()
+    };
+    let store = Store::open(Some(app.root()), false);
+    let id = store.keep("First part", first).unwrap().id;
+    (app, id)
+}
+
+#[test]
+fn a_listed_first_part_does_not_stand_for_the_longer_meeting() {
+    for deleted in [false, true] {
+        let (app, first) = longer_than_the_listed_one();
+        if deleted {
+            let store = Store::open(Some(app.root()), false);
+            store.delete(&first).unwrap();
+        }
+        let mut app = app;
+        for _ in 0..2 {
+            app = relaunched(app, AfterSessionKeep::Ask);
+            assert_eq!(on_screen(&app), NOTHING, "deleted: {deleted}");
+            let mut listed = app.store.list(None).meetings;
+            listed.retain(|entry| entry.id != first);
+            assert_eq!(listed.len(), 1, "deleted: {deleted}");
+            assert_eq!(lines(&app, &listed[0].id), [RECOVERED, SIBLING]);
+        }
+        if !deleted {
+            // Once listed, it outlasts the other one as any meeting does.
+            app.store.delete(&first).unwrap();
+            let app = relaunched(app, AfterSessionKeep::Ask);
+            assert_eq!(app.store.list(None).meetings.len(), 1);
+        }
+    }
+}
+
+/// No recording IDs are no evidence that another meeting holds the recording.
+#[test]
+fn a_save_without_recording_ids_is_not_taken_for_a_listed_one() {
+    let app = App::new();
+    let notes = |notes: &str| Content {
+        notes: notes.into(),
+        ..Content::default()
+    };
+    let first = app.store.keep("Harbor", notes("Fictional one.")).unwrap();
+    app.store.delete(&first.id).unwrap();
+    app.store.keep("Orchard", notes("Fictional two.")).unwrap();
+    crash(&app, WRITTEN, || {
+        app.store.keep("Larch", notes("Fictional three."))
+    });
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(app.store.list(None).meetings.len(), 2);
+}
