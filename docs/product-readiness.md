@@ -6,6 +6,46 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Interrupted saves and waiting audio — 24 December 2026
+
+Reviewed the descriptions, diffs and source of [#966 and #968 to #972](https://github.com/connorburgess/talkqte/compare/4d0c4260...06cf89be) and [#973](https://github.com/connorburgess/talkqte/pull/973). All are merged; none has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
+
+What changed for the person (P3, U6):
+
+- **Audio is no longer lost to a refused move (#968).** If the disk refuses to move a recording into its saved meeting, the audio [waits and is tried again](meeting-history.md#audio-that-waits). The meeting says so.
+- **A failed update leaves the saved meeting as it was (#969).** After a refused update, **Discard changes** removes the resumed part's text as well as its audio.
+- **Parts play in the order they start (#970),** also when a later part joined the meeting first. Before, choosing a line in that part played nothing.
+- **A crash during a first save (#971)** no longer leaves text that Meetings doesn't show and **Discard** doesn't remove. The [next launch finishes the save](meeting-history.md#a-crash-during-the-first-save).
+- **Discard no longer deletes the audio of a saved meeting that can't be read (#972).** Its recovery waits without an offer until the meeting can be read. If the file is damaged, the recovery is offered, and **Discard** still deletes that audio.
+- **An update of a damaged or lost meeting is offered (#973).** Keeping it makes a second meeting with the whole transcript, but [not everything else](meeting-history.md#known-limits-after-a-crash).
+
+#966 changes a test only.
+
+**Evidence.** Automated tests with fictional speech, synthetic audio and temporary folders: [refused moves](../src-tauri/src/refused_move_tests.rs), [refused updates](../src-tauri/src/half_saved_update_tests.rs), [first saves and unreadable meetings](../src-tauri/src/first_save_tests.rs), [updates of lost meetings](../src-tauri/src/lost_meeting_update_tests.rs) and [part order](../tests/meeting-audio.spec.ts). They inject refusals and stop the code at chosen points. They don't show what a real crash, a full disk or a power loss does.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) and [kept meetings](meeting-history.md) with this source. Corrected: a recovery is not always offered at the next launch, the first-save file was not named, and a history from a newer version hides recoveries instead of offering **Discard**.
+
+**Native Mac checks still open.** Use an isolated macOS profile, fictional material and separate authorization. This list replaces those of 22 and 23 December. The [21 December checks](#stop-and-ask--21-december-2026) of prompts and Ask also remain.
+
+1. Leave a recovered continuation with audio undecided. In a second recorded meeting under **Ask each time**, correct an echo, rename a speaker, clear Focus and submit one valid question during silence. Force one checkpoint write to fail. Verify the next eligible check saves the edits without further speech, before Stop can write its own snapshot.
+2. Simulate a session ending without a save request (the notebook’s **End and save** would override the setting). Delay Keep on the first recovery until deletion of its parent succeeds. Relaunch and verify only the second recovery remains, with the corrected lines, speaker label, empty Focus and count of one, no chat text and no first recording.
+3. Keep it once and check both voices after a seek, interruption and retry. Repeat the pending Ask focus paths with keyboard and VoiceOver.
+4. Resume a meeting with playable audio and refuse only the new part's move. Both windows must say that the audio isn't in the meeting yet. Dismiss the card, quit and reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen the meeting: both parts must play. Repeat, but damage the waiting part's `audio.json` before allowing the move: the meeting must name that part as lost. Choose **Open** from both **Meeting saved** and **Kept**. Then delay a Resume while a second session starts and ends, and verify no capture starts.
+5. Dictate a fictional note and press **Start live session**. Verify the last words are saved and the microphone passes to the session. Repeat with the camera check on, then with a start that is refused.
+6. Play a saved recording, pause it for a while and press **Play**. The app does not show when it changes to a fresh clock, so record any delay before sound and any interruption message.
+7. With a connected test calendar holding only fictional events, type in Notes and Focus, select another meeting and keep typing. Verify each meeting keeps its own text. Repeat with a slow attendee read: the meeting must open without waiting for it, and a session started first must get no speaker-side suggestions. Use VoiceOver to check that a switch longer than 0.4 seconds says why the fields are read-only. Then narrow the window quickly and look for a frame wider than it.
+8. Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
+9. Under **Save automatically** or **Ask each time**, force TalkQTE to quit during a recorded session, more than 15 seconds after the last speech, and relaunch. Leave **Unsaved meeting found** unanswered, hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard** and look in the data folder: no text or audio of that meeting may remain. Repeat with **Keep in Meetings**: the meeting must be listed once, play its audio and not be offered again.
+10. With recording on, resume a saved meeting and make its update fail. Quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
+11. End a prepared meeting, change its notes, then start a session without a prepared meeting. The person's own notes must appear and the saved meeting must hold the change.
+12. Delete a meeting in Meetings by keyboard, leave the page and return. Check the list and where focus goes.
+13. Fill the disk during a session. The recovery copy notice must appear, and go once space is freed.
+14. Set a fictional `meetings/index.json` to version 2, then start and stop a session with recording on. The notebook must say before, during and after it that nothing is saved. Export it with its transcript and confirm that the `meetings` folder is unchanged.
+15. Resume a saved meeting, clear its notes and stop before anything is heard. The saved notes must be empty, its transcript and audio unchanged, and no offer may appear at the next launch.
+16. VoiceOver on the paths above, including the recovery copy notice and the lost and waiting audio notices.
+
+**Next readiness blocker (P3, U6):** no built app has shown that a meeting left by a crash survives until the person answers, and goes when discarded. **Acceptance check:** step 9 passes on a built app, with the build, macOS version and folder listing recorded.
+
 ## Resumed audio, waiting offers and last edits — 23 December 2026
 
 Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com/connorburgess/talkqte/compare/d25e6780...7f47b3fe) and [#962 to #965](https://github.com/connorburgess/talkqte/compare/503f28d5...bd28021c). All are merged; none has been accepted in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
@@ -22,22 +62,7 @@ Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md), [kept meetings](meeting-history.md) and [prepared meetings](prepared-meetings.md) with source at `127477e7`. Confirmed what deletes a recovery copy and its audio, that waiting copies have no time limit, what launch cleanup leaves, and what **Don’t save** deletes. Corrected: PRIVACY.md said that later notes reach a saved meeting only through **Update saved meeting**, that a start always keeps the notes on screen, and, in one place, that **Don’t save** deletes every part even after an earlier part's save failed. Rechecked at `bd28021c` for sessions that cannot be saved. Corrected: PRIVACY.md, kept meetings and the [release path](release-path.md) called a newer history read-only, but an older app does not show it and saves no new meetings.
 
-**Native Mac checks still open.** Use an isolated profile and fictional material. Steps refer to the [22 December list](#reading-stop-and-recovery--22-december-2026), whose steps 1 to 3 are also open.
-
-1. Playback with a fresh clock (step 6).
-2. Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
-3. The missing-audio notice (steps 4 and 6).
-4. Leave an **Unsaved meeting found** offer unanswered, hold another meeting, quit and relaunch. The offer must return with its audio.
-5. End a prepared meeting, change its notes, then start a session without a prepared meeting. The person's own notes must appear and the saved meeting must hold the change.
-6. Delete a meeting in Meetings by keyboard, leave the page and return. Check the list and where focus goes.
-7. A connected calendar (step 7).
-8. Fill the disk during a session. The recovery copy notice must appear, and go once space is freed.
-9. Set a fictional `meetings/index.json` to version 2, then start and stop a session with recording on. The notebook must say before, during and after it that nothing is saved. Export it with its transcript and confirm that the `meetings` folder is unchanged.
-10. Resume a saved meeting, clear its notes and stop before anything is heard. The saved notes must be empty, its transcript and audio unchanged, and no offer may appear at the next launch.
-11. VoiceOver on the paths above, including both notices.
-12. The microphone and camera handover on **Start live session** (step 5).
-
-**Next readiness blocker (P3, U6):** no built app has shown that waiting text and audio survive a quit and go when discarded. Checks 2 and 4, followed by **Discard** and a look at the data folder, would settle it.
+**Native Mac checks still open:** see the [one list](#interrupted-saves-and-waiting-audio--24-december-2026) in the 24 December entry.
 
 ## Reading, Stop and recovery — 22 December 2026
 
@@ -67,15 +92,7 @@ Reviewed source and fictional test cases across [20 first-parent merges](https:/
 
 **Update restart (P1).** The old copy [releases the Fireflies archive](release-path.md#never-during-a-call) before the new one starts, or defers the restart (#949). In-app updates are not configured, so no installed copy has done this.
 
-**Next check.** Use an isolated macOS profile, fictional material and separate authorization.
-
-1. Leave a recovered continuation with audio undecided. In a second recorded meeting under **Ask each time**, correct an echo, rename a speaker, clear Focus and submit one valid question during silence. Force one checkpoint write to fail. Verify the next eligible check saves the edits without further speech, before Stop can write its own snapshot.
-2. Simulate a session ending without a save request (the notebook’s **End and save** would override the setting). Delay Keep on the first recovery until deletion of its parent succeeds. Relaunch and verify only the second recovery remains, with the corrected lines, speaker label, empty Focus and count of one, no chat text and no first recording.
-3. Keep it once and check both voices after a seek, interruption and retry. Repeat the pending Ask focus paths with keyboard and VoiceOver.
-4. Resume a meeting with playable audio and fail only the new attachment. Verify the warning in both windows, dismiss the card, quit, reopen the meeting, check that it names the lost part and play the earlier one. Choose **Open** from both **Meeting saved** and **Kept**. Then delay a Resume while a second session starts and ends, and verify no capture starts.
-5. Dictate a fictional note and press **Start live session**. Verify the last words are saved and the microphone passes to the session. Repeat with the camera check on, then with a start that is refused.
-6. Play a saved recording, pause it for a while and press **Play**. The app does not show when it changes to a fresh clock, so record any delay before sound and any interruption message. Check the missing-audio notice from step 4 with VoiceOver.
-7. With a connected test calendar holding only fictional events, type in Notes and Focus, select another meeting and keep typing. Verify each meeting keeps its own text. Repeat with a slow attendee read: the meeting must open without waiting for it, and a session started first must get no speaker-side suggestions. Use VoiceOver to check that a switch longer than 0.4 seconds says why the fields are read-only. Then narrow the window quickly and look for a frame wider than it.
+**Native Mac checks still open:** see the [one list](#interrupted-saves-and-waiting-audio--24-december-2026) in the 24 December entry.
 
 The update restart waits for a signed build with updates configured. Real Google accounts have their own [check beyond day seven](direct-calendars.md#ongoing-sync-and-quota-behavior).
 
@@ -914,4 +931,4 @@ session warning and the earlier audio part on resume. [Browser cases](../tests/d
 cover both companion confirmations and the ended notebook. Further store tests
 check the note kept with the meeting: a lost part of a resumed meeting, a later
 part that saves, deletion, recovery after a restart and recording off. The native check is
-step 4 of the [22 December review](#reading-stop-and-recovery--22-december-2026).
+step 4 of the [open native checks](#interrupted-saves-and-waiting-audio--24-december-2026).
