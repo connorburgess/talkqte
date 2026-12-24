@@ -251,6 +251,38 @@ test('a line’s time plays from there, in the part of the meeting it belongs to
   ]);
 });
 
+test('a part that joined the meeting late plays in its place, by its own number', async ({
+  page,
+}) => {
+  // The later part was moved in first, so it has the lower number.
+  const [first, second] = parts;
+  await open(page, true, meeting, [
+    { ...first, part: 1 },
+    { ...second, part: 0 },
+  ]);
+  const transcript = page.getByRole('region', { name: /Transcript/ });
+  const player = page.getByRole('region', { name: 'Audio' });
+  await transcript.getByRole('button', { name: /^Play 12:02/ }).click();
+  await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(player).toContainText(/12:0[234] \/ 15:00/);
+  await expect(player.getByRole('button', { name: 'Play' })).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect(player.getByRole('alert')).toHaveCount(0);
+  expect(await audioCalls(page)).toEqual([
+    { id: expect.any(String), part: 0, track: 'microphone' },
+  ]);
+
+  // A line before the break plays the part that starts the meeting.
+  await transcript.getByRole('button', { name: /^Play 0:02/ }).click();
+  await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(player.getByRole('alert')).toHaveCount(0);
+  expect((await audioCalls(page)).slice(1)).toEqual([
+    { id: expect.any(String), part: 1, track: 'microphone' },
+    { id: expect.any(String), part: 1, track: 'call' },
+  ]);
+});
+
 test('a meeting without audio shows no player and plain times', async ({
   page,
 }) => {

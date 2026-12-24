@@ -3319,8 +3319,9 @@ impl Store {
         Ok(part)
     }
 
-    /// The parts of kept meeting `id`'s local audio recording, in order, with
-    /// each part's folder. Empty when it has none.
+    /// The parts of kept meeting `id`'s local audio recording, with each
+    /// part's folder, in the order they joined it: not always the order they
+    /// start in. Empty when it has none.
     pub fn audio_parts(&self, id: &str) -> Vec<(PathBuf, crate::audio_recording::Manifest)> {
         self.settle_audio(id);
         self.read_audio_parts(id)
