@@ -1084,27 +1084,33 @@ pub(crate) async fn kept_meeting_audio_parts(
     id: String,
 ) -> Result<Vec<AudioPart>, String> {
     main_only(&window)?;
-    reading_audio(&app, id, |store, id| {
-        store
-            .audio_parts(id)
-            .into_iter()
-            .enumerate()
-            .map(|(part, (dir, manifest))| AudioPart {
-                part,
-                offset_ms: manifest.offset_ms,
-                tracks: manifest
-                    .tracks
-                    .into_iter()
-                    .filter(|(track, _)| dir.join(track.file()).is_file())
-                    .map(|(track, info)| AudioTrack {
-                        track,
-                        duration_ms: info.duration_ms,
-                    })
-                    .collect(),
-            })
-            .collect()
-    })
-    .await
+    reading_audio(&app, id, listed_audio).await
+}
+
+/// In the order they start, which the player relies on. `part` is still the
+/// place in `Store::audio_parts`, which `kept_meeting_audio` reads by: a part
+/// that joins later goes last there, so numbers already handed out stay right.
+fn listed_audio(store: &Store, id: &str) -> Vec<AudioPart> {
+    let mut parts: Vec<_> = store
+        .audio_parts(id)
+        .into_iter()
+        .enumerate()
+        .map(|(part, (dir, manifest))| AudioPart {
+            part,
+            offset_ms: manifest.offset_ms,
+            tracks: manifest
+                .tracks
+                .into_iter()
+                .filter(|(track, _)| dir.join(track.file()).is_file())
+                .map(|(track, info)| AudioTrack {
+                    track,
+                    duration_ms: info.duration_ms,
+                })
+                .collect(),
+        })
+        .collect();
+    parts.sort_by_key(|part| part.offset_ms);
+    parts
 }
 
 /// Where the parts of a kept meeting start that were recorded but do not
