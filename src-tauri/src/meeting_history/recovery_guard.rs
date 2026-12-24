@@ -10,9 +10,15 @@ pub(super) const PENDING: &str = "undecided";
 #[cfg(test)]
 type PassingError = Box<dyn FnOnce() -> Box<dyn std::any::Any>>;
 
+/// What something else does, and at which point.
+#[cfg(test)]
+type PassingWork = (&'static str, Box<dyn FnOnce()>);
+
 #[cfg(test)]
 thread_local! {
     static INTERRUPT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    static DURING: std::cell::RefCell<Option<PassingWork>> =
+        const { std::cell::RefCell::new(None) };
     static FAIL_UNLINK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     static REFUSE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static DURING_ATTACHMENT: std::cell::RefCell<Option<PassingError>> =
@@ -23,6 +29,9 @@ thread_local! {
 
 #[cfg(test)]
 pub(super) fn interrupt(point: &str) {
+    if let Some((_, work)) = DURING.with(|slot| slot.borrow_mut().take_if(|(at, _)| *at == point)) {
+        work();
+    }
     if INTERRUPT.get() == Some(point) {
         INTERRUPT.set(None);
         panic!("interrupted at {point}");
@@ -59,6 +68,12 @@ impl Store {
     #[cfg(test)]
     pub(crate) fn interrupt_linked_for_test(&self, point: &'static str) {
         INTERRUPT.set(Some(point));
+    }
+
+    /// Something else, such as another copy of the app, does `work` at `point`.
+    #[cfg(test)]
+    pub(crate) fn during_for_test(&self, point: &'static str, work: impl FnOnce() + 'static) {
+        DURING.set(Some((point, Box::new(work))));
     }
 
     // The same pending file, canonical body and pre-publication index
@@ -135,7 +150,7 @@ impl Store {
         let path = Self::meeting_path(root, id);
         let dir = root.join(id);
         let intent = read_bounded(&dir.join(".keep-intent"), 32);
-        first_save::adopt_body(&dir, |body| {
+        first_save::settle_body(&dir, |body| {
             let digest = Self::intent_digest(root, id, body);
             digest.is_some_and(|digest| intent.as_deref() == Some(&digest))
         });
@@ -516,7 +531,10 @@ impl Store {
                     return false;
                 }
                 // Its Keep crashed before the meeting's file was in place.
-                first_save::drop_unpublished(root, operation);
+                // While that is not known, its question waits.
+                if !first_save::clear_queued(root, operation) {
+                    return false;
+                }
                 let Some(parent) = &copy.kept_id else {
                     return true;
                 };

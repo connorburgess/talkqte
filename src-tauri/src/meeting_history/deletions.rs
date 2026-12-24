@@ -83,14 +83,18 @@ impl Deleted {
     // session or reads an offer. Never age out a live or crashed copy.
     pub(super) fn launch(root: &Path) -> Result<(), Error> {
         let pending = root.join(recovery_guard::PENDING);
-        let has_copies = Store::read_recovery_at(root).is_some()
+        // The copy of an interrupted first save is no question. It must not
+        // hold a damaged record in place, which that save waits for.
+        let asks = |copy: Recovery| !first_save::waits(root, None, &copy.content.recording_ids);
+        let has_copies = Store::read_recovery_at(root).is_some_and(asks)
+            || first_save::unplaced_checkpoint(root)
             || (pending.try_exists().map_err(|_| Error::Unreadable)?
                 && fs::read_dir(pending)
                     .map_err(|_| Error::Unreadable)?
                     .any(|entry| {
                         entry.is_ok_and(|e| {
                             e.file_name().to_str().is_some_and(valid_id)
-                                && Store::read_copy(&e.path()).is_some()
+                                && Store::read_copy(&e.path()).is_some_and(asks)
                         })
                     }));
         let dir = directory(root)?;

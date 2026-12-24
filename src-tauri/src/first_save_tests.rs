@@ -7,6 +7,14 @@ const PREPARED: &str = "before the first save's list is prepared";
 const WRITTEN: &str = "after the first save's file";
 const LISTED: &str = "after the first save's list";
 
+/// No process has this ID.
+const ENDED: u32 = 999_999_999;
+
+/// A replacement for `name` in `dir` that the crash kept from its place.
+fn unplaced(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!(".{name}.{ENDED}.tmp"))
+}
+
 /// Everything the save writes that is not yet in place is named after the
 /// process. The next launch is another one.
 fn as_another_process(dir: &Path) {
@@ -14,7 +22,7 @@ fn as_another_process(dir: &Path) {
     for path in files(dir).into_keys() {
         let name = path.file_name().unwrap().to_str().unwrap();
         if let Some(stem) = name.strip_suffix(&own) {
-            fs::rename(&path, path.with_file_name(format!("{stem}.1.tmp"))).unwrap();
+            fs::rename(&path, path.with_file_name(format!("{stem}.{ENDED}.tmp"))).unwrap();
         }
     }
 }
@@ -154,7 +162,8 @@ fn a_queued_copy_discarded_after_its_keep_crashed_leaves_nothing() {
 fn left_folder(root: &Path) -> PathBuf {
     let folders = fs::read_dir(root).unwrap().flatten().map(|e| e.path());
     let hidden = |path: &PathBuf| path.file_name().unwrap().to_str().unwrap().starts_with('.');
-    let mut folders = folders.filter(|path| path.is_dir() && !hidden(path));
+    let mut folders =
+        folders.filter(|path| path.is_dir() && !hidden(path) && !path.ends_with("undecided"));
     let folder = folders.next().unwrap();
     assert_eq!(folders.next(), None);
     folder
@@ -167,7 +176,7 @@ fn a_file_cut_short_by_the_crash_leaves_the_question_and_goes() {
             let tag = format!("crash again: {crash_again}, keep: {keep}");
             let app = crashed_first_save(PREPARED, AfterSessionKeep::Ask);
             let folder = left_folder(&app.root());
-            let cut = folder.join(".meeting.json.1.tmp");
+            let cut = unplaced(&folder, "meeting.json");
             let whole = fs::read(&cut).unwrap();
             fs::write(&cut, &whole[..whole.len() - 20]).unwrap();
             if crash_again {
@@ -396,10 +405,10 @@ fn a_marked_meeting_that_was_changed_later_is_left_alone() {
     store.rename(&id, "Harbor review").unwrap();
     fs::remove_file(app.root().join("index.json")).unwrap();
     let _ = fs::remove_file(app.root().join("recovery.json"));
-    let before = files(&app.root());
+    let before = unmarked(&app.root());
     let (_, offer) = launch(&app.root(), AfterSessionKeep::Ask);
     assert_eq!(offer, None);
-    assert_eq!(files(&app.root()), before);
+    assert_eq!(unmarked(&app.root()), before);
 }
 
 #[test]
@@ -434,4 +443,354 @@ fn a_leftover_of_an_earlier_build_is_left_alone() {
     assert_eq!(audio_files(&app.root()), 0);
     app.store.delete_all().unwrap();
     assert!(holding(&app.data.0, SIBLING).is_empty());
+}
+
+#[cfg(unix)]
+fn chmod(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Only a file that was read in full can be known to be cut short.
+#[cfg(unix)]
+#[test]
+fn a_complete_file_that_cannot_be_read_at_one_launch_is_saved_at_the_next() {
+    for copy in [true, false] {
+        let app = App::new();
+        app.start(Some(SIBLING), copy, false);
+        crash(&app, PREPARED, || {
+            app.stop_as_app(AfterSessionKeep::Off, true)
+        });
+        assert_eq!(app.root().join("recovery.json").exists(), copy);
+        let file = unplaced(&left_folder(&app.root()), "meeting.json");
+        chmod(&file, 0);
+        let app = relaunched(app, AfterSessionKeep::Off);
+        assert!(file.exists(), "copy: {copy}");
+        assert_eq!(on_screen(&app), NOTHING, "copy: {copy}");
+        assert!(app.store.list(None).meetings.is_empty());
+        chmod(&file, 0o600);
+        let app = relaunched(app, AfterSessionKeep::Off);
+        assert_eq!(on_screen(&app), NOTHING, "copy: {copy}");
+        let saved = app.store.list(None).meetings;
+        assert_eq!(saved.len(), 1, "copy: {copy}");
+        assert_eq!(audio_files(&app.root()), usize::from(copy));
+        assert_removable(app, "");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_complete_file_whose_rename_is_refused_at_one_launch_is_saved_at_the_next() {
+    let app = App::new();
+    app.start(Some(SIBLING), false, false);
+    crash(&app, PREPARED, || {
+        app.stop_as_app(AfterSessionKeep::Off, true)
+    });
+    let folder = left_folder(&app.root());
+    let refuse = |how| {
+        let mut chmod = std::process::Command::new("/bin/chmod");
+        let chmod = chmod.args([how, "everyone deny add_file"]).arg(&folder);
+        assert!(chmod.status().unwrap().success());
+    };
+    refuse("+a");
+    let app = relaunched(app, AfterSessionKeep::Off);
+    assert!(unplaced(&folder, "meeting.json").exists());
+    refuse("-a");
+    let app = relaunched(app, AfterSessionKeep::Off);
+    assert_eq!(app.store.list(None).meetings.len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_queued_keeps_file_that_cannot_be_read_waits_with_its_question() {
+    let app = crashed(AfterSessionKeep::Ask);
+    app.start(Some(SIBLING), true, false);
+    app.checkpoint();
+    crash(&app, PREPARED, || answer(&app, true));
+    let file = unplaced(&left_folder(&app.root()), "meeting.json");
+    chmod(&file, 0);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert!(file.exists());
+    assert_eq!(on_screen(&app), showing(SIBLING, 0));
+    chmod(&file, 0o600);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_eq!(on_screen(&app), showing(RECOVERED, 1));
+    answer(&app, false).unwrap();
+    assert!(holding(&app.root(), RECOVERED).is_empty());
+}
+
+/// Another copy of the app launches at the worst moment and finishes the save.
+#[test]
+fn a_save_that_another_launch_finished_is_reported_saved() {
+    for point in [PREPARED, WRITTEN] {
+        for refused in [false, true] {
+            let app = App::new();
+            app.start(Some(SIBLING), true, false);
+            let root = app.root();
+            let store = Store::open(Some(app.root()), false);
+            app.store.during_for_test(point, move || {
+                store.finish_saved_recoveries();
+                if refused {
+                    store.fail_next_index_commit_for_test();
+                }
+            });
+            let outcome = app.stop_as_app(AfterSessionKeep::Auto, false);
+            assert_eq!(outcome, StopOutcome::Kept, "{point}, {refused}");
+            assert_eq!(holding(&root, SIBLING).len(), 1, "{point}, {refused}");
+            let app = relaunched(app, AfterSessionKeep::Auto);
+            assert_saved_once(&app, SIBLING, point);
+        }
+    }
+}
+
+/// The list may name the meeting by then, so its file stays.
+#[test]
+fn a_refused_save_keeps_its_file_while_the_list_cannot_be_read() {
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    let list = app.root().join("index.json");
+    let damaged = list.clone();
+    app.store.fail_next_index_commit_for_test();
+    app.store
+        .during_for_test(WRITTEN, move || fs::write(damaged, b"{").unwrap());
+    let outcome = app.stop_as_app(AfterSessionKeep::Auto, false);
+    assert_eq!(outcome, StopOutcome::Publish);
+    assert!(left_folder(&app.root()).join("meeting.json").exists());
+    fs::remove_file(list).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Auto);
+    assert_saved_once(&app, SIBLING, "list read again");
+}
+
+/// Another copy of the app that runs now is this process's parent.
+#[cfg(unix)]
+#[test]
+fn a_launch_leaves_a_save_that_is_still_running_alone() {
+    for point in [PREPARED, WRITTEN] {
+        let app = crashed_first_save(point, AfterSessionKeep::Ask);
+        let mark = left_folder(&app.root()).join(".first-save");
+        let ended = fs::read(&mark).unwrap();
+        let text = String::from_utf8_lossy(&ended);
+        let running = text.replace(
+            &format!("\"process\":{}", std::process::id()),
+            &format!("\"process\":{}", std::os::unix::process::parent_id()),
+        );
+        fs::write(&mark, running.as_bytes()).unwrap();
+        let before = files(&app.root());
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), NOTHING, "{point}");
+        assert_eq!(files(&app.root()), before, "{point}");
+        fs::write(&mark, ended).unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_saved_once(&app, SIBLING, point);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_asked_while_a_marked_folder_cannot_be_read() {
+    for name in ["meeting.json", ".first-save"] {
+        let app = crashed_first_save(WRITTEN, AfterSessionKeep::Ask);
+        let file = left_folder(&app.root()).join(name);
+        chmod(&file, 0);
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), NOTHING, "{name}");
+        chmod(&file, 0o600);
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_saved_once(&app, SIBLING, name);
+    }
+}
+
+#[test]
+fn a_copy_of_the_app_already_open_does_not_ask_about_the_interrupted_save() {
+    let app = App::new();
+    let other = Store::open(Some(app.root()), false);
+    app.start(Some(SIBLING), false, false);
+    app.checkpoint();
+    let offer = other.next_offer().unwrap();
+    other.check_decision(&offer).unwrap();
+    crash(&app, WRITTEN, || {
+        app.stop_as_app(AfterSessionKeep::Ask, true)
+    });
+    assert_eq!(other.next_offer(), None);
+    // Nor does it carry out an answer to a question it already showed.
+    assert!(other.check_decision(&offer).is_err());
+}
+
+/// A build that does not know the mark asks about the meeting and saves it.
+#[test]
+fn a_meeting_answered_in_an_older_build_is_not_saved_twice() {
+    for keep in [true, false] {
+        let app = crashed_first_save(WRITTEN, AfterSessionKeep::Ask);
+        let folder = left_folder(&app.root());
+        let mark = folder.join(".first-save");
+        let bytes = fs::read(&mark).unwrap();
+        fs::remove_file(&mark).unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        answer(&app, keep).unwrap();
+        fs::write(&mark, bytes).unwrap();
+        let mut app = app;
+        for _ in 0..2 {
+            app = relaunched(app, AfterSessionKeep::Ask);
+            assert_eq!(on_screen(&app), NOTHING);
+            // Nothing on disk tells of a Discard in the older build.
+            assert_eq!(app.store.list(None).meetings.len(), 1, "keep: {keep}");
+        }
+        assert!(folder.join("meeting.json").exists());
+        assert_removable(app, &format!("keep: {keep}"));
+    }
+}
+
+#[test]
+fn a_save_is_not_listed_while_the_deletion_record_cannot_be_read() {
+    let app = crashed_first_save(WRITTEN, AfterSessionKeep::Ask);
+    let folder = left_folder(&app.root());
+    let backup = files(&folder);
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    let id = app.store.list(None).meetings[0].id.clone();
+    app.store.delete(&id).unwrap();
+    fs::create_dir(&folder).unwrap();
+    for (path, bytes) in &backup {
+        fs::write(path, bytes).unwrap();
+    }
+    // An offer holds the damaged record in place.
+    app.start(Some("Marlgate"), false, false);
+    app.checkpoint();
+    let record = app.data.0.join("meetings.deletions/ids.json");
+    let good = fs::read(&record).unwrap();
+    fs::write(&record, b"{").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert!(app.store.list(None).meetings.is_empty());
+    assert_eq!(files(&folder), backup);
+    fs::write(&record, good).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert!(app.store.list(None).meetings.is_empty());
+}
+
+/// Its own waiting copy must not hold a damaged record in place for good.
+#[test]
+fn an_interrupted_save_is_finished_after_the_deletion_record_was_damaged() {
+    let app = crashed_first_save(WRITTEN, AfterSessionKeep::Ask);
+    let dir = app.data.0.join("meetings.deletions");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("ids.json"), b"{").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert_saved_once(&app, SIBLING, "damaged record");
+}
+
+const COPIED: &str = "before the recovery copy is in place";
+const LATER: &str = "Fictional larch notes.";
+
+fn note(app: &App, notes: &str) {
+    let engine = &mut app.state.0.lock().unwrap().engine;
+    engine.edit_notes(engine.state.text, notes.into()).unwrap();
+}
+
+/// A crash while the recovery copy is written, after `earlier` copies.
+fn crashed_copy(earlier: bool) -> App {
+    let app = App::new();
+    app.start(Some(SIBLING), true, false);
+    if earlier {
+        app.checkpoint();
+    }
+    note(&app, LATER);
+    crash(&app, COPIED, || app.checkpoint());
+    app
+}
+
+#[test]
+fn a_crash_while_the_recovery_copy_is_written_leaves_one_question_for_all_of_it() {
+    for earlier in [false, true] {
+        for keep in [false, true] {
+            let tag = format!("earlier: {earlier}, keep: {keep}");
+            let mut app = crashed_copy(earlier);
+            for _ in 0..2 {
+                app = relaunched(app, AfterSessionKeep::Ask);
+                assert_eq!(on_screen(&app), showing(SIBLING, 0), "{tag}");
+                assert!(!unplaced(&app.root(), "recovery.json").exists(), "{tag}");
+            }
+            let saved = answer(&app, keep).unwrap();
+            if let Some(saved) = saved {
+                let content = app.store.open_meeting(&saved.id).unwrap().content;
+                assert_eq!(content.notes, LATER, "{tag}");
+                assert_saved_once(&app, SIBLING, &tag);
+            }
+            assert!(keep || holding(&app.root(), LATER).is_empty(), "{tag}");
+            assert_removable(app, &tag);
+        }
+    }
+}
+
+#[test]
+fn a_recovery_copy_cut_short_goes_and_the_one_before_it_is_offered() {
+    let app = crashed_copy(true);
+    let file = unplaced(&app.root(), "recovery.json");
+    let whole = fs::read(&file).unwrap();
+    fs::write(&file, &whole[..whole.len() - 20]).unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    assert!(!file.exists());
+    assert_eq!(on_screen(&app), showing(SIBLING, 0));
+    answer(&app, false).unwrap();
+    assert!(holding(&app.root(), LATER).is_empty());
+    assert_removable(app, "");
+}
+
+#[test]
+fn an_unplaced_recovery_copy_never_takes_the_place_of_another_meetings() {
+    let app = crashed_copy(false);
+    let file = unplaced(&app.root(), "recovery.json");
+    let bytes = fs::read(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    let other = crashed(AfterSessionKeep::Ask);
+    let file = unplaced(&other.root(), "recovery.json");
+    fs::write(&file, bytes).unwrap();
+    let app = relaunched(other, AfterSessionKeep::Ask);
+    assert!(!file.exists());
+    assert_eq!(on_screen(&app).1, 1);
+    for _ in 0..2 {
+        answer(&app, false).unwrap();
+    }
+    assert_eq!(on_screen(&app), NOTHING);
+    for text in [SIBLING, RECOVERED, LATER] {
+        assert!(holding(&app.root(), text).is_empty());
+    }
+}
+
+#[test]
+fn an_unplaced_recovery_copy_of_a_saved_or_deleted_meeting_goes_unasked() {
+    for deleted in [false, true] {
+        let app = crashed_copy(true);
+        let file = unplaced(&app.root(), "recovery.json");
+        let bytes = fs::read(&file).unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        let id = answer(&app, true).unwrap().unwrap().id;
+        if deleted {
+            app.store.delete(&id).unwrap();
+        }
+        fs::write(&file, bytes).unwrap();
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert_eq!(on_screen(&app), NOTHING, "deleted: {deleted}");
+        assert!(!file.exists());
+        assert!(!app.root().join("recovery.json").exists());
+        assert_removable(app, &format!("deleted: {deleted}"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recovery_copy_that_is_being_written_or_cannot_be_read_is_left() {
+    for running in [true, false] {
+        let app = crashed_copy(true);
+        let mut file = unplaced(&app.root(), "recovery.json");
+        if running {
+            let parent = std::os::unix::process::parent_id();
+            let theirs = app.root().join(format!(".recovery.json.{parent}.tmp"));
+            fs::rename(&file, &theirs).unwrap();
+            file = theirs;
+        } else {
+            chmod(&file, 0);
+        }
+        let app = relaunched(app, AfterSessionKeep::Ask);
+        assert!(file.exists(), "running: {running}");
+        assert_eq!(on_screen(&app), showing(SIBLING, 0));
+    }
 }

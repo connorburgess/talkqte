@@ -177,33 +177,65 @@ AudioToolbox. A write failure stops recording and raises a [notebook warning](pr
 The first save of a meeting writes `meetings/<id>/meeting.json`, then the list,
 `meetings/index.json`. Until the list names the meeting, a small
 `.first-save` file in its folder holds a SHA-256 digest of exactly the file being
-saved, and no text. The person or a setting asked for that save, so the next
+saved, the meeting's random recording IDs and the process ID of the app, and no
+text. The person or a setting asked for that save, so the next
 launch finishes it: the meeting is in Meetings once, with its audio, and is not
 offered as **Unsaved meeting found**. Delete then removes it
 (`src-tauri/src/meeting_history/first_save.rs`).
 
 What a launch does with a meeting folder that the list does not name:
 
-| In the folder                                                                   | At launch                                                             |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| The mark, and the complete file it describes, in place or not yet renamed       | Added to the list, unless the meeting or its recording was deleted    |
-| The mark, only an unfinished file (`.meeting.json.<process>.tmp`), and no audio | That file and the mark are deleted. The recovery copy is offered      |
-| The mark, and a file changed since                                              | Left as it is: the meeting was in the list once                       |
-| No mark                                                                         | Left as it is: the list may be lost, or restored from an older backup |
+| In the folder                                                                                                | At launch                                                                    |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| The mark, and the complete file it describes, in place or not yet renamed                                    | Added to the list                                                            |
+| The same, but a listed meeting already holds the recording                                                   | Left as it is until that meeting is deleted                                  |
+| The same, but the recording was deleted with the meeting that held it                                        | The file and the mark are deleted                                            |
+| The same, but this meeting itself was deleted: its folder came back from a backup                            | Left as it is                                                                |
+| The mark, only files (`.meeting.json.<process>.tmp`) that were read in full and don't match it, and no audio | They and the mark are deleted. The recovery copy is offered, if there is one |
+| The mark, and a file changed since                                                                           | Left as it is, without the mark: the meeting was in the list once            |
+| The mark of a process that still runs, such as a second copy of the app                                      | Left as it is                                                                |
+| Anything that can't be read or renamed now                                                                   | Left as it is                                                                |
+| No mark                                                                                                      | Left as it is: the list may be lost, or restored from an older backup        |
 
-A launch never deletes a `meeting.json`. If the list can't be read or written, or
-is full, nothing is deleted either. The meeting is then not offered, because
-**Discard** could not take back its text and **Keep in Meetings** would save it
-twice; each launch tries again. If the list is readable, **Settings → Meetings**
-counts it in **Delete all meetings**.
+If the list or the deletion record can't be read, or the list can't be written or
+is full, nothing is deleted either. While a save waits, its meeting is not
+offered, because **Discard** could not take back its text and **Keep in Meetings**
+would save it twice; each launch tries again. While the mark itself can't be read,
+it could be of any meeting, so none is offered. If the list is readable, **Settings
+→ Meetings** counts the save in **Delete all meetings**.
 
-A `meeting.json` is taken back only by the run that wrote it and saw the list
-refused. If the disk refuses that as well, TalkQTE tries again before it saves or
-discards the same recording, and a Discard that can't remove it says so.
+The run that wrote a `meeting.json` and saw the list refused takes the file back.
+It reads the list again first: if another copy of the app has listed the meeting
+by then, it is saved, and if the list can't be read, the file stays. If the disk
+refuses to remove the file, TalkQTE tries again before it saves or discards the
+same recording, and a Discard that can't remove it says so.
 
 Keeping a queued copy has its own mark (`.keep-intent`) and is finished in the
 same way. If that Keep crashed before the mark, the offer returns and the
-unfinished file goes.
+unfinished file goes, once it can be read.
+
+**Going back to an older build.** A build that doesn't know the mark offers the
+recovery copy. After **Keep in Meetings** there, the interrupted save is not listed
+beside it. Its file stays, not shown, because it can hold later notes than the
+copy, and goes when you delete that meeting. A **Discard** there leaves nothing
+on disk that says so: the next launch of a newer build lists the meeting, and you
+can delete it.
+
+**A recovery copy that never got its place.** `recovery.json` is replaced by
+writing `.recovery.json.<process>.tmp` first. A crash in between leaves that file.
+At launch, unless its process still runs, it can't be read or a newer version
+wrote it, TalkQTE:
+
+- deletes it if it is cut short, its meeting was deleted, or another copy holds
+  the same recording and at least as much of it;
+- otherwise finishes the write: it becomes `recovery.json`, or joins the queue if
+  the copy there is of another meeting. A copy of a saved meeting is then cleared
+  like any other.
+
+With no `recovery.json` beside it, a complete file may be all there is of the
+meeting, so it is offered, and only the person can discard it. Earlier builds left
+such files for good, so the first launch after an update can ask about a meeting
+that was already discarded.
 
 **Leftovers of earlier builds.** Builds before this change left no mark. Such a
 folder looks the same as a saved meeting whose list was lost, so TalkQTE does not
@@ -623,7 +655,8 @@ disk or read installed history. They check that:
   (`half_saved_update_tests.rs`);
 - a crash at each step of a first save is finished once at the next launch, or
   leaves nothing after a Discard; a list that is damaged, newer, missing or older
-  costs no saved meeting (`first_save_tests.rs`);
+  costs no saved meeting, and a file that can't be read is left for the next launch
+  (`first_save_tests.rs`);
 - a Delete whose index can't be prepared leaves the meeting listed, unchanged and
   deletable on retry, and a refused folder removal leaves the list as it was.
 
