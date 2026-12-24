@@ -364,6 +364,58 @@ fn a_queued_offer_whose_saved_meeting_cannot_be_read_returns_when_it_can() {
     }
 }
 
+/// The list a newer TalkQTE wrote may name the meeting a copy belongs to, so
+/// the status holds no offer, at launch or once one is on screen.
+#[test]
+fn a_newer_history_sends_no_offer_and_keeps_the_copy_and_its_audio() {
+    let sent = |app: &App| {
+        let keeping = app.keeping.0.lock().unwrap();
+        keeping.recovery_offer(&app.store).is_some()
+    };
+    let newer_list = br#"{"version":2,"meetings":[],"somethingNew":true}"#;
+    let newer_series = br#"{"version":1,"meetings":[],"seriesVersion":99}"#;
+    for newer in [&newer_list[..], newer_series] {
+        for mode in MODES {
+            for update in [false, true] {
+                let app = if update {
+                    relaunched(failed_update(mode).0, mode)
+                } else {
+                    crashed(mode)
+                };
+                assert!(sent(&app), "offered while the list can be read");
+                let root = app.root();
+                let index = root.join("index.json");
+                let good = fs::read(&index).ok();
+                fs::write(&index, newer).unwrap();
+                let before = files(&root);
+                assert!(audio_files(&root) > 0);
+
+                // The list became newer while the offer was on screen.
+                assert!(!sent(&app));
+                for keep in [false, true] {
+                    app.keeping.0.lock().unwrap().recovery = app.store.read_recovery();
+                    assert_eq!(answer(&app, keep), Err(Error::Unreadable));
+                    assert!(!sent(&app));
+                    assert_eq!(files(&root), before);
+                }
+
+                let app = relaunched(relaunched(app, mode), mode);
+                assert_eq!(app.store.availability(), Availability::Newer);
+                assert!(!sent(&app));
+                assert_eq!(files(&root), before);
+
+                match good {
+                    Some(good) => fs::write(&index, good).unwrap(),
+                    None => fs::remove_file(&index).unwrap(),
+                }
+                let app = relaunched(app, mode);
+                assert!(sent(&app), "offered again once the list can be read");
+                assert!(answer(&app, true).unwrap().is_some());
+            }
+        }
+    }
+}
+
 #[test]
 fn a_crash_in_the_first_keep_ever_does_not_hide_the_meeting() {
     for point in [
