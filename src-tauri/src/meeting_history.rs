@@ -1152,6 +1152,8 @@ pub enum Error {
     CurrentMeeting,
     /// It belongs to a saved meeting, and only its audio still has to follow.
     AlreadySaved,
+    /// Its save was interrupted, and the next launch finishes it.
+    SaveWaits,
     /// A lab run, or no Application Support directory.
     Off,
     /// The history was written by a newer TalkQTE and is read-only here.
@@ -1190,6 +1192,7 @@ impl Error {
         match self {
             Error::CurrentMeeting => "The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.",
             Error::AlreadySaved => "The recovery you answered is already saved in Meetings, so nothing was changed. Any audio still waiting is added when TalkQTE next opens.",
+            Error::SaveWaits => "Saving the meeting you answered was interrupted, so nothing was changed. TalkQTE finishes it when it next opens.",
             Error::Off => "Kept meetings are not available in this launch.",
             Error::Newer => "Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.",
             Error::Full => "You have kept 1,000 meetings. Delete one to keep another.",
@@ -1498,12 +1501,21 @@ impl PreparedWrite {
         }) {
             return Err(std::io::Error::other("fictional canonical rename failure"));
         }
+        #[cfg(test)]
+        if self.destination.ends_with(RECOVERY) {
+            recovery_guard::interrupt("before the recovery copy is in place");
+        }
         fs::rename(&self.temporary, &self.destination)
     }
 }
 
 impl Drop for PreparedWrite {
     fn drop(&mut self) {
+        // A crash runs no cleanup.
+        #[cfg(test)]
+        if std::thread::panicking() {
+            return;
+        }
         let _ = fs::remove_file(&self.temporary);
     }
 }
@@ -1634,6 +1646,7 @@ struct RecoveryFileOut<'a> {
 
 mod commitments;
 mod deletions;
+mod first_save;
 mod missing_audio;
 mod ownership;
 pub(crate) use ownership::LetGo;
@@ -1694,6 +1707,7 @@ pub struct Store {
     availability: Mutex<Availability>,
     captures: Mutex<ownership::Captures>,
     recording_locks: recording_lock::Held,
+    refused_saves: Mutex<Vec<first_save::Refused>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1736,6 +1750,7 @@ impl Store {
             availability: Mutex::new(availability),
             captures: Mutex::default(),
             recording_locks: recording_lock::Held::default(),
+            refused_saves: Mutex::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
@@ -2060,7 +2075,8 @@ impl Store {
             .map(str::to_string)
             .collect();
         let mut meetings = Vec::new();
-        let mut unreadable = Self::unresolved_count(&root, &entries);
+        let mut unreadable =
+            Self::unresolved_count(&root, &entries) + first_save::waiting_count(&root, &entries);
         for entry in entries {
             match read_meeting(&Self::meeting_path(&root, &entry.id), &entry.id) {
                 Found::Meeting(mut meeting) => {
@@ -2134,7 +2150,8 @@ impl Store {
     }
 
     /// Keeps a new meeting. The meeting's file is written before the index,
-    /// so a failure part-way leaves the list as it was.
+    /// so a failure part-way leaves the list as it was. After a crash
+    /// part-way, the next launch finishes it (`first_save`).
     pub fn keep(&self, title: &str, content: Content) -> Result<Summary, Error> {
         self.keep_with_publication(title, content, |_| Ok(()))
     }
@@ -2169,6 +2186,7 @@ impl Store {
             }
         } else {
             self.check_capture(&root, &content)?;
+            self.clear_refused_saves(&root, &content.recording_ids)?;
         }
         if index_data.meetings.len() >= MAX_MEETINGS {
             return Err(Error::Full);
@@ -2197,15 +2215,29 @@ impl Store {
         // acquire these same guards in this order and cannot allocate a second
         // allowance in the publication gap.
         let mut publication = bind(&meeting.id)?;
+        // True if another copy of the app has finished this save by now.
+        let saved_after_all =
+            || reviewed_id.is_none() && self.take_back_first_save(&root, &meeting);
         let prepared = (|| {
+            // A queued copy names its own destination, which marks it.
+            if reviewed_id.is_none() {
+                Self::mark_first_save(&root, &meeting, &bytes)?;
+            }
             let content = PreparedWrite::new(&Self::meeting_path(&root, &meeting.id), &bytes)
                 .map_err(|_| Error::Write)?;
+            #[cfg(test)]
+            recovery_guard::interrupt("before the first save's list is prepared");
             let index = Self::prepare_index_data(&root, &index_data)?;
             Ok::<_, Error>((content, index))
         })();
         let (content, index) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
+                if saved_after_all() {
+                    publication.committed();
+                    self.record_cue_history_outcome(outcome);
+                    return Ok(summary);
+                }
                 // Neither canonical rename has been attempted.
                 publication.proven_unpublished();
                 return Err(error);
@@ -2216,17 +2248,26 @@ impl Store {
         // or panic rather than risk reallocation after ambiguous publication.
         if let Some(id) = reviewed_id {
             Self::record_intent(&root, id, &bytes)?;
+            #[cfg(test)]
+            recovery_guard::interrupt("after a queued copy's intent");
         }
-        content.commit().map_err(|_| {
+        if content.commit().is_err() {
             if let Some(id) = reviewed_id {
                 let _ = fs::remove_file(root.join(id).join(".keep-intent"));
             }
-            Error::Write
-        })?;
+            if saved_after_all() {
+                publication.committed();
+                self.record_cue_history_outcome(outcome);
+                return Ok(summary);
+            }
+            return Err(Error::Write);
+        }
         #[cfg(test)]
         if reviewed.is_some() {
             recovery_guard::interrupt("before standalone attachment");
         }
+        #[cfg(test)]
+        recovery_guard::interrupt("after the first save's file");
         // Attach before publication. Until the index commits, the audio
         // belongs to the undecided copy and must survive a failed Keep.
         let staged = reviewed
@@ -2255,6 +2296,14 @@ impl Store {
             recovery_guard::interrupt("before standalone index commit");
         }
         if index.commit().is_err() {
+            if saved_after_all() {
+                publication.committed();
+                self.record_cue_history_outcome(outcome);
+                return Ok(summary);
+            }
+            if reviewed_id.is_none() {
+                return Err(Error::Write);
+            }
             // Keep the proof and body until the recording is back with
             // its pending copy. Never recursively erase an unknown part.
             if let Some((part, dir)) = &moved {
@@ -2274,8 +2323,12 @@ impl Store {
         // Index rename is the exact publication point. No fallible work or
         // allocation intervenes before this infallible notification.
         publication.committed();
+        #[cfg(test)]
+        recovery_guard::interrupt("after the first save's list");
         if let Some(id) = reviewed_id {
             let _ = fs::remove_file(root.join(id).join(".keep-intent"));
+        } else {
+            Self::first_save_listed(&root, &meeting.id);
         }
         // The recovered session was being recorded, but its folder is gone.
         if let Some(audio) = expected_audio.filter(|_| moved.is_none()) {
@@ -3046,6 +3099,7 @@ impl Store {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
         self.remove_deleted_copies(&root, &deleted);
+        first_save::drop_deleted(&root, &deleted, &index_data.meetings);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
         let _ = prepared.commit();
@@ -3294,7 +3348,11 @@ impl Store {
         if matches!(self.deletion_state(&root), DeletionState::Stale) {
             return;
         }
-        // A copy that cannot be read may name any of them.
+        // A copy that a crash kept from its place may name any of them.
+        if first_save::unplaced_checkpoint(&root) {
+            return;
+        }
+        // So may one that cannot be read.
         let Some(named) = self.named_recordings(&root) else {
             return;
         };
@@ -3410,6 +3468,9 @@ impl Store {
         }
         self.release_every_recording();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
+        if let Ok(mut refused) = self.refused_saves.lock() {
+            refused.clear();
+        }
         self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.series_repair_failed.store(false, Ordering::Release);
         self.retire_capture(&deleted);

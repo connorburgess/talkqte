@@ -301,8 +301,8 @@ fn a_refused_update_of_later_changes_leaves_the_saved_meeting_as_it_was() {
     }
 }
 
-/// The first save of a meeting was never at fault: it is unlisted and its file
-/// is removed before the person is told.
+/// The file of a first save is removed before the person is told that the list
+/// was refused. A crash before that is in `first_save_tests.rs`.
 #[test]
 fn a_first_save_whose_list_is_refused_leaves_nothing_once_discarded() {
     for mode in MODES {

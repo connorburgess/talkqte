@@ -1261,3 +1261,6 @@ fn an_interrupted_keep_is_not_replaced_by_a_later_copy_of_it() {
 
 #[path = "half_saved_update_tests.rs"]
 mod half_saved_update_tests;
+
+#[path = "first_save_tests.rs"]
+mod first_save_tests;
