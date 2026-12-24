@@ -165,7 +165,9 @@ macOS only, never in a lab run. The layout is stable so the lab can read it:
 "durationMs":…},"call":{…}}}`. `offsetMs` is where the part starts in the
   meeting; a resumed meeting's later part has the same offset its lines were
   moved by, so meeting time = `offsetMs` + file time. Nothing else is in it.
-- Part folders are numbered `0`, `1`, … in meeting order.
+- Part folders are numbered `0`, `1`, … as they join the meeting, which is
+  [nearly always](#audio-that-waits) the order they start in. Playback goes by
+  `offsetMs`, not by number.
 
 The recorder takes each 16 kHz chunk on the transcription workers' threads
 through a bounded queue (`try_send`, never waiting; a full queue drops the
@@ -207,8 +209,8 @@ the copy can’t be written, `recovery.json` waits in its place, transcript
 included. Only if neither could be written does nothing on disk say whose the
 recording is: it is then named as lost at once and deleted at the next launch.
 There is one exception: a later part that nothing can name, behind one that still
-can’t move, joins the meeting ahead of it, because out of order is better than
-lost.
+can’t move, joins the meeting ahead of it instead of being lost. It keeps the
+lower number, and each part still plays at its own time.
 
 A recording that is gone, has a missing or damaged timing file, or belongs to a
 meeting that was deleted or already has 100 parts is given up. If there is room
