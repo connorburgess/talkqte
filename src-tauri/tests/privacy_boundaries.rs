@@ -171,6 +171,10 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-settings-status",
         "allow-panel-sizes",
         "allow-set-panel-sizes",
+        // Whether a prepared meeting's attendee names and email domains
+        // suggest speaker sides: read and changed in Settings alone.
+        "allow-speaker-sides-from-attendees",
+        "allow-set-speaker-sides-from-attendees",
         "allow-reset-settings",
         // Keeping running in the menu bar and Open at login.
         "allow-presence-settings",
@@ -186,6 +190,8 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         // speaker edits the transcript: the notebook's alone.
         "allow-resolve-echo-line",
         "allow-rename-speaker",
+        "allow-merge-speaker",
+        "allow-unmerge-speaker",
         // Kept meetings: keeping, listing, opening, renaming and deleting
         // them is the notebook's alone.
         "allow-meeting-history-status",
@@ -196,6 +202,8 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-open-kept-meeting",
         "allow-rename-kept-meeting",
         "allow-rename-kept-meeting-speaker",
+        "allow-merge-kept-meeting-speaker",
+        "allow-unmerge-kept-meeting-speaker",
         "allow-edit-kept-meeting-notes",
         "allow-set-kept-line-mark",
         "allow-saved-notes-plan",
