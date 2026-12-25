@@ -22,6 +22,8 @@ What changed for the person (P3, U6, U14):
 
 **Evidence.** Automated tests with fictional meetings, synthetic audio and temporary folders: [marks](../src-tauri/src/kept_marks_tests.rs), [pairs](../src-tauri/src/meeting_history/series_changes_tests.rs), [search](../src-tauri/src/meeting_history/search_tests.rs), [list size](../src-tauri/src/meeting_history/index_size_tests.rs) and [selected lines](../src-tauri/src/meeting_qa/selected_tests.rs) in Rust, and [saved marks](../tests/saved-marks.spec.ts), [commitments in a call](../tests/commitment-in-call.spec.ts), [notices](../tests/loose-ends-notices.spec.ts), [search](../tests/search-to-line.spec.ts), [pairs](../tests/series-pairs.spec.ts) and [selected lines](../tests/selected-lines.spec.ts) in Chromium and WebKit with a stand-in for the native side. **No real provider has answered a question about selected lines;** every reply was authored.
 
+**A real kill, without the built app:** a [Rust test](../src-tauri/src/kill_recovery_tests.rs) ends a recording process with `SIGKILL` and checks the offer, the audio, Keep and Discard through the app's own launch functions; the blocker below still stands.
+
 **Going back.** Marks and pairs are lost in an older build, and a long list looks empty there. [One table](release-path.md#going-back-to-an-older-build) says what goes and what to do first.
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with this source for marks, pairs, search, Loose ends and both kinds of question. Corrected: it said that Ask includes a line kept with **It was me**, which is true only for a saved meeting.
