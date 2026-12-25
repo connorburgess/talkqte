@@ -198,6 +198,53 @@
         font-size: 14px;
       }
 
+      .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px;
+        background: var(--cue-asked-surface);
+        border: 1px solid var(--accent-ink);
+        border-radius: 2px;
+        font-size: 14px;
+      }
+
+      .sides {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 12px;
+      }
+
+      .side {
+        display: grid;
+        justify-items: start;
+        gap: 8px;
+        padding: 12px;
+        background: var(--cue-surface);
+        border: 1px solid var(--line);
+        border-radius: 2px;
+      }
+
+      .chosen {
+        padding: 8px 12px;
+        background: var(--cue-asked-surface);
+        border: 1px solid var(--accent-ink);
+        border-radius: 2px;
+      }
+
+      .link {
+        border: 0;
+        padding: 0 4px;
+        min-height: 44px;
+        background: transparent;
+        color: var(--accent-ink);
+        font: inherit;
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
       .covered {
         text-decoration: line-through;
         color: var(--muted);
@@ -273,6 +320,104 @@
             </p>
             <button type="button" class="btn">Open notes</button>
           </div>
+        </section>
+
+        <section class="card" aria-label="Changes you paired">
+          <p class="kicker">Since last time · Paired</p>
+          <div class="row">
+            <h2>Changes you paired (1)</h2>
+            <button type="button" class="btn">Pair two entries</button>
+          </div>
+          <p class="muted">
+            You chose these. TalkQTE hasn’t checked whether anything changed.
+          </p>
+          <div class="sides">
+            <div class="side">
+              <span class="meta">Earlier · Decision</span>
+              <span>Hold the fair in Alder Hall.</span>
+              <span class="meta">Lantern fair, week 1 · Tue, 1 Dec 2026</span>
+              <span class="cite">Saved note · line 2</span>
+            </div>
+            <div class="side">
+              <span class="meta">Later · Decision</span>
+              <span>Hold the fair in the Quayside Rooms.</span>
+              <span class="meta">Lantern fair, week 3 · Tue, 15 Dec 2026</span>
+              <span class="cite">Saved note · line 4</span>
+            </div>
+          </div>
+          <div><button type="button" class="link">Remove pair</button></div>
+          <p class="muted">
+            Both sides look the same: no arrow, strikethrough, old or new. One
+            above the other below 720 px, the earlier first. With no pairs, only
+            the button shows, and only when two linked meetings have entries.
+          </p>
+        </section>
+
+        <section class="card" aria-label="Choosing two entries to pair">
+          <p class="kicker">Since last time · Choosing</p>
+          <h2>Pair two entries</h2>
+          <div class="bar">
+            <strong>Choose an entry from one meeting.</strong>
+            <button type="button" class="btn">Cancel</button>
+          </div>
+          <div class="bar">
+            <span
+              ><strong>Now choose an entry from another meeting.</strong><br />
+              First: “Hold the fair in Alder Hall.” · Lantern fair, week 1</span
+            >
+            <button type="button" class="btn">Cancel</button>
+          </div>
+          <div class="subcard row">
+            <span>Hold the fair in the Quayside Rooms.</span>
+            <button type="button" class="btn">Pair with this</button>
+          </div>
+          <div class="chosen row">
+            <span>Hold the fair in Alder Hall.</span>
+            <button type="button" class="btn">Chosen</button>
+          </div>
+          <p class="muted">
+            The bar stays in view and never covers the focused row. Other rows
+            of the chosen meeting have no button. Escape or Cancel returns focus
+            to Pair two entries.
+          </p>
+        </section>
+
+        <section class="card" aria-label="Pair removed, blank or refused">
+          <p class="kicker">Since last time · Pair states</p>
+          <h2>Blank, removed and refused</h2>
+          <div class="side">
+            <span class="meta">Earlier · Decision</span>
+            <span class="muted"
+              >This line is no longer in the saved notes as you paired it, so
+              nothing is shown.</span
+            >
+            <span class="meta">Lantern fair, week 1 · Tue, 1 Dec 2026</span>
+            <button type="button" class="btn">Open notes</button>
+          </div>
+          <div class="band-box">
+            <span
+              >Pair removed.
+              <button type="button" class="link">Undo</button></span
+            >
+            <p class="muted">No Undo when a side was blank.</p>
+          </div>
+          <div class="alert-box" role="alert">
+            That entry changed since this page was read. Choose it again.
+          </div>
+          <div class="alert-box" role="alert">
+            Your pairs could not be saved. Nothing was changed.
+          </div>
+          <div class="alert-box" role="alert">
+            You can keep up to 200 pairs. Remove one to add another.
+          </div>
+          <div class="alert-box" role="alert">
+            Your meetings list has no room for another pair. Delete meetings you
+            no longer need, then try again.
+          </div>
+          <p class="muted">
+            Unlinked from series. 1 pair that used it was removed. The meeting
+            was not changed.
+          </p>
         </section>
 
         <section class="card" aria-label="Session-only Loose ends checklist">

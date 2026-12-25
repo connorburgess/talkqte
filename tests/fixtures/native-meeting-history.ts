@@ -35,6 +35,7 @@ import type {
   KeptListing,
   KeptMeeting,
   KeptSummary,
+  LooseEndCitation,
   LooseEndItem,
   LooseEndSection,
   MeetingRef,
@@ -104,6 +105,8 @@ export const commands = [
   'add_meetings_to_series',
   'unlink_meeting_from_series',
   'read_meeting_series_loose_ends',
+  'add_series_change',
+  'remove_series_change',
   'verify_meeting_series_sources',
   'confirm_meeting_commitment',
   'update_meeting_commitment',
@@ -150,6 +153,33 @@ let seriesList: MeetingSeries[] = [];
 let deletionCounter = 0;
 let next = 0;
 let nextSeries = 0;
+/** Stands in for the pairs in Rust's index. The words here play the part of
+ * its fingerprint: they find a line again and are never shown from here. */
+let pairs: {
+  id: string;
+  seriesId: string;
+  sides: {
+    meetingId: string;
+    section: LooseEndSection;
+    lineNumber: number;
+    words: string;
+  }[];
+}[] = [];
+let nextPair = 0;
+let nextPairFailure: string | null = null;
+function failPair() {
+  const message = nextPairFailure;
+  nextPairFailure = null;
+  if (message) throw message;
+}
+function dropUnlinkedPairs() {
+  pairs = pairs.filter(({ seriesId, sides }) => {
+    const series = seriesList.find(({ id }) => id === seriesId);
+    return sides.every(({ meetingId }) =>
+      series?.meetingIds.includes(meetingId),
+    );
+  });
+}
 let nextAction = 0;
 let autoContextItems: ContextItem[] = [];
 const manualContextItems = new Map<string, ContextItem>();
@@ -1451,6 +1481,7 @@ export function command(
           meetingIds: s.meetingIds.filter((mid) => mid !== id),
         }))
         .filter((s) => s.meetingIds.length >= 2);
+      dropUnlinkedPairs();
       autoContextItems = autoContextItems.filter(
         (item) => item.sourceId !== id,
       );
@@ -1467,6 +1498,7 @@ export function command(
       meetings = [];
       folders = [];
       seriesList = [];
+      pairs = [];
       deletionCounter += 1;
       autoContextItems = [];
       manualContextItems.clear();
@@ -1814,8 +1846,10 @@ export function command(
       seriesList[idx].meetingIds.splice(memberIdx, 1);
       if (seriesList[idx].meetingIds.length < 2) {
         seriesList.splice(idx, 1);
+        dropUnlinkedPairs();
         return null;
       }
+      dropUnlinkedPairs();
       return structuredClone(seriesList[idx]);
     }
     case 'read_meeting_series_loose_ends': {
@@ -1847,8 +1881,85 @@ export function command(
           sources,
         },
         meetings: entries.map((e) => e.entry),
+        changes: [],
       };
-      return result;
+      const place = (id: string) =>
+        result.meetings.findIndex(({ meetingId }) => meetingId === id);
+      result.changes = pairs
+        .filter(({ seriesId: owner }) => owner === target.id)
+        .map(({ id, sides }) => ({
+          id,
+          sides: sides
+            .map((side) => {
+              const same = result.meetings[place(side.meetingId)].items.filter(
+                ({ section, text }) =>
+                  section === side.section && text === side.words,
+              );
+              const item =
+                same.length === 1
+                  ? same[0]
+                  : same.find(
+                      ({ citation }) => citation.lineNumber === side.lineNumber,
+                    );
+              return {
+                meetingId: side.meetingId,
+                section: side.section,
+                ...(item ? { item } : {}),
+              };
+            })
+            .sort(
+              (a, b) => place(b.meetingId) - place(a.meetingId),
+            ) as SeriesLooseEnds['changes'][number]['sides'],
+        }))
+        .sort(
+          (a, b) =>
+            place(a.sides[1].meetingId) - place(b.sides[1].meetingId) ||
+            place(a.sides[0].meetingId) - place(b.sides[0].meetingId),
+        );
+      return structuredClone(result);
+    }
+    case 'add_series_change': {
+      failPair();
+      const { seriesId, sides } = args as {
+        seriesId: string;
+        sides: LooseEndCitation[];
+      };
+      const target = seriesList.find((s) => s.id === seriesId);
+      if (!target) throw 'That meeting series no longer exists.';
+      if (
+        sides.length !== 2 ||
+        sides[0].meetingId === sides[1].meetingId ||
+        !sides.every(({ meetingId }) => target.meetingIds.includes(meetingId))
+      )
+        throw 'Choose one entry from each of two meetings in this series.';
+      const stored = sides.map((side) => {
+        const meeting = meetings.find(({ id }) => id === side.meetingId)!;
+        const item = extractMeetingLooseEnds(meeting).items.find(
+          ({ citation }) =>
+            citation.section === side.section &&
+            citation.lineNumber === side.lineNumber &&
+            citation.lineText === side.lineText,
+        );
+        if (!item)
+          throw 'That entry changed since this page was read. Choose it again.';
+        return {
+          meetingId: side.meetingId,
+          section: side.section,
+          lineNumber: side.lineNumber,
+          words: item.text,
+        };
+      });
+      const id = `c${(++nextPair).toString(16).padStart(31, '0')}`;
+      pairs.push({ id, seriesId, sides: stored });
+      void emit('meeting-history:changed');
+      return id;
+    }
+    case 'remove_series_change': {
+      failPair();
+      const { changeId } = args as { changeId: string };
+      pairs = pairs.filter(({ id }) => id !== changeId);
+      void emit('meeting-history:changed');
+      return null;
     }
     case 'verify_meeting_series_sources': {
       function verify() {
@@ -2311,6 +2422,8 @@ declare global {
       failNext: (message: string) => void;
       setUnsaved: (value: typeof unsaved) => void;
       failNextPosition: (message: string) => void;
+      /** Refuses the next pair to be kept or removed. */
+      failNextPair: (message: string) => void;
       reopen: (id: string) => Promise<void>;
       setAudioAttachFails: (fails: boolean) => void;
       holdNextVerification: () => void;
@@ -2429,6 +2542,9 @@ window.historyTest = {
   failNextPosition: (message) => {
     nextPositionFailure = message;
   },
+  failNextPair: (message) => {
+    nextPairFailure = message;
+  },
   cancelNextExport: () => {
     cancelNextExport = true;
   },
@@ -2442,6 +2558,7 @@ window.historyTest = {
         meetingIds: s.meetingIds.filter((mid) => mid !== id),
       }))
       .filter((s) => s.meetingIds.length >= 2);
+    dropUnlinkedPairs();
     await emit('meeting-history:changed');
   },
 };

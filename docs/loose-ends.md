@@ -2,7 +2,7 @@
 
 [Proposals 4 and 9](feature-proposals.md#9-since-last-time) start with a question someone left open last week. Before today's call, see what the linked meetings recorded. Pick two questions for a private checklist beside the notebook. Only the person can tick them off. A tick means “covered this time” and expires with this session. It never changes the historical record.
 
-This is a design for local kept meetings. Pairing changes and calendar suggestions are outside this slice. Confirmed commitments joined the checklist [later](#bring-a-confirmed-commitment).
+This is a design for local kept meetings. Calendar suggestions are outside this slice. [Pairs](#pair-two-entries) and confirmed commitments [on the checklist](#bring-a-confirmed-commitment) came later.
 
 **Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands landed in PR #885 (covered by offline fictional Rust tests). The follow-up UI slice landed in PR #887, wiring the **Meetings** picker and **Since last time** series view, saved note-line jump, temporary session-only **Loose ends** checklist beside the live notebook, deletion invalidation, and fictional Chromium/WebKit browser specs (`tests/since-last-time.spec.ts`). Native desktop acceptance, VoiceOver, real-meeting use, and any four-of-five lookup comparison with people remain open gates.
 
@@ -12,7 +12,22 @@ In **Meetings**, open a record, choose **Link meetings**, name a series and sele
 
 Use the existing listing for the picker. Rust must check distinct IDs, expected revisions and readable records together under the history mutation lock. Refuse stale choices and refresh the picker. Store a new series ID, display name and ordered unique meeting IDs in a bounded, versioned extension of the history index. Preserve memberships on every unrelated index rewrite. Older indexes start with no series. Test downgrade protection before writing the new format.
 
-Open the page immediately after saving. Group by meeting, newest start first, using selection order to break ties. Show decisions, questions labelled **Open at this meeting** and actions with their sources. No entry pairing, provider request or claim that a later meeting settled an issue. A record without usable items still offers **Open notes** and explains what is missing.
+Open the page immediately after saving. Group by meeting, newest start first, using selection order to break ties. Show decisions, questions labelled **Open at this meeting** and actions with their sources. No automatic pairing, provider request or claim that a later meeting settled an issue. A record without usable items still offers **Open notes** and explains what is missing.
+
+## Pair two entries
+
+In **Since last time**, choose **Pair two entries**, then one entry from each of two meetings. They stay side by side under **Changes you paired**, the earlier meeting first, each with its exact saved note line. Decisions, open questions and action items can be paired with each other. **Remove pair** offers **Undo** until the person leaves or removes another pair. TalkQTE never suggests a pair and never says that anything changed, was replaced or was settled.
+
+- **Stored.** Each side is a meeting ID, a section, a line number and a fingerprint of the entry: the first 128 bits of its SHA-256. The words are not stored. Pairs are an optional `changes` list inside their series in `index.json`, and `seriesVersion` stays 1. An older build ignores pairs and drops them when it next writes the index.
+- **Read.** Each read looks for the fingerprint in the same meeting and section. It takes the only entry with those words, wherever its line is now. If several entries have the same words, it takes the one at the stored line. Otherwise the side stays blank and says so, with **Open notes**, until the person removes the pair. The words of another line are never shown. A pair with a blank side has no **Undo**.
+- **Same words twice.** If two entries in one section have the same words and both move, neither is guessed, so the side is blank. If one of them moves to the stored line, the pair points at that one.
+- **Damaged.** A damaged `changes` value reads as no pairs, and a damaged pair drops only itself. Neither makes Meetings or the series unavailable, and neither is rewritten until something else changes the index.
+- **Removed.** Unlinking or deleting either meeting removes the pair, and dissolving a series removes all of its pairs. Unlinking says how many went. Linking the meeting again does not bring them back.
+- **Refused.** Rust checks under the history lock that both meetings are linked and that both lines still hold the chosen entries. A higher revision alone does not refuse. After a refusal the page is read again and choosing ends.
+- **Limits.** 200 pairs in all, and none is added once the index is near 768 KiB. The same two entries again return the pair there is.
+- **Never reaches.** Ask, notes requests, prior context, exports, recovery and the companion are built from a meeting's own content, which a pair does not change.
+
+Opening a source while choosing leaves the page, so the first choice is lost. The bar repeats the chosen words to make that rarely necessary. Fictional checks are in `src-tauri/src/meeting_history/series_changes_tests.rs` and `tests/series-pairs.spec.ts`. The installed app, VoiceOver and real meetings have not been tried.
 
 ## What qualifies as a source
 

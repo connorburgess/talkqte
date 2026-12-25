@@ -589,7 +589,27 @@ export interface SeriesLooseEnds {
   series: MeetingSeries;
   provenance: SeriesReadProvenance;
   meetings: SeriesMeetingEntry[];
+  /** Entries the person paired, the newest later meeting first. */
+  changes: SeriesChange[];
 }
+
+/** Two entries the person paired. TalkQTE never compares them. */
+export interface SeriesChange {
+  id: string;
+  /** The earlier meeting's entry first. */
+  sides: [SeriesChangeSide, SeriesChangeSide];
+}
+
+export interface SeriesChangeSide {
+  meetingId: string;
+  section: LooseEndSection;
+  /** Absent when the saved notes no longer hold the words that were paired. */
+  item?: LooseEndItem;
+}
+
+/** Rust's refusal when a cited line no longer holds the same entry. */
+export const PAIRED_ENTRY_CHANGED_MESSAGE =
+  'That entry changed since this page was read. Choose it again.';
 
 export function listMeetingSeries(): Promise<SeriesListing> {
   if (!desktop)
@@ -638,6 +658,23 @@ export function readMeetingSeriesLooseEnds(
   return invoke<SeriesLooseEnds>('read_meeting_series_loose_ends', {
     seriesId,
   });
+}
+
+/** Keeps two cited entries as a pair and returns its id. */
+export function addSeriesChange(
+  seriesId: string,
+  sides: [LooseEndCitation, LooseEndCitation],
+): Promise<string> {
+  if (!desktop) return browserOnly();
+  return invoke<string>('add_series_change', { seriesId, sides });
+}
+
+export function removeSeriesChange(
+  seriesId: string,
+  changeId: string,
+): Promise<void> {
+  if (!desktop) return browserOnly();
+  return invoke<void>('remove_series_change', { seriesId, changeId });
 }
 
 export function verifyMeetingSeriesSources(

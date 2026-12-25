@@ -106,7 +106,9 @@ Before a weekly planning call, choose **Link meetings** and select two or more k
 
 **Delete** · Delete a meeting in Meetings to remove its membership, entries and cached excerpts. Remove comparisons that used it on either side. Rebuild the page from surviving sources.
 
-**First slice built** (PR #885, PR #887; explicit linking, newest-first kept-note extraction with saved note-line citations, unlink/dissolution, and fail-closed deletion invalidation; covered by fictional Rust and browser tests). Entry pairing, native desktop checks, VoiceOver, real meetings, and the four-of-five lookup comparison with people remain open. See [Since last time · first slice design](loose-ends.md).
+**First slice built** (PR #885, PR #887; explicit linking, newest-first kept-note extraction with saved note-line citations, unlink/dissolution, and fail-closed deletion invalidation; covered by fictional Rust and browser tests). Native desktop checks, VoiceOver, real meetings, and the four-of-five lookup comparison with people remain open. See [Since last time · first slice design](loose-ends.md).
+
+**Pair two entries.** Approved on 25 December 2026. Choose one entry from each of two linked meetings and keep them side by side with both sources. TalkQTE never suggests a pair and never says that anything changed. Fictional Rust, Chromium and WebKit checks only. See [Pair two entries](loose-ends.md#pair-two-entries).
 
 ### 10. Commitments across meetings
 
