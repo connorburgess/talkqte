@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13 and 18 are accepted and built; the others in the round are undecided.
+Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are accepted and built; the others in the round are undecided.
 
 ### 12. Wrap-up page
 
@@ -160,7 +160,7 @@ Stop a supplier call. The ended session shows the lines you marked, the checklis
 
 **Why open it?** The call ends with what you flagged and what you left unticked, instead of only a saved file.
 
-**First version built** · Local, in the ended session's Focus column; no provider request, stored format, permission or prompt. Marks are read from the saved meeting. Unticked rows are held in memory only while that page is on screen. **Carry to next call** uses the checklist's existing in-memory choice and does not survive quitting. See [After Stop](loose-ends.md#after-stop-what-was-not-ticked). Covered by fictional Chromium and WebKit tests; the installed app, VoiceOver and real calls remain open.
+**First version built** · Local, in the ended session's Focus column; no provider request, stored format, permission or prompt. Marks are read from the saved meeting. Unticked rows are held in memory only while that page is on screen. **Carry to next call** stores the row's choice again, as [item 14](#14-before-this-call) does, so it is there after a quit. See [After Stop](loose-ends.md#after-stop-what-was-not-ticked). Covered by fictional Chromium and WebKit tests; the installed app, VoiceOver and real calls remain open.
 
 **Proof and stop** · Fictional session: two marks, one of two rows ticked. The page shows exactly those; a window that closes before it opens shows no checklist. Stop if any checklist text reaches a saved file or a request.
 
@@ -177,6 +177,18 @@ Open a saved meeting. Beside a line you marked, choose **Keep as commitment** an
 **Proof and stop** · Three fictional calls with seven marks: four kept, one corrected, one closed, and three open after reopening, each with its line. Stop if an edited or echoed line ever shows its old words, or if a mark alone makes a commitment.
 
 **Delete** · Remove the commitment, or delete the meeting. Removing the mark keeps the commitment and says so.
+
+### 14. Before this call
+
+Before the weekly supplier call, open the series' **Since last time** page. At the top are the commitments still open, below them last week's open questions and the lines you marked. Tick five. Quit, come back tomorrow, start the call: the five are on the checklist beside it, unticked.
+
+**Why open it?** What you chose to raise is still chosen when the call starts, also after TalkQTE was closed in between.
+
+**First version built** · Local, on the existing page: no new page, tab, provider request, spend or permission. What is ticked is stored as IDs and numbers in `meetings/index.json`, never words, and every row on screen is read again from its meeting. The next live session takes the choices, whatever it is, and Stop empties the list; what was not ticked is offered once after Stop. A bare mark is shown but cannot be ticked. See [Before this call](loose-ends.md#before-this-call) and [Choices for the next call](meeting-history.md#choices-for-the-next-call). Covered by fictional Rust tests and Chromium and WebKit tests; the installed app, a real quit and relaunch, VoiceOver, an older build and whether anyone uses it remain open.
+
+**Proof and stop** · Two fictional series with similar names, three meetings each. Tick five on one and two on the other, reopen: the first page shows exactly its five, the checklist all seven with their meetings. Stop if a row ever shows words its meeting no longer holds, if a row of one series shows on the other's page, or if a row's words reach a command or a stored file.
+
+**Delete** · Untick, **Clear** on the checklist, or Stop. Deleting or unlinking a meeting removes its choices.
 
 ### 18. A series suggested by the calendar
 
