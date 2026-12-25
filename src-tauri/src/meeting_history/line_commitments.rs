@@ -183,7 +183,12 @@ impl Store {
     /// Keeps a marked line of a saved meeting as a commitment for the person
     /// named in `correction.owner`. The line must be at that place with that
     /// time and those words, marked and not a likely echo. Nothing else makes
-    /// one: a mark alone never does.
+    /// one: a mark alone never does. A line has at most one, and so do all
+    /// lines of the meeting that share a time and words.
+    ///
+    /// No revision is asked for, unlike a change or a removal: what could
+    /// have changed is the line, and its place, time, words and mark are
+    /// checked here under the lock.
     pub fn keep_line_commitment(
         &self,
         input: KeepLineCommitmentInput,
@@ -219,6 +224,13 @@ impl Store {
         if meeting.line_commitments.iter().any(kept) {
             return Err(Error::CommitmentExists);
         }
+        // One with this time and these words would find this line too once
+        // its own is gone, whether it is found now or not.
+        let words = fingerprint(&line.text);
+        let twin = |item: &LineCommitment| item.at_ms == line.at_ms && item.words == words;
+        if meeting.line_commitments.iter().any(twin) {
+            return Err(Error::LineCommitmentTwin);
+        }
         if meeting.commitments_full() {
             return Err(Error::CommitmentsFull);
         }
@@ -226,7 +238,7 @@ impl Store {
             id: new_id()?,
             at_ms: line.at_ms,
             line: input.line_index,
-            words: fingerprint(&line.text),
+            words,
             correction,
             status: CommitmentStatus::Open,
             made_at_ms: timestamp_ms,

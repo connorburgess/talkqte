@@ -1257,6 +1257,8 @@ pub enum Error {
     LineCommitmentOwner,
     /// Its line is no longer found, so it can only be removed.
     LineCommitmentGone,
+    /// Another one was made from a line with the same time and words.
+    LineCommitmentTwin,
     MarkRevision,
 }
 
@@ -1304,6 +1306,7 @@ impl Error {
             Error::CommitmentsFull => "You can confirm up to 200 commitments per meeting. Remove one to confirm another.",
             Error::LineCommitmentLine => "That line changed since this page was read. Open the meeting again.",
             Error::LineCommitmentOwner => "Type who this is for.",
+            Error::LineCommitmentTwin => "This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line.",
             Error::LineCommitmentGone => "This commitment was made from a line that is no longer in this transcript as you marked it. It can only be removed.",
         }
     }

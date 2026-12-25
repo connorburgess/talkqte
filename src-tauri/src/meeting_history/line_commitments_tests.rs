@@ -326,6 +326,85 @@ fn a_mark_alone_never_makes_a_commitment() {
     assert_eq!(store.list(None).open_commitments, 0);
 }
 
+/// A likely echo is refused even where a file marks it, and so is a marked
+/// line without words.
+#[test]
+fn a_marked_echo_and_a_marked_line_without_words_are_refused() {
+    let lines = vec![
+        line(4_000, VALVE, true),
+        echo(9_200, LADDER),
+        line(12_000, "   ", true),
+    ];
+    let (folder, store, id) = kept("line-echo-blank", holding(1_796_000_000_000, lines));
+    // No command marks an echo, so the file is made to.
+    let path = body(&folder, &id);
+    let mut file: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    file["transcript"][1]["marked"] = Value::Bool(true);
+    fs::write(&path, file.to_string()).unwrap();
+    let before = fs::read(&path).unwrap();
+    let held = store.open_meeting(&id).unwrap().content.transcript;
+    assert!(held[1].marked && held[1].echo);
+    assert!(held[2].marked && !held[2].echo && held[2].text == "   ");
+
+    for (tag, index) in [("a marked echo", 1), ("no words", 2)] {
+        let answer = keep_as(&store, &id, index, for_person("Priya"));
+        assert_eq!(answer, Err(Error::LineCommitmentLine), "{tag}");
+    }
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(every(&store).is_empty());
+}
+
+/// Two lines with the same time and words share one commitment at most, also
+/// while the one that was made is not found: it would find the other line
+/// once its own is gone.
+#[test]
+fn lines_with_the_same_time_and_words_never_get_two() {
+    let yes = "Yes, by Friday.";
+    let twins = || vec![line(5_000, yes, true), line(5_000, yes, true)];
+    let rest = || vec![line(9_000, LADDER, false)];
+    let (folder, store, id) = kept(
+        "line-twins",
+        holding(1_796_000_000_000, [twins(), rest()].concat()),
+    );
+    let update = |lines: Vec<Line>| {
+        let content = holding(1_796_000_000_000, lines);
+        store.update(&id, content).unwrap();
+    };
+    let made = keep(&store, &id, 0, "Priya");
+    let twin = Err(Error::LineCommitmentTwin);
+    // While it is found, at the other of the two.
+    assert_eq!(keep_as(&store, &id, 1, for_person("Marek")), twin);
+
+    // A line arrives above: which of the two it was is no longer known.
+    let hello = vec![line(1_000, "Hello.", false)];
+    update([hello.clone(), twins(), rest()].concat());
+    let held = store.open_meeting(&id).unwrap().content.transcript;
+    assert!(held[1].marked && held[2].marked);
+    assert!(every(&store)[0].needs_reconfirmation);
+    for place in [1, 2] {
+        assert_eq!(keep_as(&store, &id, place, for_person("Marek")), twin);
+    }
+    // One of the two and the line above go: one line, one commitment.
+    update([vec![line(5_000, yes, true)], rest()].concat());
+    let all = every(&folder.store());
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].id, made.id);
+    assert_eq!(all[0].sources, source(0, 5_000, yes));
+    let answer = keep_as(&store, &id, 0, for_person("Marek"));
+    assert_eq!(answer, Err(Error::CommitmentExists));
+
+    // Removing the one that is not found makes room, in its own meeting.
+    update([hello, twins(), rest()].concat());
+    let hidden = every(&store).remove(0);
+    assert!(hidden.needs_reconfirmation);
+    store
+        .remove_commitment(&hidden.id, hidden.meeting_revision)
+        .unwrap();
+    let again = keep(&store, &id, 2, "Marek");
+    assert_eq!(again.sources, source(2, 5_000, yes));
+    assert_eq!(every(&store).len(), 1);
+}
+
 /// It is stored beside the commitments from notes and never among them, and
 /// only as a time, a place and a fingerprint.
 #[test]
