@@ -68,7 +68,7 @@ Two teams discuss different budgets in one call. Select the second exchange, rev
 
 **First version** · 4 days · One paid request per Send, with separate approval for provider testing. **Proof** · A fictional request contains only the selected lines and question, excludes prior chat and rejects citations outside the selection.
 
-**Built, not proven with a provider.** [Select lines](live-questions.md#only-the-lines-you-select) works in the live transcript and in saved meetings, tested with fictional meetings and authored replies. A real provider test needs separate approval. VoiceOver and the installed app are unchecked.
+**Built.** [Select lines](live-questions.md#only-the-lines-you-select) works in the live transcript and in saved meetings, tested with fictional meetings and authored replies. [One paid run](live-questions.md#one-run-with-a-real-provider) of ten fictional questions met the proof above, outside the app. VoiceOver and the installed app are unchecked.
 
 ## 7. Compare two meeting records
 
@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are accepted and built; the others in the round are undecided.
+Proposed on 25 December 2026. Until then, everything across meetings started from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are built. One more has only a Rust part, which no page uses: [drafting a follow-up from marks](live-questions.md).
 
 ### 12. Wrap-up page
 

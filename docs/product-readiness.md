@@ -15,11 +15,30 @@ Reviewed the source of the stored choices for the next call and of the pages tha
 - **README and guidance.** [README](../README.md) says that ticks last until the next call. [PRIVACY.md](../PRIVACY.md) says what is stored, that it holds no words, and when it goes. [The proposals](feature-proposals.md#14-before-this-call) and the [roadmap](../ROADMAP.md) say what is built and what is open.
 - **Remaining gaps.** The stand-in is not Rust: no test runs the pages against the real commands. A reload stands in for a quit. VoiceOver has not read the new rows or messages. The next session takes every choice, from any series, because nothing connects a call to a series. A choice whose meeting cannot be read is said once in each launch for as long as that lasts. Whether anyone uses it is unknown.
 
-**Next readiness blocker (U16):** no built app has shown that a tick survives a quit and reaches the next call. **Acceptance check:** checks 32 and 33 below pass on a built app, with the build, macOS version and the `nextCall` entries recorded.
+**Next readiness blocker (U16):** no built app has shown that a tick survives a quit and reaches the next call. **Acceptance check:** checks 34 and 35 below pass on a built app, with the build, macOS version and the `nextCall` entries recorded.
+
+## After Stop, commitments from marks, suggested series and refused commands — 26 December 2026
+
+Reviewed the descriptions, diffs and source of [#986 to #997](https://github.com/connorburgess/talkqte/compare/af51e196...b7c6beac), which are merged, and of [#998](https://github.com/connorburgess/talkqte/pull/998). None has been checked in an installed app. This review ran no app tests. Nothing here closes a roadmap item.
+
+What changed for the person (P3, U6, U9, U16, U17):
+
+- **After Stop (#991),** the ended session lists the marks and the checklist rows that were [not ticked](loose-ends.md#after-stop-what-was-not-ticked).
+- **A marked line can be kept as a commitment (#992, #995),** [with no notes](meeting-history.md#commitments-from-a-marked-line). TalkQTE proposes none, and a line that changed shows none of its old words.
+- **A series suggested by the calendar (#993).** TalkQTE [offers once](loose-ends.md#a-series-suggested-by-the-calendar) to link meetings from the same repeating Google Calendar event.
+- **Eight commands work in a built app (#990).** Until then it refused them, and browser tests did not show it. **Suggest speaker sides from attendees** was hidden and stayed on, marking two speakers as the same person failed, and **Send a running list of earlier key lines** and **Join each speaker's split lines** could not be changed. A [test](../src-tauri/tests/command_permissions.rs) now compares the commands the page calls with those a window may call. Nobody has yet seen them work in a built app.
+- **Recovery.** A resumed meeting's confirmed commitments [stay out of the recovery copy](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui) (#989). On Windows, what a crashed process left is settled at the next launch, not a later one (#988; CI only).
+- **The Meet names check (#994)** has [its own entry](#google-meet-names-check--25-december-2026).
+
+**In Rust only, with nothing on screen:** a [follow-up drafted from marks](live-questions.md) (#996), whose commands no window may call, and stored [choices for the next call](meeting-history.md#choices-for-the-next-call) (#998), which no page used then; [Before this call](#before-this-call--26-december-2026) does.
+
+**Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. No real calendar account was connected.
+
+**Next readiness blocker (U6, U17):** nobody has used these in a built app. **Acceptance check:** checks 23, 24, 32 and 33 below pass, with the build and macOS version recorded.
 
 ## Google Meet names check — 25 December 2026
 
-Reviewed the source of the Meet names reader and its check (**U9**), which are not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app or against Chrome.
+Reviewed the source of the Meet names reader and its check (**U9**), merged in [#994](https://github.com/connorburgess/talkqte/pull/994). Nothing here closes a roadmap item, and none of it has been run in the native Mac app or against Chrome.
 
 - **What the person can do.** On macOS, **Settings → Capture & prompts → Check what Google Meet shows** reads the Meet page in Chrome's front window twice when **Check** is pressed during a Meet call, and shows counts and times: whether a typed name was there, whether anything changed, how long it took. It needs the macOS Accessibility permission, asked for only by its own button. It refuses during a live session. Nothing else uses the reader: no session reads a call, and no name is offered from Meet.
 - **Evidence.** Rust tests with fictional element trees for the bounds on a hostile tree, cancelling, refusing a page that is not on Meet or has no address before its text is read, reading only the page, counting failed requests, each command refusing the companion by itself, refusal in a lab run, a live start or the notebook going away stopping a check, the result holding no window text, the companion's lack of access through the generated permissions, refusal during a live start, a child process that leaves no file and prints nothing from the window, and the path from a fictional window to a pending offer. Browser specs with a fictional native reply in Chromium and WebKit. Results are in the pull request.
@@ -30,35 +49,42 @@ Reviewed the source of the Meet names reader and its check (**U9**), which are n
 
 ## Marks, pairs, search and selected lines — 25 December 2026
 
-Reviewed the descriptions, diffs and source of [#976 to #982](https://github.com/connorburgess/talkqte/compare/186caf72...8b94ff65), which are merged, and of [#983](https://github.com/connorburgess/talkqte/pull/983) and [#984](https://github.com/connorburgess/talkqte/pull/984), which were not merged when this was written. None has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
+Reviewed the descriptions, diffs and source of [#976 to #982](https://github.com/connorburgess/talkqte/compare/186caf72...8b94ff65), [#983](https://github.com/connorburgess/talkqte/pull/983) and [#984](https://github.com/connorburgess/talkqte/pull/984). All are merged. None has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
 
 What changed for the person (P3, U6, U14):
 
 - **Marks stay with the saved meeting (#976, #982).** [Meetings](meeting-history.md#keeping-a-meeting) lists the marked lines, jumps to one, plays the recording from there and removes a mark with **Undo**.
-- **A marked line can be kept as a commitment (not merged when this was written).** In the saved meeting's [Marks](meeting-history.md#commitments-from-a-marked-line), **Keep as commitment** and a name make an ordinary commitment with no notes. TalkQTE proposes none, and a line that changed shows none of its old words.
 - **A commitment comes into the call (#977).** An open one can join the private [Loose ends](loose-ends.md#bring-a-confirmed-commitment) checklist. A tick covers it for that call and never closes it.
 - **Loose ends say why something left (#980).** A question whose saved line is unchanged [stays when its meeting changes](loose-ends.md#when-an-open-question-leaves). A commitment's transcript link no longer opens a line in a meeting that changed.
 - **A search result opens at its line (#978).** If the meeting changed since the search, it is not opened and the results refresh.
 - **Two entries can be kept side by side (#983).** The person [makes the pair](loose-ends.md#pair-two-entries). TalkQTE never suggests one or says that anything changed.
-- **A question can cover only some lines (#979, then its screens).** [Select lines](live-questions.md#only-the-lines-you-select) sends the question and those lines, live or from a saved meeting.
+- **A question can cover only some lines (#979, #984).** [Select lines](live-questions.md#only-the-lines-you-select) sends the question and those lines, live or from a saved meeting.
 - **A long meetings list opens again (#981).** TalkQTE could write a list that it then refused to read. Both now share [one limit](meeting-history.md#storage), and size never blocks a deletion.
 
-**Evidence.** Automated tests with fictional meetings, synthetic audio and temporary folders: [marks](../src-tauri/src/kept_marks_tests.rs), [pairs](../src-tauri/src/meeting_history/series_changes_tests.rs), [search](../src-tauri/src/meeting_history/search_tests.rs), [list size](../src-tauri/src/meeting_history/index_size_tests.rs) and [selected lines](../src-tauri/src/meeting_qa/selected_tests.rs) in Rust, and [saved marks](../tests/saved-marks.spec.ts), [commitments in a call](../tests/commitment-in-call.spec.ts), [notices](../tests/loose-ends-notices.spec.ts), [search](../tests/search-to-line.spec.ts), [pairs](../tests/series-pairs.spec.ts) and [selected lines](../tests/selected-lines.spec.ts) in Chromium and WebKit with a stand-in for the native side. **No real provider has answered a question about selected lines;** every reply was authored.
+**Evidence.** Automated tests with fictional meetings, synthetic audio and temporary folders: [marks](../src-tauri/src/kept_marks_tests.rs), [pairs](../src-tauri/src/meeting_history/series_changes_tests.rs), [search](../src-tauri/src/meeting_history/search_tests.rs), [list size](../src-tauri/src/meeting_history/index_size_tests.rs) and [selected lines](../src-tauri/src/meeting_qa/selected_tests.rs) in Rust, and [saved marks](../tests/saved-marks.spec.ts), [commitments in a call](../tests/commitment-in-call.spec.ts), [notices](../tests/loose-ends-notices.spec.ts), [search](../tests/search-to-line.spec.ts), [pairs](../tests/series-pairs.spec.ts) and [selected lines](../tests/selected-lines.spec.ts) in Chromium and WebKit with a stand-in for the native side. Every reply in these tests was authored. Outside the app, a real provider answered [ten fictional questions about selected lines](live-questions.md#one-run-with-a-real-provider) on 25 December.
 
-**A real kill, without the built app:** a [Rust test](../src-tauri/src/kill_recovery_tests.rs) ends a recording process with `SIGKILL` and checks the offer, the audio, Keep and Discard through the app's own launch functions; the blocker below still stands.
+**A real kill, without the built app:** a [Rust test](../src-tauri/src/kill_recovery_tests.rs) ends a recording process with `SIGKILL` and checks the offer, the audio, Keep and Discard through the app's own launch functions.
+
+**The built app, without a recording of its own.** On 25 December the unsigned app that GitHub built from `cfc1dd90` ran on a GitHub-hosted Mac with macOS 15.8.3. A [script](https://github.com/connorburgess/talkqte/tree/06c43633d4c85c1b30abe1e5b0cb67fb4cd33e10/scripts/native-recovery-proof), on a branch and not in `main`, first wrote two fictional unsaved meetings with synthetic audio, as a crash leaves them. It then pressed the app's own buttons and compared the files. The full sequence passed in three runs: [one](https://github.com/connorburgess/talkqte/actions/runs/51788961636) at `b34a0792`, and [two](https://github.com/connorburgess/talkqte/actions/runs/51795688259) [more](https://github.com/connorburgess/talkqte/actions/runs/51796396784) at `06c43633`, which also open the kept meeting.
+
+- **The offer waits.** The app was force-quit (`SIGKILL`) with **Unsaved meeting found** unanswered. The next launch showed the same offer, and both meetings' text and audio were unchanged on disk.
+- **Discard.** After **Discard for good** and **Quit TalkQTE**, no file in the app's data, cache or web view folders held that meeting's word or its audio. The other meeting was offered next, unchanged.
+- **Keep.** After a relaunch, **Keep in Meetings** saved the other meeting once, with its lines, notes and both audio tracks. It was not offered again.
+
+**It does not show** that the app can record a meeting, be killed and offer that same meeting: the app captured nothing, and was killed only while the offer was open. No other session was held before the answer and no sound was heard. A personal Mac, macOS 26, a signed app, a real meeting and power loss were not tested. GitHub deletes the evidence files on 1 January 2027.
 
 **Going back.** Marks and pairs are lost in an older build, and a long list looks empty there. [One table](release-path.md#going-back-to-an-older-build) says what goes and what to do first.
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with this source for marks, pairs, search, Loose ends and both kinds of question. Corrected: it said that Ask includes a line kept with **It was me**, which is true only for a saved meeting.
 
-**Next readiness blocker (P3, U6), unchanged:** no built app has shown that a meeting left by a crash survives until the person answers, and goes when discarded. **Acceptance check:** check 1 below passes on a built app, with the build, macOS version and folder listing recorded.
+**Next readiness blocker (P3, U6):** no built app has recorded a meeting, been killed and offered that meeting until the person answers. **Acceptance check:** checks 1 and 2 below pass in full on a built app, with the build, macOS version and folder listing recorded.
 
 ### Native Mac checks still open
 
 The only list; it replaces those of 21 to 24 December. Use a built app in an isolated macOS profile, with fictional material and separate authorization. Live sessions use real provider keys and can be billed. Record the build, macOS version and result. The most valuable come first, and each should take one person a few minutes.
 
-1. **Crash, then Discard.** With recording on, speak, wait 20 seconds and force TalkQTE to quit. Relaunch and leave **Unsaved meeting found** unanswered. Hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard**: no text or audio of that meeting may remain in the data folder.
-2. **Crash, then Keep.** Do the same, but choose **Keep in Meetings**. The meeting must be listed once, play its audio and not be offered again.
+1. **Crash, then Discard.** With recording on, speak, wait 20 seconds and force TalkQTE to quit. Relaunch and leave **Unsaved meeting found** unanswered. Hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard**: no text or audio of that meeting may remain in the data folder. _Shown only for [a prepared folder](#marks-pairs-search-and-selected-lines--25-december-2026). Still open: a recording that crashes, and the meeting held in between._
+2. **Crash, then Keep.** Do the same, but choose **Keep in Meetings**. The meeting must be listed once, play its audio and not be offered again. _Shown only for a prepared folder. Still open: a recording that crashes, and hearing the audio._
 3. **Marks.** In a recorded session, mark two lines and stop. In Meetings, play from the second mark: the sound must match the line. Remove the first mark and relaunch: it must stay removed. A new session must start without marks.
 4. **Delete.** Delete a saved meeting, quit and relaunch. It must not return, and its folder must be gone. Repeat with **Delete all meetings**.
 5. **Pairs.** Pair two entries and relaunch. Edit one paired line: its side must go blank and say why. Delete that meeting: `index.json` must hold no `changes`.
@@ -95,13 +121,18 @@ This one needs a Google Meet call in Chrome with a second account of your own, a
 
 31. **Meet names check.** Follow [the three steps](speaker-names-and-shared-screen-context.md#what-only-a-live-call-can-answer-and-the-check). Record the four lines (or the sentence it refuses with), whether macOS asked for Accessibility when **Ask macOS for access** was pressed, and whether the check worked without relaunching TalkQTE. Then bring another Chrome tab to the front and press **Check**: it must refuse. Start a live session and press **Check**: it must refuse. Open the app's data folder before and after a check: no file may be new or changed.
 
+These need no preparation beyond an account or two:
+
+32. **Commands the built app refused.** In **Settings → Your API keys**, turn **Send a running list of earlier key lines** and **Join each speaker's split lines** off, quit and relaunch: both must still be off. With a test Google account, do the same with **Suggest speaker sides from attendees**. In a saved meeting with two remote speakers, mark them as the same person and undo it. No step may show an error.
+33. **Suggested series.** With a test Google account and a fictional repeating event, prepare and save two occurrences. After the second Stop the offer must appear once. Choose **Link meetings**: both must be in one series. Repeat with another repeating event of the same title: it must not join the first.
+
 These came with [Before this call](loose-ends.md#before-this-call):
 
-32. **Ticks after a quit.** On a series' **Since last time** page, tick two open commitments and one open question by keyboard, then quit and relaunch. The same three must be ticked on the page and be on the checklist, unticked, each with its meeting. `meetings/index.json` must hold three `nextCall` entries of IDs and numbers and none of the rows' words.
-33. **The next call, then Stop.** Start a session from the companion or a call prompt: the three must show after "Checking…". Tick one and stop. The checklist must be empty, `index.json` must hold no `nextCall`, the meeting must be saved, and the ended session must offer the two not ticked. Choose **Carry to next call** on one, quit and relaunch: it must be alone on the checklist.
-34. **A choice that left.** Tick a question and a commitment. In **Meetings**, edit the question's line in the notes and close the commitment, then open the checklist: it must say one line for each, without a title, name or quote. Quit and relaunch: it must say nothing more, and `index.json` must hold no `nextCall`.
+34. **Ticks after a quit.** On a series' **Since last time** page, tick two open commitments and one open question by keyboard, then quit and relaunch. The same three must be ticked on the page and be on the checklist, unticked, each with its meeting. `meetings/index.json` must hold three `nextCall` entries of IDs and numbers and none of the rows' words.
+35. **The next call, then Stop.** Start a session from the companion or a call prompt: the three must show after "Checking…". Tick one and stop. The checklist must be empty, `index.json` must hold no `nextCall`, the meeting must be saved, and the ended session must offer the two not ticked. Choose **Carry to next call** on one, quit and relaunch: it must be alone on the checklist.
+36. **A choice that left.** Tick a question and a commitment. In **Meetings**, edit the question's line in the notes and close the commitment, then open the checklist: it must say one line for each, without a title, name or quote. Quit and relaunch: it must say nothing more, and `index.json` must hold no `nextCall`.
 
-Outside the list: a paid question about selected lines needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
+Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 
 ## Interrupted saves and waiting audio — 24 December 2026
 

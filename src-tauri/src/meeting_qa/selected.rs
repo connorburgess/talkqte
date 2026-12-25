@@ -13,16 +13,22 @@ pub(super) fn request_body(target: &ResolvedModel, lines: &[Line], question: &st
         .iter()
         .enumerate()
         .map(|(index, line)| Line {
-            id: sent_id(index),
+            id: question_id(index),
             ..line.clone()
         })
         .collect();
     let user = json!({"question":question,"selectedLines":lines}).to_string();
-    envelope(target, SYSTEM, user, schema())
+    think_little(target, envelope(target, SYSTEM, user, schema()))
 }
 
 /// Sent in place of a line's own ID, which tells which side of the call spoke
-/// and how many lines came before it.
+/// and how many lines came before it. Nobody says or writes this as a term,
+/// as they do "L5", so one in an answer's text is always the ID.
+pub(super) fn question_id(index: usize) -> String {
+    format!("selected-line-{}", index + 1)
+}
+
+/// The same for a draft from marks, whose text is checked in its own way.
 pub(super) fn sent_id(index: usize) -> String {
     format!("L{}", index + 1)
 }

@@ -307,7 +307,7 @@ fn model(provider: usize) -> ResolvedModel {
 }
 
 fn good() -> Value {
-    cites(&["L3"])
+    cites(&["selected-line-3"])
 }
 fn cites(ids: &[&str]) -> Value {
     json!({"answer":"You settled on 450 pounds.","insufficient":false,"citations":ids})
@@ -331,18 +331,18 @@ fn fictional_keys() -> provider_keys::Keys {
     keys
 }
 
-/// The provider's whole request, written out in full.
+/// The provider's whole request for a question, written out in full.
 fn written_out(target: &ResolvedModel, system: &str, user: &str) -> Value {
     match target.provider {
         CueProvider::Anthropic => json!({
             "model":target.id,"max_tokens":1200,"system":system,
             "messages":[{"role":"user","content":user}],
-            "output_config":{"format":{"type":"json_schema","schema":schema()}},
+            "output_config":{"effort":"low","format":{"type":"json_schema","schema":schema()}},
             "stream":true
         }),
         CueProvider::OpenAi => json!({
             "model":target.id,"instructions":system,"input":user,
-            "max_output_tokens":1200,"store":false,"stream":true,
+            "max_output_tokens":1200,"reasoning":{"effort":"low"},"store":false,"stream":true,
             "text":{"format":{"type":"json_schema","name":"talkqte_meeting_notes","strict":true,"schema":schema()}}
         }),
         CueProvider::Gemini => json!({
@@ -386,6 +386,134 @@ fn provider_reply(p: &Prepared, reply: &Value) -> NetworkResult {
 }
 
 #[test]
+fn a_question_asks_for_low_effort_only_where_the_model_takes_it() {
+    let lines: Vec<Line> = said().iter().map(Line::from).collect();
+    let mut asked = Vec::new();
+    for curated in CueProvider::ALL
+        .into_iter()
+        .flat_map(llm_provider::curated_models)
+    {
+        let target = ResolvedModel::from_curated(curated);
+        for (system, body) in [
+            (SYSTEM, request_body(&target, &lines, QUESTION)),
+            (
+                super::super::SYSTEM,
+                super::super::request_body(&target, &lines, &[], QUESTION),
+            ),
+        ] {
+            // Without the setting, it is the request every other use sends.
+            let mut plain = body.clone();
+            let effort = match target.provider {
+                CueProvider::Anthropic => plain["output_config"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("effort"),
+                _ => plain
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("reasoning")
+                    .map(|reasoning| reasoning["effort"].clone()),
+            };
+            let user = match target.provider {
+                CueProvider::Anthropic => &body["messages"][0]["content"],
+                CueProvider::OpenAi => &body["input"],
+                CueProvider::Gemini => &body["contents"][0]["parts"][0]["text"],
+            };
+            let user = user.as_str().unwrap().to_string();
+            assert_eq!(plain, envelope(&target, system, user, schema()));
+            asked.push((curated.id, effort));
+        }
+    }
+    asked.dedup();
+    let low = Some(json!("low"));
+    assert_eq!(
+        asked,
+        [
+            ("claude-opus-5-5", low.clone()),
+            ("claude-sonnet-5-5", low.clone()),
+            ("claude-haiku-5-5", low.clone()),
+            ("gpt-5-mini", low.clone()),
+            ("gpt-4.1-mini", None),
+            ("gpt-4.1", None),
+            ("gpt-5", low),
+            ("gemini-2.5-flash", None),
+            ("gemini-2.5-flash-lite", None),
+            ("gemini-2.5-pro", None),
+        ]
+    );
+}
+
+#[test]
+fn a_reply_cut_off_at_the_limit_says_no_answer_came_and_may_be_billed() {
+    let half = r#"{"answer":"You settled on"#;
+    for provider in 0..3 {
+        let desk = Desk::new(false, model(provider));
+        let scope = desk.review(&desk.ids()).unwrap();
+        let (target, source) = (desk.target.clone(), scope.source.clone());
+        let lines = scope.lines.clone();
+        let p = desk
+            .record(|r| r.begin_selected(&scope.ticket, QUESTION, &target, &source, lines))
+            .unwrap();
+        let id = &target.id;
+        // Cut off part way through the answer, or while still thinking.
+        for text in [half, ""] {
+            let limit = match target.provider {
+                CueProvider::Anthropic => vec![
+                    json!({"type":"message_start","message":{"model":id,"usage":{"input_tokens":100,"output_tokens":1}}}),
+                    json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":text}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":1200}}),
+                    json!({"type":"message_stop"}),
+                ],
+                CueProvider::OpenAi => vec![
+                    json!({"type":"response.created","response":{"model":id,"status":"in_progress"}}),
+                    json!({"type":"response.output_text.delta","delta":text}),
+                    json!({"type":"response.incomplete","response":{"model":id,"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":100,"output_tokens":1200}}}),
+                ],
+                CueProvider::Gemini => vec![
+                    json!({"modelVersion":id,"candidates":[{"content":{"parts":[{"text":text}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":10,"thoughtsTokenCount":1190}}),
+                ],
+            };
+            let read = |p: &Prepared, events: &[Value]| {
+                let data: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+                let reply = crate::anthropic_api::Reply {
+                    status: 200,
+                    body: Box::new(std::io::Cursor::new(data.into_bytes())),
+                };
+                process_reply(p, Ok(reply), |body| parse_stream(p, body), validate)
+                    .answer
+                    .unwrap_err()
+            };
+            let error = read(&p, &limit);
+            assert!(error.starts_with("No answer came"), "{id}: {error}");
+            assert!(error.contains("output limit"), "{id}: {error}");
+            assert!(error.contains("may still be billed"), "{id}: {error}");
+            // A stream that just stops says it may be billed too.
+            let error = read(&p, &limit[..limit.len() / 2]);
+            assert!(
+                error.contains("No complete, checked answer"),
+                "{id}: {error}"
+            );
+            assert!(error.contains("may still be billed"), "{id}: {error}");
+            // A draft from marks has no question to ask again or to narrow.
+            let mut draft = p.clone();
+            draft.scope.draft = true;
+            for events in [&limit[..], &limit[..limit.len() / 2]] {
+                let error = read(&draft, events);
+                assert!(
+                    error.contains("draft") && error.contains("marks"),
+                    "{error}"
+                );
+                assert!(error.contains("may still be billed"), "{id}: {error}");
+                assert!(
+                    !error.contains("answer") && !error.contains("question"),
+                    "{error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn live_and_saved_questions_send_only_the_selection_to_each_provider_and_check_the_reply() {
     for saved in [false, true] {
         for provider in 0..3 {
@@ -394,16 +522,24 @@ fn live_and_saved_questions_send_only_the_selection_to_each_provider_and_check_t
             desk.ordinary("whole-question-marker?");
             let ids = desk.ids();
             let user = json!({"question":QUESTION,"selectedLines":[
-                {"id":"L1","atMs":1000,"text":ORCHARD[0]},
-                {"id":"L2","atMs":2000,"text":ORCHARD[1]},
-                {"id":"L3","atMs":3000,"text":ORCHARD[2]},
+                {"id":"selected-line-1","atMs":1000,"text":ORCHARD[0]},
+                {"id":"selected-line-2","atMs":2000,"text":ORCHARD[1]},
+                {"id":"selected-line-3","atMs":3000,"text":ORCHARD[2]},
             ]})
             .to_string();
             let expected = written_out(&desk.target, SYSTEM, &user).to_string();
             for (reply, n) in [
                 (good(), 1),
-                // L4 was never sent; the page's own ID never left this Mac.
-                (cites(&["L4", "L0", "L03", &ids[2]]), 2),
+                // The fourth was never sent; the page's own ID never left this Mac.
+                (
+                    cites(&[
+                        "selected-line-4",
+                        "selected-line-0",
+                        "selected-line-03",
+                        &ids[2],
+                    ]),
+                    2,
+                ),
                 (
                     json!({"answer":"The selected lines don't say.","insufficient":true,"citations":[]}),
                     3,
@@ -443,7 +579,12 @@ fn an_outside_citation_beside_a_good_one_is_removed_and_said() {
     for desk in Desk::both() {
         let ids = desk.ids();
         let scope = desk.review(&ids).unwrap();
-        let answer = desk.ask(&scope.ticket, cites(&["L3", "L4"])).unwrap();
+        let answer = desk
+            .ask(
+                &scope.ticket,
+                cites(&["selected-line-3", "selected-line-4"]),
+            )
+            .unwrap();
         assert_eq!(answer.citations, [ids[2].clone()]);
         assert_eq!(
             answer.checks,
@@ -529,9 +670,9 @@ fn a_live_line_that_becomes_an_echo_stops_the_question() {
         let engine = desk.engine.clone();
         let change = move || echo_arrives(&engine);
         let error = if out {
-            desk.ask_while(&scope.ticket, cites(&["L1"]), change)
+            desk.ask_while(&scope.ticket, cites(&["selected-line-1"]), change)
         } else {
-            desk.ask_around(&scope.ticket, cites(&["L1"]), change, || {})
+            desk.ask_around(&scope.ticket, cites(&["selected-line-1"]), change, || {})
         }
         .unwrap_err();
         assert!(error.contains("marked as a likely echo"), "{error}");
@@ -587,8 +728,10 @@ fn live_lines_are_taken_in_the_order_the_page_shows() {
     let scope = desk.review(&shown).unwrap();
     let sent: Vec<_> = scope.lines.iter().map(|line| line.id.clone()).collect();
     assert_eq!(sent, shown);
-    // L2 is the call's line, though it arrived third.
-    let answer = desk.ask(&scope.ticket, cites(&["L2"])).unwrap();
+    // The second is the call's line, though it arrived third.
+    let answer = desk
+        .ask(&scope.ticket, cites(&["selected-line-2"]))
+        .unwrap();
     assert_eq!(answer.citations, ["app-0"]);
     for arrival in [
         names(&["mic-0", "mic-1", "app-0"]),
@@ -606,7 +749,7 @@ fn live_lines_are_taken_in_the_order_the_page_shows() {
             let error = desk
                 .ask_around(
                     &scope.ticket,
-                    cites(&["L1"]),
+                    cites(&["selected-line-1"]),
                     move || say("app-0", 2_500),
                     || {},
                 )
@@ -624,7 +767,7 @@ fn live_lines_are_taken_in_the_order_the_page_shows() {
     let scope = desk.review(&names(&["mic-0", "mic-1"])).unwrap();
     desk.ask_around(
         &scope.ticket,
-        cites(&["L1"]),
+        cites(&["selected-line-1"]),
         move || say("app-0", 5_000),
         || {},
     )
@@ -848,7 +991,7 @@ fn a_used_replaced_or_foreign_ticket_sends_nothing() {
             .record(|r| r.begin(&scope.ticket, QUESTION, &target))
             .is_err());
         assert_eq!(desk.spent(), (0, 0, 0));
-        let reply = cites(&["L2"]);
+        let reply = cites(&["selected-line-2"]);
         desk.ask(&scope.ticket, reply).unwrap();
         desk.record(|r| r.last = None);
         desk.refuses(&scope.ticket, "expired");
@@ -889,8 +1032,7 @@ fn neither_kind_of_ask_sees_or_closes_the_other() {
         assert_eq!((scope.prior_pairs, scope.omitted_pairs), (0, 0));
         // Leaving ordinary Ask closes its conversation, not the selection.
         desk.record(|r| r.close_ticket(&whole.conversation_ticket));
-        let reply =
-            json!({"answer":"selected-answer-marker","insufficient":false,"citations":["L1"]});
+        let reply = json!({"answer":"selected-answer-marker","insufficient":false,"citations":["selected-line-1"]});
         desk.ask(&scope.ticket, reply).unwrap();
         assert!(desk.record(|r| r.history()).is_empty());
         let (after, body) = desk.ordinary("What else?");
