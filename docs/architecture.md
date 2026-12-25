@@ -52,6 +52,24 @@ visible Settings instance; passive snapshots cannot resume a previous preview.
 triggers call offers, auto-start, or false call-end signals. Windows, Linux, and
 lab runs report explicit `unavailable`.
 
+## Google Meet names boundary
+
+`meet_names.rs` owns reading another app's accessibility tree: a `Node` trait an
+adapter implements, a walk bounded in elements, depth, children, characters, bytes
+and time that stops when cancelled, and a probe that finds a window's web page by
+role and reads only its address. `meet_names_macos.rs` is the only adapter
+(`AXUIElement`, read-only, with a per-request timeout); other platforms report
+unavailable. Every guess about Google Meet's own layout is in
+`meet_names/assumed.rs`. `meet_names/check.rs` runs the one-press check in Settings
+and returns counts and role identifiers, never window text;
+`meet_names/intervals.rs` turns successive readings into the speaking intervals
+`speaker_name_suggestions/call_app.rs` takes. Three main-only commands in
+`meet_names_commands.rs` run it: none works in a lab run or while a live session is
+starting, running or finishing, a live start cancels a running check, and only its
+own command asks macOS for the Accessibility permission. Nothing reads a call
+during a session. See
+[what is built and what is assumed](speaker-names-and-shared-screen-context.md#what-is-built-and-what-is-assumed).
+
 ## Explicit question boundary
 
 `meeting_qa.rs` owns frozen whole-transcript tickets, bounded conversational Q&A, request budgets and validated source IDs. Each Send uses a single-use ticket. Navigation closes the conversation with a separate ticket that survives scope refreshes and expires when the conversation is cleared, closed or replaced. The engine owns the current-session record and withdraws pending work on Stop, revocation or session replacement. Stop preserves accepted exchanges for explicit follow-ups. A separately managed saved-Ask record retains its cumulative ledger for the app process lifetime, independently of navigation and engine replacement. `meeting_qa_commands.rs` checks saved ID/revision and exact transcript content under the history mutation lock before begin/acceptance, nesting only store → saved record; it never holds these locks across key access, network or an async wait. Current results/auth effects are accepted under the engine lock; saved results/auth effects require the still-current saved snapshot. Provider-compatible serialized envelopes are bounded before credential access. The companion can only open/focus the notebook transcript/Ask panel, never prepare/send/read Ask. React supplies only a selected saved ID/revision, never transcript text, request destination or conversational evidence. See [live questions](live-questions.md) for explicit Send, omissions, retention and remaining acceptance.
