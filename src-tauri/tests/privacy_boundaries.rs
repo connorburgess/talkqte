@@ -291,6 +291,24 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
     );
 }
 
+/// A follow-up drafted from marks sends transcript lines to a provider. Its
+/// two commands exist before their screens do, so no window may call them.
+#[test]
+fn no_window_can_call_the_draft_from_marks_commands_yet() {
+    let build = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("build.rs"))
+        .expect("build.rs");
+    for command in ["marks_draft_scope", "draft_from_marks"] {
+        // The command is one the app builds a permission for, so a renamed
+        // command cannot make this check pass by matching nothing.
+        assert!(build.contains(&format!("\"{command}\",")), "{command}");
+        let permission = format!("allow-{}", command.replace('_', "-"));
+        for capability in ["capabilities/cue.json", "capabilities/main.json"] {
+            let allowed = strings(&manifest_json(capability)["permissions"]);
+            assert!(!allowed.contains(&permission), "{capability} {permission}");
+        }
+    }
+}
+
 #[test]
 fn the_webview_may_connect_only_to_the_apps_own_ipc() {
     let config = manifest_json("tauri.conf.json");

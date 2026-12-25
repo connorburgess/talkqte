@@ -47,6 +47,76 @@ Likely echoes can’t be selected. As in ordinary Ask, a line kept with **It was
 
 **Answers.** Checks are the same as for ordinary Ask, against the selected lines only. “The selected lines don’t say” is a valid answer. Rust keeps none of these questions or answers, so ordinary Ask can’t see them, and each question stands alone. Both kinds share the same 20 sends, $5 total, $1 per question, two-second gap and single worker. Live ones count toward the meeting’s questions asked.
 
+## A follow-up drafted from marks: the Rust commands
+
+**Nothing on screen uses this yet.** Two Rust commands exist, `marks_draft_scope` and `draft_from_marks`, and no window is allowed to call them. The screens come in a later change. Until then no mark and no line reaches a provider this way, and what [PRIVACY.md](../PRIVACY.md) and the README say about marks still holds.
+
+What the commands do, for a saved meeting only:
+
+**Review.** `marks_draft_scope` takes the saved meeting’s ID and revision and the IDs of marked lines, in transcript order, at most 20. For each it takes the marked line and the two lines before and after it, counted among the lines Ask can send, so a likely echo is never sent and never counts as a neighbour. Windows that overlap or touch become one excerpt, with each line once. It returns those lines, the length of each excerpt, which lines are the named marks, the provider, the model, the most the request could cost and a ticket. It sends and spends nothing. A line that is not marked now, an echo, marks out of order or named twice, no marks, more than 20, a request over 512 KiB or over the cost limit, an unpriced model, or another request still out is an error, never a shorter request.
+
+**What a request holds.** The fixed instructions and one message, shown here on several lines and sent as one line without spaces:
+
+```json
+{
+  "excerpts": [
+    {
+      "lines": [
+        {
+          "id": "L1",
+          "atMs": 1000,
+          "text": "We still need the revised quote for the 40 valves."
+        },
+        {
+          "id": "L2",
+          "atMs": 2000,
+          "text": "Okafor can send it by Friday.",
+          "marked": true
+        }
+      ]
+    }
+  ]
+}
+```
+
+Each line has its number, its time in the meeting and its words. A line you named as a mark carries `"marked":true`; a neighbour that happens to be marked but was not named does not. The saved line IDs stay on this Mac. Nothing is typed, so the reviewed request is the sent request to the byte. It holds no other line, no speaker name or label, no title, date, note, Focus, prior context, commitment, and no earlier question or answer.
+
+**Send.** `draft_from_marks` takes the same meeting and the ticket, and sends one request, once, with no retry. It is refused, and nothing is sent or counted, when:
+
+- the meeting was edited, deleted or is at another revision;
+- a mark was removed or added among the reviewed lines, or the same marks no longer give exactly the reviewed lines;
+- the ticket was used, replaced by a newer review, or belongs to another meeting, a question or a selection;
+- the provider or model changed since the review;
+- another request is out, the two-second gap has not passed, or the 20 sends or $5 are used up;
+- a call that continues this meeting is starting, running or still finishing: one resumed from it, or the session it was kept from.
+
+After Send is accepted and before the request leaves, an edit, a deletion, any added or removed mark in that meeting, a cancel, or such a call starting withdraws it, and nothing is sent. Reading the key can wait on a Keychain prompt, so this is looked at once more just before it goes. The send is still counted. If the request has already gone, the change means there is no draft, and the message says it may have been sent and billed. Every message from these two commands says one of the two: **Nothing was sent**, or that the request may already have been sent and billed.
+
+**The reply.** A list of at most eight items: one sentence, an optional owner, an optional date, and one to four cited line numbers. Rust checks each item on its own and leaves a failing one out, counted and never reworded:
+
+- a citation that is not exactly the number of a sent line (`l3`, `L03` and a saved line’s own ID are not), no citation, or more than four;
+- empty text, or only “Nothing to follow up”;
+- more than 300 characters with no sentence end to cut at; cut at one, it is marked “(shortened)”;
+- a number that is in none of the lines the item cites, as a whole run of digits: 40 is not in 400;
+- a capitalised word inside a sentence that is in none of the lines the item cites.
+
+An owner or a date that the cited lines do not hold is blanked and the item stays. Links are removed and markup characters escaped. The whole reply fails, with no draft, when it can’t be read, holds no items, has every item left out, or has more than half of its items citing lines that were not sent. “Nothing to follow up” (`insufficient` with no items) is a valid result.
+
+**What these checks cannot decide.** They show that words were said in the cited lines, not that the sentence says what the lines mean. These pass:
+
+- a sentence built from the lines’ own words that gets them wrong, such as “Cancel the order for the 40 valves”;
+- a name at the start of a sentence, which is capitalised whatever it is;
+- a number or a day in lower-case words, such as “forty” or “tomorrow”;
+- a line that reads as an order to the model, repeated in its own words. The instructions tell the model that lines are data, and the checks drop anything added to them, but no check can tell an order from a promise.
+
+In the other direction, a good item is left out when the transcript writes a name in lower case and the model capitalises it.
+
+**Spending.** A draft uses the saved-meeting Ask ledger described under [Budgets and cancellation](#budgets-and-cancellation): the same 20 sends, $5 total, $1 per request, two-second gap, single worker and 30-second deadline. There is no new or higher limit. A draft does not change a meeting’s count of questions asked.
+
+**Kept nowhere.** Rust keeps the reviewed lines only until Send and the draft not at all: it is returned to the caller. Nothing is written to the meeting’s file, the list, a recovery copy or an export, and ordinary Ask and questions about selected lines can’t see it. The three kinds wait for each other while one is out, and none can cancel another’s request. Removing or restoring a mark withdraws a draft on its way and no question.
+
+Checked with a fictional meeting and authored replies in the three provider formats. No provider has received such a request.
+
 ## Follow-ups and retention
 
 Up to the latest **three accepted Q&A pairs**, within **12 KiB** serialized as whole pairs, may be included to interpret follow-ups such as “Why that choice?” Whole oldest pairs are omitted, with their count disclosed. Failed, cancelled or stale answers never enter that conversation. Prior model answers are untrusted conversational context, never independent evidence. Their invented facts or line IDs cannot become valid transcript citations. This structural boundary does not prove that a model will reason correctly.

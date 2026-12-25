@@ -18,7 +18,7 @@ pub(super) fn request_body(target: &ResolvedModel, lines: &[Line], question: &st
         })
         .collect();
     let user = json!({"question":question,"selectedLines":lines}).to_string();
-    envelope(target, SYSTEM, user)
+    envelope(target, SYSTEM, user, schema())
 }
 
 /// Sent in place of a line's own ID, which tells which side of the call spoke
@@ -98,6 +98,10 @@ impl Record {
             conversation: Vec::new(),
             worst_micro_usd: cost,
             selected: true,
+            excerpts: Vec::new(),
+            marks: Vec::new(),
+            draft: false,
+            marked_then: Vec::new(),
         };
         self.selected_plan = Some((scope.clone(), target));
         Ok(scope)
@@ -157,19 +161,19 @@ impl Record {
     /// Withdraws a question already accepted if its lines no longer stand, so
     /// that one still waiting to go out does not.
     pub(crate) fn withdraw_changed_selection(&mut self, available: impl FnOnce() -> Vec<Line>) {
-        self.withdraw(|scope| scope.selected && !scope.still_in(available()));
+        self.withdraw(|scope| scope.selection() && !scope.still_in(available()));
     }
 
     fn selected_scopes(&self) -> impl Iterator<Item = &Scope> {
         self.active
             .iter()
             .map(|p| &p.scope)
-            .filter(|scope| scope.selected)
+            .filter(|scope| scope.selection())
             .chain(self.selected_plan.iter().map(|(scope, _)| scope))
     }
 
     fn withdraw_selected(&mut self) {
-        self.withdraw(|scope| scope.selected);
+        self.withdraw(Scope::selection);
         self.selected_plan = None;
     }
 }
