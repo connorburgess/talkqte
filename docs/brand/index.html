@@ -2150,6 +2150,103 @@
       }
 
       /* Upcoming screens (Designed, not built) */
+      .mk-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+        gap: 24px;
+        margin-bottom: 24px;
+      }
+      .mk-card {
+        display: grid;
+        gap: 12px;
+        margin-top: 8px;
+        padding: 16px;
+        background: #ffffff;
+        border: 1px solid var(--g-line);
+        border-radius: 8px;
+      }
+      .mk-card h4 {
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .mk-card ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .mk-card li + li {
+        border-top: 1px solid var(--g-line);
+      }
+      .mk-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding-block: 4px;
+      }
+      .mk-icon {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border: 0;
+        background: transparent;
+        color: var(--g-muted);
+      }
+      .mk-no-play {
+        flex: 0 0 44px;
+      }
+      .mk-line {
+        display: flex;
+        flex: 1;
+        align-items: baseline;
+        gap: 12px;
+        min-width: 0;
+        min-height: 44px;
+        padding: 8px 0;
+        border: 0;
+        background: transparent;
+        color: var(--g-amber-ink);
+        font: inherit;
+        font-size: 14px;
+        text-align: start;
+      }
+      .mk-line time {
+        flex-shrink: 0;
+        min-width: 5ch;
+        font-family: 'IBM Plex Mono', monospace;
+      }
+      .mk-line span {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .mk-note {
+        font-size: 14px;
+        color: var(--g-muted);
+      }
+      .mk-undo {
+        min-width: 44px;
+        border: 0;
+        background: transparent;
+        color: var(--g-amber-ink);
+        font: inherit;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .mk-error {
+        margin-bottom: 8px;
+        padding: 8px 12px;
+        background: #fdf3f0;
+        border: 1px solid #9c3418;
+        border-radius: 2px;
+        color: #9c3418;
+        font-size: 14px;
+      }
       .up-boundary {
         margin-top: 14px;
         padding: 12px 14px;
@@ -12221,7 +12318,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <p>Two marked lines · open list</p>
                   <button class="sk-btn" aria-expanded="true">Marks (2)</button>
                   <div class="panel-transcript-row">
-                    <p>Marks disappear when this session ends.</p>
+                    <p>Marks are kept if this meeting is saved.</p>
                     <button class="sk-btn">1:11 Check the booking.</button>
                     <button class="sk-btn">Remove</button>
                     <button class="sk-btn">2:11 Review takes two days.</button>
@@ -13097,6 +13194,497 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
               <p style="font-weight: 600; margin-top: 4px">
                 Do you have the brass gauge?
               </p>
+            </div>
+          </div>
+          <h3 id="saved-meeting-marks">Saved meeting · Marks</h3>
+          <p>
+            Between Audio and Transcript. The line jumps to its place in the
+            transcript; Play starts the recording there and carries on. Lines
+            take at most two rows here. Without marks, the section is left out.
+          </p>
+          <div class="mk-grid">
+            <div>
+              <p>
+                Recorded. Nobody recorded the second moment, so it has no Play.
+              </p>
+              <section class="mk-card">
+                <h4>Marks (3)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-icon" aria-label="Play from 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M6 4l14 8-14 8z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg></button
+                      ><button class="mk-line">
+                        <time>4:12</time
+                        ><span
+                          ><strong>Robin</strong> The delivery fee goes up in
+                          March.</span
+                        ></button
+                      ><button class="mk-icon" aria-label="Remove mark at 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <span class="mk-no-play"></span>
+                      <button class="mk-line">
+                        <time>11:38</time
+                        ><span
+                          ><strong>You</strong> Can we move the planting day to
+                          Friday?</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 11:38"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-icon" aria-label="Play from 21:32">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M6 4l14 8-14 8z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg></button
+                      ><button class="mk-line">
+                        <time>21:32</time
+                        ><span
+                          ><strong>Sasha</strong> If the frost holds past the
+                          second week we should keep the young trees under
+                          cover, order another roll of fleece, and ask the co-op
+                          whether they can hold our delivery until the ground is
+                          soft enough to dig.</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 21:32"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Playing from a mark</p>
+              <section class="mk-card">
+                <h4>Marks (2)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-icon" aria-label="Pause 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M8 4v16M16 4v16"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg></button
+                      ><button class="mk-line">
+                        <time>4:12</time
+                        ><span
+                          ><strong>Robin</strong> The delivery fee goes up in
+                          March.</span
+                        ></button
+                      ><button class="mk-icon" aria-label="Remove mark at 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-icon" aria-label="Play from 21:32">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M6 4l14 8-14 8z"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg></button
+                      ><button class="mk-line">
+                        <time>21:32</time
+                        ><span
+                          ><strong>Sasha</strong> If the frost holds past the
+                          second week we should keep the young trees under
+                          cover, order another roll of fleece, and ask the co-op
+                          whether they can hold our delivery until the ground is
+                          soft enough to dig.</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 21:32"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>No recording</p>
+              <section class="mk-card">
+                <h4>Marks (2)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>4:12</time
+                        ><span
+                          ><strong>Robin</strong> The delivery fee goes up in
+                          March.</span
+                        ></button
+                      ><button class="mk-icon" aria-label="Remove mark at 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>11:38</time
+                        ><span
+                          ><strong>You</strong> Can we move the planting day to
+                          Friday?</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 11:38"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>One source: no speaker to name</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>4:12</time
+                        ><span>The delivery fee goes up in March.</span></button
+                      ><button class="mk-icon" aria-label="Remove mark at 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>After removing a mark. Focus is on Undo.</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <p class="mk-note">
+                  Mark at 4:12 removed. <button class="mk-undo">Undo</button>
+                </p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>11:38</time
+                        ><span
+                          ><strong>You</strong> Can we move the planting day to
+                          Friday?</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 11:38"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The last mark removed. Leaving the meeting ends Undo.</p>
+              <section class="mk-card">
+                <h4>Marks (0)</h4>
+                <p class="mk-note">
+                  Mark at 11:38 removed. <button class="mk-undo">Undo</button>
+                </p>
+              </section>
+            </div>
+            <div>
+              <p>Changed elsewhere: the mark stays, and the next try works</p>
+              <section class="mk-card">
+                <h4>Marks (2)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>4:12</time
+                        ><span
+                          ><strong>Robin</strong> The delivery fee goes up in
+                          March.</span
+                        ></button
+                      ><button class="mk-icon" aria-label="Remove mark at 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                    <p class="mk-error">
+                      This meeting changed, so its marks were left as they are.
+                      Try again.
+                    </p>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>11:38</time
+                        ><span
+                          ><strong>You</strong> Can we move the planting day to
+                          Friday?</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 11:38"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The change could not be written</p>
+              <section class="mk-card">
+                <h4>Marks (2)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>4:12</time
+                        ><span
+                          ><strong>Robin</strong> The delivery fee goes up in
+                          March.</span
+                        ></button
+                      ><button class="mk-icon" aria-label="Remove mark at 4:12">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                    <p class="mk-error">
+                      The meeting could not be saved. Nothing was changed.
+                    </p>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>11:38</time
+                        ><span
+                          ><strong>You</strong> Can we move the planting day to
+                          Friday?</span
+                        ></button
+                      ><button
+                        class="mk-icon"
+                        aria-label="Remove mark at 11:38"
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M5 5l14 14M19 5L5 19"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
             </div>
           </div>
           <h3>Saved transcript with one cited echo</h3>

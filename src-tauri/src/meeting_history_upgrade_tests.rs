@@ -395,6 +395,7 @@ fn a_change_to_one_earlier_meeting_rewrites_only_it_and_keeps_its_content() {
                     end_ms: None,
                     label: None,
                     echo: false,
+                    marked: false,
                     speaker_id: None,
                     text: "The compost arrives on Monday.".into(),
                 }],

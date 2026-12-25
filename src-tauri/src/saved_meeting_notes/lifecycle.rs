@@ -389,8 +389,13 @@ mod tests {
                 .is_err());
             assert_eq!(allowance.usage().unwrap().sent_attempts, 0);
         }
+        // A mark changes neither what was reviewed nor what is sent.
+        let mut marked = meeting.clone();
+        marked.content.transcript[1].marked = true;
+        let body = |meeting| input(meeting, true, model.clone()).unwrap().body();
+        assert_eq!(body(&marked), body(&meeting));
         let (prepared, lease) = state
-            .begin(&meeting, &allowance, &model, &second.ticket)
+            .begin(&marked, &allowance, &model, &second.ticket)
             .unwrap();
         let body = prepared.body().to_string();
         assert!(!body.contains("Previous kept summary"));

@@ -538,7 +538,7 @@ for (const width of [390, 1440]) {
       await panel.getByRole('button', { name: 'Back to live' }).click();
       await marks(2).click();
       await expect(list).toContainText(
-        'Marks disappear when this session ends.',
+        'Marks are kept if this meeting is saved.',
       );
       await list.getByRole('button', { name: /orchard delivery/ }).click();
       await expect(first).toBeFocused();

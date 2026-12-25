@@ -1188,6 +1188,25 @@ pub(crate) async fn edit_kept_meeting_notes(
     result.map_err(message)
 }
 
+/// Removes or puts back the mark of one saved line, scoped to the revision on
+/// screen. Neither a reviewed export nor the list holds anything about marks.
+#[tauri::command]
+pub(crate) async fn set_kept_line_mark(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    revision: u64,
+    index: usize,
+    marked: bool,
+) -> Result<(), String> {
+    main_only(&window)?;
+    blocking(&app, move |store| {
+        store.set_line_mark(&id, revision, index, marked)
+    })
+    .await?
+    .map_err(message)
+}
+
 #[tauri::command]
 pub(crate) async fn rename_kept_meeting(
     window: tauri::WebviewWindow,
@@ -2143,6 +2162,7 @@ struct CheckpointMark {
     session: u64,
     lines_heard: u64,
     speaker_edits: u64,
+    mark_edits: u64,
     focus_edits: u64,
     questions_asked: u32,
     notes: String,
@@ -2163,6 +2183,7 @@ impl CheckpointMark {
             session: engine.session(),
             lines_heard: engine.lines_heard(),
             speaker_edits: engine.speaker_edits(),
+            mark_edits: engine.mark_edits(),
             focus_edits: engine.focus_edits(),
             questions_asked: engine.questions_asked(),
             notes: engine.state.notes.clone(),
@@ -2221,7 +2242,7 @@ impl RecoveryCheckpoints {
     }
 }
 
-/// Checks for new speech, speaker edits, notes, Focus, Ask counts or echo decisions.
+/// Checks for new speech, speaker edits, marks, notes, Focus, Ask counts or echo decisions.
 /// A crash can lose changes since the last successful write; the notebook says
 /// so once the disk keeps refusing. Skips lab runs, unavailable history stores
 /// and Don't save. Releases the runtime lock before writing.
@@ -4338,26 +4359,36 @@ mod stop_path_privacy_tests {
     }
 
     #[test]
-    fn marking_a_line_leaves_the_recovery_copy_byte_for_byte_the_same() {
+    fn a_mark_made_or_removed_in_silence_reaches_the_recovery_copy() {
         let folder = TempFolder::new("marks");
         let store = Store::open(Some(folder.path().to_path_buf()), false);
-        let (mut engine, _) = live_fictional_session(false);
-        store.begin_capture(&engine);
-        assert!(write_recovery(&store, &engine));
-        let file = folder.path().join("recovery.json");
-        let before = fs::read(&file).unwrap();
-        let checkpoint = CheckpointMark::of(&engine);
-
+        let (engine, _) = live_fictional_session(false);
         let session = engine.state.session.clone();
-        engine
-            .mark_transcript_line(&session, "fictional-mic-1", true)
-            .unwrap();
-        assert_eq!(engine.state.marked_lines.len(), 1);
-        // A mark is no reason to write a copy, and one written anyway for
-        // another change holds nothing about it.
-        assert!(CheckpointMark::of(&engine) == checkpoint);
-        assert!(write_recovery(&store, &engine));
-        assert_eq!(fs::read(&file).unwrap(), before);
+        store.begin_capture(&engine);
+        let state = AppState(Mutex::new(Runtime {
+            engine,
+            ..Runtime::default()
+        }));
+        let keeping = Keeping::default();
+        let mut checkpoints = RecoveryCheckpoints::default();
+        let mut tick = |preference| {
+            checkpoint_live_session(&store, &state, &keeping, preference, &mut checkpoints);
+            store
+                .read_recovery()
+                .map(|copy| copy.content.transcript.iter().any(|line| line.marked))
+        };
+        let mark = |marked| {
+            let engine = &mut state.0.lock().unwrap().engine;
+            engine
+                .mark_transcript_line(&session, "fictional-mic-1", marked)
+                .unwrap();
+        };
+        assert_eq!(tick(AfterSessionKeep::Ask), Some(false));
+        mark(true);
+        assert_eq!(tick(AfterSessionKeep::Off), Some(false));
+        assert_eq!(tick(AfterSessionKeep::Ask), Some(true));
+        mark(false);
+        assert_eq!(tick(AfterSessionKeep::Ask), Some(false));
     }
 
     #[test]

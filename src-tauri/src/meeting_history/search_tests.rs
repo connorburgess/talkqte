@@ -10,6 +10,7 @@ fn line(at_ms: u64, text: &str) -> Line {
         end_ms: None,
         label: Some(Label::Them),
         echo: false,
+        marked: false,
         speaker_id: None,
         text: text.into(),
     }

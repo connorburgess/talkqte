@@ -84,6 +84,7 @@ export const commands = [
   'merge_kept_meeting_speaker',
   'unmerge_kept_meeting_speaker',
   'edit_kept_meeting_notes',
+  'set_kept_line_mark',
   'saved_notes_plan',
   'write_saved_notes',
   'cancel_saved_notes',
@@ -1271,6 +1272,22 @@ export function command(
       savedNotesPlans.delete(ticket);
       pendingExport = null;
       return structuredClone(meeting);
+    }
+    case 'set_kept_line_mark': {
+      const { id, revision, index, marked } = args as {
+        id: string;
+        revision: number;
+        index: number;
+        marked: boolean;
+      };
+      const meeting = meetings.find((item) => item.id === id);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      const line = meeting.transcript[index];
+      if (meeting.revision !== revision || !line || (marked && line.echo))
+        throw 'This meeting changed, so its marks were left as they are. Try again.';
+      if (marked) line.marked = true;
+      else delete line.marked;
+      return null;
     }
     case 'edit_kept_meeting_notes': {
       if (holdEdit) {

@@ -2,8 +2,8 @@ use super::*;
 
 impl Engine {
     /// Marks or unmarks one line of the running session, for the notebook's
-    /// Marks list. Held in memory for this session only: marks are not part of
-    /// the saved meeting, its recovery copy, an export or any request.
+    /// Marks list. Saved with the meeting and its recovery copy; never part of
+    /// an export or any request.
     ///
     /// Asking again for what already holds changes nothing, and neither does
     /// unmarking a line that has gone.
@@ -25,25 +25,33 @@ impl Engine {
             self.state.marked_lines.remove(id)
         };
         if changed {
+            self.mark_edits = self.mark_edits.wrapping_add(1);
             self.changed();
         }
         Ok(())
     }
 
     /// Drops the mark of every line that can no longer be marked: one now
-    /// taken for an echo, removed, or past the transcript's bound, and all of
-    /// them once the session is over. `changed` runs this, so no mark outlives
-    /// its line in what is published, and a later line with the same ID starts
-    /// without one.
-    pub(super) fn drop_stale_marks(&mut self) {
+    /// taken for an echo, removed, or past the transcript's bound. Once the
+    /// session is over, the rest are set aside for its save. `changed` runs
+    /// this, so no mark outlives its line, and a later line with the same ID
+    /// starts without one. `start` clears both.
+    pub(super) fn settle_marks(&mut self) {
         if self.state.marked_lines.is_empty() {
             return;
         }
         let mut marks = std::mem::take(&mut self.state.marked_lines);
+        marks.retain(|id| self.can_mark(id));
         if self.takes_marks() {
-            marks.retain(|id| self.can_mark(id));
             self.state.marked_lines = marks;
+        } else {
+            self.ended_marks = marks;
         }
+    }
+
+    /// Whether the person marked line `id` of this session, running or ended.
+    pub(super) fn is_marked(&self, id: &str) -> bool {
+        self.state.marked_lines.contains(id) || self.ended_marks.contains(id)
     }
 
     /// Whether the session's lines can be marked. Lines still arrive, and can
@@ -110,6 +118,12 @@ mod tests {
         state
             .get("markedLines")
             .map_or(vec![], |ids| serde_json::from_value(ids.clone()).unwrap())
+    }
+
+    /// The mark of each line, as the meeting and its recovery copy keep it.
+    fn kept_marks(e: &Engine) -> Vec<bool> {
+        let content = e.meeting_so_far(true).unwrap();
+        content.transcript.iter().map(|line| line.marked).collect()
     }
 
     #[test]
@@ -190,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn marks_end_with_the_session_and_a_new_or_resumed_one_starts_with_none() {
+    fn an_ended_session_lists_no_marks_and_a_new_or_resumed_one_starts_with_none() {
         let mut e = two_lines();
         mark(&mut e, "a", true).unwrap();
         // Lines can still be marked while capture closes.
@@ -199,6 +213,7 @@ mod tests {
         assert_eq!(marks(&e), ["a", "b"]);
         e.end();
         assert!(marks(&e).is_empty());
+        assert_eq!(kept_marks(&e), [true, true]);
 
         let point = e.resume_point(None, false).unwrap();
         let mut resumed = Engine::live();
@@ -206,6 +221,8 @@ mod tests {
         resumed.start().unwrap();
         resumed.continue_meeting(point);
         assert!(marks(&resumed).is_empty());
+        // The first part's are still the meeting's.
+        assert_eq!(kept_marks(&resumed), [true, true]);
 
         // The same line IDs in the same engine's next session.
         let mut e = two_lines();
@@ -216,6 +233,7 @@ mod tests {
         let you = LineOrigin::Microphone;
         hear(&mut e, you, "a", 10_000, "Different fictional words.");
         assert!(marks(&e).is_empty());
+        assert_eq!(kept_marks(&e), [false]);
     }
 
     #[test]
@@ -253,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn the_saved_meeting_export_and_notes_request_are_the_same_with_and_without_marks() {
+    fn marks_change_only_the_kept_lines_never_the_export_or_notes_request() {
         let results = [false, true].map(|with_marks| {
             let mut e = two_lines();
             // What differs between any two sessions.
@@ -270,6 +288,12 @@ mod tests {
             let saved = |content: Option<crate::meeting_history::Content>| {
                 let mut content = content.unwrap();
                 content.cue_outcome_history = None;
+                let marked = content.transcript.iter().map(|line| line.marked);
+                assert_eq!(
+                    marked.collect::<Vec<_>>(),
+                    [with_marks, false, false, with_marks]
+                );
+                content.transcript.iter_mut().for_each(|l| l.marked = false);
                 serde_json::to_string(&content).unwrap()
             };
             e.set_keep_meeting(true);

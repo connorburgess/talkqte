@@ -314,7 +314,7 @@ impl Engine {
     /// Where this ended session stands, to continue it in a new session:
     /// the meeting so far (or `kept`, the kept meeting as saved, which holds
     /// any renames and edits made since; if the update of it failed, the
-    /// meeting so far with the saved speaker labels), the kept meeting it
+    /// meeting so far with the saved speaker labels and marks), the kept meeting it
     /// updates, and a fixed sentence saying why it ended. `None` unless an ended live
     /// session has something to continue.
     pub fn resume_point(
@@ -349,6 +349,7 @@ impl Engine {
         let kept = match (&failed_update, kept) {
             (Some(_), Some((_, saved))) => {
                 so_far.take_saved_speakers(&saved);
+                so_far.take_saved_marks(&saved);
                 None
             }
             (_, kept) => kept,
@@ -555,6 +556,7 @@ impl Engine {
                     ),
                     label,
                     echo,
+                    marked: !echo && self.is_marked(&line.id),
                     speaker_id,
                     text: line.text.clone(),
                 }

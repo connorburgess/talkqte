@@ -34,7 +34,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -235,6 +235,14 @@ pub struct Line {
     /// sound, and neither removed nor kept as the person's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub echo: bool,
+    /// The person marked this line, to find it again. Shown in Meetings only:
+    /// excluded from exports, search, prior context and provider requests.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "lenient_mark"
+    )]
+    pub marked: bool,
     /// 0-based diarized remote speaker ID when the transcription provider
     /// identified distinct speakers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -247,6 +255,11 @@ fn lenient_microphone<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<crate::microphone::MicrophoneBackend>, D::Error> {
     Ok(Option::<Value>::deserialize(d)?.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+/// Anything but `true` is "not marked".
+fn lenient_mark<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Value::deserialize(d)? == Value::Bool(true))
 }
 
 fn optional_line_end<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
@@ -456,6 +469,42 @@ impl Content {
         self.speaker_names.extend(saved.speaker_names.clone());
         self.speaker_merges.retain(|id, _| !known.contains(id));
         self.speaker_merges.extend(saved.speaker_merges.clone());
+    }
+
+    /// The saved meeting's marks win for the lines it already holds: since
+    /// that save they can only be changed in Meetings, so one removed there
+    /// stays removed. Lines it does not hold keep this copy's.
+    ///
+    /// Saved lines have no ID. The same line has the same time and words in
+    /// both copies. Lines that share both are paired where all else is equal
+    /// first, then in order: an echo answer changes or removes a line.
+    pub(crate) fn take_saved_marks(&mut self, saved: &Content) {
+        let mut held: HashMap<(u64, &str), Vec<&Line>> = HashMap::new();
+        for line in &saved.transcript {
+            held.entry((line.at_ms, &line.text)).or_default().push(line);
+        }
+        let mut marks: Vec<Option<bool>> = vec![None; self.transcript.len()];
+        for alike in [true, false] {
+            for (line, mark) in self.transcript.iter().zip(&mut marks) {
+                let Some(twins) = held.get_mut(&(line.at_ms, line.text.as_str())) else {
+                    continue;
+                };
+                let pairs = |twin: &&Line| {
+                    !alike
+                        || (twin.end_ms, twin.label, twin.echo, twin.speaker_id)
+                            == (line.end_ms, line.label, line.echo, line.speaker_id)
+                };
+                if mark.is_none() {
+                    *mark = twins
+                        .iter()
+                        .position(pairs)
+                        .map(|at| twins.remove(at).marked);
+                }
+            }
+        }
+        for (line, mark) in self.transcript.iter_mut().zip(marks) {
+            line.marked = mark.unwrap_or(line.marked) && !line.echo;
+        }
     }
 
     pub(crate) fn normalize_cue_history(&mut self) {
@@ -1187,6 +1236,7 @@ pub enum Error {
     CommitmentMissing,
     CommitmentExists,
     CommitmentsFull,
+    MarkRevision,
 }
 
 impl Error {
@@ -1210,6 +1260,7 @@ impl Error {
             Error::Write => "The meeting could not be saved. Nothing was changed.",
             Error::PendingRecovery => "Keep or discard the undecided recovery first, then restart TalkQTE before deleting meetings.",
             Error::Revision => "This meeting changed. Reopen it before saving your edit.",
+            Error::MarkRevision => "This meeting changed, so its marks were left as they are. Try again.",
             Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
             Error::Invalid => "This meeting is too large to keep.",
@@ -2625,6 +2676,37 @@ impl Store {
         Ok(meeting)
     }
 
+    /// Removes the mark of a saved line, or puts it back (Undo), if the
+    /// meeting is still at `revision`.
+    ///
+    /// The revision stays: it stands for the lines, notes and names that a
+    /// search result, an Ask answer or a reviewed draft was made from, and a
+    /// mark is part of none of them. For the same reason the list is not
+    /// written, and a question on its way is not withdrawn.
+    pub fn set_line_mark(
+        &self,
+        id: &str,
+        revision: u64,
+        index: usize,
+        marked: bool,
+    ) -> Result<(), Error> {
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        let (root, _) = self.writable()?;
+        let mut meeting = self.open_meeting_locked(id)?;
+        if meeting.revision != revision {
+            return Err(Error::MarkRevision);
+        }
+        let line = meeting.content.transcript.get_mut(index);
+        let line = line
+            .filter(|line| !marked || !line.echo)
+            .ok_or(Error::MarkRevision)?;
+        if line.marked == marked {
+            return Ok(());
+        }
+        line.marked = marked;
+        Self::write_meeting(&root, &mut meeting).map(|_| ())
+    }
+
     /// Replaces a kept meeting's content with a newer copy of the same
     /// session, keeping its title and folder. An error means that the meeting
     /// is as it was before, so what is discarded after it was never added.
@@ -2705,6 +2787,7 @@ impl Store {
         self.check_capture(self.root.as_deref().ok_or(Error::Off)?, &content)?;
         content.normalize_timing();
         content.take_saved_speakers(&meeting.content);
+        content.take_saved_marks(&meeting.content);
         let incoming = content.clone();
         if meeting
             .content
@@ -3555,3 +3638,7 @@ mod search_tests;
 #[cfg(test)]
 #[path = "meeting_history/index_size_tests.rs"]
 mod index_size_tests;
+
+#[cfg(test)]
+#[path = "meeting_history/marks_tests.rs"]
+mod marks_tests;

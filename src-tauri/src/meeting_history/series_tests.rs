@@ -52,6 +52,7 @@ fn fictional_content(
             end_ms: Some(15_000),
             label: None,
             echo: false,
+            marked: false,
             speaker_id: None,
             text: "Fictional transcript line that must not be extracted as a note.".into(),
         }],

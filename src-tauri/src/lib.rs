@@ -1459,8 +1459,8 @@ fn resolve_echo_line(
     Ok(())
 }
 
-/// Marks or unmarks a line of the running session. Notebook only: nothing is
-/// saved, and the companion is not told which lines are marked.
+/// Marks or unmarks a line of the running session. Notebook only: the
+/// companion is not told which lines are marked.
 #[tauri::command]
 fn mark_transcript_line(
     window: tauri::WebviewWindow,
@@ -3778,6 +3778,7 @@ fn run_application() {
             meeting_history_commands::merge_kept_meeting_speaker,
             meeting_history_commands::unmerge_kept_meeting_speaker,
             meeting_history_commands::edit_kept_meeting_notes,
+            meeting_history_commands::set_kept_line_mark,
             saved_meeting_notes::commands::saved_notes_plan,
             saved_meeting_notes::commands::write_saved_notes,
             saved_meeting_notes::commands::cancel_saved_notes,

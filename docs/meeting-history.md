@@ -58,7 +58,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **Prepared meetings.** With a newer history, notes prepared for a calendar meeting still save separately for 30 days after it. Without a data folder they last until you quit.
   - **An older unsaved meeting.** With a newer history, TalkQTE can’t tell whether a recovery copy is already saved. It keeps the copy and its audio and doesn’t offer it. Open the newer TalkQTE to answer it.
   - **Limit.** The state is read at launch and whenever the list of meetings is read. If a newer TalkQTE changes the folder while a session runs here, the notebook can say so only after a refused save.
-- **Recovery after a crash.** With history available, TalkQTE checks every 15 seconds during capture for new speech, notes, Focus edits, speaker changes, echo decisions or a changed [live Ask count](live-questions.md#follow-ups-and-retention). It can write the meeting so far, title, parent meeting ID and recording folder name to unencrypted `meetings/recovery.json` (mode 600 in the mode-700 folder on macOS and Linux). Audio stays separate. Lab runs skip recovery.
+- **Recovery after a crash.** With history available, TalkQTE checks every 15 seconds during capture for new speech, marks, notes, Focus edits, speaker changes, echo decisions or a changed [live Ask count](live-questions.md#follow-ups-and-retention). It can write the meeting so far, title, parent meeting ID and recording folder name to unencrypted `meetings/recovery.json` (mode 600 in the mode-700 folder on macOS and Linux). Audio stays separate. Lab runs skip recovery.
   - **During silence.** The next successful checkpoint reflects speaker renames, resets, joins and splits. **Remove** drops a likely echo and **It was me** keeps it as speech. On resume, an untouched empty Focus inherits earlier topics. Clearing Focus during the continuation clears them in the combined meeting.
   - **After a disk write fails.** The previous snapshot survives. The next eligible check retries with current content even if nobody speaks or edits again. Invalid or oversized snapshots wait for a change. You can lose edits since the last successful write. After the third refused try in a row, about 30 seconds after the first, the live notebook says since when the copy has not been updated, by the session clock, or that this session has no copy yet, and asks you to check free disk space. The line goes at the next good write, when an undone edit makes the last copy current again, under **Don’t save**, and when the session ends. The companion doesn’t show it. Stop ends periodic retries. **Don’t save** skips periodic writes, though a failed resumed update can still leave a recovery file.
   - **While you decide.** Under **Ask each time**, Stop can leave a snapshot. A late topic can appear in the notebook without updating it. A successful save clears the matching checkpoint.
@@ -91,6 +91,12 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 - **Don’t save (`off`).** A new session ending without a save request leaves no entry in Meetings and shows no Keep offer. The explicit, automatic and resumed saves above still apply. The **Settings → Meetings → After a live session ends** preference persists in `settings.json` (and resets to **Save automatically (default)** on **Reset settings**).
 - **Changes after saving.** Later edits to notes, newly kept meeting notes, echo answers and late topic updates can make the ended session differ from the saved meeting. Choose **Update saved meeting** or **Save & return home** to save the changes. **Discard changes** leaves the saved copy as it was. If the update after a Resume failed, it also deletes the resumed part and its audio. If the saved meeting's notes or focus were changed elsewhere since, the update is refused and nothing is overwritten: copy your text, or choose **Discard changes** (**Discard & return home** while meeting notes are a draft or being written). A new session ends that link. If it opens your own notes in place of an ended prepared meeting's, that meeting's changed notes and focus, also emptied ones, first replace those in its saved copy, unless the notes or focus there were changed since; see [prepared meetings](prepared-meetings.md#when-a-start-opens-other-text). Each saved meeting can only be updated from its own session.
 - **Meetings page (`src/components/MeetingHistory.tsx`).** Lists unfiled meetings at the top in saved organization order, lets people optionally create collapsible folder sections (`+ New folder`, rename, or delete a folder without deleting its meetings), searches across titles, folders, notes, kept meeting notes, cues and transcript text (auto-expanding matching folders), opens any meeting (metadata, folder selector, notes, kept meeting notes, cues shown and transcript with `You`/`Them`, echo labels, inline cue markers controlled by an in-memory **Show cues (N)** toggle, and in-memory **Find in transcript** search and **Speaker** filter), moves a meeting between folders or back to unfiled, renames a meeting inline, archives/unarchives with a **Show archived** filter, deletes one with an inline confirmation, and exports a saved meeting as Markdown through the same preview-before-destination dialog (with a local **Copy Markdown** clipboard action).
+- **Marks (`src/components/SavedMarks.tsx`).** Lines marked during the call are saved with the meeting. **Marks (n)**, between **Audio** and **Transcript**, lists them with time and speaker, and is left out when there are none.
+  - **Jump and play.** Choosing a line opens it in the transcript. **Play** starts the recording there and carries on. It is left out where no recorded part covers that moment.
+  - **Remove and Undo.** **Undo** stays until you leave the meeting or remove another mark. If the meeting changed in the meantime, the mark stays, a message says so and the next try uses the current copy. Marks can't be added to a saved meeting.
+  - **The saved meeting decides.** Once a line is saved, only Meetings changes its mark. **Resume**, **Update saved meeting** and a kept recovery take the saved meeting's marks for the lines it holds, so a removed mark does not return with an older copy. New lines bring their own. Saved lines have no ID, so they are matched by time and words, then by the rest of the line, then in order (`take_saved_marks` in `src-tauri/src/meeting_history.rs`).
+  - **No new revision.** Removing a mark checks the meeting's revision and does not raise it, because search results, Ask answers and note drafts hold nothing about marks.
+  - **Limits.** Until a resumed session ends, its recovery copy can still hold a mark removed in Meetings. If the saved meeting's file is then lost, a separate meeting kept from that copy has the mark again. A build from before this version drops marks if it rewrites the meeting.
 - **From a search result to its line (`src-tauri/src/meeting_history/search.rs`, `src/components/MeetingSearchHits.tsx`).** Under each matching meeting, a search shows where it found the words: transcript (with time and speaker), your notes, meeting notes, cue, title, folder or speaker name, one line per place with a short excerpt. Choosing one opens the meeting at that line, outlined and focused. **Back to results** returns to the same search, scroll position and result.
   - **What matches is unchanged.** Every word must occur somewhere in the meeting. If a line holds them all, only such lines are shown, with a count of the others in that place. If none does, the result says **No single line has all … words** and shows the closest line in each place with how many of the words it holds.
   - **Likely echoes.** As in **Find in transcript**, a hidden echo does not count while a spoken line matches as well. When only an echo holds the words, the result is labelled **Likely echo**, and choosing it shows that echo without the others.
@@ -109,6 +115,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Transcript, times from the start                                                                                                                                                                    | The person's name setting                          |
 | You/Them labels, 0-based remote speaker IDs, and custom speaker names                                                                                                                               | Imported notes and note reminders                  |
 | Likely-echo marks, for lines neither removed nor kept as their own                                                                                                                                  |                                                    |
+| Lines the person marked during the call (`marked` on the line; excluded from exports, search results, Ask, Prior context, providers and companion)                                                  |                                                    |
 | The person's notes, and the meeting's focus lines (read-only)                                                                                                                                       | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted                                                                                                                                         | Cue spend, request text or provider replies        |
 | Counts of the session's cue outcomes (including optional fixed-category quiet-reason counts; no free text or content)                                                                               |                                                    |
@@ -621,6 +628,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `kept_meetings`                  | The list in saved order, optionally filtered by a search with where its words are, and the open commitments count                     |
 | `open_kept_meeting`              | One meeting in full                                                                                                                   |
 | `edit_kept_meeting_notes`        | Saves or reverts a local edit of the kept meeting notes, for an exact revision                                                        |
+| `set_kept_line_mark`             | Removes the mark of one saved line, or puts it back (Undo), for an exact revision                                                     |
 | `rename_kept_meeting`            | A new title                                                                                                                           |
 | `rename_kept_meeting_speaker`    | Renames a diarized remote speaker (`Speaker 1`, etc.) in a kept meeting                                                               |
 | `merge_kept_meeting_speaker`     | Marks one diarized speaker as the same person as another in a kept meeting (labels only)                                              |
@@ -654,21 +662,25 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
 - **Rust, storage:** `meeting_history_tests.rs` covers the round trip, search,
   owner-only modes, damaged, oversized and newer files, limits, folders and the
   Markdown export. `meeting_history/search_tests.rs` covers where a search finds
-  its words, and the limits on excerpts. `meeting_history_upgrade_tests.rs` reads files from earlier
+  its words, and the limits on excerpts. `meeting_history/marks_tests.rs` covers
+  saved marks: odd values, removal, races with other edits and equal lines.
+  `meeting_history_upgrade_tests.rs` reads files from earlier
   builds.
 - **Rust, recovery and deletion:** `waiting_offers_tests.rs` covers which ways of
   leaving a meeting are an answer, failed saves, the queue and two running copies.
   `resumed_audio_tests.rs` covers the audio of resumed parts,
   `refused_move_tests.rs` audio that waits, `lost_meeting_update_tests.rs` updates
-  of a damaged or lost meeting, and `deletion_retention_tests.rs` what each deletion
-  removes.
+  of a damaged or lost meeting, `kept_marks_tests.rs` marks through every way of
+  saving, resuming and recovering, and `deletion_retention_tests.rs` what each
+  deletion removes.
 - **Rust, boundaries:** `tests/privacy_boundaries.rs` checks that the companion's
   end prompt carries counts only, never transcript text, notes, titles or app names.
 - **Browser, with a stand-in for the commands:** `tests/meeting-history.spec.ts`,
   `tests/dock-end-prompt.spec.ts`, `tests/resume-meeting.spec.ts` and
   `tests/start-from-ended.spec.ts` cover saving, the companion cards, Meetings,
   recovery and the next start. `tests/search-to-line.spec.ts` covers search results,
-  the jump to a line and refusals. `tests/accessibility.spec.ts` runs axe-core on the
+  the jump to a line and refusals. `tests/saved-marks.spec.ts` covers saved marks.
+  `tests/accessibility.spec.ts` runs axe-core on the
   Meetings list, an opened meeting and the export review.
 - **Shared fixture:** `tests/fixtures/open-meeting-event.json` holds the event
   **Open** sends to the notebook. A Rust test (macOS and Windows) compares it with

@@ -834,6 +834,9 @@ mod tests {
             .prepare_source(saved_lines(&meeting), source, false, target())
             .unwrap();
         assert!(record.matches_saved(&meeting));
+        // A mark is not part of what Ask sends.
+        meeting.content.transcript[0].marked = true;
+        assert!(record.matches_saved(&meeting));
         // "It was me" saves the line as the person's: Ask then sends it, and
         // a scope prepared without it no longer matches.
         meeting.content.transcript[1].echo = false;
