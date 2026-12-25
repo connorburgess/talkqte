@@ -139,6 +139,8 @@ import {
   updateKeptSessionMeeting,
 } from './lib/meetingHistory';
 import { SessionLooseEndsChecklist } from './components/SessionLooseEndsChecklist';
+import { WrapUp } from './components/WrapUp';
+import { useSavedMarks, useUntickedChecklist } from './lib/wrapUp';
 import { useSessionCommitments } from './lib/sessionCommitments';
 import {
   LiveReadingPosition,
@@ -2541,15 +2543,24 @@ function Notebook() {
   const [openMeetingRequest, setOpenMeetingRequest] = useState<{
     id: string;
     seq: number;
-    /** From a commitment on the checklist: its line, and the way back. */
-    target?: { revision: number; lineNumber: number };
+    /** From a commitment on the checklist: its line, and the way back. Or
+     * from a mark after Stop: its line in the transcript. */
+    target?: {
+      revision: number;
+      lineNumber?: number;
+      transcriptLineIndex?: number;
+    };
     looseEnd?: string;
   } | null>(null);
   const openKeptMeeting = (
     id: string,
     from?: {
-      target: { revision: number; lineNumber: number };
-      looseEnd: string;
+      target: {
+        revision: number;
+        lineNumber?: number;
+        transcriptLineIndex?: number;
+      };
+      looseEnd?: string;
     },
   ) => {
     setMeetingsTab('saved');
@@ -2721,6 +2732,9 @@ function Notebook() {
   >(null);
   // Kept apart, so neither kind's departure hides the other's.
   const [looseEndsNotice, setLooseEndsNotice] = useState('');
+  // Counts the questions carried over after Stop, each of which is checked
+  // again as one chosen in Meetings is.
+  const [looseEndsCarried, setLooseEndsCarried] = useState(0);
   const [commitmentsNotice, setCommitmentsNotice] = useState('');
   const looseEndsRef = useRef(looseEnds);
   looseEndsRef.current = looseEnds;
@@ -3466,7 +3480,7 @@ function Notebook() {
     return () => {
       current = false;
     };
-  }, [historyRevision, looseEndsPlace]);
+  }, [historyRevision, looseEndsPlace, looseEndsCarried]);
   const looseEndsReady =
     looseEnds.length === 0 ||
     (looseEndsPlace !== null && looseEndsCheckedFor === looseEndsPlace);
@@ -3908,6 +3922,20 @@ function Notebook() {
   const deletionWaits =
     isActive || (!!state?.live && state.status === 'paused');
   const isEnded = sessionLive && !live && !preparing && !finishing;
+  // After Stop: the rows nobody ticked, for as long as this page is shown,
+  // and the marks the saved meeting holds.
+  const wrapUpPage = view === 'notebook' && !showOnboarding && !emptyEndedLive;
+  const unticked = useUntickedChecklist({
+    state,
+    onPage: wrapUpPage,
+    questions: looseEnds,
+    commitments: commitments.items,
+    historyRevision,
+  });
+  const wrapUpMarks = useSavedMarks(
+    isEnded && wrapUpPage ? sessionHistory?.kept?.id : undefined,
+    historyRevision,
+  );
   const lastKnownHistory = useHistoryAvailability(
     [view, live, isEnded, historyRevision, settingsEpoch].join(),
   );
@@ -6586,6 +6614,37 @@ function Notebook() {
                     list={state.liveList}
                     elapsedMs={state.elapsedMs}
                     onCitation={showCitation}
+                  />
+                )}
+                {isEnded && (
+                  <WrapUp
+                    meeting={wrapUpMarks.meeting}
+                    marks={wrapUpMarks.marks}
+                    unticked={unticked.held}
+                    notice={unticked.notice}
+                    onOpenMark={(transcriptLineIndex) => {
+                      const { meeting } = wrapUpMarks;
+                      if (meeting)
+                        openKeptMeeting(meeting.id, {
+                          target: {
+                            revision: meeting.revision,
+                            transcriptLineIndex,
+                          },
+                        });
+                    }}
+                    onCarry={(key, last) => {
+                      // The same choice "Bring to next call" makes: held in
+                      // memory for the next live session, nowhere else.
+                      const { question, commitment } = unticked.take(key);
+                      if (question && !looseEndsKeys.has(question.key)) {
+                        handleToggleLooseEndSelection(question);
+                        setLooseEndsCarried((count) => count + 1);
+                      }
+                      if (commitment && !commitmentKeys.has(commitment.key))
+                        commitments.toggle(commitment.record);
+                      // Focus follows the last row to the checklist.
+                      if (last) setLooseEndsFocus({});
+                    }}
                   />
                 )}
                 <SessionLooseEndsChecklist

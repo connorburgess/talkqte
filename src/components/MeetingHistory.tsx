@@ -203,7 +203,11 @@ export function MeetingHistory({
   openRequest?: {
     id: string;
     seq: number;
-    target?: { revision: number; lineNumber: number };
+    target?: {
+      revision: number;
+      lineNumber?: number;
+      transcriptLineIndex?: number;
+    };
   } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;

@@ -752,6 +752,7 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
       : null;
   }
   if (value.status === 'running' && session?.status !== 'running') {
+    historyFixture.setEndedMarks([]);
     historySession += 1;
     preparedFixture.sessionRunning(historySession);
     historyFixture.clearEndPrompt();
@@ -770,6 +771,8 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     session: String(historySession),
   };
   if (session && next.session !== session.session) delete next.markedLines;
+  if (wasRunning && next.status !== 'running' && session.markedLines?.length)
+    historyFixture.setEndedMarks(liveMarks(session));
   const marks = liveMarks(next);
   if (marks.length) next.markedLines = marks;
   else delete next.markedLines;

@@ -48,7 +48,7 @@ Keep confirmations with the source record. Deleting it must remove the action, c
 
 ## Keep the checklist separate
 
-Project only selected questions and their source references into temporary session state. Make the destination session explicit and clear the list on removal, stop, replacement or restart. Speech and cues cannot tick a box. Keep the list out of written notes, recovery, provider inputs, prior context, exports and the companion. Existing independent prior-context settings still apply to the source meetings.
+Project only selected questions and their source references into temporary session state. Make the destination session explicit and clear the list on removal, stop, replacement or restart. Rows left unticked at Stop are [shown once more](#after-stop-what-was-not-ticked) on the ended session, from memory. Speech and cues cannot tick a box. Keep the list out of written notes, recovery, provider inputs, prior context, exports and the companion. Existing independent prior-context settings still apply to the source meetings.
 
 ## Bring a confirmed commitment
 
@@ -57,7 +57,7 @@ In **Meetings → Commitments**, tick **Bring to next call**, or **Bring to this
 - **Identity.** A choice is held by saved meeting ID, notes revision and the action ID assigned by Rust, never by name or wording. Two people with similar names stay two rows.
 - **Checked before shown.** The app reads the commitments again when saved history changes, when the checklist opens and when a session starts. On opening and at session start the rows stay hidden until that read answers. During a history change they stay on screen until it answers. This uses the existing `list_meeting_commitments` command. It adds no command, stored format, permission or provider request.
 - **What leaves.** A commitment that was closed, removed, needs confirming again or lost its meeting leaves the list. A short alert says which of these happened without a title, name or quote. If the read fails, every commitment leaves. Open questions keep their own check, so a failure of either kind does not remove the other.
-- **What it never does.** The same limits as the open questions apply: memory only, bound to one session and cleared at Stop, with nothing in notes, recovery, provider requests, prior context, exports or the companion.
+- **What it never does.** The same limits as the open questions apply: memory only, bound to one session and cleared at Stop, with nothing in notes, recovery, provider requests, prior context, exports or the companion. One left unticked is [shown once more](#after-stop-what-was-not-ticked) after Stop.
 
 Fictional Chromium and WebKit checks are in `tests/commitment-in-call.spec.ts`. Native use, VoiceOver and real calls have not been tried. An open **Last two minutes** excerpt closes when another page opens, as before.
 
@@ -71,6 +71,18 @@ A meeting's revision rises when a commitment is closed or the meeting is renamed
 - **Only that series.** Questions from other series stay, also after a deletion. An alert about a commitment does not replace one about a question.
 
 This adds no command, stored format, permission or provider request. Fictional Chromium and WebKit checks are in `tests/loose-ends-notices.spec.ts`.
+
+## After Stop: what was not ticked
+
+Stop a call with the notebook showing. The ended session lists, in its Focus column under the topics the Live list already shows there, the lines you marked and the checklist rows you never ticked ([proposal 12](feature-proposals.md#12-wrap-up-page)). It asks nothing, nothing new shows during the call, and Stop itself is unchanged.
+
+- **Marks.** Read from the saved meeting with the read that opens it in **Meetings**. Each opens that meeting at its line. A call that was not saved, or whose saved meeting can't be read, shows no marks here.
+- **Not ticked.** The open questions and commitments left unticked, with their meeting. Ticked rows are dropped at Stop, and the page says nothing about them. "Not ticked" is all it claims: it does not say a row was missed.
+- **Held in memory only, and only on this page.** The checklist still clears at Stop. The unticked rows are copied to a second in-memory list that exists while the ended session is on screen. Opening another page (Meetings, Settings, a mark's line), starting or resuming a session, and returning home all drop it, and coming back shows none. If the session ends while another page is open, or the window reloads, crashes or quits, nothing is held. The rows go to no command, file, recovery copy, export, provider request, prior context or the companion.
+- **Carry to next call.** Puts the row back on the ordinary checklist for the next live session, exactly as **Bring to next call** and **Carry to session checklist** do: in memory, lost when TalkQTE quits. Storing such choices is part of proposal 14 and is not built.
+- **Checked again.** When saved history changes while the page is open, each row is read again with the checklist's own checks. A row whose meeting was deleted, closed or changed leaves, and one line says so in the checklist's words, without a title, name or quote.
+
+This adds no command, stored format, permission or provider request. Fictional Chromium and WebKit checks are in `tests/wrap-up.spec.ts`: the stand-in records every command the page sends, and none carries a row's words. The installed app, VoiceOver and real meetings have not been tried.
 
 ## Unlink and delete
 
