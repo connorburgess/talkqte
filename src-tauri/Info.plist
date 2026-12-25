@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>TalkQTE uses the microphone only after you start it: to show whether there is input and, during a live session you start, to transcribe speech. TalkQTE does not save audio unless you turn on its local audio recording in Settings, which keeps it only on this Mac. It sends audio to Deepgram for transcription, with your own Deepgram key, only after you approve that for the session.</string>
+    <string>TalkQTE uses the microphone to transcribe speech during a live session or dictation, and to check whether there is input. During a session or dictation, it sends audio straight to the transcription service you chose, with your own key. The input check sends nothing. TalkQTE does not save audio unless you turn on its local audio recording in Settings, which keeps it only on this Mac.</string>
     <key>NSCameraUsageDescription</key>
     <string>TalkQTE uses the camera only when you explicitly start the optional local camera preview in Settings. Preview shows a mirrored local image only—no audio, no recording, no files written to disk, and no network or model sharing.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
