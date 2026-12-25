@@ -43,7 +43,6 @@ jobs:
       RELEASE_RUN_ID: ${{ inputs.release_run_id }}
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
       STAGE: ${{ inputs.stage }}
-      EVIDENCE: ${{ runner.temp }}/recovery-evidence
     steps:
       - name: Refuse the default branch
         if: github.ref == 'refs/heads/main'
@@ -58,6 +57,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/recovery-evidence"
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
           mkdir -p "$EVIDENCE" "$RUNNER_TEMP/app-download" "$RUNNER_TEMP/app"
           run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID")"
           for want in ".path==\".github/workflows/release.yml\"" ".head_branch==\"main\"" \
