@@ -345,6 +345,18 @@ mod tests {
         assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
+    #[test]
+    fn an_admitted_start_stops_a_check_of_what_google_meet_shows() {
+        use crate::meet_names_commands::Controller as MeetCheck;
+        let app = app_with(camera::no_camera());
+        app.manage(MeetCheck::idle());
+        // Only asking whether a start would be refused stops nothing.
+        ask(&app).unwrap();
+        assert!(!app.state::<MeetCheck>().stop_asked());
+        let _admitted = start(&app, Request::default()).unwrap();
+        assert!(app.state::<MeetCheck>().stop_asked());
+    }
+
     fn microphone(app: &App<MockRuntime>) -> dictation::Controller {
         app.state::<dictation::Controller>().inner().clone()
     }

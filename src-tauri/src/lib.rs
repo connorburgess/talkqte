@@ -1980,6 +1980,14 @@ fn cue_provider_name_for(
     Some(cue_provider.name())
 }
 
+/// Stops what only makes sense with the notebook in view: the camera check
+/// and a check of what Google Meet shows. Called when the notebook closes,
+/// hides or is destroyed and when the app quits. Never waits.
+pub(crate) fn stop_local_checks<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    camera_check_commands::stop_on_lifecycle(app);
+    meet_names_commands::cancel(app);
+}
+
 /// Whether a live session started without a joined application hears the
 /// system audio beside the microphone.
 fn start_hears_system_audio() -> bool {
@@ -4136,8 +4144,7 @@ fn run_application() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
-                    camera_check_commands::stop_on_lifecycle(app);
-                    meet_names_commands::cancel(app);
+                    stop_local_checks(app);
                     let keep = app
                         .try_state::<settings::Store>()
                         .is_some_and(|store| settings_commands::keeps_running(&store));
@@ -4159,8 +4166,7 @@ fn run_application() {
                         menu_bar::Close::Quit => app.exit(0),
                     }
                 } else if matches!(event, tauri::WindowEvent::Destroyed) {
-                    camera_check_commands::stop_on_lifecycle(window.app_handle());
-                    meet_names_commands::cancel(window.app_handle());
+                    stop_local_checks(window.app_handle());
                 }
             }
         })
@@ -4183,8 +4189,7 @@ fn run_application() {
                     feature = "lab-evaluator"
                 ))]
                 lab_evaluator::cancel_active(lab_evaluator::ControlReason::Exit);
-                camera_check_commands::stop_on_lifecycle(app);
-                meet_names_commands::cancel(app);
+                stop_local_checks(app);
                 microphone::stop_on_exit(app);
                 dictation::stop_on_exit(app);
                 // End any model call still in flight, and its helpers.

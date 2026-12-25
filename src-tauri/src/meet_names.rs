@@ -7,9 +7,10 @@
 //!   (`meet_names_macos.rs`; other platforms have none and report
 //!   unavailable).
 //! - [`find_page`] looks for the web page inside a window by role alone and
-//!   returns its address. It never asks for an element's text, so a window
-//!   that is not a Meet call is refused before any of its text is read.
-//! - [`read`] collects the window's accessible text, within [`Limits`] on
+//!   returns that element and its address. It never asks for an element's
+//!   text, so a window that is not Google Meet is refused before any of its
+//!   text is read.
+//! - [`read`] collects the page's accessible text, within [`Limits`] on
 //!   elements, depth, children, characters, bytes and time, and stops when
 //!   cancelled. It keeps no state: a [`Reading`] lives only as long as its
 //!   caller holds it.
@@ -53,6 +54,12 @@ pub trait Node: Sized {
     fn url(&self, max_chars: usize) -> Option<String>;
     /// At most `max` children, in order.
     fn children(&self, max: usize) -> Vec<Self>;
+    /// Requests that failed or timed out so far, on this element and every
+    /// element reached from the same window. An attribute an element simply
+    /// does not have is not a failure.
+    fn failures(&self) -> usize {
+        0
+    }
 }
 
 /// The role Chrome gives the root of a web page's content.
@@ -109,16 +116,14 @@ pub struct Cancelled;
 /// One text attribute of one element.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
-    /// Depth of the element below the window.
+    /// Depth of the element below the page.
     pub depth: usize,
-    /// Inside the web page, as opposed to Chrome's own toolbar and tabs.
-    pub in_page: bool,
     pub role: String,
     pub attribute: Attribute,
     pub text: String,
 }
 
-/// A window's accessible text at one moment, in document order. Held in
+/// A page's accessible text at one moment, in document order. Held in
 /// memory by its caller only.
 #[derive(Debug, Default)]
 pub struct Reading {
@@ -127,15 +132,20 @@ pub struct Reading {
     pub elements: usize,
     /// False when a limit ended the walk early.
     pub complete: bool,
+    /// Requests that failed or timed out during the reading. Set by the
+    /// caller that knows the window ([`check`]); what they would have
+    /// returned is missing from `items`.
+    pub failed: usize,
     pub elapsed: Duration,
 }
 
-/// A role is shown to the person, so only a plain identifier passes: the
-/// page cannot put words on the screen through it.
+/// A role is shown to the person, so only an identifier with the system's
+/// `AX` prefix passes: the page cannot put a word on the screen through it.
 pub fn clean_role(role: Option<String>) -> String {
     match role {
         Some(role)
-            if !role.is_empty()
+            if role.len() > 2
+                && role.starts_with("AX")
                 && role.len() <= MAX_ROLE_CHARS
                 && role.bytes().all(|b| b.is_ascii_alphanumeric()) =>
         {
@@ -239,10 +249,11 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// What the probe found of the web page inside a window.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Page {
-    /// The page element's address, when Chrome exposed one.
+/// The web page the probe found inside a window.
+pub struct Page<N> {
+    /// The page's root element, where a reading starts.
+    pub element: N,
+    /// Its address, when Chrome exposed one.
     pub url: Option<String>,
 }
 
@@ -251,7 +262,7 @@ pub fn find_page<N: Node>(
     window: N,
     limits: &Limits,
     cancel: &AtomicBool,
-) -> Result<Option<Page>, Cancelled> {
+) -> Result<Option<Page<N>>, Cancelled> {
     let mut walk = Walk::new(limits, cancel);
     let mut stack = vec![(window, 0, ())];
     while let Some((node, depth, ())) = stack.pop() {
@@ -259,34 +270,28 @@ pub fn find_page<N: Node>(
             break;
         }
         if node.role().as_deref() == Some(WEB_AREA) {
-            return Ok(Some(Page {
-                url: node
-                    .url(MAX_URL_CHARS)
-                    .and_then(|url| clean_text(&url, MAX_URL_CHARS)),
-            }));
+            let url = node
+                .url(MAX_URL_CHARS)
+                .and_then(|url| clean_text(&url, MAX_URL_CHARS));
+            return Ok(Some(Page { element: node, url }));
         }
         walk.queue(&mut stack, &node, depth, ());
     }
     Ok(None)
 }
 
-/// Reads a window's accessible text within `limits`.
-pub fn read<N: Node>(
-    window: N,
-    limits: &Limits,
-    cancel: &AtomicBool,
-) -> Result<Reading, Cancelled> {
+/// Reads the accessible text of a page, from its root element, within
+/// `limits`.
+pub fn read<N: Node>(page: N, limits: &Limits, cancel: &AtomicBool) -> Result<Reading, Cancelled> {
     let mut walk = Walk::new(limits, cancel);
     let mut items = Vec::new();
     let mut bytes = 0usize;
-    let mut stack = vec![(window, 0, false)];
-    while let Some((node, depth, in_page)) = stack.pop() {
+    let mut stack = vec![(page, 0, ())];
+    while let Some((node, depth, ())) = stack.pop() {
         if !walk.proceed()? {
             break;
         }
-        let raw_role = node.role();
-        let in_page = in_page || raw_role.as_deref() == Some(WEB_AREA);
-        let role = clean_role(raw_role);
+        let role = clean_role(node.role());
         for attribute in Attribute::ALL {
             let Some(text) = node
                 .text(attribute, limits.text_chars)
@@ -301,18 +306,18 @@ pub fn read<N: Node>(
             bytes += text.len();
             items.push(Item {
                 depth,
-                in_page,
                 role: role.clone(),
                 attribute,
                 text,
             });
         }
-        walk.queue(&mut stack, &node, depth, in_page);
+        walk.queue(&mut stack, &node, depth, ());
     }
     Ok(Reading {
         items,
         elements: walk.visited,
         complete: walk.complete,
+        failed: 0,
         elapsed: walk.started.elapsed(),
     })
 }
@@ -330,6 +335,8 @@ pub(crate) mod testing {
     pub(crate) struct Asked {
         pub text: AtomicUsize,
         pub children: AtomicUsize,
+        /// Requests a broken element failed.
+        pub failed: AtomicUsize,
     }
 
     #[derive(Clone, Default)]
@@ -340,6 +347,9 @@ pub(crate) mod testing {
         pub value: Option<String>,
         pub url: Option<String>,
         pub children: Vec<Fake>,
+        /// Requests for this element's children fail, as when a request to
+        /// a busy app times out. Counted in `asked`.
+        pub broken: bool,
         pub asked: Option<Arc<Asked>>,
     }
 
@@ -364,6 +374,10 @@ pub(crate) mod testing {
         }
         pub(crate) fn url(mut self, text: &str) -> Self {
             self.url = Some(text.into());
+            self
+        }
+        pub(crate) fn broken(mut self) -> Self {
+            self.broken = true;
             self
         }
         pub(crate) fn child(mut self, child: Fake) -> Self {
@@ -402,8 +416,19 @@ pub(crate) mod testing {
         fn children(&self, max: usize) -> Vec<Self> {
             if let Some(asked) = &self.asked {
                 asked.children.fetch_add(1, Ordering::Relaxed);
+                if self.broken {
+                    asked.failed.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            if self.broken {
+                return Vec::new();
             }
             self.children.iter().take(max).cloned().collect()
+        }
+        fn failures(&self) -> usize {
+            self.asked
+                .as_ref()
+                .map_or(0, |asked| asked.failed.load(Ordering::Relaxed))
         }
     }
 }
@@ -420,30 +445,26 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_keeps_text_in_document_order_and_marks_what_is_inside_the_page() {
-        let window = Fake::new("AXWindow")
-            .title("Fictional window")
-            .child(Fake::new("AXToolbar").child(Fake::new("AXButton").description("Reload")))
-            .child(
-                Fake::new(WEB_AREA)
-                    .url("https://meet.google.com/abc-defg-hij")
-                    .child(Fake::new("AXStaticText").value("  Ada\n Park\u{7} ")),
-            );
-        let reading = read(window, &READ, &go()).unwrap();
+    fn a_reading_keeps_the_pages_text_in_document_order() {
+        let page = Fake::new(WEB_AREA)
+            .title("Fictional page")
+            .child(Fake::new("AXToolbar").child(Fake::new("AXButton").description("Leave call")))
+            .child(Fake::new("AXStaticText").value("  Ada\n Park\u{7} "));
+        let reading = read(page, &READ, &go()).unwrap();
         let seen: Vec<_> = reading
             .items
             .iter()
-            .map(|i| (i.role.as_str(), i.text.as_str(), i.in_page, i.depth))
+            .map(|i| (i.role.as_str(), i.text.as_str(), i.depth))
             .collect();
         assert_eq!(
             seen,
             [
-                ("AXWindow", "Fictional window", false, 0),
-                ("AXButton", "Reload", false, 2),
-                ("AXStaticText", "Ada Park", true, 2),
+                ("AXWebArea", "Fictional page", 0),
+                ("AXButton", "Leave call", 2),
+                ("AXStaticText", "Ada Park", 1),
             ]
         );
-        assert_eq!(reading.elements, 5);
+        assert_eq!(reading.elements, 4);
         assert!(reading.complete);
     }
 
@@ -566,32 +587,35 @@ mod tests {
         assert_eq!(result.unwrap_err(), Cancelled);
         assert!(started.elapsed() < Duration::from_secs(2));
         // Already cancelled: not one element is asked for.
-        assert_eq!(
+        assert!(matches!(
             find_page(Slow(Duration::from_secs(5)), &PROBE, &cancel),
             Err(Cancelled)
-        );
+        ));
     }
 
     #[test]
-    fn the_probe_finds_the_page_address_without_asking_for_any_text() {
+    fn the_probe_finds_the_page_and_its_address_without_asking_for_any_text() {
         let asked = Arc::new(testing::Asked::default());
         let window = Fake::new("AXWindow")
             .title("Fictional budget review")
             .child(Fake::new("AXGroup").child(Fake::new("AXTextField").value("fictional draft")))
-            .child(Fake::new(WEB_AREA).url("https://example.com/notes"))
+            .child(
+                Fake::new(WEB_AREA)
+                    .url("https://example.com/notes")
+                    .child(Fake::new("AXStaticText").value("inside the page")),
+            )
             .counted(&asked);
-        let page = find_page(window, &PROBE, &go()).unwrap();
-        assert_eq!(
-            page,
-            Some(Page {
-                url: Some("https://example.com/notes".into())
-            })
-        );
+        let page = find_page(window, &PROBE, &go()).unwrap().unwrap();
+        assert_eq!(page.url.as_deref(), Some("https://example.com/notes"));
         assert_eq!(asked.text.load(Ordering::Relaxed), 0);
-        assert_eq!(
-            find_page(Fake::new("AXWindow"), &PROBE, &go()).unwrap(),
-            None
-        );
+        // A reading from the page element holds the page, not the window
+        // around it.
+        let reading = read(page.element, &READ, &go()).unwrap();
+        let texts: Vec<_> = reading.items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["inside the page"]);
+        assert!(find_page(Fake::new("AXWindow"), &PROBE, &go())
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -601,7 +625,16 @@ mod tests {
         assert_eq!(clean_text("néé néé", 5).as_deref(), Some("néé n"));
         assert_eq!(clean_text("abc   def", 4).as_deref(), Some("abc"));
         assert_eq!(clean_role(Some("AXStaticText".into())), "AXStaticText");
-        for role in ["", "AX Group", "AXGroup\u{202e}", &"A".repeat(41)] {
+        // No `AX` prefix: a word a page chose is not an element type.
+        for role in [
+            "",
+            "AX",
+            "Salary",
+            "group",
+            "AX Group",
+            "AXGroup\u{202e}",
+            &format!("AX{}", "A".repeat(39)),
+        ] {
             assert_eq!(clean_role(Some(role.into())), OTHER_ROLE);
         }
         assert_eq!(clean_role(None), OTHER_ROLE);

@@ -36,6 +36,10 @@ struct Inner {
     cancel: AtomicBool,
     runner: Box<Runner>,
     requester: Box<Requester>,
+    /// Run once between a check taking its turn and its second look at the
+    /// session, so a test can put a live start exactly there.
+    #[cfg(test)]
+    after_begin: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// The check's only state: whether one is running, and its stop flag.
@@ -58,6 +62,8 @@ impl Controller {
             cancel: AtomicBool::new(false),
             runner,
             requester,
+            #[cfg(test)]
+            after_begin: std::sync::Mutex::new(None),
         }))
     }
 
@@ -93,6 +99,21 @@ impl Controller {
     /// Stops a running check; does nothing otherwise.
     pub(crate) fn cancel(&self) {
         self.0.cancel.store(true, Ordering::Release);
+    }
+
+    /// A controller that reads nothing, for tests of what stops a check.
+    #[cfg(test)]
+    pub(crate) fn idle() -> Self {
+        Self::new(
+            Box::new(|_, _, _| Outcome::Unavailable),
+            Box::new(|| Access::Unavailable),
+        )
+    }
+
+    /// Whether a running check has been told to stop.
+    #[cfg(test)]
+    pub(crate) fn stop_asked(&self) -> bool {
+        self.0.cancel.load(Ordering::Acquire)
     }
 }
 
@@ -140,8 +161,13 @@ pub(crate) async fn meet_names_check<R: tauri::Runtime>(
     let name = check::clean_name(&name)?;
     require_quiet(&state)?;
     let running = controller.begin()?;
+    #[cfg(test)]
+    if let Some(then) = controller.0.after_begin.lock().unwrap().take() {
+        then();
+    }
     // Asked again now that the stop flag is fresh: a live start admitted
-    // from here on sets it.
+    // before this point may have set the flag too early to stop this check,
+    // and one admitted after it sets the fresh flag.
     require_quiet(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
         let inner = running.0.clone();
@@ -311,12 +337,113 @@ mod tests {
         invoke(&main, "cancel_meet_names_check", serde_json::json!({})).unwrap();
     }
 
+    /// The commands themselves, called as Tauri would call them if the
+    /// companion's permissions ever listed them by mistake.
     #[test]
-    fn the_window_label_is_checked_again_inside_each_command() {
-        assert!(require_main("main").is_ok());
-        for label in ["cue", "settings", "", "main-2"] {
-            assert_eq!(require_main(label).unwrap_err(), ONLY_NOTEBOOK);
+    fn each_command_refuses_a_window_that_is_not_the_notebook_by_itself() {
+        let (app, calls, _main, cue) = app(talking_then_quiet(), Duration::from_millis(5));
+        let checked = tauri::async_runtime::block_on(meet_names_check(
+            cue.clone(),
+            app.handle().clone(),
+            app.state::<AppState>(),
+            app.state::<Controller>(),
+            "Ada Park".into(),
+        ));
+        assert_eq!(checked.unwrap_err(), ONLY_NOTEBOOK);
+        assert_eq!(calls.runs.load(Ordering::Relaxed), 0);
+
+        let asked = meet_names_request_access(
+            cue.clone(),
+            app.state::<AppState>(),
+            app.state::<Controller>(),
+        );
+        assert_eq!(asked.unwrap_err(), ONLY_NOTEBOOK);
+        assert_eq!(calls.requests.load(Ordering::Relaxed), 0);
+
+        let stopped = cancel_meet_names_check(cue, app.state::<Controller>());
+        assert_eq!(stopped.unwrap_err(), ONLY_NOTEBOOK);
+        assert!(!app.state::<Controller>().stop_asked());
+    }
+
+    /// A live start can be admitted after the check's first look at the
+    /// session and before its stop flag is fresh. The second look catches
+    /// it.
+    #[test]
+    fn a_live_start_admitted_while_a_check_takes_its_turn_refuses_the_check() {
+        let (app, calls, main, _cue) = app(talking_then_quiet(), Duration::from_millis(5));
+        let ticket = Arc::new(Mutex::new(None));
+        let (handle, held) = (app.handle().clone(), ticket.clone());
+        let controller = app.state::<Controller>().inner().clone();
+        *controller.0.after_begin.lock().unwrap() = Some(Box::new(move || {
+            let state = handle.state::<AppState>();
+            let start = state.0.lock().unwrap().begin_live_start().unwrap();
+            *held.lock().unwrap() = Some(start);
+        }));
+        assert!(check_for(&main, "Ada Park")
+            .unwrap_err()
+            .contains(SESSION_OPEN));
+        assert!(ticket.lock().unwrap().is_some());
+        assert_eq!(calls.runs.load(Ordering::Relaxed), 0);
+        // The refused check gave its turn back.
+        assert!(!controller.0.busy.load(Ordering::Acquire));
+        ticket.lock().unwrap().take();
+        assert_eq!(check_for(&main, "Ada Park").unwrap()["outcome"], "read");
+    }
+
+    /// Closing or hiding the notebook and quitting all call
+    /// `stop_local_checks`. The closures that call it only run in the real
+    /// app, so the second half checks that each of them still names it.
+    #[test]
+    fn the_notebook_going_away_or_the_app_quitting_stops_a_check() {
+        let app = tauri::test::mock_builder()
+            .manage(Controller::idle())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert!(!app.state::<Controller>().stop_asked());
+        crate::stop_local_checks(app.handle());
+        assert!(app.state::<Controller>().stop_asked());
+
+        let source = include_str!("lib.rs");
+        for event in [
+            "tauri::WindowEvent::CloseRequested { api, .. } = event",
+            "tauri::WindowEvent::Destroyed)",
+            "tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit",
+        ] {
+            let at = source.find(event).unwrap_or_else(|| panic!("{event}"));
+            let after: String = source[at..].chars().take(600).collect();
+            assert!(after.contains("stop_local_checks("), "{event}");
         }
+        let hide = include_str!("menu_bar.rs");
+        let at = hide
+            .find("pub fn hide_notebook(app: &AppHandle) {")
+            .unwrap();
+        assert!(hide[at..at + 120].contains("crate::stop_local_checks(app);"));
+    }
+
+    /// Run in a child process that has a lab run's variable set.
+    #[test]
+    #[ignore = "run through test_isolation by the test below"]
+    fn isolated_lab_run() {
+        let (_app, calls, main, _cue) = app(talking_then_quiet(), Duration::from_millis(5));
+        assert!(check_for(&main, "Ada Park").unwrap_err().contains(LAB_RUN));
+        assert!(
+            invoke(&main, "meet_names_request_access", serde_json::json!({}))
+                .unwrap_err()
+                .contains(LAB_RUN)
+        );
+        assert_eq!(calls.runs.load(Ordering::Relaxed), 0);
+        assert_eq!(calls.requests.load(Ordering::Relaxed), 0);
+    }
+
+    // Lab runs exist in debug builds only (`settings::lab_run`).
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_lab_run_neither_reads_another_app_nor_asks_for_the_permission() {
+        crate::test_isolation::run(
+            "meet_names_commands::tests::isolated_lab_run",
+            &[("TALKQTE_DEV_LAB_RUN_ID", "fictional-lab-run")],
+            &[],
+        );
     }
 
     #[test]
@@ -423,6 +550,32 @@ mod tests {
             found["outcome"],
             if reads { "read" } else { "permissionNeeded" }
         );
+        // Every file under the child's only folder, with a digest of its
+        // contents, for the parent to compare.
+        println!("TREE {}", tree(&std::env::temp_dir()));
+    }
+
+    /// Paths and content digests of everything under `folder`, sorted.
+    fn tree(folder: &std::path::Path) -> String {
+        use sha2::{Digest, Sha256};
+        fn walk(folder: &std::path::Path, root: &std::path::Path, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                let name = path.strip_prefix(root).unwrap().display().to_string();
+                if path.is_dir() {
+                    out.push(format!("{name}/"));
+                    walk(&path, root, out);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap_or_default();
+                    let digest = Sha256::digest(&bytes);
+                    out.push(format!("{name}={digest:x}"));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(folder, folder, &mut out);
+        out.sort();
+        out.join("|")
     }
 
     #[test]
@@ -431,6 +584,13 @@ mod tests {
         let without =
             crate::test_isolation::run(path, &[("TALKQTE_TEST_MEET_ACCESS", "denied")], &[]);
         let with = crate::test_isolation::run(path, &[], &[]);
+        // Whole trees, file contents included, not only the top folder's
+        // names.
+        let tree = |printed: &str| {
+            let line = printed.lines().find_map(|line| line.split("TREE ").nth(1));
+            line.expect("the child printed its tree").to_string()
+        };
+        assert_eq!(tree(&with.printed), tree(&without.printed));
         let sorted = |mut names: Vec<std::ffi::OsString>| {
             names.sort();
             names

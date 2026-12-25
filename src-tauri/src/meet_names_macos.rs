@@ -6,11 +6,14 @@
 //!
 //! Nothing here runs unless the check in Settings is pressed. None of it has
 //! been run against Chrome yet: tests may not read the windows of the Mac
-//! they run on, so they cover only the string handling below.
+//! they run on, so they cover only the string handling, the type check and
+//! which answers count as failed requests.
 
 use crate::meet_names::check::{Access, Backend, NoWindow};
 use crate::meet_names::{Attribute, Node};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 type CfRef = *const c_void;
 type CfIndex = isize;
@@ -23,8 +26,15 @@ struct CfRange {
 
 const UTF8: u32 = 0x0800_0100;
 const AX_SUCCESS: i32 = 0;
-/// Longest a single request to Chrome may take before it counts as failed,
-/// so a busy or stuck Chrome cannot hold a reading past its time limit.
+/// `kAXErrorAttributeUnsupported`: the element has no such attribute.
+const AX_ATTRIBUTE_UNSUPPORTED: i32 = -25205;
+/// `kAXErrorNoValue`: the attribute is there and empty.
+const AX_NO_VALUE: i32 = -25212;
+/// Longest a single request may take before the system gives it up, asked
+/// for on the system-wide element, where `AXUIElement.h` says it holds for
+/// every request this process makes. Nothing else in the app makes
+/// accessibility requests. What the limit does against a Chrome that has
+/// stopped answering has not been measured.
 const MESSAGE_TIMEOUT_SECONDS: f32 = 0.25;
 const CHROME: &str = "com.google.Chrome";
 
@@ -76,6 +86,8 @@ extern "C" {
     fn AXIsProcessTrusted() -> u8;
     fn AXIsProcessTrustedWithOptions(options: CfRef) -> u8;
     fn AXUIElementCreateApplication(pid: i32) -> CfRef;
+    fn AXUIElementCreateSystemWide() -> CfRef;
+    fn AXUIElementGetTypeID() -> usize;
     fn AXUIElementSetMessagingTimeout(element: CfRef, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(element: CfRef, attribute: CfRef, value: *mut CfRef) -> i32;
     fn AXUIElementCopyAttributeValues(
@@ -175,17 +187,47 @@ fn string_prefix(string: &Owned, max_chars: usize) -> Option<String> {
     Some(String::from_utf8_lossy(&buffer).into_owned())
 }
 
-/// One element of Chrome's accessibility tree.
+/// Whether an answer other than success means the request itself failed
+/// (timed out, could not complete, element gone), not that the element
+/// simply has nothing under that name.
+fn is_failure(result: i32) -> bool {
+    !matches!(result, AX_SUCCESS | AX_ATTRIBUTE_UNSUPPORTED | AX_NO_VALUE)
+}
+
+/// One element of Chrome's accessibility tree, with the count of failed
+/// requests it shares with every element reached from the same window.
 #[derive(Clone)]
-pub struct Element(Owned);
+pub struct Element {
+    object: Owned,
+    failed: Arc<AtomicUsize>,
+}
 
 impl Element {
+    /// `None` unless `object` really is an accessibility element.
+    fn checked(object: Owned, failed: &Arc<AtomicUsize>) -> Option<Self> {
+        // SAFETY: the type is checked before the object is used as an
+        // element.
+        object
+            .is(unsafe { AXUIElementGetTypeID() })
+            .then(|| Element {
+                object,
+                failed: failed.clone(),
+            })
+    }
+
+    fn note(&self, result: i32) {
+        if is_failure(result) {
+            self.failed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     fn attribute(&self, name: &str) -> Option<Owned> {
         let name = cf_string(name)?;
         let mut value: CfRef = std::ptr::null();
         // SAFETY: the element and attribute name are live; `value` receives
         // an owned object only on success.
-        let result = unsafe { AXUIElementCopyAttributeValue(self.0 .0, name.0, &mut value) };
+        let result = unsafe { AXUIElementCopyAttributeValue(self.object.0, name.0, &mut value) };
+        self.note(result);
         if result != AX_SUCCESS {
             return None;
         }
@@ -231,7 +273,8 @@ impl Node for Element {
         // SAFETY: the element and attribute name are live; at most `max`
         // children are copied, into an owned array on success.
         let result =
-            unsafe { AXUIElementCopyAttributeValues(self.0 .0, name.0, 0, max, &mut values) };
+            unsafe { AXUIElementCopyAttributeValues(self.object.0, name.0, 0, max, &mut values) };
+        self.note(result);
         if result != AX_SUCCESS {
             return Vec::new();
         }
@@ -248,9 +291,26 @@ impl Node for Element {
             // SAFETY: the index is inside the array, which holds the
             // element until it is retained here.
             .filter_map(|index| Owned::retained(unsafe { CFArrayGetValueAtIndex(array.0, index) }))
-            .map(Element)
+            .filter_map(|child| Element::checked(child, &self.failed))
             .collect()
     }
+
+    fn failures(&self) -> usize {
+        self.failed.load(Ordering::Relaxed)
+    }
+}
+
+/// Puts the time limit on every accessibility request this process makes.
+/// False when the system refused it.
+fn limit_request_time() -> bool {
+    // SAFETY: creating the system-wide element has no side effect; the
+    // result is an owned object or null.
+    let Some(system) = Owned::created(unsafe { AXUIElementCreateSystemWide() }) else {
+        return false;
+    };
+    // SAFETY: `system` is a live element; the call changes only how long
+    // this process waits for an answer.
+    unsafe { AXUIElementSetMessagingTimeout(system.0, MESSAGE_TIMEOUT_SECONDS) == AX_SUCCESS }
 }
 
 fn chrome_pid() -> Option<i32> {
@@ -285,17 +345,23 @@ impl Backend for System {
 
     fn chrome_window(&self) -> Result<Element, NoWindow> {
         let pid = chrome_pid().ok_or(NoWindow::ChromeNotRunning)?;
+        // Before the first request: without the limit, one request could
+        // wait for the system's own, much longer one.
+        if !limit_request_time() {
+            return Err(NoWindow::NoTimeLimit);
+        }
+        let failed = Arc::new(AtomicUsize::new(0));
         // SAFETY: creating an element for a process identifier has no side
         // effect; the result is an owned object or null.
         let app = Owned::created(unsafe { AXUIElementCreateApplication(pid) })
-            .map(Element)
+            .and_then(|app| Element::checked(app, &failed))
             .ok_or(NoWindow::NoWindow)?;
-        // SAFETY: `app` is a live element. The timeout applies to requests
-        // made through it and its descendants.
-        unsafe { AXUIElementSetMessagingTimeout(app.0 .0, MESSAGE_TIMEOUT_SECONDS) };
         for name in ["AXFocusedWindow", "AXMainWindow"] {
-            if let Some(window) = app.attribute(name) {
-                return Ok(Element(window));
+            if let Some(window) = app
+                .attribute(name)
+                .and_then(|window| Element::checked(window, &failed))
+            {
+                return Ok(window);
             }
         }
         // The first of its windows is the one in front.
@@ -317,7 +383,8 @@ impl Element {
         }
         // SAFETY: index 0 is inside the array, which holds the element
         // until it is retained here.
-        Owned::retained(unsafe { CFArrayGetValueAtIndex(value.0, 0) }).map(Element)
+        Owned::retained(unsafe { CFArrayGetValueAtIndex(value.0, 0) })
+            .and_then(|first| Element::checked(first, &self.failed))
     }
 }
 
@@ -375,6 +442,24 @@ mod tests {
         let cut = string_prefix(&emoji, 2).unwrap();
         assert!(cut.starts_with('a'));
         assert_eq!(string_prefix(&emoji, 4).as_deref(), Some("a🙂b"));
+    }
+
+    #[test]
+    fn only_a_request_that_did_not_get_through_counts_as_failed() {
+        // -25204 cannot complete (what a timeout gives), -25202 invalid
+        // element, -25211 not allowed.
+        for failed in [-25204, -25202, -25211, -25200] {
+            assert!(is_failure(failed), "{failed}");
+        }
+        for fine in [AX_SUCCESS, AX_ATTRIBUTE_UNSUPPORTED, AX_NO_VALUE] {
+            assert!(!is_failure(fine), "{fine}");
+        }
+    }
+
+    #[test]
+    fn something_that_is_not_an_element_is_never_used_as_one() {
+        let failed = Arc::new(AtomicUsize::new(0));
+        assert!(Element::checked(cf_string("fictional").unwrap(), &failed).is_none());
     }
 
     #[test]

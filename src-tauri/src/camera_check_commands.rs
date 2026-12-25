@@ -314,7 +314,7 @@ pub(crate) fn release_for_live_session<R: tauri::Runtime>(
 }
 
 /// Nonblocking lifecycle stop for window close/hide/minimize and app exit.
-pub(crate) fn stop_on_lifecycle(app: &tauri::AppHandle) {
+pub(crate) fn stop_on_lifecycle<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(controller) = app.try_state::<Controller>() else {
         return;
     };

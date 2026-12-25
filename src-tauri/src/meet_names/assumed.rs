@@ -6,9 +6,9 @@
 //!
 //! The guesses:
 //!
-//! 1. A Meet call is a web page whose address is on `meet.google.com`. When
-//!    Chrome exposes no page address, a window title starting with "Meet"
-//!    is taken instead.
+//! 1. A Meet call is a web page whose address is on `meet.google.com`. Any
+//!    page there passes, the one before joining included. A page with no
+//!    address is never taken for Meet.
 //! 2. Each participant tile is a group inside the page whose title or
 //!    description is the name Meet shows, and the same name appears again as
 //!    text inside the tile.
@@ -36,19 +36,11 @@ pub struct Tile {
     pub presentation: bool,
 }
 
-/// Guess 1. `url` is the page's address when Chrome exposed one; `title` is
-/// the window's title and is only consulted without an address.
-pub fn is_meet(url: Option<&str>, title: Option<&str>) -> bool {
-    match url {
-        Some(url) => {
-            let rest = url.strip_prefix("https://").unwrap_or("");
-            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-            host == "meet.google.com"
-        }
-        None => title.is_some_and(|title| {
-            title == "Meet" || title.starts_with("Meet ") || title.starts_with("Meet-")
-        }),
-    }
+/// Guess 1. `url` is the address Chrome exposed for the page.
+pub fn is_meet(url: &str) -> bool {
+    let rest = url.strip_prefix("https://").unwrap_or("");
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    host == "meet.google.com"
 }
 
 fn lower(text: &str) -> String {
@@ -63,8 +55,7 @@ pub fn tiles(reading: &Reading) -> Vec<Tile> {
     while index < items.len() && found.len() < MAX_TILES {
         let label = &items[index];
         index += 1;
-        let is_label = label.in_page
-            && label.role == "AXGroup"
+        let is_label = label.role == "AXGroup"
             && matches!(label.attribute, Attribute::Title | Attribute::Description);
         if !is_label {
             continue;
@@ -110,7 +101,9 @@ pub(crate) mod fixtures {
         tile
     }
 
-    /// ASSUMED Chrome window showing a Meet call with these tiles.
+    /// ASSUMED Chrome window showing a Meet call with these tiles. Around
+    /// the page it has what any Chrome window has: a toolbar, and another
+    /// tab whose title a reading of the call must not include.
     pub(crate) fn call(tiles: Vec<Fake>) -> Fake {
         let mut page = Fake::new(WEB_AREA).url("https://meet.google.com/abc-defg-hij");
         for tile in tiles {
@@ -118,41 +111,53 @@ pub(crate) mod fixtures {
         }
         Fake::new("AXWindow")
             .title("Meet - abc-defg-hij - Google Chrome")
-            .child(Fake::new("AXToolbar").child(Fake::new("AXButton").description("Reload")))
+            .child(
+                Fake::new("AXToolbar")
+                    .child(Fake::new("AXButton").description("Reload"))
+                    .child(Fake::new("AXRadioButton").title(OTHER_TAB)),
+            )
             .child(Fake::new("AXGroup").child(page))
+    }
+
+    /// The title of another tab in the fictional window.
+    pub(crate) const OTHER_TAB: &str = "Ada Park - fictional payroll";
+
+    /// One reading of the page inside a fictional window, as the check
+    /// takes it.
+    pub(crate) fn reading(window: Fake) -> crate::meet_names::Reading {
+        use crate::meet_names::{find_page, read, PROBE, READ};
+        let go = std::sync::atomic::AtomicBool::new(false);
+        let page = find_page(window, &PROBE, &go).unwrap().unwrap();
+        read(page.element, &READ, &go).unwrap()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::fixtures::{call, tile};
+    use super::fixtures::{call, reading, tile};
     use super::*;
     use crate::meet_names::testing::Fake;
-    use crate::meet_names::{read, READ};
-    use std::sync::atomic::AtomicBool;
 
     fn seen(window: Fake) -> Vec<Tile> {
-        tiles(&read(window, &READ, &AtomicBool::new(false)).unwrap())
+        tiles(&reading(window))
     }
 
     #[test]
-    fn only_a_meet_address_or_without_one_a_meet_title_counts_as_a_call() {
-        assert!(is_meet(Some("https://meet.google.com/abc-defg-hij"), None));
-        assert!(is_meet(Some("https://meet.google.com"), Some("Anything")));
+    fn only_a_page_on_the_meet_host_counts() {
+        assert!(is_meet("https://meet.google.com/abc-defg-hij"));
+        // The page before joining is on the same host and passes too.
+        assert!(is_meet("https://meet.google.com"));
+        assert!(is_meet("https://meet.google.com/landing?authuser=0"));
         for url in [
             "https://meet.google.com.example.com/abc",
             "https://example.com/meet.google.com",
             "http://meet.google.com/abc",
             "https://docs.google.com/document/d/fictional",
+            "meet.google.com/abc",
             "",
         ] {
-            assert!(!is_meet(Some(url), Some("Meet - abc")), "{url}");
+            assert!(!is_meet(url), "{url}");
         }
-        assert!(is_meet(None, Some("Meet - abc-defg-hij - Google Chrome")));
-        for title in ["Meeting notes - Google Docs", "Inbox", ""] {
-            assert!(!is_meet(None, Some(title)), "{title}");
-        }
-        assert!(!is_meet(None, None));
     }
 
     #[test]
@@ -179,13 +184,11 @@ mod tests {
     }
 
     #[test]
-    fn groups_outside_the_page_or_without_their_name_inside_are_not_tiles() {
-        let window = call(vec![
+    fn a_group_without_its_name_inside_is_not_a_tile() {
+        let found = seen(call(vec![
             Fake::new("AXGroup").description("Call controls"),
             tile("Ada Park", false),
-        ])
-        .child(tile("Bookmarks", false));
-        let found = seen(window);
+        ]));
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "Ada Park");
     }

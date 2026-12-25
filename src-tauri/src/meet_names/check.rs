@@ -1,6 +1,6 @@
 //! The one-press check in Settings: what does Chrome expose of a Google Meet
-//! call to an outside app? It reads Chrome's front window twice, a few
-//! seconds apart, and reports whether a name the person typed is there,
+//! call to an outside app? It reads the page in Chrome's front window twice,
+//! a few seconds apart, and reports whether a name the person typed is there,
 //! whether anything changed between the readings, and how long each took.
 //!
 //! Both readings live inside [`run`] and are dropped when it returns. The
@@ -35,6 +35,9 @@ pub enum Access {
 pub enum NoWindow {
     ChromeNotRunning,
     NoWindow,
+    /// The system would not take the time limit on each request, so no
+    /// request was made.
+    NoTimeLimit,
 }
 
 /// The platform side: permission and Chrome's front window.
@@ -42,7 +45,8 @@ pub trait Backend {
     type Window: Node + Clone;
     /// Asks nothing of the person.
     fn access(&self) -> Access;
-    /// Chrome's front window, without reading anything in it.
+    /// Chrome's front window, without reading anything in it. The adapter
+    /// puts its time limit on each request before it makes the first one.
     fn chrome_window(&self) -> Result<Self::Window, NoWindow>;
 }
 
@@ -61,7 +65,10 @@ pub struct ReadingStats {
     pub elements: u32,
     pub texts: u32,
     pub millis: u32,
-    /// False when the reading stopped at a limit.
+    /// Requests to Chrome that failed or timed out. What they would have
+    /// returned is missing from the reading.
+    pub failed: u32,
+    /// False when the reading stopped at a limit or a request failed.
     pub complete: bool,
 }
 
@@ -124,8 +131,16 @@ pub enum Outcome {
     PermissionNeeded,
     ChromeNotRunning,
     NoWindow,
-    /// Chrome's front window is not a Meet call. Its text was not read.
+    /// Chrome's front window gave no web page element within the probe's
+    /// limits. No text was read.
+    NoPage,
+    /// The page was found, but Chrome gave no address for it, so it cannot
+    /// be told from any other page. Its text was not read.
+    NoPageAddress,
+    /// The page is not on Google Meet. Its text was not read.
     NotMeet,
+    /// The time limit on requests could not be set. Nothing was read.
+    NoTimeLimit,
     Unavailable,
     Cancelled,
 }
@@ -152,6 +167,7 @@ fn stats(reading: &Reading) -> ReadingStats {
         elements: count(reading.elements),
         texts: count(reading.items.len()),
         millis: u32::try_from(reading.elapsed.as_millis()).unwrap_or(u32::MAX),
+        failed: count(reading.failed),
         complete: reading.complete,
     }
 }
@@ -238,29 +254,36 @@ impl From<Cancelled> for Refused {
     }
 }
 
-/// One reading of Chrome's front window, refused before any of its text is
-/// read unless the window shows a Meet call.
+/// One reading of the page in Chrome's front window, refused before any of
+/// its text is read unless the page's address is on Google Meet. The rest
+/// of the window (other tabs' titles, the address bar, bookmarks) is never
+/// read.
 fn read_call<B: Backend>(backend: &B, cancel: &AtomicBool) -> Result<Reading, Refused> {
     let window = backend.chrome_window().map_err(|none| {
         Refused(match none {
             NoWindow::ChromeNotRunning => Outcome::ChromeNotRunning,
             NoWindow::NoWindow => Outcome::NoWindow,
+            NoWindow::NoTimeLimit => Outcome::NoTimeLimit,
         })
     })?;
-    let page = find_page(window.clone(), &PROBE, cancel)?;
-    let url = page.as_ref().and_then(|page| page.url.as_deref());
-    // The window's title is one string, read only when Chrome gave no page
-    // address to go by.
-    let title = match url {
-        Some(_) => None,
-        None => window
-            .text(Attribute::Title, READ.text_chars)
-            .and_then(|title| super::clean_text(&title, READ.text_chars)),
+    let Some(page) = find_page(window, &PROBE, cancel)? else {
+        return Err(Refused(Outcome::NoPage));
     };
-    if !assumed::is_meet(url, title.as_deref()) {
+    let Some(url) = page.url.as_deref() else {
+        return Err(Refused(Outcome::NoPageAddress));
+    };
+    if !assumed::is_meet(url) {
         return Err(Refused(Outcome::NotMeet));
     }
-    Ok(read(window, &READ, cancel)?)
+    let mut reading = read(page.element.clone(), &READ, cancel)?;
+    // Counted from the window's first request, the search for the page
+    // included. A request that failed took its answer with it, so the
+    // reading is not whole.
+    reading.failed = page.element.failures();
+    if reading.failed > 0 {
+        reading.complete = false;
+    }
+    Ok(reading)
 }
 
 fn wait(pause: Duration, cancel: &AtomicBool) -> Result<(), Cancelled> {
@@ -422,7 +445,51 @@ pub(crate) mod tests {
             }
         );
         assert!(found.first.complete && found.first.elements > 5);
-        assert_eq!(found.first.texts, 8);
+        assert_eq!(found.first.failed, 0);
+        // The speaking tile's label, name and marker, the other tile's label
+        // and name, and the chat line. The toolbar and the other tab are
+        // outside the page.
+        assert_eq!(found.first.texts, 6);
+    }
+
+    #[test]
+    fn only_the_page_is_read_never_the_rest_of_the_window() {
+        use crate::meet_names::assumed::fixtures::OTHER_TAB;
+        let asked = Arc::new(Asked::default());
+        let window = call(vec![tile("Ben Ortiz", false)]).counted(&asked);
+        // The other tab's title holds this name; the page does not.
+        assert!(OTHER_TAB.contains("Ada Park"));
+        let (outcome, _) = check(&Chrome::showing(vec![window]), "Ada Park");
+        let Outcome::Read(found) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!((found.name.first, found.name.second), (0, 0));
+        // The page, the tile, its name and nothing else: 3 elements, each
+        // asked for its three text attributes, in each of two readings.
+        assert_eq!(found.first.elements, 3);
+        assert_eq!(asked.text.load(Ordering::Relaxed), 18);
+    }
+
+    #[test]
+    fn a_request_that_failed_is_counted_and_the_reading_is_not_called_whole() {
+        let asked = Arc::new(Asked::default());
+        let whole = call(vec![tile("Ada Park", true), tile("Ben Ortiz", false)]);
+        // In the second reading the request for one tile's contents fails,
+        // as it would when Chrome is too busy to answer in time.
+        let holed = call(vec![
+            tile("Ada Park", true).broken(),
+            tile("Ben Ortiz", false),
+        ])
+        .counted(&asked);
+        let (outcome, _) = check(&Chrome::showing(vec![whole, holed]), "Ada Park");
+        let Outcome::Read(found) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!((found.first.failed, found.first.complete), (0, true));
+        assert_eq!((found.second.failed, found.second.complete), (1, false));
+        // The texts the failed request took with it still count as gone;
+        // the failed count beside them is what says not to trust that.
+        assert_eq!(found.changes.disappeared, 2);
     }
 
     #[test]
@@ -469,7 +536,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_window_that_is_not_a_meet_call_is_refused_before_its_text_is_read() {
+    fn a_page_that_is_not_on_meet_is_refused_before_any_text_is_read() {
         let asked = Arc::new(Asked::default());
         let document = Fake::new("AXWindow")
             .title("Fictional salary review - Google Docs - Google Chrome")
@@ -482,16 +549,30 @@ pub(crate) mod tests {
         let (outcome, _) = check(&Chrome::showing(vec![document]), "Ada Park");
         assert_eq!(outcome, Outcome::NotMeet);
         assert_eq!(asked.text.load(Ordering::Relaxed), 0);
+    }
 
-        // No page address at all: the title alone is read, and refuses.
+    #[test]
+    fn a_window_title_that_says_meet_does_not_stand_in_for_a_missing_address() {
+        // A page with no address, in a window whose title starts with
+        // "Meet": any site can choose that title.
+        let asked = Arc::new(Asked::default());
+        let unnamed = Fake::new("AXWindow")
+            .title("Meet - fictional lookalike - Google Chrome")
+            .child(Fake::new(WEB_AREA).child(Fake::new("AXStaticText").value(MARKER)))
+            .counted(&asked);
+        let (outcome, _) = check(&Chrome::showing(vec![unnamed]), "Ada Park");
+        assert_eq!(outcome, Outcome::NoPageAddress);
+        assert_eq!(asked.text.load(Ordering::Relaxed), 0);
+
+        // No page element at all.
         let asked = Arc::new(Asked::default());
         let bare = Fake::new("AXWindow")
-            .title("Fictional inbox - Google Chrome")
+            .title("Meet - Google Chrome")
             .child(Fake::new("AXGroup").child(Fake::new("AXStaticText").value(MARKER)))
             .counted(&asked);
         let (outcome, _) = check(&Chrome::showing(vec![bare]), "Ada Park");
-        assert_eq!(outcome, Outcome::NotMeet);
-        assert_eq!(asked.text.load(Ordering::Relaxed), 1);
+        assert_eq!(outcome, Outcome::NoPage);
+        assert_eq!(asked.text.load(Ordering::Relaxed), 0);
     }
 
     #[test]
@@ -499,6 +580,7 @@ pub(crate) mod tests {
         for (none, expected) in [
             (NoWindow::ChromeNotRunning, Outcome::ChromeNotRunning),
             (NoWindow::NoWindow, Outcome::NoWindow),
+            (NoWindow::NoTimeLimit, Outcome::NoTimeLimit),
         ] {
             let chrome = Chrome {
                 windows: Err(none),

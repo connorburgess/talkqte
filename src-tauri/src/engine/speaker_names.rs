@@ -768,9 +768,8 @@ mod tests {
     /// was read is offered with its evidence and applied only on Use name.
     #[test]
     fn a_name_read_from_a_call_window_is_only_offered_never_applied_by_itself() {
-        use crate::meet_names::assumed::fixtures::{call, tile};
-        use crate::meet_names::{assumed, intervals::Tracker, read, READ};
-        let go = std::sync::atomic::AtomicBool::new(false);
+        use crate::meet_names::assumed::fixtures::{call, reading, tile};
+        use crate::meet_names::{assumed, intervals::Tracker};
         let mut e = live();
         talks(&mut e, "ada", 0, 10_000);
         let mut tracker = Tracker::default();
@@ -778,7 +777,7 @@ mod tests {
         // Two readings a second, as the session reader would take them.
         for at_ms in (10_000..=22_000).step_by(500) {
             let window = call(vec![tile("Ada Park", true), tile("You", false)]);
-            let tiles = assumed::tiles(&read(window, &READ, &go).unwrap());
+            let tiles = assumed::tiles(&reading(window));
             let intervals = tracker.observe(at_ms, &tiles);
             // Off, as it is by default: the readings change nothing.
             assert!(!e.observe_call_app_speaking(false, intervals.clone()));
