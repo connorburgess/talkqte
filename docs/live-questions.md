@@ -43,11 +43,21 @@ On 25 December 2026 a test sent ten fictional questions about the same five line
 
 What it found:
 
-- **A line number in the text.** One answer said “according to L5”, although the instructions say to keep numbers out. The page shows it as written, and the number may mean nothing to the reader.
+- **A line number in the text.** One answer said “according to L5”, although the instructions say to keep numbers out. The number means nothing to the reader. Rust now [takes these out](#line-labels-in-an-answer). That fix has been checked with authored replies only.
 - **Thinking uses the answer's allowance.** The app sends no thinking setting, but the model thought on two questions, once for 496 of its 692 output tokens. Those count toward the 1,200-token limit. A harder question could reach it and show no answer for a request that is billed.
 - **Answers run long.** Some add facts that were not asked for, and most “don't say” answers go on to sum up the lines.
 
 This was one run over five tidy lines. It does not show that answers are good, or anything about long or badly transcribed selections, other models, OpenAI or Gemini. The page, its commands, the Keychain and a live call were not part of it.
+
+### Line labels in an answer
+
+Each line goes to the provider with a label for citing it: L1, L2 and so on for a selection, the line’s ID in ordinary Ask. The instructions ask for labels only in the citations. Rust checks the text of every answer too, in both kinds of Ask:
+
+- A label alone in brackets is removed: “Odile confirms (L5).” becomes “Odile confirms.” The sources under the answer already name the line.
+- Any other label becomes the time the page shows for that line: “according to L5” becomes “according to the line at 1:59”.
+- A label that may be a real term is left as written. If the lines sent or your question say “L5”, “L-5”, “L five” or “level 5”, an L5 in the answer could be that part or road. Rust can’t tell which was meant, so a true label can still show in that case.
+
+Only labels that were sent are looked for. A line number in other words, such as “the fifth line”, stays.
 
 ### What the two commands do
 
