@@ -99,18 +99,15 @@ impl Recording {
         // itself has another.
         #[cfg(windows)]
         assert_eq!(status.code(), Some(1));
-        // The app leaves alone what a process wrote for as long as the system
-        // knows that process. Windows still does for a moment after it ended,
-        // and for as long as anything holds a handle to it, as this test did.
-        drop(process);
-        let since = std::time::Instant::now();
-        while Store::knows_process_for_test(id) {
-            assert!(
-                since.elapsed() < TOO_LONG,
-                "the system still knows the killed process {id}"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // The app leaves alone what a process wrote while that process runs,
+        // so the launch that follows needs it to say at once that this one
+        // ended. The system still knows the process here: `process` is not
+        // yet dropped, so on Windows a handle to it is open and its ID can
+        // still be opened.
+        assert!(
+            !Store::process_alive_for_test(id),
+            "the killed process {id} still counts as running"
+        );
         (data, heard_ms)
     }
 }
