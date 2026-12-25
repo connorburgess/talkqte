@@ -307,3 +307,6 @@ fn a_copy_kept_as_a_second_meeting_does_not_bring_a_removed_mark_back() {
     let with_new = [first[0], first[1], (SIBLING, true)];
     assert_eq!(saved(&app, &second), expect(&with_new));
 }
+
+#[path = "kill_recovery_tests.rs"]
+mod kill_recovery_tests;
