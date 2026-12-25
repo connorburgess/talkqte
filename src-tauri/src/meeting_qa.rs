@@ -132,8 +132,10 @@ impl Scope {
     }
     /// The ID the line at `index` was sent with, for the model to cite.
     fn sent_label(&self, index: usize) -> String {
-        if self.selected {
+        if self.draft {
             selected::sent_id(index)
+        } else if self.selected {
+            selected::question_id(index)
         } else {
             self.lines[index].id.clone()
         }
@@ -141,7 +143,7 @@ impl Scope {
     /// Which line an ID in the reply names, as that line was sent.
     fn cited_line(&self, id: &str) -> Option<usize> {
         if self.selected {
-            (0..self.lines.len()).find(|&index| selected::sent_id(index) == id)
+            (0..self.lines.len()).find(|&index| self.sent_label(index) == id)
         } else {
             self.lines.iter().position(|line| line.id == id)
         }
@@ -155,7 +157,6 @@ pub struct Prepared {
     /// Set just before the request leaves this computer.
     left: Arc<AtomicBool>,
     started: Instant,
-    question: String,
     body: Value,
 }
 impl Prepared {
@@ -180,8 +181,8 @@ impl Prepared {
     }
 }
 /// A checked answer. Every citation names a line of the frozen scope;
-/// `checks` says in plain words what the verifier removed or shortened, apart
-/// from the request's line labels, which mean nothing to the person.
+/// `checks` says in plain words what the verifier removed or shortened. A line
+/// ID in the text is written as that line's time without a note.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Answer {
@@ -495,7 +496,6 @@ impl Record {
             cancel: Arc::new(AtomicBool::new(false)),
             left: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
-            question: question.trim().into(),
             body,
         };
         self.active = Some(p.clone());
@@ -598,9 +598,21 @@ pub const MAX_ANSWER_CHARS: usize = 2400;
 /// and offer meeting notes for a whole-meeting summary instead.
 pub const UNCHECKED: &str = "The answer could not be checked against the transcript";
 
-/// The reply hit the output limit, which the model's thinking shares.
-const CUT_OFF: &str = "No answer came: the model reached its output limit before it finished. The request may still be billed. Try again, or ask a narrower question.";
-const INCOMPLETE: &str = "No complete, checked answer was returned. The request may still be billed. Retry or ask a shorter question.";
+/// Why a request that went out has nothing to show. `limit` is a reply that
+/// hit the output limit, which the model's thinking shares.
+fn nothing_came(limit: bool, draft: bool) -> String {
+    let (what, less) = if draft {
+        ("draft", "leave some marks out")
+    } else {
+        ("answer", "ask a narrower question")
+    };
+    let why = if limit {
+        format!("No {what} came: the model reached its output limit before it finished.")
+    } else {
+        format!("No complete, checked {what} was returned.")
+    };
+    format!("{why} The request may still be billed. Try again, or {less}.")
+}
 
 /// The reply named another model: see [`llm_provider::model_echo_matches`].
 const OTHER_MODEL: &str = "The provider answered with a different model than the one you chose, so its reply is not shown. The request may be billed. Choose another cue model in Settings.";
@@ -651,10 +663,8 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
         .chars()
         .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
         .collect();
-    answer = labels::relabel(answer.trim(), &p.scope, &p.question)
-        .trim()
-        .to_string();
-    if !answer.contains(char::is_alphanumeric) {
+    answer = labels::relabel(answer.trim(), &p.scope);
+    if answer.is_empty() {
         return Err(format!("{UNCHECKED}: the model returned an empty answer."));
     }
     let mut checks = Vec::new();
@@ -910,9 +920,11 @@ fn process_reply<T>(
     NetworkResult {
         answer: match result {
             llm_provider::Outcome::Decision(text) => check(&text, p),
-            llm_provider::Outcome::OutputLimit => Err(CUT_OFF.into()),
             llm_provider::Outcome::ConfigurationMismatch => Err(OTHER_MODEL.into()),
-            _ => Err(INCOMPLETE.into()),
+            other => Err(nothing_came(
+                other == llm_provider::Outcome::OutputLimit,
+                p.scope.draft,
+            )),
         },
         rejected: false,
     }
