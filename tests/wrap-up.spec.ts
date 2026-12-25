@@ -14,6 +14,7 @@ import type {} from './fixtures/native-microphone';
 const PRICING = 'Send revised crate pricing sheet before Thursday.';
 const PERMIT = 'Confirm harbor permit renewal window.';
 const SIGNAGE = 'Will the pier signage ship before Friday?';
+const KEYS = 'Who holds the spare loading bay keys?';
 
 const note = (lineNumber: number, text: string) => ({
   kind: 'note' as const,
@@ -41,13 +42,14 @@ const MEETINGS: Omit<KeptMeeting, 'id' | 'revision'>[] = [
     meetingNotes: [
       '## Open questions',
       `- ${SIGNAGE}`,
+      `- ${KEYS}`,
       '',
       '## Action items',
       `- ${PRICING}`,
       `- ${PERMIT}`,
     ].join('\n'),
     notesRevision: 1,
-    commitments: [confirmed('a1', 5, PRICING), confirmed('a2', 6, PERMIT)],
+    commitments: [confirmed('a1', 6, PRICING), confirmed('a2', 7, PERMIT)],
     cues: [],
     transcript: [{ atMs: 8_000, text: 'I will send the revised pricing.' }],
   },
@@ -78,6 +80,9 @@ const LINES: Segment[] = [
 }));
 const MARKED = [LINES[0], LINES[3]];
 
+/** Longer than the time in which a second press is taken for the first. */
+const SETTLED_MS = 650;
+
 const TOPICS: LiveList = {
   phase: 'updated',
   updatedAtMs: 240_000,
@@ -97,6 +102,10 @@ declare global {
   interface Window {
     /** Every command the page sent to the native side, with its arguments. */
     sentToNative: string[];
+    /** Keeps every read of the commitments waiting until it is answered. */
+    holdCommitments: () => void;
+    /** Lets the waiting reads through, or fails them. */
+    answerCommitments: (fail?: boolean) => void;
   }
 }
 
@@ -117,8 +126,21 @@ async function recordNative(page: Page) {
     ).__TAURI_INTERNALS__;
     const invoke = native.invoke;
     window.sentToNative = [];
-    native.invoke = (command, args, options) => {
+    let gate: Promise<void> | null = null;
+    let answer: ((fail?: boolean) => void) | null = null;
+    window.holdCommitments = () => {
+      gate = new Promise<void>((resolve, reject) => {
+        answer = (fail) => (fail ? reject(new Error('unreadable')) : resolve());
+      });
+      gate.catch(() => {});
+    };
+    window.answerCommitments = (fail) => {
+      answer?.(fail);
+      if (!fail) gate = null;
+    };
+    native.invoke = async (command, args, options) => {
       window.sentToNative.push(JSON.stringify([command, args ?? null]));
+      if (command === 'list_meeting_commitments' && gate) await gate;
       return invoke(command, args, options);
     };
   });
@@ -157,6 +179,38 @@ async function chooseCommitments(page: Page, ...texts: string[]) {
   await page
     .getByRole('button', {
       name: `Open Loose ends in notebook (${texts.length})`,
+    })
+    .click();
+}
+
+/** Links the two fictional meetings and puts open questions on the checklist,
+ * beside `already` rows chosen before. */
+async function chooseQuestions(
+  page: Page,
+  already: number,
+  ...texts: string[]
+) {
+  await meetings(page).click();
+  await page.getByRole('button', { name: /^Meridian supplier call/ }).click();
+  await page
+    .getByRole('button', { name: 'Link meetings', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Link meetings' });
+  await dialog.getByLabel('Series name').fill('Meridian supplier');
+  await dialog
+    .locator('label.series-picker-option-label', {
+      hasText: 'Meridian supplier kickoff',
+    })
+    .locator('input[type="checkbox"]')
+    .check();
+  await dialog.getByRole('button', { name: 'Save links', exact: true }).click();
+  for (const text of texts)
+    await page
+      .getByRole('checkbox', { name: `Carry to session checklist: ${text}` })
+      .check();
+  await page
+    .getByRole('button', {
+      name: `Open Loose ends in notebook (${already + texts.length})`,
     })
     .click();
 }
@@ -354,34 +408,21 @@ test('the checklist words reach no command, request, saved meeting, export or st
     JSON.stringify(window.historyTest.meetings()),
   );
   await chooseCommitments(page, PRICING, PERMIT);
-  // A question as well, so both kinds of row are covered.
-  await meetings(page).click();
-  await page.getByRole('button', { name: /^Meridian supplier call/ }).click();
-  await page
-    .getByRole('button', { name: 'Link meetings', exact: true })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Link meetings' });
-  await dialog.getByLabel('Series name').fill('Meridian supplier');
-  await dialog
-    .locator('label.series-picker-option-label', {
-      hasText: 'Meridian supplier kickoff',
-    })
-    .locator('input[type="checkbox"]')
-    .check();
-  await dialog.getByRole('button', { name: 'Save links', exact: true }).click();
-  await page
-    .getByRole('checkbox', { name: `Carry to session checklist: ${SIGNAGE}` })
-    .check();
-  await page
-    .getByRole('button', { name: 'Open Loose ends in notebook (3)' })
-    .click();
+  // Questions as well, so both kinds of row are covered, with one of each
+  // kind ticked.
+  await chooseQuestions(page, 2, SIGNAGE, KEYS);
   await call(page);
   await checklist(page).getByRole('checkbox', { name: PRICING }).check();
+  await checklist(page).getByRole('checkbox', { name: KEYS }).check();
+  await expect(checklist(page)).toContainText('2/4 covered');
   await stop(page);
   await expect(unticked(page).getByRole('listitem')).toHaveText([
     new RegExp(SIGNAGE.replace('?', '\\?')),
     new RegExp(PERMIT),
   ]);
+  // A ticked question is dropped as a ticked commitment is.
+  await expect(page.locator('.companion')).not.toContainText(KEYS);
+  await expect(page.locator('.companion')).not.toContainText(PRICING);
 
   // The page holds the rows; carry one, so that path is searched too.
   await unticked(page)
@@ -398,7 +439,7 @@ test('the checklist words reach no command, request, saved meeting, export or st
   await expect(page.getByRole('dialog')).not.toContainText(SIGNAGE);
   await page.keyboard.press('Escape');
 
-  const words = [PRICING, PERMIT, SIGNAGE];
+  const words = [PRICING, PERMIT, SIGNAGE, KEYS];
   const found = (text: string) => words.filter((word) => text.includes(word));
   const sent = await page.evaluate(() => window.sentToNative);
   expect(sent.length).toBeGreaterThan(20);
@@ -601,12 +642,14 @@ test('Stop asks as before and the page neither ends nor starts anything', async 
     page.evaluate(
       () =>
         window.sentToNative.filter((entry) =>
-          /"(start_live_session|stop_live_session|resume_|return_home|mark_transcript_line|set_kept_line_mark)/.test(
+          /^\["(start_live_session|stop_live_session|stop_capture|resume_live_session|return_to_notebook_home|mark_transcript_line|set_kept_line_mark)"/.test(
             entry,
           ),
         ).length,
     );
   const sentBefore = await count();
+  // The Stop above is among them, so the count can tell a new one.
+  expect(sentBefore).toBeGreaterThan(0);
   await unticked(page)
     .getByRole('button', { name: `Carry to next call: ${PRICING}` })
     .press('Enter');
@@ -616,6 +659,7 @@ test('Stop asks as before and the page neither ends nor starts anything', async 
       name: `Carry to next call: ${PERMIT}`,
     }),
   ).toBeFocused();
+  await page.waitForTimeout(SETTLED_MS);
   await page.keyboard.press('Enter');
   await expect(checklist(page)).toContainText('0/2 covered');
   await expect(
@@ -625,4 +669,165 @@ test('Stop asks as before and the page neither ends nor starts anything', async 
   await expect(
     page.getByRole('heading', { name: 'Live session ended' }),
   ).toBeVisible();
+});
+
+/** Both commitments on the checklist, neither ticked, in a stopped call. */
+async function twoRows(page: Page) {
+  await open(page);
+  await chooseCommitments(page, PRICING, PERMIT);
+  await call(page);
+  await stop(page);
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(2);
+}
+const carry = (page: Page, text: string) =>
+  unticked(page).getByRole('button', { name: `Carry to next call: ${text}` });
+
+test('a double click carries one row, and a click a moment later carries the next', async ({
+  page,
+}) => {
+  await twoRows(page);
+  // The next row moves under the pointer as the first one goes.
+  await carry(page, PRICING).dblclick();
+  await expect(checklist(page)).toContainText('0/1 covered');
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(1);
+  await expect(unticked(page)).toContainText(PERMIT);
+
+  await page.waitForTimeout(SETTLED_MS);
+  await carry(page, PERMIT).click();
+  await expect(checklist(page)).toContainText('0/2 covered');
+  await expect(unticked(page)).toHaveCount(0);
+});
+
+for (const key of ['Enter', 'Space']) {
+  test(`${key} pressed twice in a row carries one row, and once more a moment later carries the next`, async ({
+    page,
+  }) => {
+    await twoRows(page);
+    await carry(page, PRICING).focus();
+    await page.keyboard.press(key);
+    // Focus is on the next row's action by now, and takes the second press.
+    await expect(carry(page, PERMIT)).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(checklist(page)).toContainText('0/1 covered');
+    await expect(unticked(page).getByRole('listitem')).toHaveCount(1);
+
+    await page.waitForTimeout(SETTLED_MS);
+    await expect(carry(page, PERMIT)).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(checklist(page)).toContainText('0/2 covered');
+  });
+}
+
+test('Enter held down carries one row', async ({ page }) => {
+  await twoRows(page);
+  await carry(page, PRICING).focus();
+  await page.keyboard.down('Enter');
+  await expect(carry(page, PERMIT)).toBeFocused();
+  // Long enough that only the repeat itself can be what is ignored.
+  await page.waitForTimeout(SETTLED_MS);
+  // A second down without an up is the key repeating.
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(checklist(page)).toContainText('0/1 covered');
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(1);
+  await expect(carry(page, PERMIT)).toBeFocused();
+});
+
+test('rows stay hidden until they have been read again, so one closed during the call never shows', async ({
+  page,
+}) => {
+  await open(page);
+  await chooseCommitments(page, PRICING, PERMIT);
+  await call(page);
+  await page.evaluate(() => window.holdCommitments());
+  await stop(page);
+
+  // The heading is there and the rows keep their room, unseen.
+  await expect(
+    unticked(page).getByRole('heading', { name: 'Not ticked' }),
+  ).toBeVisible();
+  await expect(unticked(page).locator('li')).toHaveCount(2);
+  for (const row of await unticked(page).locator('li').all())
+    await expect(row).toBeHidden();
+  await expect(unticked(page).getByRole('button')).toHaveCount(0);
+  await expect(unticked(page).getByText(PERMIT)).toBeHidden();
+
+  // Closed from another window while the read waits.
+  await page.evaluate(async (text) => {
+    const meeting = window.historyTest
+      .meetings()
+      .find((m) => m.commitments?.some((c) => c.quotedText === text))!;
+    const { actionId, notesRevision } = meeting.commitments!.find(
+      (c) => c.quotedText === text,
+    )!;
+    await (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (command: string, args: unknown) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__.invoke('update_meeting_commitment', {
+      input: {
+        id: { meetingId: meeting.id, actionId, notesRevision },
+        meetingRevision: meeting.revision,
+        status: 'closed',
+      },
+    });
+    window.answerCommitments();
+  }, PERMIT);
+
+  await expect(unticked(page).getByRole('listitem')).toHaveText([
+    new RegExp(PRICING),
+  ]);
+  await expect(unticked(page).getByRole('listitem')).toBeVisible();
+  await expect(unticked(page).getByRole('status')).toHaveText(
+    'A commitment left this list. It was closed.',
+  );
+  await expect(page.locator('.companion')).not.toContainText(PERMIT);
+});
+
+test('rows that cannot be read again leave with the reason, and are neither shown nor left hidden', async ({
+  page,
+}) => {
+  await open(page);
+  await chooseCommitments(page, PRICING, PERMIT);
+  await call(page);
+  await page.evaluate(() => window.holdCommitments());
+  await stop(page);
+  await expect(unticked(page).locator('li')).toHaveCount(2);
+  await expect(unticked(page).getByText(PERMIT)).toBeHidden();
+
+  await page.evaluate(() => window.answerCommitments(true));
+
+  await expect(unticked(page).locator('li')).toHaveCount(0);
+  await expect(unticked(page).getByRole('status')).toHaveText(
+    'Commitments couldn’t be checked, so they left this list. Choose them again in Meetings.',
+  );
+  await expect(page.locator('.companion')).not.toContainText(PERMIT);
+  await expect(page.locator('.companion')).not.toContainText(PRICING);
+});
+
+test('a carried question is read again and shown on the checklist', async ({
+  page,
+}) => {
+  await open(page);
+  await chooseQuestions(page, 0, SIGNAGE);
+  await call(page);
+  // The checklist's own read at Stop is still waiting when the save is
+  // announced, which ends it unanswered: nothing has vouched for this place.
+  await page.evaluate(() => window.historyTest.holdNextVerification());
+  await stop(page);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.verificationHeld()))
+    .toBe(true);
+  await page.evaluate(() => window.historyTest.releaseVerification());
+  await carry(page, SIGNAGE).click();
+
+  // Not left at "Checking…" with its row hidden.
+  await expect(checklist(page)).toContainText('0/1 covered');
+  await expect(
+    checklist(page).getByRole('checkbox', { name: new RegExp('pier signage') }),
+  ).toBeVisible();
+  await expect(unticked(page)).toHaveCount(0);
 });

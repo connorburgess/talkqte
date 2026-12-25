@@ -34,8 +34,10 @@ const none = (held: UntickedChecklist | null) =>
   held && (held.questions.length || held.commitments.length) ? held : null;
 
 /** Holds the unticked rows from the moment a session ends with the notebook
- * showing until the person leaves that page or the session is replaced. Each
- * row is read again when saved history changes, as the checklist's rows are. */
+ * selected until the person leaves that page or the session is replaced. Each
+ * row is read again at once and whenever saved history changes, as the
+ * checklist's rows are, and none is offered for display before the first of
+ * those reads has answered. */
 export function useUntickedChecklist({
   state,
   onPage,
@@ -44,7 +46,8 @@ export function useUntickedChecklist({
   historyRevision,
 }: {
   state: Pick<Snapshot, 'live' | 'status' | 'session'> | null;
-  /** The notebook is on screen and shows this session. */
+  /** The notebook is the selected page and shows this session. A hidden or
+   * minimised window does not change this. */
   onPage: boolean;
   /** The checklist as it stands now. */
   questions: SessionLooseEndItem[];
@@ -64,11 +67,16 @@ export function useUntickedChecklist({
     lastLive.current = { session: liveSession, questions, commitments };
   const [held, setHeld] = useState<UntickedChecklist | null>(null);
   const [notice, setNotice] = useState('');
+  /** The session whose rows have been read again at least once. */
+  const [checked, setChecked] = useState<string | null>(null);
   const page = useRef(onPage);
   page.current = onPage;
 
   useEffect(() => {
     const was = lastLive.current;
+    // Lets go of the whole checklist, ticked rows included, once no session
+    // is live: from here on only the unticked rows below are in memory. No
+    // browser test can see this; it only bounds what the page keeps.
     if (liveSession === null) lastLive.current = null;
     setNotice('');
     setHeld((now) => {
@@ -97,7 +105,7 @@ export function useUntickedChecklist({
     const asked = heldRef.current;
     if (!asked) return;
     let current = true;
-    void (async () => {
+    const read = async () => {
       const checks = new Map(
         await Promise.all(
           uniqueChecklistProvenances(asked.questions).map(
@@ -166,7 +174,24 @@ export function useUntickedChecklist({
       );
       const message = said.filter(Boolean).join(' ');
       if (message) setNotice(message);
-    })();
+      setChecked(asked.session);
+    };
+    // A read that fails in a way its own checks did not expect takes every
+    // row with it, as an unreadable source does on the checklist: rows are
+    // never left hidden, and never shown unchecked.
+    read().catch(() => {
+      if (!current) return;
+      setHeld((now) => (now?.session === asked.session ? null : now));
+      setNotice(
+        [
+          questionDeparture(asked.questions.map(() => 'unreadable' as const)),
+          asked.commitments.length ? COMMITMENTS_UNREADABLE : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      setChecked(asked.session);
+    });
     return () => {
       current = false;
     };
@@ -190,7 +215,13 @@ export function useUntickedChecklist({
   }, []);
 
   const shown = held && held.session === endedSession && onPage ? held : null;
-  return { held: shown, notice: onPage ? notice : '', take };
+  return {
+    held: shown,
+    /** The rows are held back until their first read has answered. */
+    checking: !!shown && checked !== shown.session,
+    notice: onPage ? notice : '',
+    take,
+  };
 }
 
 export interface SavedMark {
@@ -214,6 +245,9 @@ export function useSavedMarks(id: string | undefined, refreshKey: number) {
       current = false;
     };
   }, [id, refreshKey]);
+  // A read for one meeting is never shown for another. The ended session
+  // screen always passes through "no meeting" between two saved meetings,
+  // which clears the read, so this only guards a direct change of ID.
   const meeting = read && read.id === id ? read : null;
   const marks: SavedMark[] = meeting
     ? meeting.transcript.flatMap((line, index) =>

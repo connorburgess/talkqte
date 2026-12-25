@@ -6621,6 +6621,7 @@ function Notebook() {
                     meeting={wrapUpMarks.meeting}
                     marks={wrapUpMarks.marks}
                     unticked={unticked.held}
+                    checking={unticked.checking}
                     notice={unticked.notice}
                     onOpenMark={(transcriptLineIndex) => {
                       const { meeting } = wrapUpMarks;
