@@ -304,6 +304,8 @@ export interface Snapshot extends CueSnapshot {
   /** Session-only: speakers marked as the same person as another
    * (0-based ID -> the ID it joins). Labels only: lines keep their own ID. */
   speakerMerges?: Record<number, number>;
+  /** IDs of the lines marked in the running session, held by Rust. */
+  markedLines?: string[];
   /** The session's live list, when the session keeps one. */
   liveList?: LiveList;
   /** Conversation cues shown during this session, for choosing individual cues
@@ -361,6 +363,8 @@ export type Commands = {
   set_keep_meeting: { keep: boolean };
   /** Keep a line marked as a likely echo as the person's own, or remove it. */
   resolve_echo_line: { id: string; keep: boolean };
+  /** Mark or unmark a line for this session's Marks list. */
+  mark_transcript_line: { session: string; id: string; marked: boolean };
   /** Rename a diarized remote speaker across this session's transcript. */
   rename_speaker: { session: string; speakerId: number; name: string };
   /** Mark a diarized speaker as the same person as another (labels only). */

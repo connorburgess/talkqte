@@ -4338,6 +4338,29 @@ mod stop_path_privacy_tests {
     }
 
     #[test]
+    fn marking_a_line_leaves_the_recovery_copy_byte_for_byte_the_same() {
+        let folder = TempFolder::new("marks");
+        let store = Store::open(Some(folder.path().to_path_buf()), false);
+        let (mut engine, _) = live_fictional_session(false);
+        store.begin_capture(&engine);
+        assert!(write_recovery(&store, &engine));
+        let file = folder.path().join("recovery.json");
+        let before = fs::read(&file).unwrap();
+        let checkpoint = CheckpointMark::of(&engine);
+
+        let session = engine.state.session.clone();
+        engine
+            .mark_transcript_line(&session, "fictional-mic-1", true)
+            .unwrap();
+        assert_eq!(engine.state.marked_lines.len(), 1);
+        // A mark is no reason to write a copy, and one written anyway for
+        // another change holds nothing about it.
+        assert!(CheckpointMark::of(&engine) == checkpoint);
+        assert!(write_recovery(&store, &engine));
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
     fn quiet_speaker_reset_removes_the_previous_name_from_recovery() {
         check_quiet_speaker_edit(false);
     }

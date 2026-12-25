@@ -2784,6 +2784,8 @@ function Notebook() {
           .filter(visibleTranscriptLine)
           .map(({ segment }) => segment)
       : liveTranscript,
+    state,
+    setError,
   );
   const [markJump, setMarkJump] = useState<{ id: string } | null>(null);
   const markedId =
