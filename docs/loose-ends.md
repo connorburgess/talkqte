@@ -45,13 +45,24 @@ In **Meetings → Commitments**, tick **Bring to next call**, or **Bring to this
 
 Fictional Chromium and WebKit checks are in `tests/commitment-in-call.spec.ts`. Native use, VoiceOver and real calls have not been tried. An open **Last two minutes** excerpt closes when another page opens, as before.
 
+## When an open question leaves
+
+A meeting's revision rises when a commitment is closed or the meeting is renamed, not only when its notes change. A changed revision therefore starts a second look instead of ending the matter.
+
+- **When it is checked.** The app checks the open questions when saved history changes, when the checklist opens and when a session starts. On opening and at session start the rows stay hidden until that check answers. Notes edits and renames are not announced to the checklist, so the check on opening is what finds them.
+- **What stays.** If `verify_meeting_series_sources` refuses, the app reads the series again with `read_meeting_series_loose_ends`. A question stays, with its tick, when every meeting its series was read with is still linked and the same open question is still at the same line, word for word, under the same heading. It then carries the current title and revision. Linking another meeting takes nothing away.
+- **What leaves.** Any other question leaves, and a short alert says whether its notes changed, its series changed, a source was deleted or it could not be checked. The alert has no title, name or quote. A line that moved counts as changed.
+- **Only that series.** Questions from other series stay, also after a deletion. An alert about a commitment does not replace one about a question.
+
+This adds no command, stored format, permission or provider request. Fictional Chromium and WebKit checks are in `tests/loose-ends-notices.spec.ts`.
+
 ## Unlink and delete
 
 Unlink removes membership and any dependent selections without changing the original meeting. Dissolve a series below two members. No question text, excerpts, search index or comparison cache is stored with the links. Derive the page afresh from surviving records.
 
 At the start of each read or generation, capture the deletion counter, source IDs and revisions. Carry them through selection, display, copy, export and save. Every successful single or bulk deletion advances the counter under the runtime lock. Check the counter under that lock before accepting a result. If it changed, proceed only when every source still exists at the expected revision with the same series membership. A surviving source cannot vouch for a missing one.
 
-If any source is unknown, missing or deleted, discard the whole pending result and its selections, checklist and queued copies. Say “A source could not be verified after deletion. Open the series again.” Keep titles and excerpts out of the message. Rebuild from surviving records. A cancelled deletion or a failed deletion with the source intact preserves pending work.
+If any source is unknown, missing or deleted, discard the whole pending result, the selections and checklist questions from that series, and queued copies. Say “A source could not be verified after deletion. Open the series again.” Keep titles and excerpts out of the message. Rebuild from surviving records. A cancelled deletion or a failed deletion with the source intact preserves pending work.
 
 Extend the shared Rust Store deletion path, including companion deletion. Under the same lock, prepare an index without the ID in any series before removing the meeting directory and committing the index. Revoke pending reads and invalidate visible pages, citations and pending checklists across windows. Ignore late results by request generation and revalidate membership and revision before display. Preserve the current refusal to delete during a live session.
 

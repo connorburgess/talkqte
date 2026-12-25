@@ -102,7 +102,7 @@ export function SessionLooseEndsChecklist({
 }: {
   items: SessionLooseEndItem[];
   commitments: SessionCommitment[];
-  /** The commitments' sources are being read again; they stay hidden. */
+  /** Sources are being read again; every row stays hidden. */
   checking: boolean;
   /** Where focus lands once the list is ready: one commitment's source, by
    * key, or the heading. */
@@ -198,7 +198,8 @@ export function SessionLooseEndsChecklist({
             never closes a commitment or edits the earlier meeting. Cleared when
             you stop.
           </p>
-          <ul className="loose-ends-list">
+          {/* Hidden, not removed, so nothing beside the list moves. */}
+          <ul className={`loose-ends-list${checking ? ' is-checking' : ''}`}>
             {items.map((item) => (
               <li
                 key={item.key}
@@ -231,11 +232,7 @@ export function SessionLooseEndsChecklist({
             ))}
             {commitments.length > 0 && (
               <li className="loose-ends-group">
-                {/* Hidden, not removed, so nothing beside the list moves. */}
-                <ul
-                  className={`loose-ends-list${checking ? ' is-checking' : ''}`}
-                  aria-label="Commitments"
-                >
+                <ul className="loose-ends-list" aria-label="Commitments">
                   {commitments.map((item) => (
                     <CommitmentRow
                       key={item.key}

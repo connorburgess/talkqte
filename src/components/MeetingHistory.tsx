@@ -582,6 +582,8 @@ export function MeetingHistory({
       transcriptLineIndex?: number;
       fromSeriesId?: string;
       fromCommitments?: boolean;
+      /** The meeting changed, so the cited line was not opened. */
+      onRefused?: () => void;
     },
     fromList?: { result?: { revision: number; hit: SearchHit } },
   ) => {
@@ -616,6 +618,18 @@ export function MeetingHistory({
           meetingId,
           `“${meeting.title}” changed after this search, so it was not opened. These results are up to date.`,
         );
+        return;
+      }
+      if (
+        noteTarget?.transcriptLineIndex !== undefined &&
+        meeting.revision !== noteTarget.revision
+      ) {
+        const read = await loadList();
+        if (request !== openRequestRef.current || !read) return;
+        setError(
+          `“${meeting.title}” changed after this list was read, so it was not opened. Check the list and choose again.`,
+        );
+        noteTarget.onRefused?.();
         return;
       }
       setSelected(meeting);
@@ -2845,12 +2859,13 @@ export function MeetingHistory({
               <CommitmentsView
                 refreshKey={refreshKey}
                 call={callChoice}
-                onJumpToSource={(target: CommitmentJumpTarget) => {
+                onJumpToSource={(target: CommitmentJumpTarget, onRefused) => {
                   void openMeeting(target.meetingId, {
                     revision: target.revision,
                     lineNumber: target.lineNumber,
                     transcriptLineIndex: target.transcriptLineIndex,
                     fromCommitments: true,
+                    onRefused,
                   });
                 }}
                 onChanged={() => {

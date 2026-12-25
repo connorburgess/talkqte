@@ -59,7 +59,8 @@ export function CommitmentsView({
   call,
 }: {
   refreshKey?: number;
-  onJumpToSource: (target: CommitmentJumpTarget) => void;
+  /** `onRefused` runs when the meeting changed and its line was not opened. */
+  onJumpToSource: (target: CommitmentJumpTarget, onRefused: () => void) => void;
   onChanged?: () => void;
   call?: CallChoice;
 }) {
@@ -78,6 +79,7 @@ export function CommitmentsView({
     text: '',
   });
   const ownerInputRef = useRef<HTMLInputElement>(null);
+  const statusButton = useRef<HTMLButtonElement>(null);
   const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusEditButton = (key: string) => {
     requestAnimationFrame(() => editButtonRefs.current.get(key)?.focus());
@@ -186,6 +188,17 @@ export function CommitmentsView({
     }
   };
 
+  const jump = (target: CommitmentJumpTarget) =>
+    onJumpToSource(target, () => {
+      void load(statusFilter, ownerFilter).then(() =>
+        requestAnimationFrame(() => {
+          // The chosen commitment may have left with the change.
+          if (document.activeElement === document.body)
+            statusButton.current?.focus();
+        }),
+      );
+    });
+
   const removeRecord = async (record: CommitmentRecord) => {
     const key = recordKey(record);
     setBusyKey(`remove-${key}`);
@@ -248,6 +261,7 @@ export function CommitmentsView({
           {(['open', 'closed', 'all'] as const).map((status) => (
             <button
               key={status}
+              ref={statusFilter === status ? statusButton : undefined}
               type="button"
               className="commitments-status-btn"
               aria-pressed={statusFilter === status}
@@ -451,7 +465,7 @@ export function CommitmentsView({
                           className="commitment-cite-btn"
                           disabled={busy}
                           onClick={() =>
-                            onJumpToSource({
+                            jump({
                               meetingId: record.id.meetingId,
                               revision: record.meetingRevision,
                               lineNumber: noteSource.lineNumber,
@@ -468,7 +482,7 @@ export function CommitmentsView({
                           className="commitment-cite-btn"
                           disabled={busy}
                           onClick={() =>
-                            onJumpToSource({
+                            jump({
                               meetingId: record.id.meetingId,
                               revision: record.meetingRevision,
                               transcriptLineIndex: ref.lineIndex,

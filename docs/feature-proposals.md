@@ -46,7 +46,7 @@ At the next planning meeting you open last week's kept notes and tick two open q
 
 **First version** · 3 days · Local, session only. **Proof** · Only checked questions appear, speech never marks one done and the checklist stays out of provider requests and exports.
 
-**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md). Confirmed commitments from proposal 10 can now [join the same checklist](loose-ends.md#bring-a-confirmed-commitment).
+**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md). Confirmed commitments from proposal 10 can now [join the same checklist](loose-ends.md#bring-a-confirmed-commitment). A question whose saved line is unchanged stays when its meeting changes, and one that leaves [says why](loose-ends.md#when-an-open-question-leaves).
 
 ## 5. Make a follow-up from selected commitments
 
