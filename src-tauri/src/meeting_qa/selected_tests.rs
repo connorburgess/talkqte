@@ -307,7 +307,7 @@ fn model(provider: usize) -> ResolvedModel {
 }
 
 fn good() -> Value {
-    cites(&["L3"])
+    cites(&["selected-line-3"])
 }
 fn cites(ids: &[&str]) -> Value {
     json!({"answer":"You settled on 450 pounds.","insufficient":false,"citations":ids})
@@ -507,16 +507,24 @@ fn live_and_saved_questions_send_only_the_selection_to_each_provider_and_check_t
             desk.ordinary("whole-question-marker?");
             let ids = desk.ids();
             let user = json!({"question":QUESTION,"selectedLines":[
-                {"id":"L1","atMs":1000,"text":ORCHARD[0]},
-                {"id":"L2","atMs":2000,"text":ORCHARD[1]},
-                {"id":"L3","atMs":3000,"text":ORCHARD[2]},
+                {"id":"selected-line-1","atMs":1000,"text":ORCHARD[0]},
+                {"id":"selected-line-2","atMs":2000,"text":ORCHARD[1]},
+                {"id":"selected-line-3","atMs":3000,"text":ORCHARD[2]},
             ]})
             .to_string();
             let expected = written_out(&desk.target, SYSTEM, &user).to_string();
             for (reply, n) in [
                 (good(), 1),
-                // L4 was never sent; the page's own ID never left this Mac.
-                (cites(&["L4", "L0", "L03", &ids[2]]), 2),
+                // The fourth was never sent; the page's own ID never left this Mac.
+                (
+                    cites(&[
+                        "selected-line-4",
+                        "selected-line-0",
+                        "selected-line-03",
+                        &ids[2],
+                    ]),
+                    2,
+                ),
                 (
                     json!({"answer":"The selected lines don't say.","insufficient":true,"citations":[]}),
                     3,
@@ -556,7 +564,12 @@ fn an_outside_citation_beside_a_good_one_is_removed_and_said() {
     for desk in Desk::both() {
         let ids = desk.ids();
         let scope = desk.review(&ids).unwrap();
-        let answer = desk.ask(&scope.ticket, cites(&["L3", "L4"])).unwrap();
+        let answer = desk
+            .ask(
+                &scope.ticket,
+                cites(&["selected-line-3", "selected-line-4"]),
+            )
+            .unwrap();
         assert_eq!(answer.citations, [ids[2].clone()]);
         assert_eq!(
             answer.checks,
@@ -642,9 +655,9 @@ fn a_live_line_that_becomes_an_echo_stops_the_question() {
         let engine = desk.engine.clone();
         let change = move || echo_arrives(&engine);
         let error = if out {
-            desk.ask_while(&scope.ticket, cites(&["L1"]), change)
+            desk.ask_while(&scope.ticket, cites(&["selected-line-1"]), change)
         } else {
-            desk.ask_around(&scope.ticket, cites(&["L1"]), change, || {})
+            desk.ask_around(&scope.ticket, cites(&["selected-line-1"]), change, || {})
         }
         .unwrap_err();
         assert!(error.contains("marked as a likely echo"), "{error}");
@@ -700,8 +713,10 @@ fn live_lines_are_taken_in_the_order_the_page_shows() {
     let scope = desk.review(&shown).unwrap();
     let sent: Vec<_> = scope.lines.iter().map(|line| line.id.clone()).collect();
     assert_eq!(sent, shown);
-    // L2 is the call's line, though it arrived third.
-    let answer = desk.ask(&scope.ticket, cites(&["L2"])).unwrap();
+    // The second is the call's line, though it arrived third.
+    let answer = desk
+        .ask(&scope.ticket, cites(&["selected-line-2"]))
+        .unwrap();
     assert_eq!(answer.citations, ["app-0"]);
     for arrival in [
         names(&["mic-0", "mic-1", "app-0"]),
@@ -719,7 +734,7 @@ fn live_lines_are_taken_in_the_order_the_page_shows() {
             let error = desk
                 .ask_around(
                     &scope.ticket,
-                    cites(&["L1"]),
+                    cites(&["selected-line-1"]),
                     move || say("app-0", 2_500),
                     || {},
                 )
@@ -737,7 +752,7 @@ fn live_lines_are_taken_in_the_order_the_page_shows() {
     let scope = desk.review(&names(&["mic-0", "mic-1"])).unwrap();
     desk.ask_around(
         &scope.ticket,
-        cites(&["L1"]),
+        cites(&["selected-line-1"]),
         move || say("app-0", 5_000),
         || {},
     )
@@ -961,7 +976,7 @@ fn a_used_replaced_or_foreign_ticket_sends_nothing() {
             .record(|r| r.begin(&scope.ticket, QUESTION, &target))
             .is_err());
         assert_eq!(desk.spent(), (0, 0, 0));
-        let reply = cites(&["L2"]);
+        let reply = cites(&["selected-line-2"]);
         desk.ask(&scope.ticket, reply).unwrap();
         desk.record(|r| r.last = None);
         desk.refuses(&scope.ticket, "expired");
@@ -1002,8 +1017,7 @@ fn neither_kind_of_ask_sees_or_closes_the_other() {
         assert_eq!((scope.prior_pairs, scope.omitted_pairs), (0, 0));
         // Leaving ordinary Ask closes its conversation, not the selection.
         desk.record(|r| r.close_ticket(&whole.conversation_ticket));
-        let reply =
-            json!({"answer":"selected-answer-marker","insufficient":false,"citations":["L1"]});
+        let reply = json!({"answer":"selected-answer-marker","insufficient":false,"citations":["selected-line-1"]});
         desk.ask(&scope.ticket, reply).unwrap();
         assert!(desk.record(|r| r.history()).is_empty());
         let (after, body) = desk.ordinary("What else?");

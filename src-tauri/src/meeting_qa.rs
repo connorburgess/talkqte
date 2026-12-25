@@ -132,8 +132,10 @@ impl Scope {
     }
     /// The ID the line at `index` was sent with, for the model to cite.
     fn sent_label(&self, index: usize) -> String {
-        if self.selected {
+        if self.draft {
             selected::sent_id(index)
+        } else if self.selected {
+            selected::question_id(index)
         } else {
             self.lines[index].id.clone()
         }
@@ -141,7 +143,7 @@ impl Scope {
     /// Which line an ID in the reply names, as that line was sent.
     fn cited_line(&self, id: &str) -> Option<usize> {
         if self.selected {
-            (0..self.lines.len()).find(|&index| selected::sent_id(index) == id)
+            (0..self.lines.len()).find(|&index| self.sent_label(index) == id)
         } else {
             self.lines.iter().position(|line| line.id == id)
         }
@@ -155,7 +157,6 @@ pub struct Prepared {
     /// Set just before the request leaves this computer.
     left: Arc<AtomicBool>,
     started: Instant,
-    question: String,
     body: Value,
 }
 impl Prepared {
@@ -180,8 +181,8 @@ impl Prepared {
     }
 }
 /// A checked answer. Every citation names a line of the frozen scope;
-/// `checks` says in plain words what the verifier removed or shortened, apart
-/// from the request's line labels, which mean nothing to the person.
+/// `checks` says in plain words what the verifier removed or shortened. A line
+/// ID in the text is written as that line's time without a note.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Answer {
@@ -495,7 +496,6 @@ impl Record {
             cancel: Arc::new(AtomicBool::new(false)),
             left: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
-            question: question.trim().into(),
             body,
         };
         self.active = Some(p.clone());
@@ -651,10 +651,8 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
         .chars()
         .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
         .collect();
-    answer = labels::relabel(answer.trim(), &p.scope, &p.question)
-        .trim()
-        .to_string();
-    if !answer.contains(char::is_alphanumeric) {
+    answer = labels::relabel(answer.trim(), &p.scope);
+    if answer.is_empty() {
         return Err(format!("{UNCHECKED}: the model returned an empty answer."));
     }
     let mut checks = Vec::new();

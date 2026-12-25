@@ -43,7 +43,7 @@ On 25 December 2026 a test sent ten fictional questions about the same five line
 
 What it found:
 
-- **A line number in the text.** One answer said “according to L5”, although the instructions say to keep numbers out. The number means nothing to the reader. Rust now [takes these out](#line-labels-in-an-answer). That fix has been checked with authored replies only.
+- **A line number in the text.** One answer said “according to L5”, although the instructions say to keep numbers out. The number means nothing to the reader. Lines now go out with [IDs that can’t be mistaken for a word](#line-labels-in-an-answer), and Rust shows the line’s time in place of any that appear in an answer. That fix has been checked with authored replies only.
 - **Thinking uses the answer's allowance.** The app sent no thinking setting, but the model thought on two questions, once for 496 of its 692 output tokens. Those count toward the 1,200-token limit. A harder question could reach it and show no answer for a request that is billed. Questions now [ask for low effort](#thinking-and-the-answer-limit). No real provider has answered one since.
 - **Answers run long.** Some add facts that were not asked for, and most “don't say” answers go on to sum up the lines.
 
@@ -51,13 +51,12 @@ This was one run over five tidy lines. It does not show that answers are good, o
 
 ### Line labels in an answer
 
-Each line goes to the provider with a label for citing it: L1, L2 and so on for a selection, the line’s ID in ordinary Ask. The instructions ask for labels only in the citations. Rust checks the text of every answer too, in both kinds of Ask:
+Each line goes to the provider with an ID for citing it: `selected-line-1`, `selected-line-2` and so on for a selection, the line’s own ID in ordinary Ask. The instructions ask for IDs only in the citations. A model can still write one in its answer, so in both kinds of Ask Rust replaces each one with the time the page shows for that line:
 
-- A label alone in brackets is removed: “Odile confirms (L5).” becomes “Odile confirms.” The sources under the answer already name the line.
-- Any other label becomes the time the page shows for that line: “according to L5” becomes “according to the line at 1:59”.
-- A label that may be a real term is left as written. If the lines sent or your question say “L5”, “L-5”, “L five” or “level 5”, an L5 in the answer could be that part or road. Rust can’t tell which was meant, so a true label can still show in that case.
+- In a sentence, “according to selected-line-5” becomes “according to the line at 1:59”.
+- Alone in brackets, “[selected-line-5]” becomes “[1:59]”. The brackets stay.
 
-Only labels that were sent are looked for. A line number in other words, such as “the fifth line”, stays.
+Only the ID is replaced. Everything else the model wrote stays, so the wording can be a little repetitive: “the line at 1:52 and the line at 1:59”. The IDs are not something people say, so a real “L2” or “L5” in an answer is always left as written. A line named in other words, such as “the fifth line”, stays too, and so does an ID the model changed, such as “selected-line-4-5” for two lines.
 
 ### Thinking and the answer limit
 
@@ -77,7 +76,7 @@ Low effort makes a cut-off answer less likely. It doesn’t rule one out. If it 
 
 The Rust commands are `selected_lines_scope` and `ask_selected_lines`. Only the notebook window may call them.
 
-**What a request holds.** The question, the fixed instructions, and the time and text of each selected line. The lines are numbered L1, L2 and so on. Their own IDs stay on this Mac, because a live ID tells which side of the call spoke and roughly how many lines came before. Rust turns the numbers cited in an answer back into the lines. The times still show when in the meeting the lines were said. The request holds no other line, earlier question or answer, note, title, Focus or prior context, and no speaker names at all. The page names the session or the saved meeting’s revision, and the line IDs. Rust reads the words itself. These are separate commands because `question_scope` without a selection means the whole transcript. Here, leaving out the lines is an error.
+**What a request holds.** The question, the fixed instructions, and the time and text of each selected line. The lines are numbered `selected-line-1`, `selected-line-2` and so on. Their own IDs stay on this Mac, because a live ID tells which side of the call spoke and roughly how many lines came before. Rust turns the numbers cited in an answer back into the lines. The times still show when in the meeting the lines were said. The request holds no other line, earlier question or answer, note, title, Focus or prior context, and no speaker names at all. The page names the session or the saved meeting’s revision, and the line IDs. Rust reads the words itself. These are separate commands because `question_scope` without a selection means the whole transcript. Here, leaving out the lines is an error.
 
 **When it refuses.** The lines must be one unbroken run in the order the transcript shows them, by time. Likely echoes, and live lines kept with **It was me**, are left out and don’t break the run. Rust checks them at review and again at Send. If one was edited, removed or marked as a likely echo, or another line arrived between them, nothing is sent. The same goes for an edited or deleted meeting, a new session, a used ticket and a reached limit. It never sends fewer lines than were reviewed and never falls back to the whole transcript. If the lines or the meeting change after Send but before the request goes out, it is withdrawn and nothing is sent. If the request has already gone, there is no answer and the message says it may be billed.
 
