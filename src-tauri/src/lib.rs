@@ -118,6 +118,10 @@ pub mod live_list;
 mod live_source;
 pub mod llm_provider;
 mod login_item;
+pub mod meet_names;
+mod meet_names_commands;
+#[cfg(target_os = "macos")]
+mod meet_names_macos;
 pub mod meeting_history;
 mod meeting_history_commands;
 pub mod meeting_notes;
@@ -3734,6 +3738,7 @@ fn run_application() {
         .manage(companion::WindowState::default())
         .manage(microphone::Controller::default())
         .manage(camera_check::Controller::for_app())
+        .manage(meet_names_commands::Controller::for_app())
         .manage(dictation::Controller::default())
         .manage(menu_bar::Shown::default())
         .manage(login_item::LoginItems(login_item::for_app()))
@@ -3888,6 +3893,9 @@ fn run_application() {
             provider_key_commands::test_provider_key,
             provider_key_commands::remove_provider_key,
             permission_check::check_permissions,
+            meet_names_commands::meet_names_check,
+            meet_names_commands::meet_names_request_access,
+            meet_names_commands::cancel_meet_names_check,
             provider_key_commands::cue_usage,
             provider_key_commands::transcription_provider,
             provider_key_commands::set_transcription_provider,
@@ -4129,6 +4137,7 @@ fn run_application() {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
                     camera_check_commands::stop_on_lifecycle(app);
+                    meet_names_commands::cancel(app);
                     let keep = app
                         .try_state::<settings::Store>()
                         .is_some_and(|store| settings_commands::keeps_running(&store));
@@ -4151,6 +4160,7 @@ fn run_application() {
                     }
                 } else if matches!(event, tauri::WindowEvent::Destroyed) {
                     camera_check_commands::stop_on_lifecycle(window.app_handle());
+                    meet_names_commands::cancel(window.app_handle());
                 }
             }
         })
@@ -4174,6 +4184,7 @@ fn run_application() {
                 ))]
                 lab_evaluator::cancel_active(lab_evaluator::ControlReason::Exit);
                 camera_check_commands::stop_on_lifecycle(app);
+                meet_names_commands::cancel(app);
                 microphone::stop_on_exit(app);
                 dictation::stop_on_exit(app);
                 // End any model call still in flight, and its helpers.

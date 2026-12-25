@@ -47,6 +47,8 @@ fn release<R: tauri::Runtime>(
 ) -> Result<StartTicket, String> {
     let deadline = Instant::now() + RELEASE_LIMIT;
     camera_check_commands::release_for_live_session(app)?;
+    // A check of what Google Meet shows never runs beside a session.
+    crate::meet_names_commands::cancel(app);
     dictation::release_for_live_session(app)?;
     loop {
         ticket.check_cancelled()?;
