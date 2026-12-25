@@ -2,6 +2,15 @@
 
 ## In the ordinary build — 24 November 2026
 
+Superseded on 25 November 2026: the notebook's **Listen to** choice was
+removed when live sessions moved to the Core Audio system-audio tap
+([system audio plan](system-audio-plan.md)). The host and the
+`application_audio` command are still compiled into every macOS build, but
+nothing in the notebook sends `list`, `review` or a start, so an ordinary
+build never asks macOS for Screen & System Audio Recording. Only the
+development launch settings below reach the listing. The rest of this
+section records the host as it was wired on 24 November.
+
 The host, the ScreenCaptureKit owner, the source worker and the
 `application_audio` command are now compiled into every macOS build; the
 `native-audio-spike` feature only adds the development launch settings below

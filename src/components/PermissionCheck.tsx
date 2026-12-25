@@ -126,9 +126,9 @@ export function PermissionCheck() {
             </li>
             {macos && result.systemAudio === 'atFirstSession' && (
               <li data-permission-state="atFirstSession">
-                <strong>Screen &amp; System Audio Recording:</strong> macOS asks
-                the first time a session listens to system audio; it cannot be
-                asked ahead without recording.
+                <strong>System Audio Recording Only:</strong> macOS asks the
+                first time a session listens to system audio; it cannot be asked
+                ahead without recording.
               </li>
             )}
           </ul>

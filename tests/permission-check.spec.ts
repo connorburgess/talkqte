@@ -44,7 +44,7 @@ test('Check permissions asks for every saved key and the microphone in one go, b
   await expect(list).not.toContainText('OpenAI');
   await expect(list).toContainText('Microphone: Allowed.');
   await expect(list).toContainText(
-    'Screen & System Audio Recording: macOS asks the first time a session listens to system audio',
+    'System Audio Recording Only: macOS asks the first time a session listens to system audio',
   );
   const calls = await page.evaluate(() =>
     window.providerKeysTest.calls.filter(
@@ -106,7 +106,7 @@ test('Windows: the check names Windows Credential Manager and the microphone pri
     'macOS',
     'Keychain',
     'System Settings',
-    'Screen & System Audio',
+    'System Audio Recording',
     'Always Allow',
   ]) {
     await expect(permissions).not.toContainText(word);
