@@ -9,6 +9,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod labels;
 mod marks;
 mod selected;
 pub use marks::{check as check_draft, saved_marked, Draft};
@@ -129,10 +130,20 @@ impl Scope {
             request_body(target, &self.lines, &self.conversation, question)
         }
     }
+    /// The ID the line at `index` was sent with, for the model to cite.
+    fn sent_label(&self, index: usize) -> String {
+        if self.draft {
+            selected::sent_id(index)
+        } else if self.selected {
+            selected::question_id(index)
+        } else {
+            self.lines[index].id.clone()
+        }
+    }
     /// Which line an ID in the reply names, as that line was sent.
     fn cited_line(&self, id: &str) -> Option<usize> {
         if self.selected {
-            (0..self.lines.len()).find(|&index| selected::sent_id(index) == id)
+            (0..self.lines.len()).find(|&index| self.sent_label(index) == id)
         } else {
             self.lines.iter().position(|line| line.id == id)
         }
@@ -170,7 +181,8 @@ impl Prepared {
     }
 }
 /// A checked answer. Every citation names a line of the frozen scope;
-/// `checks` says in plain words what the verifier removed or shortened.
+/// `checks` says in plain words what the verifier removed or shortened. A line
+/// ID in the text is written as that line's time without a note.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Answer {
@@ -546,7 +558,29 @@ fn request_body(
     question: &str,
 ) -> Value {
     let user = json!({"question":question,"scope":"Whole available selected transcript", "priorConversation":conversation,"transcript":lines}).to_string();
-    envelope(target, SYSTEM, user, schema())
+    think_little(target, envelope(target, SYSTEM, user, schema()))
+}
+/// A question's request with the provider's low effort setting. A model's own
+/// thinking counts toward `MAX_TOKENS`, so at the default effort it can use up
+/// the limit and leave a billed question with no answer. Low effort makes that
+/// less likely and does not rule it out.
+///
+/// Only a model whose provider documents the setting gets one:
+/// - every Claude model offered takes `output_config.effort`;
+/// - GPT-5 and GPT-5 mini take `reasoning.effort`. The GPT-4.1 models do not
+///   reason;
+/// - Gemini 2.5 Flash-Lite does not think unless asked. Google now routes 2.5
+///   Flash and 2.5 Pro to newer models and does not say which thinking
+///   setting a routed request accepts.
+fn think_little(target: &ResolvedModel, mut body: Value) -> Value {
+    match (target.provider, target.id.as_str()) {
+        (CueProvider::Anthropic, _) => body["output_config"]["effort"] = json!("low"),
+        (CueProvider::OpenAi, "gpt-5" | "gpt-5-mini") => {
+            body["reasoning"] = json!({"effort":"low"});
+        }
+        _ => {}
+    }
+    body
 }
 /// The provider's own request around the fixed instructions, one user
 /// message and the shape its reply must have.
@@ -567,6 +601,22 @@ pub const MAX_ANSWER_CHARS: usize = 2400;
 /// Every verification failure starts with this, so the panel can explain it
 /// and offer meeting notes for a whole-meeting summary instead.
 pub const UNCHECKED: &str = "The answer could not be checked against the transcript";
+
+/// Why a request that went out has nothing to show. `limit` is a reply that
+/// hit the output limit, which the model's thinking shares.
+fn nothing_came(limit: bool, draft: bool) -> String {
+    let (what, less) = if draft {
+        ("draft", "leave some marks out")
+    } else {
+        ("answer", "ask a narrower question")
+    };
+    let why = if limit {
+        format!("No {what} came: the model reached its output limit before it finished.")
+    } else {
+        format!("No complete, checked {what} was returned.")
+    };
+    format!("{why} The request may still be billed. Try again, or {less}.")
+}
 
 /// Words only, for spotting an echo copy of a line already cited.
 fn words(text: &str) -> String {
@@ -613,7 +663,7 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
         .chars()
         .filter(|&c| !c.is_control() || c == '\n' || c == '\t')
         .collect();
-    answer = answer.trim().to_string();
+    answer = labels::relabel(answer.trim(), &p.scope);
     if answer.is_empty() {
         return Err(format!("{UNCHECKED}: the model returned an empty answer."));
     }
@@ -795,6 +845,7 @@ fn parse_stream(p: &Prepared, body: Box<dyn std::io::Read + Send>) -> llm_provid
             match outcome {
                 anthropic_api::Outcome::Decision(t) => Outcome::Decision(t),
                 anthropic_api::Outcome::Cancelled => Outcome::Cancelled,
+                anthropic_api::Outcome::OutputLimit => Outcome::OutputLimit,
                 _ => Outcome::Protocol,
             }
         }
@@ -854,9 +905,10 @@ fn process_reply<T>(
     NetworkResult {
         answer: match result {
             llm_provider::Outcome::Decision(text) => check(&text, p),
-            _ => Err(
-                "No complete, checked answer was returned. Retry or ask a shorter question.".into(),
-            ),
+            other => Err(nothing_came(
+                other == llm_provider::Outcome::OutputLimit,
+                p.scope.draft,
+            )),
         },
         rejected: false,
     }
