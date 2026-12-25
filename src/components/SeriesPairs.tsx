@@ -94,7 +94,11 @@ export function SeriesPairs({
     </button>
   );
   const alert = refused && (
-    <p role="alert" className="series-picker-error">
+    <p
+      role="alert"
+      className="series-picker-error series-pair-refused"
+      tabIndex={-1}
+    >
       {refused}
     </p>
   );
@@ -161,7 +165,7 @@ export function SeriesPairs({
       aria-labelledby={`${id}-heading`}
     >
       <div className="series-pairs-head">
-        <h2 id={`${id}-heading`}>Changes you paired ({changes.length})</h2>
+        <h2 id={`${id}-heading`}>Entries you paired ({changes.length})</h2>
         {start}
       </div>
       {alert}

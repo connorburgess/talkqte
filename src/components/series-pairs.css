@@ -28,6 +28,7 @@
 
 .series-pair:focus-visible,
 .series-pair-removed:focus-visible,
+.series-pair-refused:focus-visible,
 .series-pairing-prompt:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;

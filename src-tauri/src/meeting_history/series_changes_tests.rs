@@ -7,6 +7,7 @@ use crate::meeting_history::{
     MeetingRef, SeriesLooseEnds, UpdateCommitmentInput, INDEX, MEETING,
 };
 use serde_json::json;
+use std::fs;
 
 const WEEK_1: &str = "## Decisions\n- Hold the fair in Alder Hall.\n- Open the doors at six.\n\n## Action items\n- Rowan books the lanterns.\n";
 const WEEK_3: &str = "## Decisions\n- Hold the fair in the Quayside Rooms.\n\n## Open questions\n- Who collects the stage keys?\n";
@@ -330,6 +331,20 @@ fn a_pair_is_refused_unless_both_entries_are_there_now() {
         Err(Error::SeriesMissing)
     );
 
+    // The right words, cited on another line or under another heading.
+    for wrong in [
+        LooseEndCitation {
+            line_number: first.line_number + 1,
+            ..first.clone()
+        },
+        LooseEndCitation {
+            section: LooseEndSection::ActionItems,
+            ..first.clone()
+        },
+    ] {
+        assert_eq!(add([wrong, third.clone()]), Err(Error::ChangeStale));
+    }
+
     // A higher revision with the same line is accepted; a changed line is not.
     fair.store
         .rename(&fair.week_1, "Lantern fair, opening")
@@ -528,11 +543,11 @@ fn an_index_from_before_pairs_and_unrelated_writes_keep_what_there_is() {
 }
 
 #[test]
-fn pairs_stop_at_their_own_limits() {
+fn pairs_stop_at_200_over_all_series() {
     let fair = fair("pair-limits");
     let first = fair.cite(&fair.week_1, "Open the doors at six.");
     let third = fair.cite(&fair.week_3, "Who collects the stage keys?");
-    let id = fair.pair();
+    fair.pair();
     let good = fair.stored_changes()[0].clone();
     let many = |count: usize| -> Value {
         (0..count)
@@ -551,19 +566,65 @@ fn pairs_stop_at_their_own_limits() {
     };
     assert_eq!(add(), Err(Error::ChangesFull));
 
-    fair.store_changes(json!([good]));
-    let padding = MAX_INDEX_BYTES_WITH_CHANGES as usize - CHANGE_BYTES as usize;
-    let index = fair.index();
-    let padded = format!("{index}{}", " ".repeat(padding - index.len() + 1));
-    fs::write(fair.folder.root().join(INDEX), padded).unwrap();
-    assert_eq!(add(), Err(Error::ChangesNoRoom));
-    // What there is still opens, and can be removed.
-    assert_eq!(fair.shown(), both());
-    fair.store.remove_series_change(&fair.series, &id).unwrap();
+    // An older pair can go, and then there is room.
+    let oldest = fair.read().changes[0].id.clone();
+    fair.store
+        .remove_series_change(&fair.series, &oldest)
+        .unwrap();
     add().unwrap();
-    // One pair, as written, takes less than is set aside for it.
-    let one = fair.stored_changes()[0].clone();
-    assert!((serde_json::to_vec_pretty(&one).unwrap().len() as u64) < CHANGE_BYTES);
+
+    // The limit is for all series together.
+    let boats = ["Boat repairs", "Boat repairs, part two"]
+        .map(|title| keep(&fair.store, title, 1_796_500_000_000, WEEK_1));
+    let other = fair.store.create_series("Boats", &boats).unwrap().id;
+    let entries: Vec<_> = fair
+        .store
+        .read_series_loose_ends(&other)
+        .unwrap()
+        .meetings
+        .iter()
+        .map(|entry| entry.items[0].citation.clone())
+        .collect();
+    let sides: [LooseEndCitation; 2] = entries.try_into().unwrap();
+    assert_eq!(
+        fair.store.add_series_change(&other, &sides),
+        Err(Error::ChangesFull)
+    );
+}
+
+#[test]
+fn a_stale_copy_of_the_app_can_neither_add_nor_remove_a_pair() {
+    let fair = fair("pair-stale-copy");
+    let kept = fair.pair();
+    let other = [
+        fair.cite(&fair.week_1, "Open the doors at six."),
+        fair.cite(&fair.week_3, QUAYSIDE),
+    ];
+    let sibling = keep(&fair.store, "Boat repairs", 1_796_500_000_000, WEEK_1);
+    fair.store.delete(&sibling.id).unwrap();
+    // A second copy of the app opens and replaces a damaged deletion record.
+    let root = fair.folder.root();
+    let journal = root.with_file_name(format!(
+        "{}.deletions",
+        root.file_name().unwrap().to_str().unwrap()
+    ));
+    fs::write(journal.join("ids.json"), b"{").unwrap();
+    let second = fair.folder.store();
+    keep(&second, "Boat repairs", 1_796_500_000_000, WEEK_1);
+
+    let before = fair.index();
+    assert_eq!(
+        fair.store.add_series_change(&fair.series, &other),
+        Err(Error::ChangeCopyStale)
+    );
+    assert_eq!(
+        fair.store.remove_series_change(&fair.series, &kept),
+        Err(Error::ChangeCopyStale)
+    );
+    assert!(!Error::ChangeCopyStale.message().contains("delet"));
+    assert_eq!(fair.index(), before);
+    second.add_series_change(&fair.series, &other).unwrap();
+    second.remove_series_change(&fair.series, &kept).unwrap();
 }
 
 #[test]

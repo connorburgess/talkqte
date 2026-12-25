@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
 } from 'react';
 import { ArrowLeft, FileText, Unlink } from 'lucide-react';
 import {
@@ -65,6 +66,11 @@ interface Pairing {
   removed: { sides?: [LooseEndCitation, LooseEndCitation] } | null;
   refused: string;
 }
+
+/** How long after a pair action moves the page a second click is ignored, and
+ * how far from the first it can land and still be the same double click. */
+const SETTLE_MS = 500;
+const SAME_SPOT_PX = 24;
 
 const NOT_PAIRING: Pairing = { choosing: null, removed: null, refused: '' };
 
@@ -128,6 +134,12 @@ export function MeetingSeriesView({
   const page = useRef<HTMLDivElement>(null);
   /** Where focus goes once a render shows it, whichever read brings it. */
   const focusNext = useRef<string | null>(null);
+  /** The last press, where it was (no place for a key) and what it did. */
+  const press = useRef<{ at: [number, number] | null; paired: boolean }>({
+    at: null,
+    paired: false,
+  });
+  const settledAt = useRef(0);
   const readGenRef = useRef(0);
   const dataRef = useRef<SeriesLooseEnds | null>(null);
   dataRef.current = data;
@@ -144,6 +156,42 @@ export function MeetingSeriesView({
     focusNext.current = null;
     target.focus();
   });
+
+  useLayoutEffect(() => {
+    // Whatever a pair action changes, now or when its read arrives, can put
+    // another button under the pointer.
+    if (press.current.paired) settledAt.current = performance.now() + SETTLE_MS;
+    // A refusal can leave nothing to pair, so no button to return to.
+    if (
+      pairing.refused &&
+      document.activeElement === document.body &&
+      !page.current?.querySelector('.series-pair-start')
+    ) {
+      focusNext.current = null;
+      page.current?.querySelector<HTMLElement>('.series-pair-refused')?.focus();
+    }
+  }, [data, pairing]);
+
+  /** Drops the second click of a double click, whatever is under it now. A
+   * press elsewhere is meant, so it always counts. */
+  const dropSecondPress = (event: MouseEvent) => {
+    const { at } = press.current;
+    // A key press reports no click count.
+    const here: [number, number] | null = event.detail
+      ? [event.clientX, event.clientY]
+      : null;
+    const same =
+      at && here
+        ? Math.hypot(at[0] - here[0], at[1] - here[1]) <= SAME_SPOT_PX
+        : at === here;
+    if (same && performance.now() < settledAt.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (!busy) {
+      press.current = { at: here, paired: false };
+      settledAt.current = 0;
+    }
+  };
 
   const accept = useCallback((fresh: SeriesLooseEnds) => {
     setData(fresh);
@@ -290,13 +338,17 @@ export function MeetingSeriesView({
 
   const startPairing = () => {
     if (busy) return;
+    press.current.paired = true;
     focusNext.current = '.series-pairing-prompt';
     setPairStatus('');
     setPairing((now) => ({ ...now, choosing: {}, refused: '' }));
   };
 
-  const cancelPairing = () => {
+  /** Escape is not a click, so what is pressed after it counts at once. */
+  const cancelPairing = (clicked = false) => {
     if (busy || !pairing.choosing) return false;
+    press.current.paired = clicked;
+    settledAt.current = 0;
     focusNext.current = '.series-pair-start';
     setPairStatus('');
     setPairing((now) => ({ ...now, choosing: null }));
@@ -310,6 +362,7 @@ export function MeetingSeriesView({
       !!removed?.sides?.every((was) =>
         sides.some((side) => sameEntry(side, was)),
       );
+    press.current.paired = true;
     setBusy(true);
     setPairStatus('');
     setPairing((now) => ({ ...now, refused: '' }));
@@ -344,6 +397,7 @@ export function MeetingSeriesView({
     if (busy) return;
     const first = pairing.choosing?.first;
     if (!first || sameEntry(first.citation, item.citation)) {
+      press.current.paired = true;
       setPairing((now) => ({
         ...now,
         choosing: first ? {} : { first: item },
@@ -360,6 +414,7 @@ export function MeetingSeriesView({
 
   const removePair = async (change: SeriesChange) => {
     if (busy) return;
+    press.current.paired = true;
     setBusy(true);
     setPairStatus('');
     const [earlier, later] = change.sides;
@@ -383,7 +438,7 @@ export function MeetingSeriesView({
     }
   };
 
-  useBodyEscape(!!pairing.choosing, cancelPairing);
+  useBodyEscape(!!pairing.choosing, () => cancelPairing());
 
   const handleUnlink = async (entry: SeriesMeetingEntry) => {
     if (busy) return;
@@ -444,6 +499,7 @@ export function MeetingSeriesView({
     <div
       ref={page}
       className="history series-view"
+      onClickCapture={dropSecondPress}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         if (cancelPairing()) event.preventDefault();
@@ -536,7 +592,7 @@ export function MeetingSeriesView({
                 )?.title
               }
               busy={busy}
-              onCancel={cancelPairing}
+              onCancel={() => cancelPairing(true)}
             />
           ) : (
             <SeriesPairs

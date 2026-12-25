@@ -13,17 +13,10 @@ use super::{
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, fs};
+use std::collections::HashSet;
 
 /// Most pairs the whole index holds.
 pub const MAX_SERIES_CHANGES: usize = 200;
-
-/// No pair is added to an index that would be larger than this. A pair must
-/// never be what makes the meetings list too large to read.
-const MAX_INDEX_BYTES_WITH_CHANGES: u64 = 768 * 1024;
-
-/// More than one pair takes in the index.
-const CHANGE_BYTES: u64 = 1024;
 
 /// A series as the index stores it. `Series` is what commands return, so what
 /// is stored for a pair cannot leave with it.
@@ -181,6 +174,15 @@ pub(super) fn resolve_changes(
     placed.into_iter().map(|(_, change)| change).collect()
 }
 
+/// The refusal of a copy of the app that no longer matches the deletion record
+/// is worded for deleting meetings, which nobody is doing here.
+fn copy_stale(error: Error) -> Error {
+    match error {
+        Error::PendingRecovery => Error::ChangeCopyStale,
+        other => other,
+    }
+}
+
 impl Store {
     /// Keeps two cited entries as a pair and returns its id. Both meetings
     /// must be linked in the series and still hold the cited lines. A higher
@@ -199,8 +201,9 @@ impl Store {
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let root = self.root.clone().ok_or(Error::Off)?;
-        self.ensure_current_deletion_epoch(&root)?;
-        let mut index = self.reconcile_series_locked(&root)?;
+        self.ensure_current_deletion_epoch(&root)
+            .map_err(copy_stale)?;
+        let mut index = self.reconcile_series_locked(&root).map_err(copy_stale)?;
         let total: usize = index.series.iter().map(|series| series.changes.len()).sum();
         let series = index
             .series
@@ -259,12 +262,6 @@ impl Store {
         if total >= MAX_SERIES_CHANGES {
             return Err(Error::ChangesFull);
         }
-        let size = fs::metadata(Self::index_path(&root))
-            .map_err(|_| Error::Unreadable)?
-            .len();
-        if size + CHANGE_BYTES > MAX_INDEX_BYTES_WITH_CHANGES {
-            return Err(Error::ChangesNoRoom);
-        }
 
         let id = new_id()?;
         series.changes.push(StoredChange {
@@ -279,8 +276,9 @@ impl Store {
     pub fn remove_series_change(&self, series_id: &str, change_id: &str) -> Result<(), Error> {
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let root = self.root.clone().ok_or(Error::Off)?;
-        self.ensure_current_deletion_epoch(&root)?;
-        let mut index = self.reconcile_series_locked(&root)?;
+        self.ensure_current_deletion_epoch(&root)
+            .map_err(copy_stale)?;
+        let mut index = self.reconcile_series_locked(&root).map_err(copy_stale)?;
         let series = index
             .series
             .iter_mut()

@@ -106,11 +106,14 @@ const start = (page: Page) =>
   page.getByRole('button', { name: 'Pair two entries', exact: true });
 const button = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true });
-const pairs = (page: Page) => page.getByRole('region', { name: /^Changes/ });
+const pairs = (page: Page) =>
+  page.getByRole('region', { name: /^Entries you paired/ });
 const pair = (page: Page) =>
   pairs(page).getByRole('group', { name: /^Pair: / });
 const sides = (page: Page) => pairs(page).locator('.series-pair-side');
 const bar = (page: Page) => page.locator('.series-pairing-bar');
+/** Past the time in which a second press in one place is a double click. */
+const settled = (page: Page) => page.waitForTimeout(550);
 
 async function choose(page: Page, first: string, second: string) {
   await start(page).click();
@@ -140,14 +143,16 @@ test('two chosen entries stay side by side with both sources and no claim', asyn
   await expect(
     page.getByRole('button', { name: /^Pair with this/ }),
   ).toHaveCount(3);
-  // The choice can be taken back.
+  // The choice can be taken back, by a press that is not a double click.
+  await settled(page);
   await button(page, `Chosen: ${QUAYSIDE} Press again to clear.`).click();
   await expect(bar(page)).toContainText('Choose an entry from one meeting.');
+  await settled(page);
   await button(page, `Choose: ${QUAYSIDE}`).click();
   await button(page, `Pair with this: ${ALDER}`).click();
 
   await expect(pairs(page).getByRole('heading')).toHaveText(
-    'Changes you paired (1)',
+    'Entries you paired (1)',
   );
   await expect(pair(page)).toBeFocused();
   await expect(page.getByText('Paired.', { exact: true })).toBeAttached();
@@ -199,6 +204,7 @@ test('a pair is made, removed and brought back by keyboard alone', async ({
   await expect(start(page)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(prompt).toBeFocused();
+  await settled(page);
   await button(page, `Choose: ${QUAYSIDE}`).focus();
   await page.keyboard.press('Enter');
   const chosen = button(page, `Chosen: ${QUAYSIDE} Press again to clear.`);
@@ -208,24 +214,30 @@ test('a pair is made, removed and brought back by keyboard alone', async ({
   await expect(bar(page)).toHaveCount(0);
   await page.keyboard.press('Enter');
   await expect(prompt).toBeFocused();
+  await settled(page);
   await button(page, 'Cancel').press('Enter');
   await expect(start(page)).toBeFocused();
 
+  await settled(page);
   await page.keyboard.press('Enter');
   await expect(prompt).toBeFocused();
+  await settled(page);
   await button(page, `Choose: ${QUAYSIDE}`).press('Enter');
+  await settled(page);
   await button(page, `Pair with this: ${LANTERNS}`).press('Space');
   await expect(pair(page)).toBeFocused();
   await expect(sides(page).nth(0)).toContainText('Earlier · Action item');
 
+  await settled(page);
   await page.getByRole('button', { name: /^Remove pair/ }).press('Enter');
   await expect(button(page, 'Undo')).toBeFocused();
-  await expect(pairs(page)).toContainText('Changes you paired (0)');
+  await expect(pairs(page)).toContainText('Entries you paired (0)');
   await expect(pairs(page)).toContainText('Pair removed.');
   await expect(pair(page)).toHaveCount(0);
+  await settled(page);
   await page.keyboard.press('Enter');
   await expect(pair(page)).toBeFocused();
-  await expect(pairs(page)).toContainText('Changes you paired (1)');
+  await expect(pairs(page)).toContainText('Entries you paired (1)');
   await expect(button(page, 'Undo')).toHaveCount(0);
 });
 
@@ -310,6 +322,123 @@ test('an entry that changed while choosing is refused, and the page is read agai
   await choose(page, ALDER, 'Hold the fair outdoors.');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(pair(page)).toBeFocused();
+});
+
+test('a refusal that leaves nothing to pair keeps keyboard focus on the message', async ({
+  page,
+}) => {
+  await open(page);
+  await start(page).click();
+  await button(page, `Choose: ${ALDER}`).click();
+  await run(page, 'edit_kept_meeting_notes', {
+    id: (await saved(page, 3)).id,
+    revision: 1,
+    edit: 'Only a recap.',
+  });
+  await button(page, `Pair with this: ${QUAYSIDE}`).press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(CHANGED);
+  await expect(start(page)).toHaveCount(0);
+  await expect(page.getByRole('alert')).toBeFocused();
+});
+
+/** Two presses in one place, 180 ms apart, whatever is there by then. */
+async function doubleClick(page: Page, target: ReturnType<typeof button>) {
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(180);
+  await page.mouse.click(x, y);
+  // Long enough for a wrong second press to show.
+  await page.waitForTimeout(250);
+}
+
+for (const [width, height] of [
+  [1320, 880],
+  [390, 780],
+]) {
+  test(`a double click does one thing at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    const remove = page.getByRole('button', { name: /^Remove pair/ });
+
+    // Starting does not cancel, and choosing does not clear the choice.
+    await doubleClick(page, start(page));
+    await expect(bar(page)).toContainText('Choose an entry from one meeting.');
+    await doubleClick(page, button(page, `Choose: ${ALDER}`));
+    await expect(bar(page)).toContainText(`First: “${ALDER}”`);
+    // Later, the same button clears it.
+    await settled(page);
+    await button(page, `Chosen: ${ALDER} Press again to clear.`).click();
+    await expect(bar(page)).not.toContainText(ALDER);
+    await button(page, 'Cancel').click();
+
+    for (const [count, [first, second]] of [
+      [ALDER, QUAYSIDE],
+      [DOORS, QUAYSIDE],
+      [LANTERNS, QUAYSIDE],
+      [ALDER, KEYS],
+      [DOORS, KEYS],
+    ].entries()) {
+      await settled(page);
+      await choose(page, first, second);
+      await expect(pair(page)).toHaveCount(count + 1);
+    }
+
+    // With pairs listed, starting still does not land on Cancel.
+    await settled(page);
+    await doubleClick(page, start(page));
+    await expect(bar(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(pair(page)).toHaveCount(5);
+
+    // One press removes one pair, from the top, the middle and the end, and
+    // opens nothing. Undo brings it back.
+    for (const [at, left] of [
+      [1, 4],
+      [1, 3],
+      [0, 2],
+      [1, 1],
+      [0, 0],
+    ]) {
+      await settled(page);
+      await doubleClick(page, remove.nth(at));
+      await expect(pairs(page)).toContainText(`Entries you paired (${left})`);
+      await expect(pair(page)).toHaveCount(left);
+      await expect(button(page, 'Undo')).toBeVisible();
+    }
+    await doubleClick(page, button(page, 'Undo'));
+    await expect(pair(page)).toHaveCount(1);
+    await settled(page);
+    await remove.click();
+    await expect(pair(page)).toHaveCount(0);
+  });
+}
+
+test('after a double press, Escape and a press elsewhere count at once', async ({
+  page,
+}) => {
+  await open(page);
+  await start(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(start(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await button(page, `Choose: ${ALDER}`).click();
+  await button(page, 'Cancel').click();
+  await expect(bar(page)).toHaveCount(0);
+
+  // Focus moves to Undo, and the second press of a double press is not Undo.
+  await choose(page, ALDER, QUAYSIDE);
+  await page.getByRole('button', { name: /^Remove pair/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Undo')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(pair(page)).toHaveCount(0);
+  await settled(page);
+  await page.keyboard.press('Enter');
+  await expect(pair(page)).toHaveCount(1);
 });
 
 test('a pair that could not be saved or removed says so and changes nothing', async ({
@@ -455,7 +584,7 @@ test('pairing during a call leaves the call and its Loose ends as they were', as
   await button(page, 'Notebook').click();
   await expect(ends.getByRole('checkbox', { name: KEYS })).toBeChecked();
   await expect(ends).toContainText('1/1 covered');
-  await expect(page.locator('body')).not.toContainText('Changes you paired');
+  await expect(page.locator('body')).not.toContainText('Entries you paired');
   await expect(page.locator('body')).not.toContainText(ALDER);
 });
 
