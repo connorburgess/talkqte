@@ -15,6 +15,7 @@ type Choice = AudioTrackName | 'both';
 export interface AudioSeekRequest {
   action?: 'play' | 'pause';
   atMs: number;
+  /** Null plays on, but only from a moment that can be heard. */
   endMs: number | null;
   turnId: string | null;
   request: number;
@@ -29,6 +30,8 @@ export interface AudioPlaybackState {
 interface PlaybackRange {
   endMs: number | null;
   turnId: string | null;
+  /** Start at this moment or not at all, never in a later part. */
+  exact?: boolean;
 }
 
 type Index = ReturnType<typeof frameIndex>;
@@ -165,6 +168,7 @@ export function MeetingAudioPlayer({
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const errorBox = useRef<HTMLParagraphElement>(null);
   const suspending = useRef<{ ctx: AudioContext; done: Promise<void> } | null>(
     null,
   );
@@ -373,6 +377,30 @@ export function MeetingAudioPlayer({
       );
       if (cancelled) return;
       const available = loaded.filter((t) => t !== undefined);
+      const silentFrom = Math.max(0, ...available.map((t) => t.length));
+      if (
+        range?.exact &&
+        (available.length > 0 || !tracks.length) &&
+        (atMs < part.offsetMs || atMs - part.offsetMs >= silentFrom * 1000)
+      ) {
+        stop();
+        const name = { microphone: 'Microphone', call: 'Call', both: '' }[
+          which
+        ];
+        const other = part.tracks.some(
+          (t) => t.track !== which && atMs < part.offsetMs + t.durationMs,
+        );
+        const none = name
+          ? `${name} has no audio at ${clockTime(atMs)}.` +
+            (other ? ' Choose another track.' : '')
+          : `No audio can be played at ${clockTime(atMs)}.`;
+        // After any track that could not be decoded.
+        setError((shown) => [shown, none].filter(Boolean).join(' '));
+        requestAnimationFrame(() =>
+          errorBox.current?.scrollIntoView({ block: 'nearest' }),
+        );
+        return;
+      }
       if (!available.length)
         throw new Error('No playable audio for this track.');
       const base = part.offsetMs / 1000;
@@ -403,7 +431,11 @@ export function MeetingAudioPlayer({
       };
       const finish = () => {
         if (next && next.offsetMs < (range?.endMs ?? Infinity)) {
-          void playAt(next.offsetMs, which, range);
+          void playAt(
+            next.offsetMs,
+            which,
+            range && { ...range, exact: false },
+          );
           return;
         }
         stop();
@@ -548,6 +580,7 @@ export function MeetingAudioPlayer({
     void playAt(seek.atMs, choice, {
       endMs: seek.endMs,
       turnId: seek.turnId,
+      exact: seek.endMs === null,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seek?.request]);
@@ -619,7 +652,14 @@ export function MeetingAudioPlayer({
             onChange={(event) => {
               const next = event.target.value as Choice;
               setChoice(next);
-              if (playing || busy) void playAt(positionMs, next);
+              setError('');
+              const range = activeRange.current;
+              if (playing || busy)
+                void playAt(
+                  positionMs,
+                  next,
+                  range && { ...range, exact: range.endMs === null },
+                );
             }}
           >
             {has('microphone') && (
@@ -630,7 +670,11 @@ export function MeetingAudioPlayer({
           </select>
         </label>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" ref={errorBox}>
+          {error}
+        </p>
+      )}
     </section>
   );
 }

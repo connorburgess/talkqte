@@ -44,7 +44,10 @@ const parts = [
   },
 ];
 
-async function open(page: Page, { audio = true, lines = transcript } = {}) {
+async function open(
+  page: Page,
+  { audio = true, lines = transcript, recorded = parts } = {},
+) {
   await page.addInitScript(
     ({ title, lines, parts }) => {
       const win = window as unknown as Record<string, unknown>;
@@ -64,7 +67,7 @@ async function open(page: Page, { audio = true, lines = transcript } = {}) {
       ];
       if (parts) win.standInAudio = { [title]: parts };
     },
-    { title, lines, parts: audio ? parts : null },
+    { title, lines, parts: audio ? recorded : null },
   );
   await page.route('**/*', async (route) => {
     if (route.request().resourceType() !== 'document') return route.continue();
@@ -233,9 +236,8 @@ test('Play starts at the mark, carries on, and can be paused there', async ({
   await play(page, '0:01').click();
   const pause = section(page).getByRole('button', { name: 'Pause 0:01' });
   await expect(pause).toBeVisible();
-  const position = page.getByRole('slider', { name: 'Position' });
   await expect
-    .poll(async () => Number(await position.inputValue()))
+    .poll(async () => Number(await position(page).inputValue()))
     .toBeGreaterThanOrEqual(1_000);
   await expect(page.locator('.transcript-segment.is-playing')).toContainText(
     fee,
@@ -247,7 +249,150 @@ test('Play starts at the mark, carries on, and can be paused there', async ({
   await expect(
     section(page).getByRole('button', { name: 'Pause 21:32' }),
   ).toBeVisible();
-  await expect(position).toHaveValue(/^129\d000$/);
+  await expect(position(page)).toHaveValue(/^129\d000$/);
+});
+
+const position = (page: Page) => page.getByRole('slider', { name: 'Position' });
+const track = (page: Page) => page.getByRole('combobox', { name: 'Track' });
+const alerts = (page: Page) =>
+  page.getByRole('region', { name: 'Audio' }).getByRole('alert');
+/** The microphone stopped early; the call and a later part go on. */
+const uneven = {
+  lines: [
+    {
+      atMs: 3_000,
+      label: 'them',
+      speakerId: 0,
+      text: fee,
+      marked: true,
+    },
+    ...filler(2, 1_300_000),
+  ],
+  recorded: [
+    {
+      part: 0,
+      offsetMs: 0,
+      // The first one asked for is the one that can be made to fail.
+      tracks: [
+        { track: 'call', durationMs: 4_000 },
+        { track: 'microphone', durationMs: 1_000 },
+      ],
+    },
+    {
+      part: 1,
+      offsetMs: 1_290_000,
+      tracks: [
+        { track: 'call', durationMs: 60_000 },
+        { track: 'microphone', durationMs: 60_000 },
+      ],
+    },
+  ],
+};
+/** Stopped where the mark is, for longer than a jump takes to start. */
+async function staysAtMark(page: Page) {
+  await expect(alerts(page)).toBeInViewport();
+  await page.waitForTimeout(500);
+  await expect(position(page)).toHaveValue('3000');
+  await expect(play(page, '0:03')).toBeVisible();
+}
+
+test('Play never jumps to another part when the chosen track has no audio at the mark', async ({
+  page,
+}) => {
+  await open(page, uneven);
+  await track(page).selectOption('microphone');
+  await play(page, '0:03').click();
+  await expect(alerts(page)).toHaveText(
+    'Microphone has no audio at 0:03. Choose another track.',
+  );
+  await staysAtMark(page);
+
+  // The other track has it, and plays on into the next part.
+  await track(page).selectOption('call');
+  await expect(alerts(page)).toHaveCount(0);
+  await play(page, '0:03').click();
+  await expect(
+    section(page).getByRole('button', { name: 'Pause 0:03' }),
+  ).toBeVisible();
+  await expect
+    .poll(async () => Number(await position(page).inputValue()))
+    .toBeGreaterThanOrEqual(1_290_000);
+  await expect(alerts(page)).toHaveCount(0);
+});
+
+test('changing Track while a mark plays does not jump to another part', async ({
+  page,
+}) => {
+  await open(page, {
+    ...uneven,
+    recorded: uneven.recorded.map((part) => ({
+      ...part,
+      tracks: part.tracks.map((track) =>
+        track.durationMs === 4_000 ? { ...track, durationMs: 60_000 } : track,
+      ),
+    })),
+  });
+  await track(page).selectOption('call');
+  await play(page, '0:03').click();
+  await expect(
+    section(page).getByRole('button', { name: 'Pause 0:03' }),
+  ).toBeVisible();
+  await track(page).selectOption('microphone');
+  await expect(alerts(page)).toHaveText(
+    /^Microphone has no audio at 0:0[345]\. Choose another track\.$/,
+  );
+  await page.waitForTimeout(500);
+  expect(Number(await position(page).inputValue())).toBeLessThan(10_000);
+});
+
+test('Play stops at the mark when the only track that reaches it cannot be read', async ({
+  page,
+}) => {
+  await open(page, uneven);
+  await expect(track(page)).toHaveValue('both');
+  await page.evaluate(() => window.historyTest.failNext('Unreadable track.'));
+  await play(page, '0:03').click();
+  await expect(alerts(page)).toHaveText(
+    'Call audio could not be decoded. No audio can be played at 0:03.',
+  );
+  await staysAtMark(page);
+});
+
+test('Undo ends when the lines of the meeting changed', async ({ page }) => {
+  await open(page);
+  await remove(page, '11:38').click();
+  await expect(undo(page)).toBeFocused();
+  await page.evaluate(() => window.historyTest.dropFirstLine());
+  // Refused, and the page then reads what is saved now.
+  await remove(page, '21:32').click();
+  await expect(section(page).getByRole('alert')).toBeVisible();
+  await expect(undo(page)).toHaveCount(0);
+  await expect(section(page).getByRole('listitem')).toHaveCount(1);
+  expect(await marked(page)).toEqual([1_292_000]);
+});
+
+test('a second press while a removal is on its way does nothing', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.historyTest.holdNextEdit());
+  const button = remove(page, '0:01');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await button.click({ force: true });
+  await remove(page, '11:38').click({ force: true });
+  // Counted here: the stand-in records a held call again when released.
+  const sent = await page.evaluate(
+    () =>
+      window.historyTest.calls.filter(
+        ({ command }) => command === 'set_kept_line_mark',
+      ).length,
+  );
+  await page.evaluate(() => window.historyTest.releaseEdit());
+  await expect(undo(page)).toBeFocused();
+  await expect(section(page).getByRole('status')).toContainText('0:01');
+  expect(await marked(page)).toEqual([698_000, 1_292_000]);
+  expect(sent).toBe(1);
 });
 
 test('a removal the meeting refuses keeps the mark, and works when tried again', async ({

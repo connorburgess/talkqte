@@ -226,8 +226,8 @@ export function turnReplay(
   };
 }
 
-/** Whether the player can start at this moment: it plays the last part that
- * begins by then. A part whose length is unknown covers nothing. */
+/** Whether any track holds this moment, in the last part that begins by then,
+ * which is the one the player uses. An unknown length covers nothing. */
 export function audioCoversMs(
   parts: readonly {
     offsetMs: number;

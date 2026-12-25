@@ -784,6 +784,12 @@ impl Store {
                 if uncertain {
                     content.recording_ids = vec![id.to_owned()];
                 }
+                // A separate meeting repeats the saved one's lines. A mark
+                // removed from those stays removed here too.
+                let parent = original.kept_id.as_deref();
+                if let Some(saved) = parent.and_then(|id| self.open_meeting(id).ok()) {
+                    content.take_saved_marks(&saved.content);
+                }
                 let summary = self.publish_copy(
                     original.title.as_deref().unwrap_or("Recovered meeting"),
                     content,

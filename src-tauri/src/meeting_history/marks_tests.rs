@@ -243,6 +243,18 @@ fn lines_with_equal_times_or_words_keep_their_own_marks() {
             vec![true, false],
         ),
         (
+            "a later line with the same words",
+            vec![line(1_000, yes, true), line(2_000, yes, false)],
+            vec![line(2_000, yes, true)],
+            vec![false],
+        ),
+        (
+            "another line at the same time",
+            vec![line(5_000, "No.", true), line(5_000, yes, false)],
+            vec![line(5_000, yes, true)],
+            vec![false],
+        ),
+        (
             "alike in everything: in order",
             vec![line(5_000, yes, false), line(5_000, yes, true)],
             vec![line(5_000, yes, true), line(5_000, yes, true)],

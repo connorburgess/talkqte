@@ -1274,6 +1274,18 @@ export function command(
       return structuredClone(meeting);
     }
     case 'set_kept_line_mark': {
+      if (holdEdit) {
+        holdEdit = false;
+        return new Promise((resolve, reject) => {
+          releaseEdit = () => {
+            try {
+              resolve(command(name, args, current, session));
+            } catch (error) {
+              reject(error);
+            }
+          };
+        });
+      }
       const { id, revision, index, marked } = args as {
         id: string;
         revision: number;
@@ -2284,6 +2296,8 @@ declare global {
       meetings: () => KeptMeeting[];
       /** The newest meeting's notes, as if edited in Meetings. */
       editNotes: (notes: string) => void;
+      /** The newest meeting's lines and revision change elsewhere. */
+      dropFirstLine: () => void;
       folders: () => string[];
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
@@ -2372,6 +2386,10 @@ window.historyTest = {
     release?.();
   },
   meetings: () => structuredClone(meetings),
+  dropFirstLine: () => {
+    meetings[0].transcript.shift();
+    meetings[0].revision += 1;
+  },
   editNotes: (notes) => {
     meetings[0].notes = notes;
     meetings[0].revision += 1;

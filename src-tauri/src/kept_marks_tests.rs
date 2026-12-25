@@ -272,3 +272,38 @@ fn a_refused_update_does_not_bring_a_removed_mark_back_later() {
         assert_eq!(saved(&app, &id), expect(&expected), "{way}");
     }
 }
+
+/// The deletion record is damaged, so the person is warned that the copy may
+/// be of a deleted meeting. Kept all the same, it becomes a second meeting.
+#[test]
+fn a_copy_kept_as_a_second_meeting_does_not_bring_a_removed_mark_back() {
+    let (app, id) = one_removed();
+    app.start(Some(SIBLING), true, true);
+    mark(&app, SIBLING);
+    app.checkpoint();
+    remove(&app, &id, 1);
+    let journal = app.data.0.join("meetings.deletions");
+    fs::create_dir_all(&journal).unwrap();
+    fs::write(journal.join("ids.json"), b"{").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    let (offer_id, copy) = {
+        let mut keeping = app.keeping.0.lock().unwrap();
+        let id = keeping.offer_id;
+        (id, keeping.take_offer(id).unwrap())
+    };
+    let kept = decide_recovery_in(
+        &app.store,
+        &app.state,
+        &app.keeping,
+        offer_id,
+        &copy,
+        true,
+        true,
+    );
+    let second = kept.unwrap().unwrap().id;
+    assert_ne!(second, id);
+    let first = [(RECOVERED, false), ("Marlgate", false)];
+    assert_eq!(saved(&app, &id), expect(&first));
+    let with_new = [first[0], first[1], (SIBLING, true)];
+    assert_eq!(saved(&app, &second), expect(&with_new));
+}
