@@ -627,30 +627,39 @@ for (const [width, height] of [
     await tall(first);
     await first.click();
     await axe();
-    // WebKit does not focus a button on a click.
-    await page.getByRole('button', { name: /^Chosen: / }).focus();
-
     // Tab in both directions: the bar never covers what has focus.
     const uncovered = () =>
       page.evaluate(() => {
+        const seen = ((window as { seen?: Set<Element> }).seen ??= new Set());
+        const moved = !seen.has(document.activeElement!);
+        seen.add(document.activeElement!);
         const focused = document.activeElement!.getBoundingClientRect();
         const bar = document
           .querySelector('.series-pairing-bar')!
           .getBoundingClientRect();
         return {
+          moved,
           button: document.activeElement!.closest('.series-meetings') !== null,
           clear: focused.top >= bar.bottom && focused.bottom <= innerHeight,
           stuck: bar.top >= 0 && bar.bottom <= innerHeight,
         };
       });
-    const tab =
-      browserName === 'webkit' && process.platform === 'darwin'
-        ? 'Alt+Tab'
-        : 'Tab';
-    for (const key of [`Shift+${tab}`, tab]) {
+    const mac = process.platform === 'darwin';
+    const alt = browserName === 'webkit' && mac ? 'Alt+' : '';
+    const walks: [string, RegExp][] = [[`${alt}Tab`, /^Pair with this: /]];
+    // On Linux, WebKit in CI leaves focus where it is on Shift+Tab here.
+    if (browserName !== 'webkit' || mac)
+      walks.push([`${alt}Shift+Tab`, /^Chosen: /]);
+    for (const [key, from] of walks) {
+      // WebKit does not focus a button on a click.
+      await page.getByRole('button', { name: from }).first().focus();
+      await page.evaluate(() =>
+        Object.assign(window, { seen: new Set([document.activeElement]) }),
+      );
       for (let step = 0; step < 24; step += 1) {
         await page.keyboard.press(key);
         expect(await uncovered(), `${key} ${step}`).toEqual({
+          moved: true,
           button: true,
           clear: true,
           stuck: true,
