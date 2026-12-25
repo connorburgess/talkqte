@@ -643,7 +643,10 @@ for (const [width, height] of [
           stuck: bar.top >= 0 && bar.bottom <= innerHeight,
         };
       });
-    const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    const tab =
+      browserName === 'webkit' && process.platform === 'darwin'
+        ? 'Alt+Tab'
+        : 'Tab';
     for (const key of [`Shift+${tab}`, tab]) {
       for (let step = 0; step < 24; step += 1) {
         await page.keyboard.press(key);
