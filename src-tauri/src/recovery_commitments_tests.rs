@@ -206,6 +206,14 @@ impl ResumedCall {
         let Self { data, id, .. } = self;
         Launched::new(data, id)
     }
+
+    /// As `crash`, and the saved meeting's file is damaged by the next
+    /// launch: the copy outlasts its meeting, and Keep makes a separate one.
+    fn crash_with_a_damaged_saved_file(self) -> Launched {
+        let Self { data, id, .. } = self;
+        fs::write(data.meetings().join(&id).join("meeting.json"), b"{").unwrap();
+        Launched::new(data, id)
+    }
 }
 
 /// The next launch, with its recovery offer on screen.
@@ -357,6 +365,41 @@ fn a_recovery_kept_as_a_separate_meeting_has_no_commitments() {
     assert_eq!(launched.store.list(None).open_commitments, 1);
     for (path, text) in launched.data.files() {
         if !path.starts_with(launched.data.meetings().join(&launched.id)) {
+            assert_holds_no_commitment(&path.display().to_string(), &text, &confirmed);
+        }
+    }
+}
+
+#[test]
+fn a_recovery_that_outlasts_a_damaged_saved_meeting_brings_no_commitments() {
+    for earlier_build in [false, true] {
+        let call = ResumedCall::new("damaged");
+        let confirmed = call.confirmed.clone();
+        call.checkpoint();
+        if earlier_build {
+            let held = call.store.open_meeting(&call.id).unwrap().content;
+            write_as_an_earlier_build(&call.data.recovery_file(), &held.commitments);
+        }
+        let launched = call.crash_with_a_damaged_saved_file();
+        let offer = launched.keeping.0.lock().unwrap().recovery.clone();
+        let offer = offer.expect("the copy is offered");
+        assert!(launched.store.outlasts_its_meeting(&offer));
+        let kept = launched.keep();
+        assert_ne!(kept.id, launched.id, "a separate meeting");
+        let separate = launched.store.open_meeting(&kept.id).unwrap();
+        assert_eq!(separate.content.transcript.len(), 2);
+        assert!(
+            separate.content.commitments.is_empty(),
+            "earlier build: {earlier_build}"
+        );
+        // Nothing is listed or counted as open under the new meeting.
+        let all = listed(&launched.store);
+        assert!(all.is_empty(), "earlier build: {earlier_build}, {all:?}");
+        assert_eq!(launched.store.list(None).open_commitments, 0);
+        // The damaged file is left as it was.
+        let damaged = launched.data.meetings().join(&launched.id);
+        assert_eq!(fs::read(damaged.join("meeting.json")).unwrap(), b"{");
+        for (path, text) in launched.data.files() {
             assert_holds_no_commitment(&path.display().to_string(), &text, &confirmed);
         }
     }
