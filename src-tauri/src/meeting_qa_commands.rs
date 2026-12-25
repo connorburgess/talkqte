@@ -892,15 +892,14 @@ pub(crate) fn finish_marks_saved(
                 keys.mark_rejected(&revision);
             }
         }
-        outcome
-            .answer
-            .map_err(|error| draft_settled(&error, request))
+        outcome.answer
     })
     .map_err(|error| {
         if error == CHANGED {
             draft_settled(DRAFT_MEETING_CHANGED_LATE, request)
         } else {
-            // "Ask unavailable." too says what happened to the request.
+            // Every other failure too, "Ask unavailable." among them, says
+            // what happened to the request.
             draft_settled(&error, request)
         }
     })

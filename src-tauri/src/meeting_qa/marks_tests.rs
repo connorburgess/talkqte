@@ -1330,6 +1330,30 @@ fn the_same_lines_split_into_other_windows_refuse_the_send() {
 }
 
 #[test]
+fn the_record_itself_says_that_a_refused_draft_sent_nothing() {
+    // Before any command adds to it: the shared allowance is used up, and
+    // Ask's own message for that does not say what happened to a request.
+    let lines = available(&[("Who orders the fictional latch?", true)]);
+    let mut record = Record::default();
+    let scope = record
+        .prepare_marks(&named(&lines), &lines, elsewhere(), model(0))
+        .unwrap();
+    record.count = 20;
+    let error = record
+        .begin_marks(&scope.ticket, &model(0), &elsewhere(), &lines)
+        .err()
+        .unwrap();
+    assert!(error.contains("limit"), "{error}");
+    assert_nothing_sent(&error);
+    let error = record
+        .prepare_marks(&named(&lines), &lines, elsewhere(), model(0))
+        .err()
+        .unwrap();
+    assert!(error.contains("request or budget limit"), "{error}");
+    assert_nothing_sent(&error);
+}
+
+#[test]
 fn withdrawing_everything_also_drops_a_reviewed_draft() {
     // What a record does when its session goes away.
     let lines = available(&[("Who orders the fictional latch?", true)]);
@@ -1898,6 +1922,15 @@ fn a_number_or_name_that_the_cited_lines_do_not_hold_leaves_the_item_out() {
     assert_eq!(kept("Check with finance. Osei has it.", &["L6"]).1, name);
     assert_eq!(
         kept("Check with finance. I will have to check.", &["L6"]),
+        (true, vec![])
+    );
+    // "I" is no name, also where the cited line does not say it.
+    assert_eq!(
+        kept("Send the quote that I asked for.", &["L2"]),
+        (true, vec![])
+    );
+    assert_eq!(
+        kept("Send the quote that I\u{2019}ve asked for.", &["L2"]),
         (true, vec![])
     );
 }
