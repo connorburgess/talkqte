@@ -5666,3 +5666,7 @@ mod stop_path_privacy_tests {
 #[cfg(test)]
 #[path = "deletion_retention_tests.rs"]
 mod deletion_retention_tests;
+
+#[cfg(test)]
+#[path = "recovery_commitments_tests.rs"]
+mod recovery_commitments_tests;

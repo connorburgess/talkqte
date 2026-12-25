@@ -3380,6 +3380,10 @@ impl Store {
             return None;
         }
         recovery.content.normalize_cue_history();
+        // A build that copied the saved meeting's commitments into a resumed
+        // call's copy may have written this file. They are not read back: the
+        // saved meeting holds them, and a separate meeting would repeat them.
+        recovery.content.commitments.clear();
         Some(recovery)
     }
 

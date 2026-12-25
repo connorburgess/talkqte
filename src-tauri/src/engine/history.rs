@@ -262,7 +262,11 @@ pub(crate) fn merge(
             .zip(later.questions_asked)
             .map(|(a, b)| a.saturating_add(b)),
         notes_revision: earlier.notes_revision,
-        commitments: earlier.commitments.clone(),
+        // The saved meeting is the only holder of its confirmed commitments.
+        // Nothing reads them from a session, an update keeps the saved list
+        // whatever arrives, and a copy of them here would reach the recovery
+        // file and any separate meeting kept from it.
+        commitments: Vec::new(),
     }
 }
 
