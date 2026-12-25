@@ -112,6 +112,7 @@ fn main() {
             "export_preview",
             "set_keep_meeting",
             "resolve_echo_line",
+            "mark_transcript_line",
             "rename_speaker",
             "speaker_name_suggestions",
             "respond_speaker_name",

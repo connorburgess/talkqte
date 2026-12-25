@@ -31,6 +31,8 @@ import type {
   ConfirmCommitmentInput,
   ConfirmedCommitment,
   HistoryAvailability,
+  FoundInMeeting,
+  KeptListing,
   KeptMeeting,
   KeptSummary,
   LooseEndItem,
@@ -39,6 +41,8 @@ import type {
   MeetingSeries,
   SeriesLooseEnds,
   SeriesMeetingEntry,
+  SearchHit,
+  SearchPlace,
   SeriesReadProvenance,
   UpdateCommitmentInput,
 } from '../../src/lib/meetingHistory';
@@ -154,6 +158,7 @@ for (const item of preloaded.standInMeetings ?? []) {
   const id = item.id ?? (++next).toString(16).padStart(32, '0');
   const revision = item.revision ?? 1;
   meetings.push({ ...item, id, revision });
+  if (item.folder && !folders.includes(item.folder)) folders.push(item.folder);
 }
 
 const AUTO_STOP_WORDS = new Set([
@@ -396,6 +401,103 @@ function commitmentsReply(listing: CommitmentsListing) {
   return new Promise<CommitmentsListing>((resolve) => {
     releaseCommitments = () => resolve(listing);
   });
+}
+
+let holdListing = false;
+let releaseListing: (() => void) | undefined;
+
+function listingReply(listing: KeptListing) {
+  if (!holdListing) return listing;
+  holdListing = false;
+  return new Promise<KeptListing>((resolve) => {
+    releaseListing = () => resolve(listing);
+  });
+}
+
+/** Where a meeting holds the words, as `meeting_history/search.rs` finds it. */
+function foundIn(meeting: KeptMeeting, words: string[]): FoundInMeeting {
+  const hits: SearchHit[] = [];
+  const offer = (
+    place: SearchPlace,
+    lines: { text: string; line?: number; echo?: boolean }[],
+  ) => {
+    const scored = lines.map((line) => ({
+      ...line,
+      words: words.filter((word) => line.text.toLowerCase().includes(word))
+        .length,
+    }));
+    const [best] = [...scored].sort(
+      (a, b) => b.words - a.words || Number(!!a.echo) - Number(!!b.echo),
+    );
+    if (!best?.words) return;
+    const spoken =
+      place === 'transcript' ? meeting.transcript[best.line!] : undefined;
+    const speaker =
+      spoken?.speakerId !== undefined
+        ? resolveSpeakerLabel(
+            spoken.speakerId,
+            meeting.speakerNames,
+            meeting.speakerMerges,
+          )
+        : meeting.sources === 'both' && spoken?.label
+          ? { you: 'You', them: 'Them' }[spoken.label]
+          : undefined;
+    const more = scored.filter(
+      (line) => line.words === words.length && !!line.echo === !!best.echo,
+    ).length;
+    hits.push({
+      place,
+      line: best.line,
+      atMs:
+        spoken?.atMs ??
+        (place === 'cue' ? meeting.cues[best.line!].atMs : undefined),
+      speaker,
+      echo: best.echo || undefined,
+      excerpt: best.text.trim().slice(0, 140),
+      words: best.words,
+      more: Math.max(0, more - 1) || undefined,
+    });
+  };
+  const numbered = (text: string) =>
+    text.split('\n').map((text, line) => ({ text, line }));
+  offer(
+    'transcript',
+    meeting.transcript.map(({ text, echo }, line) => ({ text, echo, line })),
+  );
+  offer('notes', numbered(meeting.notes));
+  offer(
+    'meetingNotes',
+    numbered(meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '').map(
+      ({ text, line }) => ({ text: text.replace(/^\s*([-*+]|#+) /, ''), line }),
+    ),
+  );
+  offer(
+    'cue',
+    meeting.cues.flatMap((cue, line) => [
+      { text: cue.question, line },
+      { text: cue.evidence, line },
+    ]),
+  );
+  offer('title', [{ text: meeting.title }]);
+  offer('folder', [{ text: meeting.folder ?? '' }]);
+  offer(
+    'speaker',
+    Object.entries(meeting.speakerNames ?? {}).map(([id, text]) => {
+      const line = meeting.transcript.findIndex(
+        (item) => item.speakerId === Number(id) && !item.echo,
+      );
+      return { text, line: line < 0 ? undefined : line };
+    }),
+  );
+  const whole = hits.some((hit) => hit.words === words.length);
+  return {
+    id: meeting.id,
+    revision: meeting.revision,
+    whole,
+    hits: whole
+      ? hits.filter((hit) => hit.words === words.length)
+      : hits.sort((a, b) => b.words - a.words),
+  };
 }
 
 function toContextItem(meeting: KeptMeeting): ContextItem | null {
@@ -836,8 +938,9 @@ export function command(
     failNext = null;
     throw failure;
   }
-  const words = (query: string | null) =>
-    (query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const words = (query: string | null) => [
+    ...new Set((query ?? '').toLowerCase().split(/\s+/).filter(Boolean)),
+  ];
   switch (name) {
     case 'meeting_history_status': {
       const kept =
@@ -994,29 +1097,47 @@ export function command(
     case 'kept_meetings': {
       const query = words((args as { query: string | null }).query);
       if (availability !== 'on')
-        return { availability, meetings: [], folders: [], unreadable: 0 };
-      const found = meetings
-        .filter((meeting) => {
-          const text = [
-            meeting.title,
-            meeting.folder ?? '',
-            meeting.notes,
-            meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '',
-            ...Object.values(meeting.speakerNames ?? {}),
-            ...meeting.transcript.map((line) => line.text),
-            ...meeting.cues.flatMap((cue) => [cue.question, cue.evidence]),
-          ]
-            .join('\n')
-            .toLowerCase();
-          return query.every((word) => text.includes(word));
-        })
-        .map(summary);
-      return {
+        return listingReply({
+          availability,
+          meetings: [],
+          folders: [],
+          unreadable: 0,
+          openCommitments: 0,
+        });
+      const matching = meetings.filter((meeting) => {
+        const text = [
+          meeting.title,
+          meeting.folder ?? '',
+          meeting.notes,
+          meeting.meetingNotesEdit ?? meeting.meetingNotes ?? '',
+          ...Object.values(meeting.speakerNames ?? {}),
+          ...meeting.transcript.map((line) => line.text),
+          ...meeting.cues.flatMap((cue) => [cue.question, cue.evidence]),
+        ]
+          .join('\n')
+          .toLowerCase();
+        return query.every((word) => text.includes(word));
+      });
+      return listingReply({
         availability,
-        meetings: found,
+        meetings: matching.map(summary),
+        ...(query.length && {
+          searchWords: query,
+          found: matching
+            .slice(0, 200)
+            .map((meeting) => foundIn(meeting, query)),
+        }),
         folders: [...folders],
         unreadable,
-      };
+        openCommitments: meetings
+          .flatMap((meeting) =>
+            (meeting.commitments ?? []).map((item) =>
+              projectCommitmentRecord(meeting, item),
+            ),
+          )
+          .filter((item) => item.status === 'open' && !item.needsReconfirmation)
+          .length,
+      });
     }
     case 'open_kept_meeting': {
       const response = storedMeeting((args as { id: string }).id);
@@ -2168,6 +2289,9 @@ declare global {
       holdNextCommitments: () => void;
       commitmentsHeld: () => boolean;
       releaseCommitments: () => void;
+      holdNextListing: () => void;
+      listingHeld: () => boolean;
+      releaseListing: () => void;
       openHeld: () => boolean;
       releaseOpen: () => void;
       holdNextEdit: () => void;
@@ -2205,6 +2329,14 @@ window.historyTest = {
     releaseCommitments?.();
     releaseCommitments = undefined;
   },
+  holdNextListing: () => {
+    holdListing = true;
+  },
+  listingHeld: () => !!releaseListing,
+  releaseListing: () => {
+    releaseListing?.();
+    releaseListing = undefined;
+  },
   openHeld: () => openHeld,
   releaseOpen: () => {
     const release = releaseOpen;
@@ -2225,6 +2357,7 @@ window.historyTest = {
   meetings: () => structuredClone(meetings),
   editNotes: (notes) => {
     meetings[0].notes = notes;
+    meetings[0].revision += 1;
   },
   folders: () => [...folders],
   exports: () => [...exported],

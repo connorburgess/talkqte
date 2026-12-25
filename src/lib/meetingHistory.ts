@@ -131,6 +131,48 @@ export interface KeptListing {
   folders: string[];
   /** Kept meetings that could not be read; not shown, never changed. */
   unreadable: number;
+  /** Open commitments across every readable meeting, whatever the search. */
+  openCommitments: number;
+  /** The words searched for, lowercase, each once. Absent without a search. */
+  searchWords?: string[];
+  /** Where matching meetings hold those words, for the first 200 of them.
+   * Kept in this page's memory only. */
+  found?: FoundInMeeting[];
+}
+
+export type SearchPlace =
+  | 'transcript'
+  | 'notes'
+  | 'meetingNotes'
+  | 'cue'
+  | 'title'
+  | 'folder'
+  | 'speaker';
+
+/** One line that holds searched words, with a short plain-text excerpt. */
+export interface SearchHit {
+  place: SearchPlace;
+  /** 0-based transcript line, cue, or line of the notes. For a speaker name,
+   * that speaker's first transcript line, if there is one. */
+  line?: number;
+  atMs?: number;
+  speaker?: string;
+  /** A transcript line hidden as a likely echo. */
+  echo?: boolean;
+  excerpt: string;
+  /** How many of the searched words this line holds. */
+  words: number;
+  /** Other lines in this place that hold every word. */
+  more?: number;
+}
+
+export interface FoundInMeeting {
+  id: string;
+  /** The lines are only these lines in this revision of the meeting. */
+  revision: number;
+  /** Every hit holds every word. Otherwise no single line does. */
+  whole: boolean;
+  hits: SearchHit[];
 }
 
 export interface HistoryStatus {
@@ -294,6 +336,7 @@ export function keptMeetings(query?: string): Promise<KeptListing> {
       meetings: [],
       folders: [],
       unreadable: 0,
+      openCommitments: 0,
     });
   return invoke<KeptListing>('kept_meetings', { query: query || null });
 }

@@ -391,6 +391,36 @@
   outline-offset: 2px;
 }
 
+.commitments-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.commitment-bring {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--control-h-sm);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.commitment-bring input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+
+.commitment-bring input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .commitments-summary {
   margin: 0;
   font-family: var(--font-mono);

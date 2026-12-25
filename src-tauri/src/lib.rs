@@ -1459,6 +1459,26 @@ fn resolve_echo_line(
     Ok(())
 }
 
+/// Marks or unmarks a line of the running session. Notebook only: nothing is
+/// saved, and the companion is not told which lines are marked.
+#[tauri::command]
+fn mark_transcript_line(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    session: String,
+    id: String,
+    marked: bool,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the notebook can mark transcript lines.".into());
+    }
+    let mut runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+    runtime.engine.mark_transcript_line(&session, &id, marked)?;
+    publish(&app, &mut runtime);
+    Ok(())
+}
+
 /// Renames a diarized remote speaker across this session's transcript and
 /// meeting record. Notebook only.
 #[tauri::command]
@@ -3722,6 +3742,7 @@ fn run_application() {
             export_markdown,
             set_keep_meeting,
             resolve_echo_line,
+            mark_transcript_line,
             rename_speaker,
             merge_speaker,
             unmerge_speaker,

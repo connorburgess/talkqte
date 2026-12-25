@@ -125,6 +125,124 @@ for (const width of [390, 1440]) {
       ).toBeAttached();
       await expect(search).toBeFocused();
     });
+    test('a press shows at once, and a refused one is taken back and explained', async ({
+      page,
+    }) => {
+      await publishLines(page, [makeLine(0, 'Orchard plan.'), makeLine(1)]);
+      const panel = page.locator('#transcript-panel');
+      const mark = panel.getByRole('button', { name: 'Mark line at 0:12' });
+      const count = (n: number) =>
+        panel.getByRole('button', { name: `Marks (${n})`, exact: true });
+      const alert = page.getByRole('alert');
+      const refusal = 'That line is no longer in this session.';
+      // Rust has not answered yet.
+      await page.evaluate((message) => {
+        window.captureTest.holdMarks();
+        window.captureTest.refuseNextMark(message);
+      }, refusal);
+      await mark.click();
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      await expect(count(1)).toBeVisible();
+      await page.evaluate(() => window.captureTest.releaseMarks());
+      await expect(alert).toHaveText(refusal);
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await expect(count(0)).toBeVisible();
+
+      // Trying again works and clears the message.
+      await mark.click();
+      await expect(alert).toHaveCount(0);
+      await expect
+        .poll(() => page.evaluate(() => window.liveTest.session().markedLines))
+        .toEqual(['lt-0']);
+      await expect(count(1)).toBeVisible();
+
+      // A refused removal leaves the mark in the list.
+      await page.evaluate(
+        (message) => window.captureTest.refuseNextMark(message),
+        refusal,
+      );
+      await count(1).click();
+      const remove = panel.getByRole('button', { name: 'Remove mark at 0:12' });
+      await remove.click();
+      await expect(alert).toHaveText(refusal);
+      await expect(count(1)).toBeVisible();
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+    });
+    test('quick presses end on the last one', async ({ page }) => {
+      await publishLines(page, [makeLine(0), makeLine(1)]);
+      const panel = page.locator('#transcript-panel');
+      const mark = panel.getByRole('button', { name: 'Mark line at 0:12' });
+      await page.evaluate(() => window.captureTest.holdMarks());
+      for (const pressed of [true, false, true]) {
+        await mark.click();
+        await expect(mark).toHaveAttribute('aria-pressed', String(pressed));
+      }
+      // Record every state the button passes through while Rust catches up.
+      await mark.evaluate((el) => {
+        const seen: (string | null)[] = [];
+        new MutationObserver(() =>
+          seen.push(el.getAttribute('aria-pressed')),
+        ).observe(el, { attributeFilter: ['aria-pressed'] });
+        Object.assign(window, { seenPressed: seen });
+        window.captureTest.releaseMarks();
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            window.captureTest.markRequests.map(({ marked }) => marked),
+          ),
+        )
+        .toEqual([true, false, true]);
+      await expect
+        .poll(() => page.evaluate(() => window.liveTest.session().markedLines))
+        .toEqual(['lt-0']);
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { seenPressed: string[] }).seenPressed,
+        ),
+      ).toEqual([]);
+    });
+    test('the marks shown are the ones Rust holds', async ({ page }) => {
+      await publishLines(page, [makeLine(0), makeLine(1, 'Orchard plan.')]);
+      const panel = page.locator('#transcript-panel');
+      const mark = panel.getByRole('button', { name: 'Mark line at 0:24' });
+      await page.evaluate(() =>
+        window.liveTest.publish({ markedLines: ['lt-1'] }),
+      );
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      await panel.getByRole('button', { name: 'Marks (1)' }).click();
+      await expect(
+        panel.getByRole('region', { name: 'Marked lines' }),
+      ).toContainText('Orchard plan.');
+      await page.evaluate(() => window.liveTest.publish({ markedLines: [] }));
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await expect(
+        panel.getByRole('button', { name: 'Marks (0)' }),
+      ).toBeVisible();
+    });
+    test('a press still waiting when the session ends leaves nothing behind', async ({
+      page,
+    }) => {
+      const lines = [makeLine(0), makeLine(1)];
+      await publishLines(page, lines);
+      const panel = page.locator('#transcript-panel');
+      const mark = panel.getByRole('button', { name: 'Mark line at 0:12' });
+      await page.evaluate(() => window.captureTest.holdMarks());
+      await mark.click();
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      await page.evaluate(() => window.liveTest.publish({ status: 'ended' }));
+      await expect(mark).toHaveCount(0);
+      await page.evaluate(async () => {
+        window.captureTest.releaseMarks();
+        await window.liveTest.publish({ status: 'running' });
+      });
+      await page.getByRole('tab', { name: /Transcript/i }).click();
+      await publishLines(page, [...lines, makeLine(2)]);
+      await expect(panel.locator('#transcript-line-lt-2')).toBeAttached();
+      await expect(mark).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    });
     for (const visible of [true, false]) {
       test(
         'restored Mark centre ' +

@@ -26,7 +26,7 @@ A supplier mentions a fee just as the conversation moves on. Press **Mark** once
 
 **First version** · 2 days · Local, current session only. **Proof** · Two marks a minute apart return to the right lines, removing one leaves the other intact and the next session starts empty.
 
-**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. PRs #861, #862 and #864 cover restored echo lines, their marks and keyboard focus as the visible lines change. When an echo correction regroups a line, keyboard focus stays on the same visible action, **Mark** or **My definitions**. Choosing **It was me** puts focus on **Mark** when that button is visible. Native use has not been tried.
+**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. PRs #861, #862 and #864 cover restored echo lines, their marks and keyboard focus as the visible lines change. When an echo correction regroups a line, keyboard focus stays on the same visible action, **Mark** or **My definitions**. Choosing **It was me** puts focus on **Mark** when that button is visible. The app’s Rust core now holds the marks for the running session and drops one when its line is removed or becomes a likely echo. They still end with the session and are not saved. Native use has not been tried.
 
 ## 3. Catch up after stepping away
 
@@ -46,7 +46,7 @@ At the next planning meeting you open last week's kept notes and tick two open q
 
 **First version** · 3 days · Local, session only. **Proof** · Only checked questions appear, speech never marks one done and the checklist stays out of provider requests and exports.
 
-**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md).
+**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md). Confirmed commitments from proposal 10 can now [join the same checklist](loose-ends.md#bring-a-confirmed-commitment).
 
 ## 5. Make a follow-up from selected commitments
 
@@ -121,6 +121,14 @@ During wrap-up, review an action beside its quote, correct who promised what and
 **Delete** · Delete the source meeting to remove its commitments, including edits, closed history and search entries. Recheck after restart. Keep independently confirmed items from other calls separate.
 
 **First version built** (PR #886, PR #889; Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
+
+**Brought into a call.** Approved on 25 December 2026. Choose an open commitment before or during a call and it joins the private **Loose ends** checklist, checked against its source before it shows. Ticking it covers it for that call only. Fictional Chromium and WebKit checks only. See [Bring a confirmed commitment](loose-ends.md#bring-a-confirmed-commitment).
+
+### From a search result to the exact line
+
+Someone remembers that a deposit was mentioned, but not in which call. Search **Meetings**, see the line in each match and open the meeting there.
+
+**First version built** (approved 25 December 2026; fictional Rust and Chromium/WebKit tests only). Results come from the existing word search, on this Mac, with nothing new stored. A result that no longer matches its meeting is refused rather than opened elsewhere. VoiceOver, the installed app and use with real meetings remain open. See [kept meetings](meeting-history.md).
 
 ### 11. Meeting memory · research only
 

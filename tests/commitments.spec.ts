@@ -509,19 +509,7 @@ test('accessibility, narrow 390px layout without horizontal overflow, and zero o
   expect(oneSidedViolations).toEqual([]);
 });
 
-async function deleteWithDelayedCount(page: Page, unavailable = false) {
-  await page.evaluate(async (unavailable) => {
-    const history = window.historyTest;
-    history.holdNextCommitments();
-    if (unavailable) history.setAvailability('unavailable');
-    await history.deleteExternal(
-      history.meetings().find((m) => m.title === 'Cedar review')!.id,
-    );
-  }, unavailable);
-  await page.waitForFunction(() => window.historyTest.commitmentsHeld());
-}
-
-test('saved search stays usable while the commitments count is pending and ignores a pre-deletion reply', async ({
+test('the open commitments count comes with the listing, whatever the search, and ignores a pre-deletion reply', async ({
   page,
 }) => {
   await seedThreeCalls(page);
@@ -535,48 +523,51 @@ test('saved search stays usable while the commitments count is pending and ignor
   const tab = page.getByRole('tab', { name: /Commitments/ });
   await expect(tab).toContainText('1');
   const rows = page.locator('button.history-item');
-  await deleteWithDelayedCount(page);
-  await expect(rows).toHaveCount(2);
 
-  const countReads = () =>
-    page.evaluate(
-      () =>
-        window.historyTest.calls.filter(
-          (call) => call.command === 'list_meeting_commitments',
-        ).length,
+  // A listing read before the next deletion, still counting the commitment.
+  await page.evaluate(async () => {
+    const history = window.historyTest;
+    history.holdNextListing();
+    await history.deleteExternal(
+      history.meetings().find((m) => m.title === 'Cedar review')!.id,
     );
-  const before = await countReads();
+  });
+  await page.waitForFunction(() => window.historyTest.listingHeld());
+
   const search = page.getByRole('searchbox', { name: 'Search meetings' });
   await search.fill('harbor');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Harbor planning call');
-  await search.fill('meridian');
-  await expect(rows).toContainText('Meridian supplier call');
+  await expect(tab).toContainText('1');
   await expect(search).toBeFocused();
-  expect(await countReads()).toBe(before);
 
-  await search.fill('');
-  await expect(rows).toHaveCount(2);
   await page.evaluate(async () => {
     const history = window.historyTest;
     await history.deleteExternal(
       history.meetings().find((m) => m.title === 'Meridian supplier call')!.id,
     );
   });
-  await expect(rows).toHaveCount(1);
   await expect(tab).toHaveText('Commitments');
   await page.evaluate(async () => {
-    window.historyTest.releaseCommitments();
+    window.historyTest.releaseListing();
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);
   });
   await expect(tab).toHaveText('Commitments');
-  await expect(rows).toContainText('Harbor planning call');
+  await expect(rows).toHaveCount(1);
+
+  // A second read of every meeting would keep the next search waiting on it.
+  expect(
+    await page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          (call) => call.command === 'list_meeting_commitments',
+        ).length,
+    ),
+  ).toBe(0);
 });
 
-test('unavailable saved history closes the open meeting while the commitments count is pending', async ({
-  page,
-}) => {
+test('unavailable saved history closes the open meeting', async ({ page }) => {
   await seedThreeCalls(page);
   await openMeetingRow(page, 'Meridian supplier call');
   const heading = page.getByRole('heading', {
@@ -584,10 +575,15 @@ test('unavailable saved history closes the open meeting while the commitments co
     level: 1,
   });
   await expect(heading).toBeVisible();
-  await deleteWithDelayedCount(page, true);
+  await page.evaluate(async () => {
+    const history = window.historyTest;
+    history.setAvailability('unavailable');
+    await history.deleteExternal(
+      history.meetings().find((m) => m.title === 'Cedar review')!.id,
+    );
+  });
   await expect(
     page.getByText('Meetings are not available in this launch.'),
   ).toBeVisible();
   await expect(heading).toHaveCount(0);
-  await page.evaluate(() => window.historyTest.releaseCommitments());
 });

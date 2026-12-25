@@ -415,6 +415,19 @@ pub(super) fn verify_commitment_freshness(
         && verify_sources_and_quote(meeting, &commitment.sources, &commitment.quoted_text).is_ok()
 }
 
+impl Meeting {
+    /// How many commitments the Commitments view lists as open.
+    pub(super) fn open_commitments(&self) -> usize {
+        self.content
+            .commitments
+            .iter()
+            .filter(|item| {
+                item.status == CommitmentStatus::Open && verify_commitment_freshness(self, item)
+            })
+            .count()
+    }
+}
+
 fn project_record(meeting: &Meeting, commitment: &ConfirmedCommitment) -> CommitmentRecord {
     CommitmentRecord {
         id: CommitmentId {
