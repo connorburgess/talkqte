@@ -80,11 +80,13 @@ fn digest(id: &str, body: &[u8]) -> [u8; 32] {
 /// Another copy of the app may be saving. At worst the ID was given to an
 /// unrelated process, and a later launch finishes the work.
 fn running(process: u32) -> bool {
-    process != std::process::id() && exists(process)
+    process != std::process::id() && alive(process)
 }
 
+/// Whether a process with this ID has yet to end. What cannot be known, such
+/// as a process this one may not ask about, counts as running.
 #[cfg(unix)]
-fn exists(process: u32) -> bool {
+fn alive(process: u32) -> bool {
     let Some(process) = i32::try_from(process).ok().filter(|id| *id > 0) else {
         return false;
     };
@@ -93,19 +95,34 @@ fn exists(process: u32) -> bool {
     found || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
+/// Whether a process with this ID has yet to end. What cannot be known, such
+/// as a process this one may not ask about, counts as running.
+///
+/// That the ID can be opened says too little: Windows keeps an ended process,
+/// and its ID, for as long as anything holds a handle to it. An ended process
+/// is signaled, so a wait of no time tells the two apart. Its exit code would
+/// not: a process can end with 259, which also means "still active".
 #[cfg(windows)]
-fn exists(process: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER};
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    // SAFETY: plain values in; the handle is closed once, if there is one.
+fn alive(process: u32) -> bool {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    };
+    // SAFETY: plain values in; the handle is used only while open, and closed
+    // once, if there is one.
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, process);
         if handle.is_null() {
+            // No process has this ID. Any other refusal is not known.
             return GetLastError() != ERROR_INVALID_PARAMETER;
         }
+        // Not yet ended (`WAIT_TIMEOUT`), or the wait failed: not known.
+        let ended = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
         CloseHandle(handle);
+        !ended
     }
-    true
 }
 
 /// All of a regular file, or `None` if it is no such file or over `limit`.
@@ -326,11 +343,11 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
 }
 
 impl Store {
-    /// Whether the system still knows a process with this ID: the question
-    /// that decides if what it left is touched at launch.
+    /// Whether a process with this ID has yet to end, as far as the system
+    /// says: the question that decides if what it left is touched at launch.
     #[cfg(test)]
-    pub(crate) fn knows_process_for_test(process: u32) -> bool {
-        exists(process)
+    pub(crate) fn process_alive_for_test(process: u32) -> bool {
+        alive(process)
     }
 
     /// Before anything of the meeting is written.
