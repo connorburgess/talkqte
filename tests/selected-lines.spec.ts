@@ -112,16 +112,17 @@ const box = (page: Page) =>
   panel(page).getByRole('list', { name: 'Lines that will be sent' });
 /** A new revision with the same lines. */
 async function rename(page: Page) {
-  await page
-    .getByRole('button', { name: /^Rename/ })
-    .first()
-    .click();
+  const button = page.getByRole('button', { name: /^Rename/ }).first();
+  await button.click();
   await page
     .getByRole('textbox', { name: /title|name/i })
     .first()
     .fill('Renamed');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Renamed to “Renamed”.')).toBeVisible();
+  // The rename ends by putting the keyboard back on Rename, one frame after
+  // its message. Typing elsewhere before that loses the keys to the button.
+  await expect(button).toBeFocused();
 }
 const send = (page: Page) => button(page, 'Send');
 const status = (page: Page) => panel(page).getByRole('status');
