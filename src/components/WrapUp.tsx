@@ -21,6 +21,7 @@ export function WrapUp({
   marks,
   unticked,
   checking,
+  unread,
   notice,
   onOpenMark,
   onCarry,
@@ -30,6 +31,9 @@ export function WrapUp({
   unticked: UntickedChecklist | null;
   /** The rows are being read again for the first time; they stay hidden. */
   checking: boolean;
+  /** Rows made from a marked line that are being read again: the line's
+   * words are neither shown nor named until that read has answered. */
+  unread: ReadonlySet<string>;
   /** Says that a row left, without a title, name or quote. */
   notice: string;
   onOpenMark: (index: number) => void;
@@ -57,11 +61,13 @@ export function WrapUp({
         ...unticked.questions.map((item) => ({
           key: item.key,
           text: item.text,
+          held: false,
           source: item.meetingTitle,
         })),
         ...unticked.commitments.map(({ key, record }) => ({
           key,
           text: record.correction.text ?? record.quotedText,
+          held: unread.has(key) && !record.correction.text,
           source: `${record.meetingTitle} · ${meetingDate(record.meetingStartedAtMs)}`,
         })),
       ]
@@ -124,13 +130,21 @@ export function WrapUp({
               {rows.map((row, index) => (
                 <li key={row.key} className="wrap-up-unticked">
                   <span className="loose-ends-text-wrap">
-                    <span className="loose-ends-text">{row.text}</span>
+                    <span
+                      className={`loose-ends-text${row.held ? ' is-unread' : ''}`}
+                    >
+                      {row.text}
+                    </span>
                     <span className="loose-ends-source">{row.source}</span>
                   </span>
                   <button
                     type="button"
                     className="text-button wrap-up-carry"
-                    aria-label={`Carry to next call: ${row.text}`}
+                    aria-label={
+                      row.held
+                        ? 'Carry to next call'
+                        : `Carry to next call: ${row.text}`
+                    }
                     data-carry-key={row.key}
                     onKeyDown={(event) => {
                       // A held key repeats onto the row that takes focus.

@@ -144,6 +144,10 @@
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  /* A long name wraps inside the chip and never widens the card. */
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .commitment-meta-label {
@@ -297,6 +301,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--space-8) var(--space-12);
+  align-items: start;
 }
 
 .commitment-stale-section {
@@ -372,9 +377,15 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
+  /* A long name among the options must not widen the page. */
+  min-width: 0;
+  max-width: 100%;
 }
 
 .commitments-person-select {
+  /* A set width: the longest name among the options does not size it. */
+  width: 14rem;
+  min-width: 0;
   min-height: var(--control-h-sm);
   padding: 5px 10px;
   border: 1px solid var(--border);
@@ -462,4 +473,18 @@
     transition: none;
     animation: none;
   }
+}
+
+/* In place of a marked line's words while the list is read again. It keeps
+ * one line's height, so the card does not close up around nothing. */
+.commitment-held {
+  display: block;
+  min-height: 1.5em;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.commitment-field-error {
+  color: var(--danger);
+  font-weight: 600;
 }

@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12 and 18 are accepted and built; the others in the round are undecided.
+Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13 and 18 are accepted and built; the others in the round are undecided.
 
 ### 12. Wrap-up page
 
@@ -165,6 +165,18 @@ Stop a supplier call. The ended session shows the lines you marked, the checklis
 **Proof and stop** · Fictional session: two marks, one of two rows ticked. The page shows exactly those; a window that closes before it opens shows no checklist. Stop if any checklist text reaches a saved file or a request.
 
 **Delete** · Leaving the page drops the rows. Marks go with the meeting.
+
+### 13. A mark becomes an item
+
+Open a saved meeting. Beside a line you marked, choose **Keep as commitment** and type who it is for, and when if you know. It is now in **Meetings → Commitments**, where you can correct it, close it, or bring it to the next call.
+
+**Why open it?** A mark made during the call turns into something to follow up, without asking a provider for notes.
+
+**First version built** · Local; no provider request, spend, permission, new file or format version. One action only: **Add to follow-up** and carrying a bare marked line are not built. The commitment stores the line's time, place and a fingerprint of its words, never the words, and a line that changed shows none of its old words. See [Commitments from a marked line](meeting-history.md#commitments-from-a-marked-line). Covered by fictional Rust tests and Chromium and WebKit tests; the installed app, VoiceOver, an older build and whether anyone uses it remain open.
+
+**Proof and stop** · Three fictional calls with seven marks: four kept, one corrected, one closed, and three open after reopening, each with its line. Stop if an edited or echoed line ever shows its old words, or if a mark alone makes a commitment.
+
+**Delete** · Remove the commitment, or delete the meeting. Removing the mark keeps the commitment and says so.
 
 ### 18. A series suggested by the calendar
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import {
+  fromMarkedLine,
   listMeetingCommitments,
   type CommitmentRecord,
 } from './meetingHistory';
@@ -42,9 +43,11 @@ export function commitmentsDeparture(
   const [record] = gone;
   if (!record)
     return 'A commitment left this list. It or its meeting was deleted.';
-  return record.needsReconfirmation
-    ? 'A commitment left this list. Its notes changed, so it needs confirming again.'
-    : 'A commitment left this list. It was closed.';
+  if (!record.needsReconfirmation)
+    return 'A commitment left this list. It was closed.';
+  return fromMarkedLine(record)
+    ? 'A commitment left this list. Its line changed, so its words are no longer shown. It is in its meeting, where it can be removed.'
+    : 'A commitment left this list. Its notes changed, so it needs confirming again.';
 }
 
 /** The commitments chosen for this call. Each is read again whenever the
@@ -70,6 +73,8 @@ export function useSessionCommitments({
   const status = state?.status;
   const [chosen, setChosen] = useState<Chosen>(NONE);
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  /** The saved history the last read answered for. */
+  const [readFor, setReadFor] = useState(-1);
 
   useEffect(() => {
     setChosen((now) => {
@@ -107,6 +112,7 @@ export function useSessionCommitments({
         return next.length ? { ...now, items: next } : NONE;
       });
       setCheckedFor(place);
+      setReadFor(historyRevision);
     };
     listMeetingCommitments({ includeStale: true })
       .then((listing) => {
@@ -178,6 +184,10 @@ export function useSessionCommitments({
     items,
     /** Whether every item has been read again for this place and session. */
     ready: items.length === 0 || (place !== null && checkedFor === place),
+    /** Saved history changed and the rows have not been read again yet. A
+     * marked line's words are held back meanwhile: if the line changed, the
+     * row leaves, and its old words are never shown as the line's. */
+    unread: readFor !== historyRevision,
     toggle,
     tick,
     remove,

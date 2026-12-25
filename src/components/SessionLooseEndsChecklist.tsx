@@ -1,7 +1,12 @@
 import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
-import { primaryNoteSource } from '../lib/commitments';
-import { meetingDate, type CommitmentRecord } from '../lib/meetingHistory';
+import { primaryNoteSource, transcriptSources } from '../lib/commitments';
+import {
+  fromMarkedLine,
+  meetingDate,
+  type CommitmentRecord,
+} from '../lib/meetingHistory';
+import { clockTime } from '../lib/types';
 import type { SessionCommitment } from '../lib/sessionCommitments';
 import type { SessionLooseEndItem } from '../lib/sessionLooseEnds';
 import './meeting-commitments.css';
@@ -9,25 +14,38 @@ import './session-loose-ends.css';
 
 function CommitmentRow({
   item: { key, record, checked },
+  unread,
   onToggle,
   onRemove,
   onOpenSource,
 }: {
   item: SessionCommitment;
+  /** Saved history changed and this row has not been read again yet. */
+  unread: boolean;
   onToggle: () => void;
   onRemove: () => void;
-  onOpenSource: (lineNumber: number) => void;
+  onOpenSource: (source: CommitmentSource) => void;
 }) {
   const { owner, due, text } = record.correction;
+  const marked = fromMarkedLine(record);
+  // A marked line's words are read from its line every time. Until that read
+  // has answered they are neither shown nor named.
+  const held = marked && unread;
   const wording = text ?? record.quotedText;
+  const named = held && !text ? 'a commitment' : wording;
   const line = primaryNoteSource(record.sources)?.lineNumber;
+  const [said] = marked ? transcriptSources(record.sources) : [];
   return (
-    <li className={`loose-ends-item${checked ? ' is-covered' : ''}`}>
+    <li
+      className={`loose-ends-item${checked ? ' is-covered' : ''}${held ? ' is-unread' : ''}`}
+    >
       <div className="loose-ends-commitment">
         <label className="loose-ends-check">
           <input type="checkbox" checked={checked} onChange={onToggle} />
           <span className="loose-ends-text-wrap">
-            <span className="loose-ends-text">{wording}</span>
+            <span className={`loose-ends-text${text ? ' is-typed' : ''}`}>
+              {wording}
+            </span>
             {(owner || due) && (
               <span className="commitment-badges">
                 {owner && (
@@ -49,7 +67,9 @@ function CommitmentRow({
         <div className="loose-ends-origin">
           {text && (
             <p className="loose-ends-quote">
-              <span className="commitment-quote-label">Quoted from notes</span>{' '}
+              <span className="commitment-quote-label">
+                {marked ? 'Marked line' : 'Quoted from notes'}
+              </span>{' '}
               {record.quotedText}
             </p>
           )}
@@ -63,9 +83,22 @@ function CommitmentRow({
                 className="commitment-cite-btn"
                 data-loose-end-source={key}
                 aria-label={`Saved note · line ${line}, ${record.meetingTitle}`}
-                onClick={() => onOpenSource(line)}
+                onClick={() => onOpenSource({ lineNumber: line })}
               >
                 Saved note · line {line}
+              </button>
+            )}
+            {said && (
+              <button
+                type="button"
+                className="commitment-cite-btn"
+                data-loose-end-source={key}
+                aria-label={`Transcript ${clockTime(said.atMs)}, ${record.meetingTitle}`}
+                onClick={() =>
+                  onOpenSource({ transcriptLineIndex: said.lineIndex })
+                }
+              >
+                Transcript {clockTime(said.atMs)}
               </button>
             )}
           </div>
@@ -74,7 +107,7 @@ function CommitmentRow({
       <button
         type="button"
         className="icon-button loose-ends-remove"
-        aria-label={`Remove loose end: ${wording}`}
+        aria-label={`Remove loose end: ${named}`}
         title="Remove"
         onClick={onRemove}
       >
@@ -84,10 +117,16 @@ function CommitmentRow({
   );
 }
 
+/** Where a commitment on the checklist came from: a line of the saved notes,
+ * or the marked line of the transcript. */
+export type CommitmentSource =
+  { lineNumber: number } | { transcriptLineIndex: number };
+
 export function SessionLooseEndsChecklist({
   items,
   commitments,
   checking,
+  unread,
   focusTarget,
   onFocusSettled,
   onToggleCommitment,
@@ -104,6 +143,8 @@ export function SessionLooseEndsChecklist({
   commitments: SessionCommitment[];
   /** Sources are being read again; every row stays hidden. */
   checking: boolean;
+  /** Saved history changed and the commitments were not read again yet. */
+  unread: boolean;
   /** Where focus lands once the list is ready: one commitment's source, by
    * key, or the heading. */
   focusTarget: { key?: string } | null;
@@ -113,7 +154,7 @@ export function SessionLooseEndsChecklist({
   onOpenCommitmentSource: (
     key: string,
     record: CommitmentRecord,
-    lineNumber: number,
+    source: CommitmentSource,
   ) => void;
   targetLabel: string;
   invalidationNotice: string;
@@ -237,10 +278,11 @@ export function SessionLooseEndsChecklist({
                     <CommitmentRow
                       key={item.key}
                       item={item}
+                      unread={unread}
                       onToggle={() => onToggleCommitment(item.key)}
                       onRemove={() => onRemoveCommitment(item.key)}
-                      onOpenSource={(line) =>
-                        onOpenCommitmentSource(item.key, item.record, line)
+                      onOpenSource={(source) =>
+                        onOpenCommitmentSource(item.key, item.record, source)
                       }
                     />
                   ))}

@@ -30,6 +30,7 @@ import type {
   CommitmentStatus,
   ConfirmCommitmentInput,
   ConfirmedCommitment,
+  KeepLineCommitmentInput,
   HistoryAvailability,
   FoundInMeeting,
   KeptListing,
@@ -109,6 +110,7 @@ export const commands = [
   'remove_series_change',
   'verify_meeting_series_sources',
   'confirm_meeting_commitment',
+  'keep_line_commitment',
   'update_meeting_commitment',
   'remove_meeting_commitment',
   'list_meeting_commitments',
@@ -148,6 +150,25 @@ let recovery: Omit<KeptMeeting, 'id' | 'revision'> | null =
 let afterSessionKeep: AfterSessionKeep = 'auto';
 let autoPriorContext: boolean = preloaded.standInAutoPriorContext ?? true;
 let meetings: KeptMeeting[] = [];
+/** A commitment made from a marked line, as the meeting's file holds it:
+ * apart from what `open_kept_meeting` returns. The real file holds a
+ * fingerprint of the words; this stand-in is not a file and holds them. */
+interface LineCommitment {
+  id: string;
+  atMs: number;
+  line: number;
+  words: string;
+  correction: CommitmentCorrection;
+  status: CommitmentStatus;
+  madeAtMs: number;
+  updatedAtMs: number;
+}
+const lineCommitments = new Map<string, LineCommitment[]>();
+const linesKept = (meeting: KeptMeeting) =>
+  lineCommitments.get(meeting.id) ?? [];
+let holdKeep = false;
+let releaseKeep: (() => void) | undefined;
+let nextKeepFailure: string | null = null;
 let folders: string[] = [];
 let seriesList: MeetingSeries[] = [];
 let deletionCounter = 0;
@@ -426,7 +447,9 @@ let pendingContext: ContextItem[] | null = null;
 let holdCommitments = false;
 let releaseCommitments: (() => void) | undefined;
 
+let failCommitments = false;
 function commitmentsReply(listing: CommitmentsListing) {
+  if (failCommitments) throw 'Commitments could not be read.';
   if (!holdCommitments) return listing;
   holdCommitments = false;
   return new Promise<CommitmentsListing>((resolve) => {
@@ -1130,6 +1153,8 @@ export function command(
       sessionKept!.notes = current().notes;
       sessionKept!.focus = [...current().focus];
       sessionKept!.topics = topicText(current());
+      // As Rust does once the update is written.
+      void emit('meeting-history:changed');
       return summary(meeting);
     }
     case 'kept_meetings': {
@@ -1169,9 +1194,11 @@ export function command(
         unreadable,
         openCommitments: meetings
           .flatMap((meeting) =>
-            (meeting.commitments ?? []).map((item) =>
-              projectCommitmentRecord(meeting, item),
-            ),
+            (meeting.commitments ?? [])
+              .map((item) => projectCommitmentRecord(meeting, item))
+              .concat(
+                linesKept(meeting).map((item) => lineRecord(meeting, item)),
+              ),
           )
           .filter((item) => item.status === 'open' && !item.needsReconfirmation)
           .length,
@@ -2051,6 +2078,17 @@ export function command(
       void emit('meeting-history:changed');
       return projectCommitmentRecord(meeting, commitment);
     }
+    case 'keep_line_commitment': {
+      if (availability !== 'on')
+        throw 'Kept meetings are not available in this launch.';
+      const { input } = args as { input: KeepLineCommitmentInput };
+      const keep = () => keepLine(input);
+      if (!holdKeep) return keep();
+      holdKeep = false;
+      return new Promise<void>((resolve) => {
+        releaseKeep = resolve;
+      }).then(keep);
+    }
     case 'update_meeting_commitment': {
       if (availability !== 'on')
         throw 'Kept meetings are not available in this launch.';
@@ -2059,6 +2097,23 @@ export function command(
       if (!meeting) throw 'That meeting is no longer kept.';
       if (meeting.revision !== input.meetingRevision)
         throw 'This meeting changed. Reopen it and try again.';
+      if (input.id.notesRevision === 0) {
+        // As Rust does: the revision stays as it is.
+        const item = linesKept(meeting).find(
+          (item) => item.id === input.id.actionId,
+        );
+        if (!item) throw 'That confirmed commitment no longer exists.';
+        if (findLine(meeting, item) === undefined) throw LINE_GONE;
+        if (input.correction !== undefined) {
+          const cleaned = sanitizeCommitmentCorrection(input.correction);
+          if (!cleaned.owner) throw 'Type who this is for.';
+          item.correction = cleaned;
+        }
+        if (input.status !== undefined) item.status = input.status;
+        item.updatedAtMs = Math.max(Date.now(), item.madeAtMs);
+        void emit('meeting-history:changed');
+        return lineRecord(meeting, item);
+      }
       const list = meeting.commitments ?? [];
       const idx = list.findIndex(
         (c) =>
@@ -2102,6 +2157,14 @@ export function command(
       if (!meeting) throw 'That meeting is no longer kept.';
       if (meeting.revision !== meetingRevision)
         throw 'This meeting changed. Reopen it and try again.';
+      if (id.notesRevision === 0) {
+        const kept = linesKept(meeting);
+        const at = kept.findIndex((item) => item.id === id.actionId);
+        if (at === -1) throw 'That confirmed commitment no longer exists.';
+        kept.splice(at, 1);
+        void emit('meeting-history:changed');
+        return null;
+      }
       const list = meeting.commitments ?? [];
       const idx = list.findIndex(
         (c) =>
@@ -2131,8 +2194,12 @@ export function command(
       const ownersSet = new Set<string>();
       const records: CommitmentRecord[] = [];
       for (const meeting of meetings) {
-        for (const item of meeting.commitments ?? []) {
-          const record = projectCommitmentRecord(meeting, item);
+        // As Rust does: one meeting asked for, one meeting read.
+        if (filter.meetingId && meeting.id !== filter.meetingId) continue;
+        const both = (meeting.commitments ?? [])
+          .map((item) => projectCommitmentRecord(meeting, item))
+          .concat(linesKept(meeting).map((item) => lineRecord(meeting, item)));
+        for (const record of both) {
           if (!includeStale && record.needsReconfirmation) continue;
           if (record.correction.owner) ownersSet.add(record.correction.owner);
           if (filter.meetingId && record.id.meetingId !== filter.meetingId)
@@ -2299,6 +2366,99 @@ function extractMeetingLooseEnds(meeting: KeptMeeting): SeriesMeetingEntry {
   };
 }
 
+const LINE_GONE =
+  'This commitment was made from a line that is no longer in this transcript as you marked it. It can only be removed.';
+
+/** Where the line is now, by Rust's rule: at the stored place, or else the
+ * only line with its time and words. Never a likely echo, never a guess. */
+function findLine(meeting: KeptMeeting, item: LineCommitment) {
+  const same = (line: KeptMeeting['transcript'][number] | undefined) =>
+    !!line && !line.echo && line.atMs === item.atMs && line.text === item.words;
+  if (same(meeting.transcript[item.line])) return item.line;
+  const found = meeting.transcript.flatMap((line, index) =>
+    same(line) ? [index] : [],
+  );
+  return found.length === 1 ? found[0] : undefined;
+}
+
+function lineRecord(
+  meeting: KeptMeeting,
+  item: LineCommitment,
+): CommitmentRecord {
+  const lineIndex = findLine(meeting, item);
+  const line = lineIndex === undefined ? null : meeting.transcript[lineIndex];
+  return {
+    id: { meetingId: meeting.id, notesRevision: 0, actionId: item.id },
+    meetingTitle: meeting.title,
+    meetingRevision: meeting.revision,
+    meetingStartedAtMs: meeting.startedAtMs,
+    meetingArchived: Boolean(meeting.archived),
+    sources: line
+      ? [
+          {
+            kind: 'transcript',
+            lineIndex: lineIndex!,
+            atMs: line.atMs,
+            text: line.text,
+          },
+        ]
+      : [],
+    quotedText: line?.text ?? '',
+    correction: structuredClone(item.correction),
+    status: item.status,
+    confirmedAtMs: item.madeAtMs,
+    updatedAtMs: item.updatedAtMs,
+    ...(item.status === 'closed' ? { closedAtMs: item.updatedAtMs } : {}),
+    needsReconfirmation: !line,
+  };
+}
+
+/** Rust's checks, in Rust's order and with Rust's words. */
+function keepLine(
+  input: KeepLineCommitmentInput,
+  quiet = false,
+): CommitmentRecord {
+  if (nextKeepFailure) {
+    const problem = nextKeepFailure;
+    nextKeepFailure = null;
+    throw problem;
+  }
+  const meeting = meetings.find((item) => item.id === input.meetingId);
+  if (!meeting) throw 'That meeting is no longer kept.';
+  const correction = sanitizeCommitmentCorrection(input.correction);
+  if (!correction.owner) throw 'Type who this is for.';
+  const line = meeting.transcript[input.lineIndex];
+  if (
+    !line?.marked ||
+    line.echo ||
+    line.atMs !== input.atMs ||
+    line.text !== input.text ||
+    !line.text.trim()
+  )
+    throw 'That line changed since this page was read. Open the meeting again.';
+  const kept = linesKept(meeting);
+  if (kept.some((item) => findLine(meeting, item) === input.lineIndex))
+    throw 'That action item is already confirmed for this revision of the meeting notes.';
+  if (kept.some((item) => item.atMs === line.atMs && item.words === line.text))
+    throw 'This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line.';
+  if ((meeting.commitments ?? []).length + kept.length >= 200)
+    throw 'You can confirm up to 200 commitments per meeting. Remove one to confirm another.';
+  const now = Date.now();
+  const item: LineCommitment = {
+    id: (++next).toString(16).padStart(32, '0'),
+    atMs: line.atMs,
+    line: input.lineIndex,
+    words: line.text,
+    correction,
+    status: 'open',
+    madeAtMs: now,
+    updatedAtMs: now,
+  };
+  lineCommitments.set(meeting.id, [...kept, item]);
+  if (!quiet) void emit('meeting-history:changed');
+  return lineRecord(meeting, item);
+}
+
 function sanitizeCommitmentCorrection(
   raw?: CommitmentCorrection,
 ): CommitmentCorrection {
@@ -2437,6 +2597,33 @@ declare global {
       verificationHeld: () => boolean;
       releaseVerification: () => void;
       holdNextOpen: () => void;
+      /** The next commitment kept from a line waits to be written. */
+      holdNextKeep: () => void;
+      keepHeld: () => boolean;
+      releaseKeep: () => void;
+      failNextKeep: (message: string) => void;
+      /** Keeps a marked line as another window would: this page is not told. */
+      keepLineElsewhere: (title: string, index: number, owner: string) => void;
+      /** Whether reads of the commitments fail. */
+      failCommitments: (fail: boolean) => void;
+      /** Changes a saved line as an update of the meeting would, and says
+       * so to the page unless `quiet`. */
+      changeLine: (
+        title: string,
+        index: number,
+        change: Partial<KeptMeeting['transcript'][number]>,
+        quiet?: boolean,
+      ) => Promise<void>;
+      /** Puts a line above `index`, as a restored echo would. */
+      insertLine: (
+        title: string,
+        index: number,
+        line: KeptMeeting['transcript'][number],
+      ) => Promise<void>;
+      /** Fills a meeting up to the limit with commitments from notes. */
+      fillCommitments: (title: string, count: number) => void;
+      /** The stored commitments made from lines, without the lines' words. */
+      lineCommitments: (title: string) => Omit<LineCommitment, 'words'>[];
       holdNextCommitments: () => void;
       commitmentsHeld: () => boolean;
       releaseCommitments: () => void;
@@ -2472,6 +2659,62 @@ window.historyTest = {
   holdNextOpen: () => {
     holdOpen = true;
   },
+  holdNextKeep: () => {
+    holdKeep = true;
+  },
+  keepHeld: () => !!releaseKeep,
+  releaseKeep: () => {
+    releaseKeep?.();
+    releaseKeep = undefined;
+  },
+  failNextKeep: (message) => {
+    nextKeepFailure = message;
+  },
+  keepLineElsewhere: (title, index, owner) => {
+    const meeting = meetings.find((item) => item.title === title)!;
+    const { atMs, text } = meeting.transcript[index];
+    keepLine(
+      {
+        meetingId: meeting.id,
+        lineIndex: index,
+        atMs,
+        text,
+        correction: { owner },
+      },
+      true,
+    );
+  },
+  failCommitments: (fail) => {
+    failCommitments = fail;
+  },
+  changeLine: async (title, index, change, quiet) => {
+    const meeting = meetings.find((item) => item.title === title)!;
+    Object.assign(meeting.transcript[index], change);
+    meeting.revision += 1;
+    if (!quiet) await emit('meeting-history:changed');
+  },
+  insertLine: async (title, index, line) => {
+    const meeting = meetings.find((item) => item.title === title)!;
+    meeting.transcript.splice(index, 0, line);
+    meeting.revision += 1;
+    await emit('meeting-history:changed');
+  },
+  fillCommitments: (title, count) => {
+    const meeting = meetings.find((item) => item.title === title)!;
+    meeting.commitments = Array.from({ length: count }, (_, index) => ({
+      actionId: `filled-${index}`,
+      notesRevision: 99,
+      sources: [],
+      quotedText: `Fictional filler ${index}`,
+      status: 'closed' as const,
+      confirmedAtMs: 1,
+      updatedAtMs: 1,
+    }));
+  },
+  lineCommitments: (title) =>
+    linesKept(meetings.find((item) => item.title === title)!).map(
+      ({ words: _words, ...rest }) => structuredClone(rest),
+    ),
   holdNextCommitments: () => {
     holdCommitments = true;
   },

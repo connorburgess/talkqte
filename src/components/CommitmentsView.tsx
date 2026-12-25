@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   failure,
+  fromMarkedLine,
   listMeetingCommitments,
   meetingDate,
   removeMeetingCommitment,
@@ -78,6 +79,15 @@ export function CommitmentsView({
     due: '',
     text: '',
   });
+  /** A commitment made from a marked line was saved with no person typed. */
+  const [ownerMissing, setOwnerMissing] = useState(false);
+  // The saved history this list was read for. A marked line's words are held
+  // back from the moment history changes until the list has been read again:
+  // if the line changed, the commitment leaves, and its old words are never
+  // shown as the line's.
+  const [readFor, setReadFor] = useState<number | undefined>(-1);
+  const asked = useRef(refreshKey);
+  asked.current = refreshKey;
   const ownerInputRef = useRef<HTMLInputElement>(null);
   const statusButton = useRef<HTMLButtonElement>(null);
   const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -88,6 +98,7 @@ export function CommitmentsView({
 
   const load = async (nextStatus: StatusFilter, nextOwner: string) => {
     const req = ++requestRef.current;
+    const history = asked.current;
     setLoading(true);
     setError('');
     try {
@@ -108,9 +119,11 @@ export function CommitmentsView({
         });
         if (req !== requestRef.current) return;
         setListing(refreshed);
+        setReadFor(history);
         return;
       }
       setListing(result);
+      setReadFor(history);
     } catch (problem) {
       if (req !== requestRef.current) return;
       setError(failure(problem, 'Commitments could not be read.'));
@@ -135,6 +148,12 @@ export function CommitmentsView({
 
   const saveCorrection = async (record: CommitmentRecord) => {
     const key = recordKey(record);
+    // A line says nothing about who it is for, so that stays typed.
+    if (fromMarkedLine(record) && !draft.owner.trim()) {
+      setOwnerMissing(true);
+      ownerInputRef.current?.focus();
+      return;
+    }
     setBusyKey(`edit-${key}`);
     setError('');
     setNotice('');
@@ -357,7 +376,8 @@ export function CommitmentsView({
           ) : (
             <p>
               No confirmed commitments yet. Open a kept meeting with Action
-              items in its notes and confirm the ones you want to track here.
+              items in its notes and confirm the ones you want to track here, or
+              keep a line you marked as a commitment.
             </p>
           )}
         </div>
@@ -368,6 +388,19 @@ export function CommitmentsView({
             const isEditing = editingKey === key;
             const noteSource = primaryNoteSource(record.sources);
             const tSources = transcriptSources(record.sources);
+            const marked = fromMarkedLine(record);
+            const quoteLabel = marked ? 'Marked line' : 'Quoted from notes';
+            // Held back while the list is read again; see `readFor`. The
+            // words are not in the page at all meanwhile: hiding them would
+            // leave them to whatever names or describes a control by them.
+            const held = marked && readFor !== refreshKey;
+            const quoted = held ? (
+              <span className="commitment-held">
+                {error ? 'Not shown until the list has been read again.' : ''}
+              </span>
+            ) : (
+              record.quotedText
+            );
 
             return (
               <li key={key}>
@@ -402,7 +435,11 @@ export function CommitmentsView({
                           type="checkbox"
                           checked={call.chosen.has(key)}
                           disabled={busy}
-                          aria-describedby={`${id}-wording-${record.id.actionId}`}
+                          aria-describedby={
+                            held && !record.correction.text
+                              ? undefined
+                              : `${id}-wording-${record.id.actionId}`
+                          }
                           onChange={() => call.onToggle(record)}
                         />
                         {call.live
@@ -416,7 +453,7 @@ export function CommitmentsView({
                     <>
                       <div className="commitment-correction">
                         <span className="commitment-correction-label">
-                          Your correction
+                          {marked ? 'Your wording' : 'Your correction'}
                         </span>
                         <p
                           id={`${id}-wording-${record.id.actionId}`}
@@ -427,23 +464,21 @@ export function CommitmentsView({
                       </div>
                       <div className="commitment-quote">
                         <span className="commitment-quote-label">
-                          Quoted from notes
+                          {quoteLabel}
                         </span>
-                        <p className="commitment-quote-text">
-                          {record.quotedText}
-                        </p>
+                        <p className="commitment-quote-text">{quoted}</p>
                       </div>
                     </>
                   ) : (
                     <div className="commitment-correction">
                       <span className="commitment-quote-label">
-                        Quoted from notes
+                        {quoteLabel}
                       </span>
                       <p
                         id={`${id}-wording-${record.id.actionId}`}
                         className="commitment-primary-text"
                       >
-                        {record.quotedText}
+                        {quoted}
                       </p>
                     </div>
                   )}
@@ -498,7 +533,12 @@ export function CommitmentsView({
                   {isEditing ? (
                     <form
                       className="commitment-form"
-                      aria-label="Edit commitment correction"
+                      aria-label={
+                        marked
+                          ? 'Edit commitment'
+                          : 'Edit commitment correction'
+                      }
+                      noValidate
                       onSubmit={(event) => {
                         event.preventDefault();
                         void saveCorrection(record);
@@ -512,30 +552,49 @@ export function CommitmentsView({
                       }}
                     >
                       <p className="history-help">
-                        Corrections are stored separately and never rewrite the
-                        original quote.
+                        {marked
+                          ? 'What you type is stored apart from the marked line, which is read from the transcript each time.'
+                          : 'Corrections are stored separately and never rewrite the original quote.'}
                       </p>
                       <div className="commitment-form-grid">
                         <label
                           className="history-field"
                           htmlFor={`${id}-owner-${record.id.actionId}`}
                         >
-                          Owner (optional)
+                          {marked ? 'Who' : 'Owner (optional)'}
                           <input
                             ref={ownerInputRef}
                             id={`${id}-owner-${record.id.actionId}`}
                             type="text"
                             value={draft.owner}
                             maxLength={MAX_COMMITMENT_OWNER_CHARS}
-                            placeholder="Leave blank if unknown"
+                            placeholder={
+                              marked ? undefined : 'Leave blank if unknown'
+                            }
+                            aria-required={marked || undefined}
+                            aria-invalid={(marked && ownerMissing) || undefined}
+                            aria-describedby={
+                              marked && ownerMissing
+                                ? `${id}-who-${record.id.actionId}`
+                                : undefined
+                            }
                             disabled={busy}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              setOwnerMissing(false);
                               setDraft((prev) => ({
                                 ...prev,
                                 owner: event.target.value,
-                              }))
-                            }
+                              }));
+                            }}
                           />
+                          {marked && ownerMissing && (
+                            <span
+                              id={`${id}-who-${record.id.actionId}`}
+                              className="commitment-field-error"
+                            >
+                              Type who this is for.
+                            </span>
+                          )}
                         </label>
                         <label
                           className="history-field"
@@ -562,13 +621,19 @@ export function CommitmentsView({
                         className="history-field"
                         htmlFor={`${id}-text-${record.id.actionId}`}
                       >
-                        Corrected wording (optional)
+                        {marked
+                          ? 'Your wording (optional)'
+                          : 'Corrected wording (optional)'}
                         <input
                           id={`${id}-text-${record.id.actionId}`}
                           type="text"
                           value={draft.text}
                           maxLength={MAX_COMMITMENT_TEXT_CHARS}
-                          placeholder="Keep separate from the original quote"
+                          placeholder={
+                            marked
+                              ? undefined
+                              : 'Keep separate from the original quote'
+                          }
                           disabled={busy}
                           onChange={(event) =>
                             setDraft((prev) => ({
@@ -586,7 +651,9 @@ export function CommitmentsView({
                         >
                           {busyKey === `edit-${key}`
                             ? 'Saving…'
-                            : 'Save correction'}
+                            : marked
+                              ? 'Save'
+                              : 'Save correction'}
                         </button>
                         <button
                           type="button"
@@ -617,10 +684,11 @@ export function CommitmentsView({
                             due: record.correction.due ?? '',
                             text: record.correction.text ?? '',
                           });
+                          setOwnerMissing(false);
                           setEditingKey(key);
                         }}
                       >
-                        Edit correction
+                        {marked ? 'Edit' : 'Edit correction'}
                       </button>
                       <button
                         type="button"
