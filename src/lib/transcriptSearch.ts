@@ -72,10 +72,30 @@ export function splitHighlightMatches(
   query: string,
 ): SearchHighlightPart[] {
   const trimmed = query.trim();
-  if (!trimmed || !text) {
+  return splitMatches(text, trimmed ? [trimmed] : []);
+}
+
+/**
+ * Splits `text` at every occurrence of any of `words`, the longest first.
+ */
+export function splitWordMatches(
+  text: string,
+  words: readonly string[],
+): SearchHighlightPart[] {
+  return splitMatches(
+    text,
+    [...words].sort((a, b) => b.length - a.length),
+  );
+}
+
+function splitMatches(
+  text: string,
+  wanted: readonly string[],
+): SearchHighlightPart[] {
+  if (!wanted.length || !text) {
     return text ? [{ text, match: false }] : [];
   }
-  const re = new RegExp(escapeRegExp(trimmed), 'gi');
+  const re = new RegExp(wanted.map(escapeRegExp).join('|'), 'gi');
   const parts: SearchHighlightPart[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;

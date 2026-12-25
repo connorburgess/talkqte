@@ -122,6 +122,12 @@ During wrap-up, review an action beside its quote, correct who promised what and
 
 **Brought into a call.** Approved on 25 December 2026. Choose an open commitment before or during a call and it joins the private **Loose ends** checklist, checked against its source before it shows. Ticking it covers it for that call only. Fictional Chromium and WebKit checks only. See [Bring a confirmed commitment](loose-ends.md#bring-a-confirmed-commitment).
 
+### From a search result to the exact line
+
+Someone remembers that a deposit was mentioned, but not in which call. Search **Meetings**, see the line in each match and open the meeting there.
+
+**First version built** (approved 25 December 2026; fictional Rust and Chromium/WebKit tests only). Results come from the existing word search, on this Mac, with nothing new stored. A result that no longer matches its meeting is refused rather than opened elsewhere. VoiceOver, the installed app and use with real meetings remain open. See [kept meetings](meeting-history.md).
+
 ### 11. Meeting memory · research only
 
 **Not going ahead as designed.** The [offline result](meeting-memory-rules.md#result--stop) showed 11 wrong references in 25 displays and 26 missed opportunities out of 40.

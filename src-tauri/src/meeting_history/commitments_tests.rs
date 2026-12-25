@@ -353,6 +353,9 @@ fn three_fictional_calls_confirm_four_of_six_correct_one_close_one_and_reload() 
         }))
         .unwrap();
     assert_eq!(open.commitments.len(), 3);
+    // The tab's count comes with the listing, whatever the search.
+    assert_eq!(reopened.list(None).open_commitments, 3);
+    assert_eq!(reopened.list(Some("zeppelin")).open_commitments, 3);
 
     let closed = reopened
         .list_commitments(Some(CommitmentFilter {
@@ -428,6 +431,7 @@ fn underlying_notes_change_requires_fresh_confirmation_while_metadata_changes_do
     let active_after_rename = store.list_commitments(None).unwrap();
     assert_eq!(active_after_rename.commitments.len(), 1);
     assert!(!active_after_rename.commitments[0].needs_reconfirmation);
+    assert_eq!(store.list(None).open_commitments, 1);
     assert_eq!(
         active_after_rename.commitments[0].meeting_title,
         "Dockyard crane schedule"
@@ -447,6 +451,7 @@ fn underlying_notes_change_requires_fresh_confirmation_while_metadata_changes_do
     // Default active list excludes stale commitment (requires fresh confirmation).
     let active = store.list_commitments(None).unwrap();
     assert!(active.commitments.is_empty());
+    assert_eq!(store.list(None).open_commitments, 0);
 
     // Explicit include_stale shows it flagged as needs_reconfirmation with original quote intact.
     let with_stale = store
