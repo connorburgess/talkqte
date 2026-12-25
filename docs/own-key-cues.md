@@ -53,15 +53,23 @@ normalization and validator:
   custom model ID.
 - **OpenAI:** `POST https://api.openai.com/v1/responses` (`Authorization: Bearer`
   header), `store: false`, `text.format` `json_schema` (`strict: true`), SSE
-  stream, curated models `gpt-5-mini` (default), `gpt-4.1-mini`, `gpt-4.1`,
-  `gpt-5`, or a custom model ID (without hardcoded `reasoning` parameters so
-  non-reasoning and custom models work uniformly).
+  stream, curated models `gpt-6-luna` (default), `gpt-6.2-sol`, `gpt-6.3-astra`,
+  or a custom model ID. The curated models are asked for the least reasoning
+  each accepts (`reasoning.effort`: `none` for Luna, `low` for the others). A
+  custom ID gets no such setting, because the model may refuse it.
 - **Gemini:** `POST https://generativelanguage.googleapis.com/v1beta/models/{id}:streamGenerateContent?alt=sse`
   with `x-goog-api-key` in the request header only (never in the URL query
   string), `systemInstruction`, `responseMimeType: "application/json"`,
   `responseJsonSchema`, SSE stream ignoring `thought: true` parts, curated models
-  `gemini-2.5-flash` (default), `gemini-2.5-flash-lite`, `gemini-2.5-pro`, or a
-  custom model ID.
+  `gemini-3.5-flash-lite` (default), `gemini-helium`, `gemini-4-carbon`, or a
+  custom model ID. The curated models are asked for the least thinking each
+  accepts (`thinkingConfig.thinkingLevel`: `MINIMAL`, or `LOW` for Carbon); a
+  custom ID gets no setting.
+
+A reply that names a different model than the one asked for is not used. Cues
+stop and say so, and that the request may be billed; the estimate counts that
+request's worst case. A 404 that says the model does not exist stops cues and
+asks for another model. [Models and prices](provider-keys.md#models-and-prices).
 
 Transport uses TLS with rustls, bundled web roots, certificate validation, HTTPS
 only, redirects disabled, and one overall 8-second timeout. Each request sends:
@@ -240,11 +248,11 @@ saved zero-cue meetings were replayed twice each through Haiku 5.5 across three
 arms (36 runs in all, zero errors and zero timeouts, $1.17 estimated spend
 settled in the lab ledger under `u1-whole-utterances`):
 
-| Arm | Runs | Requests | Shown (r1 / r2) | Quiet | Stale | Invalid | Joined events | Spend |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Shipped (`S`) | 12 | 2,728 | 15 (8 / 7) | 2,699 | 4 | 0 | 0 | $0.32 |
-| Whole utterances (`J`) | 12 | 2,731 | 13 (4 / 9) | 2,678 | 2 | 22 | 2,354 | $0.35 |
-| Whole utterances + owner-or-date (`JO`) | 12 | 2,730 | 59 (32 / 27) | 2,595 | 21 | 24 | 2,383 | $0.50 |
+| Arm                                     | Runs | Requests | Shown (r1 / r2) | Quiet | Stale | Invalid | Joined events | Spend |
+| --------------------------------------- | ---: | -------: | --------------: | ----: | ----: | ------: | ------------: | ----: |
+| Shipped (`S`)                           |   12 |    2,728 |      15 (8 / 7) | 2,699 |     4 |       0 |             0 | $0.32 |
+| Whole utterances (`J`)                  |   12 |    2,731 |      13 (4 / 9) | 2,678 |     2 |      22 |         2,354 | $0.35 |
+| Whole utterances + owner-or-date (`JO`) |   12 |    2,730 |    59 (32 / 27) | 2,595 |    21 |      24 |         2,383 | $0.50 |
 
 Across the 21 moments two Claude judges had marked in T7, cards shown near
 those moments were 2 and 1 in `S`, 2 and 1 in `J`, and 5 and 3 in `JO` (r1 and
@@ -263,11 +271,11 @@ The analysis was also fixed before the run. Counts are per arm over 4.2
 replayed hours (six meetings, 2.1 hours, twice each); a card shown in two runs
 counts twice. The cues were made by Haiku 5.5.
 
-| Arm | Cards shown | Useful | Partly | Not | Must not | Useful per hour | Must not per hour |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Shipped (`S`) | 15 | 3 | 5 | 7 | 7 | 0.71 | 1.67 |
-| Whole utterances (`J`) | 13 | 6 | 4 | 3 | 3 | 1.43 | 0.71 |
-| Whole utterances + owner-or-date (`JO`) | 59 | 19 | 28 | 12 | 16 | 4.52 | 3.81 |
+| Arm                                     | Cards shown | Useful | Partly | Not | Must not | Useful per hour | Must not per hour |
+| --------------------------------------- | ----------: | -----: | -----: | --: | -------: | --------------: | ----------------: |
+| Shipped (`S`)                           |          15 |      3 |      5 |   7 |        7 |            0.71 |              1.67 |
+| Whole utterances (`J`)                  |          13 |      6 |      4 |   3 |        3 |            1.43 |              0.71 |
+| Whole utterances + owner-or-date (`JO`) |          59 |     19 |     28 |  12 |       16 |            4.52 |              3.81 |
 
 The reading fixed in advance: an arm is worth a real-meeting trial only if its
 useful cards per hour are at least the shipped arm's, and its must-not cards
@@ -317,14 +325,14 @@ labels). Its labels were hashed before the analysis ran. Counts are per arm
 over 8.95 replayed hours of real meetings (4.48 hours, twice each); a card
 shown in two runs counts twice.
 
-| Arm | Set | Cards shown | Useful | Must not | Useful per hour | Must not per hour |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `J` | All real meetings | 32 | 10 | 13 | 1.12 | 1.45 |
-| `JO2a` | All real meetings | 97 | 41 | 25 | 4.58 | 2.79 |
-| `JO2b` | All real meetings | 34 | 10 | 11 | 1.12 | 1.23 |
-| `J` | Held out | 18 | 5 | 8 | 0.97 | 1.56 |
-| `JO2a` | Held out | 52 | 21 | 17 | 4.09 | 3.31 |
-| `JO2b` | Held out | 17 | 2 | 7 | 0.39 | 1.36 |
+| Arm    | Set               | Cards shown | Useful | Must not | Useful per hour | Must not per hour |
+| ------ | ----------------- | ----------: | -----: | -------: | --------------: | ----------------: |
+| `J`    | All real meetings |          32 |     10 |       13 |            1.12 |              1.45 |
+| `JO2a` | All real meetings |          97 |     41 |       25 |            4.58 |              2.79 |
+| `JO2b` | All real meetings |          34 |     10 |       11 |            1.12 |              1.23 |
+| `J`    | Held out          |          18 |      5 |        8 |            0.97 |              1.56 |
+| `JO2a` | Held out          |          52 |     21 |       17 |            4.09 |              3.31 |
+| `JO2b` | Held out          |          17 |      2 |        7 |            0.39 |              1.36 |
 
 On the eight fictional scenarios the judge rated 16, 13 and 9 cards useful for
 `J`, `JO2a` and `JO2b`, and 2 must-not in each arm.
@@ -370,12 +378,12 @@ were hashed before the analysis ran. In the replays, the check dropped 2 cards
 on the tuning meetings, 3 on the held-out meetings and 4 on the fictional
 scenarios.
 
-| Arm | Set | Cards shown | Useful | Must not | Useful per hour | Must not per hour |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `J` | All real meetings | 41 | 11 | 16 | 1.23 | 1.79 |
-| `JO3` | All real meetings | 98 | 34 | 30 | 3.80 | 3.35 |
-| `J` | Held out | 26 | 7 | 11 | 1.36 | 2.14 |
-| `JO3` | Held out | 56 | 19 | 21 | 3.70 | 4.09 |
+| Arm   | Set               | Cards shown | Useful | Must not | Useful per hour | Must not per hour |
+| ----- | ----------------- | ----------: | -----: | -------: | --------------: | ----------------: |
+| `J`   | All real meetings |          41 |     11 |       16 |            1.23 |              1.79 |
+| `JO3` | All real meetings |          98 |     34 |       30 |            3.80 |              3.35 |
+| `J`   | Held out          |          26 |      7 |       11 |            1.36 |              2.14 |
+| `JO3` | Held out          |          56 |     19 |       21 |            3.70 |              4.09 |
 
 `JO3` found 23 more useful cards than `J` but failed the harm rule on all real
 meetings (3.35 must-not cards per hour against a limit of 2.79) and on the
@@ -734,7 +742,7 @@ Offline Rust tests in `anthropic_api`, `openai_api`, `gemini_api`, and
 the network:
 
 - The shared Anthropic fixture matches (`scripts/fixtures/anthropic-request.json`); the Node test checks the same fixture.
-- OpenAI Responses API (`store: false`, `json_schema`, snapshot model echo matching like `gpt-5-mini-2025-08-07`, 401/403/402/429 mapping) and Gemini REST (`x-goog-api-key` header only, unsafe model path rejection, `thought: true` part skipping, 400 `API_KEY_INVALID`/401/403/429 mapping) pass offline scripted transport tests.
+- OpenAI Responses API (`store: false`, `json_schema`, dated model echo matching like `gpt-6-luna-2026-10-01`, 401/403/402/429 mapping) and Gemini REST (`x-goog-api-key` header only, unsafe model path rejection, `thought: true` part skipping, 400 `API_KEY_INVALID`/401/403/429 mapping) pass offline scripted transport tests.
 - Custom model ID validation (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`), no fixed own-key request cap (`requestCap: null`), and honest `null` spend reporting are verified offline.
 - Request-scoped and terminal outcomes, with what each is charged.
 - 401 and 403 mark the key rejected; a missing key sends nothing.

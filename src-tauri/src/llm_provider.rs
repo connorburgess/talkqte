@@ -136,14 +136,52 @@ impl CueProvider {
     }
 }
 
-/// Curated tested model with known pricing in USD per million tokens:
-/// `[input, cache_write, cache_read, output]`.
+/// The provider's standard rates in USD per million tokens:
+/// `[input, cache_write, cache_read, output]`, and the higher ones some
+/// providers charge for the whole request once its prompt is long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Price {
+    pub rates: [f64; 4],
+    pub long: Option<LongPrompt>,
+}
+
+/// The rates for a request with more than `over` input tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LongPrompt {
+    pub over: u64,
+    pub rates: [f64; 4],
+}
+
+impl Price {
+    const fn flat(rates: [f64; 4]) -> Self {
+        Self { rates, long: None }
+    }
+
+    /// The rates for a request with this many input tokens, cached or not.
+    pub fn rates_for(self, input_tokens: f64) -> [f64; 4] {
+        match self.long {
+            Some(long) if input_tokens > long.over as f64 => long.rates,
+            _ => self.rates,
+        }
+    }
+}
+
+impl From<[f64; 4]> for Price {
+    fn from(rates: [f64; 4]) -> Self {
+        Self::flat(rates)
+    }
+}
+
+/// A model TalkQTE has a price and request settings for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CuratedModel {
     pub id: &'static str,
     pub provider: CueProvider,
     pub thinking: Option<&'static str>,
-    pub price: [f64; 4],
+    /// OpenAI and Gemini: the least thinking the model accepts, in the
+    /// provider's own word. `None` sends no setting.
+    pub least_effort: Option<&'static str>,
+    pub price: Price,
 }
 
 pub const ANTHROPIC_MODELS: [CuratedModel; 3] = [
@@ -151,70 +189,165 @@ pub const ANTHROPIC_MODELS: [CuratedModel; 3] = [
         id: "claude-opus-5-5",
         provider: CueProvider::Anthropic,
         thinking: None,
-        price: [4.0, 5.0, 0.2, 20.0],
+        least_effort: None,
+        price: Price::flat([4.0, 5.0, 0.2, 20.0]),
     },
     CuratedModel {
         id: "claude-sonnet-5-5",
         provider: CueProvider::Anthropic,
         thinking: Some("between_tools"),
-        price: [2.0, 2.5, 0.1, 10.0],
+        least_effort: None,
+        price: Price::flat([2.0, 2.5, 0.1, 10.0]),
     },
     CuratedModel {
         id: "claude-haiku-5-5",
         provider: CueProvider::Anthropic,
         thinking: None,
-        price: [0.1, 0.125, 0.01, 0.5],
+        least_effort: None,
+        price: Price::flat([0.1, 0.125, 0.01, 0.5]),
     },
 ];
 
-pub const OPENAI_MODELS: [CuratedModel; 4] = [
+/// OpenAI prices a request with more input tokens than this as a long one.
+const OPENAI_LONG_PROMPT: u64 = 272_000;
+
+/// Checked on 26 December 2026 against
+/// <https://developers.openai.com/api/docs/pricing> (standard rates and the
+/// 30-minute cache write these models make by default) and each model's page.
+pub const OPENAI_MODELS: [CuratedModel; 3] = [
     CuratedModel {
-        id: "gpt-5-mini",
+        id: "gpt-6-luna",
         provider: CueProvider::OpenAi,
         thinking: None,
-        price: [0.25, 0.25, 0.025, 2.0],
+        least_effort: Some("none"),
+        price: Price {
+            rates: [0.10, 0.125, 0.01, 0.50],
+            long: Some(LongPrompt {
+                over: OPENAI_LONG_PROMPT,
+                rates: [0.20, 0.25, 0.02, 0.75],
+            }),
+        },
     },
     CuratedModel {
-        id: "gpt-4.1-mini",
+        id: "gpt-6.2-sol",
         provider: CueProvider::OpenAi,
         thinking: None,
-        price: [0.40, 0.40, 0.10, 1.60],
+        least_effort: Some("low"),
+        price: Price {
+            rates: [2.0, 2.5, 0.10, 10.0],
+            long: Some(LongPrompt {
+                over: OPENAI_LONG_PROMPT,
+                rates: [4.0, 5.0, 0.20, 15.0],
+            }),
+        },
     },
     CuratedModel {
-        id: "gpt-4.1",
+        id: "gpt-6.3-astra",
         provider: CueProvider::OpenAi,
         thinking: None,
-        price: [2.0, 2.0, 0.50, 8.0],
-    },
-    CuratedModel {
-        id: "gpt-5",
-        provider: CueProvider::OpenAi,
-        thinking: None,
-        price: [1.25, 1.25, 0.125, 10.0],
+        least_effort: Some("low"),
+        price: Price {
+            rates: [8.0, 10.0, 0.40, 40.0],
+            long: Some(LongPrompt {
+                over: OPENAI_LONG_PROMPT,
+                rates: [16.0, 20.0, 0.80, 60.0],
+            }),
+        },
     },
 ];
 
+/// Checked on 26 December 2026 against
+/// <https://aistudio.google.com/docs/pricing> and each model's page. None has
+/// a price by prompt length. From 12 January 2027 Google charges 1.25 times
+/// the input rate for what a Gemini 4 model (Helium, Carbon) writes to its
+/// cache, which is the write rate here from now on.
 pub const GEMINI_MODELS: [CuratedModel; 3] = [
     CuratedModel {
-        id: "gemini-2.5-flash",
+        id: "gemini-3.5-flash-lite",
         provider: CueProvider::Gemini,
         thinking: None,
-        price: [0.30, 0.30, 0.075, 2.50],
+        least_effort: Some("MINIMAL"),
+        price: Price::flat([0.30, 0.30, 0.03, 2.50]),
     },
     CuratedModel {
-        id: "gemini-2.5-flash-lite",
+        id: "gemini-helium",
         provider: CueProvider::Gemini,
         thinking: None,
-        price: [0.10, 0.10, 0.025, 0.40],
+        least_effort: Some("MINIMAL"),
+        price: Price::flat([1.50, 1.875, 0.075, 7.50]),
     },
     CuratedModel {
-        id: "gemini-2.5-pro",
+        id: "gemini-4-carbon",
         provider: CueProvider::Gemini,
         thinking: None,
-        price: [1.25, 1.25, 0.3125, 10.0],
+        least_effort: Some("LOW"),
+        price: Price::flat([4.0, 5.0, 0.20, 20.0]),
     },
 ];
 
+/// Models no longer offered that still work, at their own price, for a
+/// person who chose one earlier. Google keeps this one only for projects that
+/// already used a 2.5 model, and its replacement costs several times more. It
+/// takes no thinking level, and does not think unless asked.
+const KEPT_MODELS: [CuratedModel; 1] = [CuratedModel {
+    id: "gemini-2.5-flash-lite",
+    provider: CueProvider::Gemini,
+    thinking: None,
+    least_effort: None,
+    price: Price::flat([0.10, 0.10, 0.01, 0.40]),
+}];
+
+/// A model TalkQTE used to offer that its provider has retired or is about to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetiredModel {
+    pub id: &'static str,
+    pub provider: CueProvider,
+    /// What the provider did, as a sentence without its full stop.
+    pub reason: &'static str,
+}
+
+/// From <https://developers.openai.com/api/docs/deprecations> and
+/// <https://aistudio.google.com/docs/deprecations>, 26 December 2026.
+pub const RETIRED_MODELS: [RetiredModel; 6] = [
+    RetiredModel {
+        id: "gpt-5-mini",
+        provider: CueProvider::OpenAi,
+        reason: "OpenAI shut it down on 11 December 2026",
+    },
+    RetiredModel {
+        id: "gpt-5",
+        provider: CueProvider::OpenAi,
+        reason: "OpenAI shut it down on 11 December 2026",
+    },
+    RetiredModel {
+        id: "gpt-4.1-mini",
+        provider: CueProvider::OpenAi,
+        reason: "OpenAI's shutdown date for it is 14 January 2027",
+    },
+    RetiredModel {
+        id: "gpt-4.1",
+        provider: CueProvider::OpenAi,
+        reason: "OpenAI's shutdown date for it is 14 January 2027",
+    },
+    RetiredModel {
+        id: "gemini-2.5-flash",
+        provider: CueProvider::Gemini,
+        reason: "Google has retired it and answers with a different model",
+    },
+    RetiredModel {
+        id: "gemini-2.5-pro",
+        provider: CueProvider::Gemini,
+        reason: "Google has retired it and answers with a different model",
+    },
+];
+
+pub fn retired_model(provider: CueProvider, id: &str) -> Option<&'static RetiredModel> {
+    RETIRED_MODELS
+        .iter()
+        .find(|model| model.provider == provider && model.id == id)
+}
+
+/// The models offered for a provider.
 pub fn curated_models(provider: CueProvider) -> &'static [CuratedModel] {
     match provider {
         CueProvider::Anthropic => &ANTHROPIC_MODELS,
@@ -225,6 +358,15 @@ pub fn curated_models(provider: CueProvider) -> &'static [CuratedModel] {
 
 pub fn curated_model(provider: CueProvider, id: &str) -> Option<&'static CuratedModel> {
     curated_models(provider).iter().find(|model| model.id == id)
+}
+
+/// An offered model, or one still priced for the people who chose it earlier.
+pub fn priced_model(provider: CueProvider, id: &str) -> Option<&'static CuratedModel> {
+    curated_model(provider, id).or_else(|| {
+        KEPT_MODELS
+            .iter()
+            .find(|model| model.provider == provider && model.id == id)
+    })
 }
 
 pub fn default_cue_model(provider: CueProvider) -> &'static CuratedModel {
@@ -238,8 +380,60 @@ pub fn default_cue_model(provider: CueProvider) -> &'static CuratedModel {
 pub fn default_notes_model(provider: CueProvider) -> &'static CuratedModel {
     match provider {
         CueProvider::Anthropic => &ANTHROPIC_MODELS[0],
-        CueProvider::OpenAi => &OPENAI_MODELS[3],
-        CueProvider::Gemini => &GEMINI_MODELS[2],
+        CueProvider::OpenAi => &OPENAI_MODELS[1],
+        CueProvider::Gemini => &GEMINI_MODELS[1],
+    }
+}
+
+/// How much an OpenAI or Gemini model is asked to think. Its thinking counts
+/// toward the request's output limit, and most think a good deal unless told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effort {
+    /// The least the model accepts: a cue has seconds to be useful.
+    Least,
+    Low,
+    Medium,
+}
+
+/// Adds the model's thinking setting to an OpenAI or Gemini request. A model
+/// without a known setting, such as a custom ID, gets none: a wrong one would
+/// fail the request. Anthropic requests name their own.
+pub fn with_effort(target: &ResolvedModel, mut body: Value, effort: Effort) -> Value {
+    let Some(least) = target.least_effort else {
+        return body;
+    };
+    match target.provider {
+        CueProvider::Anthropic => {}
+        CueProvider::OpenAi => {
+            let effort = match effort {
+                Effort::Least => least,
+                Effort::Low => "low",
+                Effort::Medium => "medium",
+            };
+            body["reasoning"] = json!({ "effort": effort });
+        }
+        CueProvider::Gemini => {
+            let level = match effort {
+                Effort::Least => least,
+                Effort::Low => "LOW",
+                Effort::Medium => "MEDIUM",
+            };
+            body["generationConfig"]["thinkingConfig"] = json!({ "thinkingLevel": level });
+        }
+    }
+    body
+}
+
+/// A model ID the person entered for `provider`: see [`validate_model_id`].
+/// A retired model TalkQTE used to offer is refused with the reason.
+pub fn accept_model_id(provider: CueProvider, raw: &str) -> Result<Option<String>, String> {
+    let id = validate_model_id(raw)?;
+    match id.as_deref().and_then(|id| retired_model(provider, id)) {
+        Some(retired) => Err(format!(
+            "{} is no longer offered: {}. Choose another model. Nothing was changed.",
+            retired.id, retired.reason
+        )),
+        None => Ok(id),
     }
 }
 
@@ -268,8 +462,10 @@ pub fn validate_model_id(raw: &str) -> Result<Option<String>, &'static str> {
 pub struct ResolvedModel {
     pub provider: CueProvider,
     pub id: String,
-    pub price: Option<[f64; 4]>,
+    pub price: Option<Price>,
     pub thinking: Option<&'static str>,
+    /// See [`CuratedModel::least_effort`]; `None` for a custom ID.
+    pub least_effort: Option<&'static str>,
     /// True when `id` is a custom model string not in TalkQTE's built-in price table.
     pub custom: bool,
 }
@@ -281,10 +477,13 @@ impl ResolvedModel {
             id: model.id.to_string(),
             price: Some(model.price),
             thinking: model.thinking,
+            least_effort: model.least_effort,
             custom: false,
         }
     }
 
+    /// The model a saved choice comes to. A retired one that TalkQTE used to
+    /// offer gives the fallback, which [`Preferences::snapshot`] reports.
     pub fn resolve(
         provider: CueProvider,
         override_id: Option<&str>,
@@ -292,8 +491,9 @@ impl ResolvedModel {
     ) -> Self {
         match override_id.map(str::trim).filter(|s| !s.is_empty()) {
             None => Self::from_curated(fallback),
+            Some(id) if retired_model(provider, id).is_some() => Self::from_curated(fallback),
             Some(id) => {
-                if let Some(known) = curated_model(provider, id) {
+                if let Some(known) = priced_model(provider, id) {
                     Self::from_curated(known)
                 } else {
                     Self {
@@ -301,6 +501,7 @@ impl ResolvedModel {
                         id: id.to_string(),
                         price: None,
                         thinking: None,
+                        least_effort: None,
                         custom: true,
                     }
                 }
@@ -372,9 +573,35 @@ impl Preferences {
         )
     }
 
+    /// Says that a saved choice was retired and what is used instead, until
+    /// the person chooses again. The saved choice itself is left as it is.
+    fn retired_notice(
+        &self,
+        saved: Option<&str>,
+        used: &ResolvedModel,
+        what: &str,
+    ) -> Option<String> {
+        let retired = retired_model(self.cue_provider, saved?.trim())?;
+        let [input, _, _, output] = used.price?.rates;
+        Some(format!(
+            "You chose {} for {what}. {}, so TalkQTE now uses {}: ${input:.2} per million input tokens and ${output:.2} per million output tokens.",
+            retired.id, retired.reason, used.id
+        ))
+    }
+
     pub fn snapshot(&self) -> ProviderPreferences {
         let cue = self.resolved_cue_model();
         let notes = self.resolved_notes_model();
+        let cue_model_notice = self.retired_notice(
+            self.cue_model_override.as_deref(),
+            &cue,
+            "cues, the live list and Ask",
+        );
+        let notes_model_notice = self.retired_notice(
+            self.notes_model_override.as_deref(),
+            &notes,
+            "meeting notes",
+        );
         ProviderPreferences {
             cue_provider: self.cue_provider,
             cue_model_override: self.cue_model_override.clone(),
@@ -384,6 +611,8 @@ impl Preferences {
             effective_cue_custom: cue.custom,
             effective_notes_model: notes.id,
             effective_notes_custom: notes.custom,
+            cue_model_notice,
+            notes_model_notice,
             cue_running_list: self.cue_running_list,
             live_list: self.live_list,
             cue_utterances: self.cue_utterances,
@@ -403,6 +632,12 @@ pub struct ProviderPreferences {
     pub effective_cue_custom: bool,
     pub effective_notes_model: String,
     pub effective_notes_custom: bool,
+    /// Set while the saved cue model is a retired one, not in use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue_model_notice: Option<String>,
+    /// The same for the saved meeting-notes model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes_model_notice: Option<String>,
     pub cue_running_list: bool,
     pub live_list: bool,
     pub cue_utterances: bool,
@@ -913,36 +1148,62 @@ pub fn read_refusal_prefix(body: Box<dyn Read + Send>) -> String {
     text
 }
 
-/// Whether `echo` matches `expected` or a dated snapshot of `expected`
-/// (e.g. `gpt-5-mini-2025-08-07` for `gpt-5-mini`, or `gemini-2.5-flash-001`).
+/// Whether a provider's 404 says the model is shut down or not available.
+pub fn model_unavailable(provider: CueProvider, body: Box<dyn std::io::Read + Send>) -> bool {
+    match provider {
+        CueProvider::Anthropic => false,
+        CueProvider::OpenAi => crate::openai_api::is_model_unavailable(body),
+        CueProvider::Gemini => crate::gemini_api::is_model_unavailable(body),
+    }
+}
+
+/// Whether `echo` names the model asked for, `expected`, or a dated snapshot
+/// of it (e.g. `gpt-6-luna-2026-10-01` for `gpt-6-luna`). For a model with a
+/// price here only a date may follow, so a sibling at another price
+/// (`gemini-helium-lite`) is not taken for it.
+///
+/// The check keeps the cost shown and the model the person chose true: a
+/// provider can answer a retired ID with another model at that model's rates.
 pub fn model_echo_matches(expected: &str, echo: Option<&str>) -> bool {
     let Some(echo) = echo else {
         return false;
     };
     let expected = expected.strip_prefix("models/").unwrap_or(expected);
     let echo = echo.strip_prefix("models/").unwrap_or(echo);
+    let priced = CueProvider::ALL
+        .into_iter()
+        .any(|provider| priced_model(provider, expected).is_some());
     echo == expected
         || echo
             .strip_prefix(expected)
-            .is_some_and(|rest| rest.starts_with('-'))
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|rest| {
+                !priced
+                    || (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+            })
 }
 
 /// Worst-case micro-USD estimate for a known price table.
-pub fn worst_case_micro_usd(price: [f64; 4], prompt_bytes: usize, max_output_tokens: u64) -> u64 {
+pub fn worst_case_micro_usd(
+    price: impl Into<Price>,
+    prompt_bytes: usize,
+    max_output_tokens: u64,
+) -> u64 {
     let tokens = prompt_bytes.div_ceil(2) as f64 + 1_500.0;
-    let [input_price, write_price, _, output_price] = price;
+    let [input_price, write_price, _, output_price] = price.into().rates_for(tokens);
     (tokens * input_price.max(write_price) + max_output_tokens as f64 * output_price).ceil() as u64
 }
 
 pub fn token_cost_micro_usd(
-    price: [f64; 4],
+    price: impl Into<Price>,
     input: Option<u64>,
     cache_write: Option<u64>,
     cache_read: Option<u64>,
     output: Option<u64>,
 ) -> u64 {
-    let [input_p, write_p, read_p, output_p] = price;
     let n = |v: Option<u64>| v.unwrap_or(0) as f64;
+    let prompt = n(input) + n(cache_write) + n(cache_read);
+    let [input_p, write_p, read_p, output_p] = price.into().rates_for(prompt);
     (n(input) * input_p + n(cache_write) * write_p + n(cache_read) * read_p + n(output) * output_p)
         .ceil() as u64
 }
@@ -1184,7 +1445,7 @@ pub fn register_cue_engine<E: Evaluator>(
 /// The worst-case estimated cost of one request for a built-in model, charged
 /// when a reply does not report its usage. Custom models are never charged.
 /// There is no fixed per-session spend cap.
-pub fn cue_worst_case(price: Option<[f64; 4]>, prompt_bytes: usize, max_output_tokens: u64) -> u64 {
+pub fn cue_worst_case(price: Option<Price>, prompt_bytes: usize, max_output_tokens: u64) -> u64 {
     price.map_or(0, |price| {
         worst_case_micro_usd(price, prompt_bytes, max_output_tokens)
     })
@@ -1427,7 +1688,7 @@ mod tests {
     fn curated_vs_custom_models_report_spend_honestly() {
         let curated = ResolvedModel::resolve(
             CueProvider::OpenAi,
-            Some("gpt-4.1-mini"),
+            Some("gpt-6.2-sol"),
             default_cue_model(CueProvider::OpenAi),
         );
         assert!(!curated.custom);
@@ -1477,22 +1738,168 @@ mod tests {
 
     #[test]
     fn model_echo_matches_exact_and_dated_snapshots() {
-        assert!(model_echo_matches("gpt-5-mini", Some("gpt-5-mini")));
-        assert!(model_echo_matches(
-            "gpt-5-mini",
-            Some("gpt-5-mini-2025-08-07")
-        ));
-        assert!(model_echo_matches(
-            "gemini-2.5-flash",
-            Some("gemini-2.5-flash-001")
-        ));
-        assert!(model_echo_matches(
-            "models/gemini-2.5-flash",
-            Some("gemini-2.5-flash")
-        ));
-        assert!(!model_echo_matches("gpt-5-mini", Some("gpt-5")));
-        assert!(!model_echo_matches("gpt-5-mini", Some("gpt-5-mini2")));
-        assert!(!model_echo_matches("gpt-5-mini", None));
+        for (asked, echo) in [
+            ("gpt-6-luna", "gpt-6-luna"),
+            ("gpt-6-luna", "gpt-6-luna-2026-10-01"),
+            ("gemini-helium", "gemini-helium-001"),
+            ("models/gemini-helium", "gemini-helium"),
+            // An alias a person typed may be answered by any of its versions.
+            ("gpt-5.4", "gpt-5.4-codex"),
+        ] {
+            assert!(model_echo_matches(asked, Some(echo)), "{asked} {echo}");
+        }
+        for (asked, echo) in [
+            ("gpt-6-luna", "gpt-6"),
+            ("gpt-6-luna", "gpt-6-luna2"),
+            ("gpt-6-luna", "gpt-6-luna-"),
+            // Siblings at another price.
+            ("gpt-6-luna", "gpt-6-luna-pro"),
+            ("gemini-helium", "gemini-helium-lite"),
+            ("gemini-2.5-flash-lite", "gemini-3.5-flash-lite"),
+        ] {
+            assert!(!model_echo_matches(asked, Some(echo)), "{asked} {echo}");
+        }
+        assert!(!model_echo_matches("gpt-6-luna", None));
+    }
+
+    /// The providers' published rates, written out from their pages on
+    /// 26 December 2026: input, cache write, cached input, output.
+    #[test]
+    fn offered_models_and_their_prices_are_the_published_ones() {
+        let offered: Vec<_> = [CueProvider::OpenAi, CueProvider::Gemini]
+            .into_iter()
+            .flat_map(curated_models)
+            .map(|m| (m.id, m.price.rates, m.price.long.map(|l| (l.over, l.rates))))
+            .collect();
+        let long = |rates| Some((272_000, rates));
+        assert_eq!(
+            offered,
+            [
+                (
+                    "gpt-6-luna",
+                    [0.10, 0.125, 0.01, 0.50],
+                    long([0.20, 0.25, 0.02, 0.75])
+                ),
+                (
+                    "gpt-6.2-sol",
+                    [2.0, 2.5, 0.10, 10.0],
+                    long([4.0, 5.0, 0.20, 15.0])
+                ),
+                (
+                    "gpt-6.3-astra",
+                    [8.0, 10.0, 0.40, 40.0],
+                    long([16.0, 20.0, 0.80, 60.0])
+                ),
+                ("gemini-3.5-flash-lite", [0.30, 0.30, 0.03, 2.50], None),
+                ("gemini-helium", [1.50, 1.875, 0.075, 7.50], None),
+                ("gemini-4-carbon", [4.0, 5.0, 0.20, 20.0], None),
+            ]
+        );
+        assert_eq!(default_cue_model(CueProvider::OpenAi).id, "gpt-6-luna");
+        assert_eq!(default_notes_model(CueProvider::OpenAi).id, "gpt-6.2-sol");
+        assert_eq!(
+            default_cue_model(CueProvider::Gemini).id,
+            "gemini-3.5-flash-lite"
+        );
+        assert_eq!(default_notes_model(CueProvider::Gemini).id, "gemini-helium");
+        for retired in RETIRED_MODELS {
+            assert_eq!(priced_model(retired.provider, retired.id), None);
+        }
+    }
+
+    #[test]
+    fn a_long_prompt_is_priced_at_the_long_rates_for_the_whole_request() {
+        let sol = curated_model(CueProvider::OpenAi, "gpt-6.2-sol").unwrap();
+        // Cached and written tokens count toward the length.
+        let cost = |input| {
+            token_cost_micro_usd(sol.price, Some(input), Some(1_000), Some(1_000), Some(100))
+        };
+        assert_eq!(cost(270_000), 540_000 + 2_500 + 100 + 1_000);
+        assert_eq!(cost(270_001), 1_080_004 + 5_000 + 200 + 1_500);
+        // Two bytes a token and 1,500 more: the estimate changes there too.
+        assert_eq!(
+            worst_case_micro_usd(sol.price, 541_000, 100),
+            680_000 + 1_000
+        );
+        assert_eq!(
+            worst_case_micro_usd(sol.price, 541_002, 100),
+            1_360_005 + 1_500
+        );
+    }
+
+    fn saved(provider: CueProvider, cue: &str, notes: &str) -> Preferences {
+        Preferences {
+            cue_provider: provider,
+            cue_model_override: Some(cue.into()),
+            notes_model_override: Some(notes.into()),
+            ..Preferences::default()
+        }
+    }
+
+    #[test]
+    fn a_saved_retired_model_gives_the_default_and_says_so_with_its_price() {
+        for (provider, cue, notes, cue_notice, notes_notice) in [
+            (
+                CueProvider::OpenAi,
+                "gpt-5-mini",
+                "gpt-4.1",
+                "You chose gpt-5-mini for cues, the live list and Ask. OpenAI shut it down on 11 December 2026, so TalkQTE now uses gpt-6-luna: $0.10 per million input tokens and $0.50 per million output tokens.",
+                "You chose gpt-4.1 for meeting notes. OpenAI's shutdown date for it is 14 January 2027, so TalkQTE now uses gpt-6.2-sol: $2.00 per million input tokens and $10.00 per million output tokens.",
+            ),
+            (
+                CueProvider::Gemini,
+                "gemini-2.5-pro",
+                "gemini-2.5-flash",
+                "You chose gemini-2.5-pro for cues, the live list and Ask. Google has retired it and answers with a different model, so TalkQTE now uses gemini-3.5-flash-lite: $0.30 per million input tokens and $2.50 per million output tokens.",
+                "You chose gemini-2.5-flash for meeting notes. Google has retired it and answers with a different model, so TalkQTE now uses gemini-helium: $1.50 per million input tokens and $7.50 per million output tokens.",
+            ),
+        ] {
+            let prefs = saved(provider, cue, notes);
+            let shown = prefs.snapshot();
+            assert_eq!(shown.effective_cue_model, default_cue_model(provider).id);
+            assert_eq!(shown.effective_notes_model, default_notes_model(provider).id);
+            assert!(!shown.effective_cue_custom && !shown.effective_notes_custom);
+            assert_eq!(shown.cue_model_notice.as_deref(), Some(cue_notice));
+            assert_eq!(shown.notes_model_notice.as_deref(), Some(notes_notice));
+            // The saved choice itself is kept as it was.
+            assert_eq!(shown.cue_model_override.as_deref(), Some(cue));
+        }
+        for retired in RETIRED_MODELS {
+            let used = saved(retired.provider, retired.id, retired.id).resolved_cue_model();
+            assert_eq!(used.id, default_cue_model(retired.provider).id);
+        }
+    }
+
+    #[test]
+    fn a_working_earlier_choice_and_a_typed_id_stay_as_they_are() {
+        let kept = saved(
+            CueProvider::Gemini,
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-flash-lite",
+        );
+        let model = kept.resolved_cue_model();
+        assert_eq!(model.id, "gemini-2.5-flash-lite");
+        assert!(!model.custom);
+        assert_eq!(model.price.unwrap().rates, [0.10, 0.10, 0.01, 0.40]);
+        assert_eq!(kept.snapshot().cue_model_notice, None);
+
+        // A dated or fine-tuned version of a retired model is the person's own.
+        for id in ["gpt-5-mini-2025-08-07", "ft:gpt-4.1-mini:org/team_1-v2"] {
+            let typed = saved(CueProvider::OpenAi, id, id);
+            assert_eq!(typed.resolved_cue_model().id, id);
+            assert!(typed.resolved_cue_model().custom);
+            assert_eq!(typed.snapshot().cue_model_notice, None);
+            assert_eq!(
+                accept_model_id(CueProvider::OpenAi, id),
+                Ok(Some(id.into()))
+            );
+        }
+        // Only the provider that retired it refuses it.
+        assert!(accept_model_id(CueProvider::Gemini, "gpt-5").is_ok());
+        assert_eq!(
+            accept_model_id(CueProvider::OpenAi, " gpt-5 ").unwrap_err(),
+            "gpt-5 is no longer offered: OpenAI shut it down on 11 December 2026. Choose another model. Nothing was changed."
+        );
     }
 }
 

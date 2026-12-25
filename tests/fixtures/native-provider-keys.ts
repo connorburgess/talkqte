@@ -13,14 +13,14 @@ import type {
 // Pure local stand-in constants (do not runtime-import src/lib/* before mockIPC runs).
 const CURATED_CUE_MODELS: Record<CueProvider, readonly string[]> = {
   anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
-  openai: ['gpt-5-mini', 'gpt-4.1-mini', 'gpt-4.1', 'gpt-5'],
-  gemini: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
+  openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-carbon'],
 };
 
 const CURATED_NOTES_MODELS: Record<CueProvider, readonly string[]> = {
   anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-  openai: ['gpt-5', 'gpt-4.1', 'gpt-5-mini', 'gpt-4.1-mini'],
-  gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+  openai: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna'],
+  gemini: ['gemini-helium', 'gemini-4-carbon', 'gemini-3.5-flash-lite'],
 };
 
 export function providerName(provider: CueProvider): string {
@@ -93,16 +93,29 @@ let liveList =
   typeof location === 'undefined' ||
   new URLSearchParams(location.search).get('liveList') !== 'off';
 
+/** Retired and no-longer-offered models, as Rust treats a saved choice. */
+const RETIRED = ['gpt-5-mini', 'gpt-4.1', 'gemini-2.5-flash', 'gemini-2.5-pro'];
+const KEPT = ['gemini-2.5-flash-lite'];
+const notice = (saved: string | null, used: string) =>
+  saved && RETIRED.includes(saved)
+    ? `You chose ${saved}. It was retired, so TalkQTE now uses ${used}.`
+    : undefined;
+
 export function currentPreferences(): ProviderPreferences {
-  const effectiveCueModel = cueModelOverride ?? defaultCueModel(cueProvider);
+  const inUse = (saved: string | null) =>
+    saved && !RETIRED.includes(saved) ? saved : null;
+  const effectiveCueModel =
+    inUse(cueModelOverride) ?? defaultCueModel(cueProvider);
   const fallbackNotes =
     cueProvider === 'anthropic'
       ? anthropicNotesModel
       : defaultNotesModel(cueProvider);
-  const effectiveNotesModel = notesModelOverride ?? fallbackNotes;
+  const effectiveNotesModel = inUse(notesModelOverride) ?? fallbackNotes;
   const isCuratedCue =
+    KEPT.includes(effectiveCueModel) ||
     CURATED_CUE_MODELS[cueProvider].includes(effectiveCueModel);
   const isCuratedNotes =
+    KEPT.includes(effectiveNotesModel) ||
     CURATED_NOTES_MODELS[cueProvider].includes(effectiveNotesModel);
   return {
     cueProvider,
@@ -113,6 +126,8 @@ export function currentPreferences(): ProviderPreferences {
     effectiveCueCustom: !isCuratedCue,
     effectiveNotesModel,
     effectiveNotesCustom: !isCuratedNotes,
+    cueModelNotice: notice(cueModelOverride, effectiveCueModel),
+    notesModelNotice: notice(notesModelOverride, effectiveNotesModel),
     cueRunningList,
     liveList,
     cueUtterances,
@@ -474,6 +489,12 @@ export const providerKeysTest = {
   /** Sets the live list setting, as if changed in Settings. */
   setLiveList(on: boolean) {
     liveList = on;
+  },
+  /** The choices already in settings.json when the app started. */
+  setSavedModels(provider: CueProvider, cue: string, notes: string) {
+    cueProvider = provider;
+    cueModelOverride = cue;
+    notesModelOverride = notes;
   },
   setSessionRunning(running: boolean) {
     sessionRunning = running;

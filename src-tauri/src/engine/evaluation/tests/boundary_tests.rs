@@ -114,8 +114,8 @@ fn engine(
     });
     let (kind, model_id) = match provider {
         "anthropic" => (llm_provider::CueProvider::Anthropic, "claude-haiku-5-5"),
-        "openai" => (llm_provider::CueProvider::OpenAi, "gpt-5-mini"),
-        "gemini" => (llm_provider::CueProvider::Gemini, "gemini-2.5-flash"),
+        "openai" => (llm_provider::CueProvider::OpenAi, "gpt-6-luna"),
+        "gemini" => (llm_provider::CueProvider::Gemini, "gemini-3.5-flash-lite"),
         _ => unreachable!(),
     };
     let usage = Arc::new(llm_provider::CueUsageTracker::new(kind, model_id, false));
@@ -129,7 +129,7 @@ fn engine(
         )),
         "openai" => Box::new(openai_api::OpenAiApi::new(
             llm_provider::ResolvedModel::from_curated(
-                llm_provider::curated_model(llm_provider::CueProvider::OpenAi, "gpt-5-mini")
+                llm_provider::curated_model(llm_provider::CueProvider::OpenAi, "gpt-6-luna")
                     .unwrap(),
             ),
             transport,
@@ -139,8 +139,11 @@ fn engine(
         )),
         "gemini" => Box::new(gemini_api::GeminiApi::new(
             llm_provider::ResolvedModel::from_curated(
-                llm_provider::curated_model(llm_provider::CueProvider::Gemini, "gemini-2.5-flash")
-                    .unwrap(),
+                llm_provider::curated_model(
+                    llm_provider::CueProvider::Gemini,
+                    "gemini-3.5-flash-lite",
+                )
+                .unwrap(),
             ),
             transport,
             key,

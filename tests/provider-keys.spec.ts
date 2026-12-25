@@ -547,8 +547,8 @@ test('native fixture: cue provider switching, custom model validation, and hones
 
   await providerSelect.selectOption('openai');
   await expect(providerSelect).toHaveValue('openai');
-  await expect(cueSelect).toHaveValue('gpt-5-mini');
-  await expect(notesSelect).toHaveValue('gpt-5');
+  await expect(cueSelect).toHaveValue('gpt-6-luna');
+  await expect(notesSelect).toHaveValue('gpt-6.2-sol');
 
   // Invalid custom ID is rejected with an inline error and keeps the curated default.
   await customCueInput.fill('gpt 5 invalid');
@@ -556,7 +556,7 @@ test('native fixture: cue provider switching, custom model validation, and hones
   await expect(page.getByRole('alert')).toContainText(
     'Model ID must be up to 96 ASCII characters',
   );
-  await expect(cueSelect).toHaveValue('gpt-5-mini');
+  await expect(cueSelect).toHaveValue('gpt-6-luna');
 
   // Valid custom ID updates the selector and survives until cleared.
   await customCueInput.fill('gpt-5.4-codex');
@@ -585,12 +585,63 @@ test('native fixture: cue provider switching, custom model validation, and hones
     ),
   ).toBeVisible();
 
-  // Reset back to tested default, then switch to Gemini.
-  await page.getByRole('button', { name: 'Use tested default' }).click();
-  await expect(cueSelect).toHaveValue('gpt-5-mini');
+  // Reset back to the default, then switch to Gemini.
+  await page.getByRole('button', { name: 'Use the default' }).click();
+  await expect(cueSelect).toHaveValue('gpt-6-luna');
   await providerSelect.selectOption('gemini');
-  await expect(cueSelect).toHaveValue('gemini-2.5-flash');
-  await expect(notesSelect).toHaveValue('gemini-2.5-pro');
+  await expect(cueSelect).toHaveValue('gemini-3.5-flash-lite');
+  await expect(notesSelect).toHaveValue('gemini-helium');
+});
+
+test('native fixture: a saved model that was retired says what is used instead until the person chooses', async ({
+  page,
+}) => {
+  await openNative(page);
+  const reopen = async () => {
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  };
+  await page.evaluate(() =>
+    window.providerKeysTest.setSavedModels('openai', 'gpt-5-mini', 'gpt-4.1'),
+  );
+  await reopen();
+  const cueSelect = page.getByLabel('Cue model', { exact: true });
+  const notesSelect = page.getByLabel('Model for meeting notes');
+  const cueNotice = page.getByText('You chose gpt-5-mini.');
+  const notesNotice = page.getByText('You chose gpt-4.1.');
+  await expect(cueSelect).toHaveValue('gpt-6-luna');
+  await expect(cueSelect).toHaveAccessibleDescription(/You chose gpt-5-mini/);
+  await expect(notesSelect).toHaveValue('gpt-6.2-sol');
+  await expect(cueNotice).toBeVisible();
+  // Its row opens by itself, so the notes notice is seen too.
+  await expect(notesNotice).toBeVisible();
+
+  // Keeping the replacement clears the notice, for good.
+  await page.getByRole('button', { name: 'Keep gpt-6-luna' }).click();
+  await expect(cueNotice).toHaveCount(0);
+  await expect(notesNotice).toBeVisible();
+  await notesSelect.selectOption('gpt-6-luna');
+  await expect(notesNotice).toHaveCount(0);
+  await reopen();
+  await expect(cueSelect).toHaveValue('gpt-6-luna');
+  await expect(page.getByText('You chose')).toHaveCount(0);
+
+  // A model no longer offered that still works stays, and is not "custom".
+  await page.evaluate(() =>
+    window.providerKeysTest.setSavedModels(
+      'gemini',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash-lite',
+    ),
+  );
+  await reopen();
+  await expect(cueSelect.locator('option:checked')).toHaveText(
+    'gemini-2.5-flash-lite (your earlier choice)',
+  );
+  await expect(notesSelect.locator('option:checked')).toHaveText(
+    'gemini-2.5-flash-lite (your earlier choice)',
+  );
+  await expect(page.getByText('You chose')).toHaveCount(0);
 });
 
 test('browser preview fake: narrow 390px viewport fits all five providers and custom model controls', async ({

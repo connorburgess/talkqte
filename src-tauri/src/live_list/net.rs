@@ -4,7 +4,7 @@
 //! the session's cue usage.
 
 use crate::cue_evaluator::Failure;
-use crate::llm_provider::{CueProvider, ResolvedModel};
+use crate::llm_provider::{with_effort, CueProvider, Effort, ResolvedModel};
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -21,7 +21,7 @@ pub const DEADLINE: Duration = Duration::from_secs(20);
 pub const MAX_OUTPUT_TOKENS: u64 = 2_048;
 /// Request body bound.
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
-/// Effort asked of Anthropic models, as in the lab.
+/// Effort asked of Anthropic models, as in the lab; the others get the same.
 const EFFORT: &str = "low";
 
 /// Sends one prepared input and returns the reply text. Runs only on the
@@ -233,7 +233,8 @@ pub fn body(model: &ResolvedModel, input: &str) -> Value {
             }
             body
         }
-        CueProvider::OpenAi => json!({
+        CueProvider::OpenAi => {
+            let body = json!({
             "model": model.id,
             "instructions": system,
             "input": input,
@@ -248,10 +249,14 @@ pub fn body(model: &ResolvedModel, input: &str) -> Value {
                 }
             },
             "stream": true,
-        }),
-        CueProvider::Gemini => {
-            crate::gemini_api::notes_body(system, input, &schema(), MAX_OUTPUT_TOKENS)
+            });
+            with_effort(model, body, Effort::Low)
         }
+        CueProvider::Gemini => with_effort(
+            model,
+            crate::gemini_api::notes_body(system, input, &schema(), MAX_OUTPUT_TOKENS),
+            Effort::Low,
+        ),
     }
 }
 
@@ -374,6 +379,16 @@ impl ListEvaluator for Network {
                 }
                 return Err(Failure::SignIn);
             }
+            404 => {
+                self.charge(worst);
+                return Err(
+                    if crate::llm_provider::model_unavailable(provider, reply.body) {
+                        Failure::ModelUnavailable
+                    } else {
+                        Failure::Unreachable
+                    },
+                );
+            }
             400 if provider == CueProvider::Gemini
                 && crate::gemini_api::is_invalid_api_key_400(reply.body) =>
             {
@@ -419,6 +434,9 @@ impl ListEvaluator for Network {
                     match outcome {
                         crate::anthropic_api::Outcome::Decision(text) => Ok(text),
                         crate::anthropic_api::Outcome::Cancelled => Err(Failure::Cancelled),
+                        crate::anthropic_api::Outcome::ConfigurationMismatch => {
+                            Err(Failure::OtherModel)
+                        }
                         _ => Err(Failure::InvalidDecision),
                     },
                     cost,
@@ -462,6 +480,7 @@ fn llm_outcome(outcome: crate::llm_provider::Outcome) -> Result<String, Failure>
     match outcome {
         crate::llm_provider::Outcome::Decision(text) => Ok(text),
         crate::llm_provider::Outcome::Cancelled => Err(Failure::Cancelled),
+        crate::llm_provider::Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
         _ => Err(Failure::InvalidDecision),
     }
 }
@@ -539,6 +558,41 @@ mod tests {
         assert_eq!(reply, Some(Ok("closing".into())));
         assert!(!worker.busy());
         assert!(worker.poll().is_none());
+    }
+
+    #[test]
+    fn a_list_request_asks_offered_models_for_low_effort_and_typed_ones_for_nothing() {
+        for provider in CueProvider::ALL {
+            for offered in crate::llm_provider::curated_models(provider) {
+                let body = super::body(&ResolvedModel::from_curated(offered), "{}");
+                let effort = match provider {
+                    CueProvider::Anthropic => &body["output_config"]["effort"],
+                    CueProvider::OpenAi => &body["reasoning"]["effort"],
+                    CueProvider::Gemini => {
+                        &body["generationConfig"]["thinkingConfig"]["thinkingLevel"]
+                    }
+                };
+                let low = if provider == CueProvider::Gemini {
+                    "LOW"
+                } else {
+                    "low"
+                };
+                assert_eq!(effort, low, "{}", offered.id);
+            }
+        }
+        for (provider, id) in [
+            (CueProvider::OpenAi, "gpt-5.4-codex"),
+            (CueProvider::Gemini, "gemini-2.5-flash-lite"),
+        ] {
+            let fallback = crate::llm_provider::default_cue_model(provider);
+            let target = ResolvedModel::resolve(provider, Some(id), fallback);
+            let body = super::body(&target, "{}");
+            assert!(body.get("reasoning").is_none(), "{id}");
+            assert!(
+                body["generationConfig"].get("thinkingConfig").is_none(),
+                "{id}"
+            );
+        }
     }
 
     #[test]

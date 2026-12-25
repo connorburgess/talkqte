@@ -496,7 +496,7 @@ fn request_scoped_non_decisions_continue_and_terminal_failures_stop() {
         ),
         (
             Ok((200, sse("claude-opus-5-5", "{}", "end_turn"))),
-            Failure::EvaluatorUnavailable,
+            Failure::OtherModel,
             165,
         ),
         (
@@ -949,6 +949,7 @@ fn a_refused_key_provider_limits_and_the_lab_call_limit_stop_cues_with_their_own
             r#"{"type":"error","error":{"message":"Your credit balance is too low"}}"#.to_string(),
             "billing",
         ),
+        (200, sse("claude-opus-5-5", "{}", "end_turn"), "otherModel"),
     ] {
         let mut s = session(Scripted::default().answer(Ok((status, body))));
         s.approve();

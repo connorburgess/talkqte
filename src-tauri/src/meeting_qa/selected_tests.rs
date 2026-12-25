@@ -348,7 +348,7 @@ fn written_out(target: &ResolvedModel, system: &str, user: &str) -> Value {
         CueProvider::Gemini => json!({
             "systemInstruction":{"parts":[{"text":system}]},
             "contents":[{"role":"user","parts":[{"text":user}]}],
-            "generationConfig":{"maxOutputTokens":1200,"responseMimeType":"application/json","responseJsonSchema":schema()}
+            "generationConfig":{"maxOutputTokens":1200,"responseMimeType":"application/json","responseJsonSchema":schema(),"thinkingConfig":{"thinkingLevel":"LOW"}}
         }),
     }
 }
@@ -408,11 +408,16 @@ fn a_question_asks_for_low_effort_only_where_the_model_takes_it() {
                     .as_object_mut()
                     .unwrap()
                     .remove("effort"),
-                _ => plain
+                CueProvider::OpenAi => plain
                     .as_object_mut()
                     .unwrap()
                     .remove("reasoning")
                     .map(|reasoning| reasoning["effort"].clone()),
+                CueProvider::Gemini => plain["generationConfig"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("thinkingConfig")
+                    .map(|thinking| thinking["thinkingLevel"].clone()),
             };
             let user = match target.provider {
                 CueProvider::Anthropic => &body["messages"][0]["content"],
@@ -426,21 +431,91 @@ fn a_question_asks_for_low_effort_only_where_the_model_takes_it() {
     }
     asked.dedup();
     let low = Some(json!("low"));
+    let level = Some(json!("LOW"));
     assert_eq!(
         asked,
         [
             ("claude-opus-5-5", low.clone()),
             ("claude-sonnet-5-5", low.clone()),
             ("claude-haiku-5-5", low.clone()),
-            ("gpt-5-mini", low.clone()),
-            ("gpt-4.1-mini", None),
-            ("gpt-4.1", None),
-            ("gpt-5", low),
-            ("gemini-2.5-flash", None),
-            ("gemini-2.5-flash-lite", None),
-            ("gemini-2.5-pro", None),
+            ("gpt-6-luna", low.clone()),
+            ("gpt-6.2-sol", low.clone()),
+            ("gpt-6.3-astra", low),
+            ("gemini-3.5-flash-lite", level.clone()),
+            ("gemini-helium", level.clone()),
+            ("gemini-4-carbon", level),
         ]
     );
+    // An earlier choice that takes no level, and a typed ID, get no setting.
+    for (provider, id) in [
+        (CueProvider::Gemini, "gemini-2.5-flash-lite"),
+        (CueProvider::OpenAi, "gpt-5.4-codex"),
+    ] {
+        let target = ResolvedModel::resolve(
+            provider,
+            Some(id),
+            llm_provider::default_cue_model(provider),
+        );
+        let body = request_body(&target, &lines, QUESTION);
+        assert!(body.get("reasoning").is_none(), "{id}");
+        assert!(
+            body["generationConfig"].get("thinkingConfig").is_none(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn another_models_answer_and_a_shut_down_model_are_named_and_never_shown() {
+    for provider in 0..3 {
+        let desk = Desk::new(false, model(provider));
+        let scope = desk.review(&desk.ids()).unwrap();
+        let (target, source) = (desk.target.clone(), scope.source.clone());
+        let lines = scope.lines.clone();
+        let p = desk
+            .record(|r| r.begin_selected(&scope.ticket, QUESTION, &target, &source, lines))
+            .unwrap();
+        let events = match target.provider {
+            CueProvider::Anthropic => vec![
+                json!({"type":"message_start","message":{"model":"another-model","usage":{"input_tokens":100,"output_tokens":1}}}),
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":100}}),
+                json!({"type":"message_stop"}),
+            ],
+            CueProvider::OpenAi => vec![
+                json!({"type":"response.created","response":{"model":"another-model","status":"in_progress"}}),
+                json!({"type":"response.completed","response":{"model":"another-model","status":"completed"}}),
+            ],
+            CueProvider::Gemini => vec![
+                json!({"modelVersion":"another-model","candidates":[{"content":{"parts":[{"text":"{}"}]},"finishReason":"STOP"}]}),
+            ],
+        };
+        let data: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+        let missing = r#"{"error":{"code":"model_not_found","status":"NOT_FOUND"}}"#;
+        let failure = |status, body: String| {
+            process_reply(
+                &p,
+                Ok(crate::anthropic_api::Reply {
+                    status,
+                    body: Box::new(std::io::Cursor::new(body.into_bytes())),
+                }),
+                |body| parse_stream(&p, body),
+                validate,
+            )
+            .answer
+            .unwrap_err()
+        };
+        let other = failure(200, data);
+        assert!(other.contains("a different model"), "{other}");
+        assert!(other.contains("may be billed"), "{other}");
+        let gone = failure(404, missing.into());
+        // Anthropic's own wording for this was not checked.
+        assert_eq!(
+            gone.contains("Choose another cue model"),
+            target.provider != CueProvider::Anthropic,
+            "{gone}"
+        );
+        assert!(!failure(404, "{}".into()).contains("Choose another"));
+    }
 }
 
 #[test]

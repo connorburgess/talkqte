@@ -336,7 +336,8 @@ mod tests {
         ResolvedModel {
             provider,
             id: "fictional-priced-model".into(),
-            price: Some([0.001; 4]),
+            price: Some([0.001; 4].into()),
+            least_effort: None,
             thinking: None,
             custom: false,
         }

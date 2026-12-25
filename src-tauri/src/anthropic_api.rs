@@ -173,7 +173,11 @@ pub fn body(model: Model, input: &str, on_screen: OnScreen) -> Value {
     build_request_body(model.id, model.thinking, input, on_screen)
 }
 
-fn worst_case_for_price(price: [f64; 4], input: &str, on_screen: OnScreen) -> u64 {
+fn worst_case_for_price(
+    price: impl Into<crate::llm_provider::Price>,
+    input: &str,
+    on_screen: OnScreen,
+) -> u64 {
     let bytes = crate::llm_provider::cue_system_prompt_for_input(input).len()
         + input.len()
         + schema(on_screen).to_string().len();
@@ -430,10 +434,10 @@ impl<T: Transport> AnthropicApi<T> {
             .map_or(self.model.id, |r| r.id.as_str())
     }
 
-    fn effective_price(&self) -> Option<[f64; 4]> {
+    fn effective_price(&self) -> Option<crate::llm_provider::Price> {
         match &self.resolved {
             Some(r) => r.price,
-            None => Some(self.model.price),
+            None => Some(self.model.price.into()),
         }
     }
 
@@ -573,9 +577,8 @@ impl<T: Transport> Evaluator for AnthropicApi<T> {
             Outcome::Cancelled => Err(Failure::Cancelled),
             Outcome::Refusal => Err(Failure::Refused),
             Outcome::OutputLimit => Err(Failure::OutputLimit),
-            Outcome::ConfigurationMismatch | Outcome::Protocol => {
-                Err(Failure::EvaluatorUnavailable)
-            }
+            Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
+            Outcome::Protocol => Err(Failure::EvaluatorUnavailable),
             Outcome::Provider => Err(Failure::Unreachable),
         }
     }
@@ -809,7 +812,9 @@ pub(crate) fn read_bounded_stream_for_id(
         } else {
             echo.as_deref() == Some(model_id)
         };
-        if !model_matches {
+        if echo.is_none() {
+            Outcome::Protocol
+        } else if !model_matches {
             Outcome::ConfigurationMismatch
         } else if stop_reason.as_deref() == Some("refusal") {
             Outcome::Refusal

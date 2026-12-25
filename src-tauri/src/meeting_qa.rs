@@ -409,7 +409,7 @@ impl Record {
     }
     /// The reservation for a request this size, within the one allowance
     /// both kinds of Ask share.
-    fn affordable(&self, price: [f64; 4], bytes: usize) -> Result<u64, String> {
+    fn affordable(&self, price: llm_provider::Price, bytes: usize) -> Result<u64, String> {
         let cost = estimate(price, bytes);
         if cost > REQUEST_CAP
             || self.reserved.saturating_add(cost) > SESSION_CAP
@@ -547,7 +547,7 @@ impl Record {
 }
 // One input token per serialized byte plus the shared safety margin. The
 // complete provider envelope is counted, including JSON escaping and schema.
-fn estimate(price: [f64; 4], bytes: usize) -> u64 {
+fn estimate(price: llm_provider::Price, bytes: usize) -> u64 {
     llm_provider::worst_case_micro_usd(price, bytes.saturating_mul(2), MAX_TOKENS)
 }
 
@@ -567,20 +567,16 @@ fn request_body(
 ///
 /// Only a model whose provider documents the setting gets one:
 /// - every Claude model offered takes `output_config.effort`;
-/// - GPT-5 and GPT-5 mini take `reasoning.effort`. The GPT-4.1 models do not
-///   reason;
-/// - Gemini 2.5 Flash-Lite does not think unless asked. Google now routes 2.5
-///   Flash and 2.5 Pro to newer models and does not say which thinking
-///   setting a routed request accepts.
+/// - every OpenAI model offered takes `reasoning.effort`;
+/// - every Gemini model offered takes `thinkingConfig.thinkingLevel`;
+/// - a custom ID, and Gemini 2.5 Flash-Lite, which does not think unless
+///   asked, get none.
 fn think_little(target: &ResolvedModel, mut body: Value) -> Value {
-    match (target.provider, target.id.as_str()) {
-        (CueProvider::Anthropic, _) => body["output_config"]["effort"] = json!("low"),
-        (CueProvider::OpenAi, "gpt-5" | "gpt-5-mini") => {
-            body["reasoning"] = json!({"effort":"low"});
-        }
-        _ => {}
+    if target.provider == CueProvider::Anthropic {
+        body["output_config"]["effort"] = json!("low");
+        return body;
     }
-    body
+    llm_provider::with_effort(target, body, llm_provider::Effort::Low)
 }
 /// The provider's own request around the fixed instructions, one user
 /// message and the shape its reply must have.
@@ -605,6 +601,10 @@ pub const UNCHECKED: &str = "The answer could not be checked against the transcr
 /// The reply hit the output limit, which the model's thinking shares.
 const CUT_OFF: &str = "No answer came: the model reached its output limit before it finished. The request may still be billed. Try again, or ask a narrower question.";
 const INCOMPLETE: &str = "No complete, checked answer was returned. The request may still be billed. Retry or ask a shorter question.";
+
+/// The reply named another model: see [`llm_provider::model_echo_matches`].
+const OTHER_MODEL: &str = "The provider answered with a different model than the one you chose, so its reply is not shown. The request may be billed. Choose another cue model in Settings.";
+const MODEL_UNAVAILABLE: &str = "The provider says the chosen model is shut down or not available to your account. Choose another cue model in Settings.";
 
 /// Words only, for spotting an echo copy of a line already cited.
 fn words(text: &str) -> String {
@@ -836,6 +836,7 @@ fn parse_stream(p: &Prepared, body: Box<dyn std::io::Read + Send>) -> llm_provid
                 anthropic_api::Outcome::Decision(t) => Outcome::Decision(t),
                 anthropic_api::Outcome::Cancelled => Outcome::Cancelled,
                 anthropic_api::Outcome::OutputLimit => Outcome::OutputLimit,
+                anthropic_api::Outcome::ConfigurationMismatch => Outcome::ConfigurationMismatch,
                 _ => Outcome::Protocol,
             }
         }
@@ -886,6 +887,20 @@ fn process_reply<T>(
             )
         }
         200 => {}
+        404 => {
+            let unavailable = llm_provider::model_unavailable(p.target.provider, reply.body);
+            if p.cancelled() {
+                return fail("Question cancelled.", false);
+            }
+            return fail(
+                if unavailable {
+                    MODEL_UNAVAILABLE
+                } else {
+                    "The provider could not answer. Try again later."
+                },
+                false,
+            );
+        }
         _ => return fail("The provider could not answer. Try again later.", false),
     }
     let result = parse(reply.body);
@@ -896,6 +911,7 @@ fn process_reply<T>(
         answer: match result {
             llm_provider::Outcome::Decision(text) => check(&text, p),
             llm_provider::Outcome::OutputLimit => Err(CUT_OFF.into()),
+            llm_provider::Outcome::ConfigurationMismatch => Err(OTHER_MODEL.into()),
             _ => Err(INCOMPLETE.into()),
         },
         rejected: false,

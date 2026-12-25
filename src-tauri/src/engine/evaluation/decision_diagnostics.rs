@@ -29,7 +29,7 @@ pub struct Identity {
 }
 impl Identity {
     pub(super) fn of(config: &ProcessorConfiguration) -> Self {
-        use crate::llm_provider::{curated_model, CueProvider};
+        use crate::llm_provider::{priced_model, CueProvider};
         let provider = match config.id.as_str() {
             "anthropic-api" => Some(CueProvider::Anthropic),
             "openai-api" => Some(CueProvider::OpenAi),
@@ -45,7 +45,7 @@ impl Identity {
             },
             // Only catalog-owned static strings can cross this boundary.
             model: provider
-                .and_then(|p| curated_model(p, &config.model))
+                .and_then(|p| priced_model(p, &config.model))
                 .map_or("customRedacted", |m| m.id),
             effort: config.diagnostic_effort(),
         }

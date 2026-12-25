@@ -35,6 +35,62 @@ one.
 
 ![Settings with both keys not set, in the browser preview](assets/provider-keys-settings.png)
 
+## Models and prices
+
+The OpenAI and Gemini lists were checked against the providers' own pages on
+**26 December 2026**. **No real OpenAI or Gemini request has confirmed these
+models yet**: the requests are built from the documentation and checked offline.
+
+US dollars per million tokens, standard rates:
+
+| Model                   | Used by default for  | Input | Cache write | Cached input | Output |
+| ----------------------- | -------------------- | ----: | ----------: | -----------: | -----: |
+| `gpt-6-luna`            | Cues, live list, Ask |  0.10 |       0.125 |         0.01 |   0.50 |
+| `gpt-6.2-sol`           | Meeting notes        |  2.00 |        2.50 |         0.10 |  10.00 |
+| `gpt-6.3-astra`         |                      |  8.00 |       10.00 |         0.40 |  40.00 |
+| `gemini-3.5-flash-lite` | Cues, live list, Ask |  0.30 |        0.30 |         0.03 |   2.50 |
+| `gemini-helium`         | Meeting notes        |  1.50 |       1.875 |        0.075 |   7.50 |
+| `gemini-4-carbon`       |                      |  4.00 |        5.00 |         0.20 |  20.00 |
+
+- **Long prompts.** OpenAI prices a whole request with more than 272,000 input
+  tokens at twice the input and cache rates and 1.5 times the output rate. The
+  estimates do the same. The Gemini models have no such tier.
+- **Cache writes.** Google starts charging the write rate for Helium and Carbon
+  on 12 January 2027. The app already counts all their uncached input at it,
+  because Gemini doesn't report what was written. Until then the estimate is a
+  little high.
+- **Free tier.** Google offers none for `gemini-4-carbon`.
+- **Regional processing.** OpenAI adds 10% for it; the estimates don't.
+
+Sources: OpenAI [pricing](https://developers.openai.com/api/docs/pricing) and
+[deprecations](https://developers.openai.com/api/docs/deprecations); Google
+[pricing](https://aistudio.google.com/docs/pricing) and
+[deprecations](https://aistudio.google.com/docs/deprecations).
+
+### If you chose a model that was retired
+
+`gpt-5`, `gpt-5-mini`, `gpt-4.1`, `gpt-4.1-mini`, `gemini-2.5-flash` and
+`gemini-2.5-pro` are no longer offered. If one is saved as your choice, the app
+uses the provider's default instead. Settings says so beside the model, with the
+reason and the new price, until you press **Keep …** or choose another. Your
+saved choice stays in `settings.json` until then, so an older build still reads
+the file. Typing one of these IDs as a custom model is refused with the reason.
+
+`gemini-2.5-flash-lite` is no longer offered either, but Google keeps it for
+projects that already used a 2.5 model. If you chose it, it stays in use at its
+own price ($0.10 input, $0.01 cached, $0.40 output).
+
+Any other ID you typed is used as typed, with no cost estimate. TalkQTE can't
+tell a typed `gpt-5` from one picked in the old list, so it treats them alike.
+
+### When the model in the reply isn't the one asked for
+
+Each reply names the model that wrote it. If that isn't the chosen model or a
+dated version of it, the reply isn't used: the app would be showing the wrong
+price, and you didn't choose that model. The message says the provider answered
+with a different model and that the request may be billed. If a provider says a
+model doesn't exist, the message asks you to choose another one.
+
 ## Storage
 
 - Keys are kept only in the system's secret store, under the service
@@ -142,8 +198,8 @@ status payload). The first-run screen reads `provider_keys_status` at launch.
 | `set_transcription_provider` | `{ provider }`      | Saves the transcription provider in `settings.json` when no live session is starting, running, or finishing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `provider_preferences`       | none                | Reads active cue & notes provider and model selections/overrides. Sends nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `set_cue_provider`           | `{ provider }`      | Selects `"anthropic"`, `"openai"`, or `"gemini"` between live sessions and clears provider-specific custom model overrides.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `set_cue_model_override`     | `{ model }`         | Sets or clears an optional cue model ID (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`) between live sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `set_notes_model_override`   | `{ model }`         | Sets or clears an optional meeting notes model ID (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `set_cue_model_override`     | `{ model }`         | Sets or clears an optional cue model ID (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`; retired models are refused) between live sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `set_notes_model_override`   | `{ model }`         | Sets or clears an optional meeting notes model ID (`[A-Za-z0-9._:/-]+`, max 96 chars, no `..`; retired models are refused).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 `provider` for key commands is `"deepgram"`, `"elevenlabs"`, `"anthropic"`, `"openai"`, or `"gemini"`. The payload:
 

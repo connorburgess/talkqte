@@ -64,6 +64,10 @@ export const issueText = {
     'Cues stopped: your Anthropic key could not be read from the Keychain, or it was removed. Check it in Settings, then start a new session.',
   requestLimit:
     "Cues stopped: this session's request limit was reached. Nothing more will be sent in this session, and no other service will be used.",
+  modelUnavailable:
+    'Cues stopped: Anthropic says the chosen model is shut down or not available to your account. Choose another cue model in Settings, then start a new session.',
+  otherModel:
+    'Cues stopped: Anthropic answered with a different model than the one you chose, so its reply was not used. The request may be billed. Choose another cue model in Settings, then start a new session.',
 };
 /** The development lab's processors: a subscription CLI or the paid API. */
 function isLabProcessor(id: string | undefined): boolean {
@@ -106,6 +110,9 @@ export function processingIssueText(
 ): string {
   if (!lab) {
     const account = ownKeyAccountName(provider);
+    if (issue === 'modelUnavailable' || issue === 'otherModel') {
+      return issueText[issue].replace('Anthropic', account.name);
+    }
     if (issue === 'keyRejected') {
       return `Cues stopped: ${account.name} did not accept your API key. Replace it in Settings, then start a new session.`;
     }

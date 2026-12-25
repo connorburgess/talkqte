@@ -327,6 +327,10 @@ pub enum Failure {
     Refused,
     OutputLimit,
     Unavailable,
+    /// The provider says the model is shut down or not available.
+    ModelUnavailable,
+    /// The reply names a different model than the one confirmed.
+    OtherModel,
     Invalid(Invalid),
 }
 
@@ -340,6 +344,8 @@ impl Failure {
             Self::Refused => "refused",
             Self::OutputLimit => "outputLimit",
             Self::Unavailable => "unavailable",
+            Self::ModelUnavailable => "modelUnavailable",
+            Self::OtherModel => "otherModel",
             Self::Invalid(invalid) => invalid.code(),
         }
     }
@@ -367,6 +373,8 @@ impl Failure {
             Self::Unavailable => {
                 format!("The reply did not come back in the expected way. {after}")
             }
+            Self::ModelUnavailable => format!("{name} says the chosen model is shut down or not available to your account. Choose another meeting notes model in Settings. {after}"),
+            Self::OtherModel => format!("{name} answered with a different model than the one you confirmed, so its reply is not shown. The request may be billed. Choose another meeting notes model in Settings. {after}"),
             Self::Invalid(invalid) => format!(
                 "None of the notes that came back passed the checks ({}), so none are shown. {after}",
                 invalid.reason()
@@ -461,8 +469,9 @@ pub fn prepare(
     let target = ResolvedModel {
         provider: CueProvider::Anthropic,
         id: model.id.to_string(),
-        price: Some(model.price),
+        price: Some(model.price.into()),
         thinking: None,
+        least_effort: None,
         custom: false,
     };
     prepare_inner(
@@ -645,7 +654,7 @@ impl Prepared {
     }
 
     pub fn body(&self) -> Value {
-        match self.target.provider {
+        let body = match self.target.provider {
             CueProvider::Anthropic => json!({
                 "model": self.target.id,
                 "max_tokens": MAX_TOKENS,
@@ -670,7 +679,20 @@ impl Prepared {
                 &provider_schema(self.target.provider),
                 MAX_TOKENS,
             ),
-        }
+        };
+        // Medium for every provider, as `EFFORT` asks of Anthropic.
+        llm_provider::with_effort(&self.target, body, llm_provider::Effort::Medium)
+    }
+
+    /// The input and output rates for a request of this many input tokens.
+    /// Anthropic caches only what a request marks, and this one marks nothing.
+    /// OpenAI and Gemini may write any prompt to their cache, at its rate.
+    fn rates(&self, tokens: f64) -> Option<(f64, f64)> {
+        let [input, write, _, output] = self.target.price?.rates_for(tokens);
+        Some(match self.target.provider {
+            CueProvider::Anthropic => (input, output),
+            CueProvider::OpenAi | CueProvider::Gemini => (input.max(write), output),
+        })
     }
 
     fn sent_bytes(&self) -> usize {
@@ -679,14 +701,14 @@ impl Prepared {
 
     /// An estimated worst case: one token per serialized provider-body byte (text
     /// rarely uses more) plus 1,500 tokens for the structured-output prompt,
-    /// at the input price (nothing is cached), plus the whole output bound.
+    /// at the input rate (see [`Self::rates`]), plus the whole output bound.
     pub fn worst_micro_usd(&self) -> u64 {
         self.worst_micro_usd_opt().unwrap_or(0)
     }
 
     pub fn worst_micro_usd_opt(&self) -> Option<u64> {
-        let [input, _, _, output] = self.target.price?;
         let tokens = self.sent_bytes() as f64 + 1_500.0;
+        let (input, output) = self.rates(tokens)?;
         Some((tokens * input + MAX_TOKENS as f64 * output).ceil() as u64)
     }
 
@@ -710,8 +732,8 @@ impl Prepared {
     }
 
     pub fn likely_micro_usd_opt(&self) -> Option<u64> {
-        let [input, _, _, output] = self.target.price?;
         let tokens = self.sent_bytes().div_ceil(4) as f64 + 1_500.0;
+        let (input, output) = self.rates(tokens)?;
         Some((tokens * input + LIKELY_OUTPUT_TOKENS * output).ceil() as u64)
     }
 
@@ -1556,6 +1578,17 @@ pub(crate) fn write_provider(
             on_rejected();
             return failed(Failure::SignIn, Some(0));
         }
+        404 => {
+            let unavailable = llm_provider::model_unavailable(prepared.target.provider, reply.body);
+            let failure = if cancelled() {
+                Failure::Cancelled
+            } else if unavailable {
+                Failure::ModelUnavailable
+            } else {
+                Failure::Unreachable
+            };
+            return failed(failure, None);
+        }
         400 if prepared.target.provider == CueProvider::Gemini
             && crate::gemini_api::is_invalid_api_key_400(reply.body) =>
         {
@@ -1586,7 +1619,8 @@ pub(crate) fn write_provider(
         Outcome::Cancelled => Err(Failure::Cancelled),
         Outcome::Refusal => Err(Failure::Refused),
         Outcome::OutputLimit => Err(Failure::OutputLimit),
-        Outcome::ConfigurationMismatch | Outcome::Protocol => Err(Failure::Unavailable),
+        Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
+        Outcome::Protocol => Err(Failure::Unavailable),
         Outcome::Provider => Err(Failure::Unreachable),
     };
     Written {

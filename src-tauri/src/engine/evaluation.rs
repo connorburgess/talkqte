@@ -96,6 +96,10 @@ pub enum EvaluationIssue {
     Billing,
     /// The session's request cap was reached, with the person's own key.
     RequestLimit,
+    /// The provider says the chosen model is shut down or not available.
+    ModelUnavailable,
+    /// The provider answered with a different model; the reply is not used.
+    OtherModel,
 }
 
 /// The owner's rule for slow replies: one reply over the deadline is skipped
@@ -472,6 +476,8 @@ impl Engine {
             Failure::Billing if self.is_own_key() => EvaluationIssue::Billing,
             Failure::UsageLimit | Failure::Billing => EvaluationIssue::UsageLimit,
             Failure::Unreachable => EvaluationIssue::Unreachable,
+            Failure::ModelUnavailable => EvaluationIssue::ModelUnavailable,
+            Failure::OtherModel => EvaluationIssue::OtherModel,
             // Only the lab can refuse, and there the request is skipped
             // before this point; anywhere else it is an invalid reply.
             Failure::Refused | Failure::OutputLimit => EvaluationIssue::InvalidReply,

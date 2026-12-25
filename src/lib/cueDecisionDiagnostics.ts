@@ -50,18 +50,14 @@ const models: Record<string, readonly string[]> = {
     'claude-sonnet-5-5',
     'claude-haiku-5-5',
   ],
-  openaiApi: [
-    'customRedacted',
-    'gpt-5-mini',
-    'gpt-4.1-mini',
-    'gpt-4.1',
-    'gpt-5',
-  ],
+  openaiApi: ['customRedacted', 'gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
   geminiApi: [
     'customRedacted',
-    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-helium',
+    'gemini-4-carbon',
+    // No longer offered; still used by people who chose it earlier.
     'gemini-2.5-flash-lite',
-    'gemini-2.5-pro',
   ],
 };
 function object(

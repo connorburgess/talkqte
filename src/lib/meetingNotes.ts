@@ -98,21 +98,24 @@ export const notesModelsByProvider: Record<
 > = {
   anthropic: notesModels,
   openai: [
-    { id: 'gpt-5', label: 'Most careful (default)', cost: 'highest cost' },
-    { id: 'gpt-4.1', label: 'Balanced', cost: 'standard cost' },
-    { id: 'gpt-5-mini', label: 'Quickest', cost: 'lower cost' },
-    { id: 'gpt-4.1-mini', label: 'Lowest cost', cost: 'least careful' },
+    { id: 'gpt-6.2-sol', label: 'Balanced (default)', cost: 'medium cost' },
+    { id: 'gpt-6.3-astra', label: 'Most careful', cost: 'highest cost' },
+    {
+      id: 'gpt-6-luna',
+      label: 'Quickest',
+      cost: 'lowest cost, least careful',
+    },
   ],
   gemini: [
     {
-      id: 'gemini-2.5-pro',
-      label: 'Most careful (default)',
-      cost: 'highest cost',
+      id: 'gemini-helium',
+      label: 'Balanced (default)',
+      cost: 'medium cost',
     },
-    { id: 'gemini-2.5-flash', label: 'Quickest', cost: 'lower cost' },
+    { id: 'gemini-4-carbon', label: 'Most careful', cost: 'highest cost' },
     {
-      id: 'gemini-2.5-flash-lite',
-      label: 'Lowest cost',
+      id: 'gemini-3.5-flash-lite',
+      label: 'Quickest',
       cost: 'lowest cost, least careful',
     },
   ],
