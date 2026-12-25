@@ -120,6 +120,10 @@ Earlier development builds could download a speech model for on-device transcrip
 | "The file could not be read."           | The chosen notes file could not be opened, or is not UTF-8 text. Check the file and choose it again.                                             |
 | "1 meeting could not be read and was left untouched." | Its file is damaged, missing, unreadable or from a newer TalkQTE, or a save is still unfinished. Quit and reopen TalkQTE. If the message stays, restore the file from a backup or open the newer version. An unsaved copy of that meeting can wait [without being offered](meeting-history.md#known-limits-after-a-crash). |
 | "That question has already passed."     | The question expired or was dismissed before the action reached it. Nothing to do.                                                               |
+| "The lines you selected have changed: …" | A line you chose for a question was edited, removed or marked as a likely echo, or a new line arrived between them. [Select the lines again](live-questions.md#only-the-lines-you-select). |
+| "“…” changed after this search, so it was not opened. These results are up to date." | The meeting was edited after you searched. Choose the result again from the refreshed list. |
+| "An open question left this list. Its notes changed." or another message that something left **Loose ends** | Its saved line, series or meeting changed, or could not be checked. Look at it in **Meetings** and [choose it again](loose-ends.md#when-an-open-question-leaves) if you still need it. |
+| After going back to an older build, Meetings is empty | Its list may be longer than that build can read. Do not choose **Delete all meetings**. Open the newer build again ([why](release-path.md#going-back-to-an-older-build)). |
 
 ## Reporting a problem
 

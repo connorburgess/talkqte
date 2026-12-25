@@ -27,7 +27,7 @@ The goal is simple: help you follow the conversation and respond well while it i
 - **Speaker names:** use **Name speakers** above a live or saved transcript to label unnamed remote speakers, or confirm a name suggested when someone introduces themselves. [Speaker names](docs/speaker-name-suggestions.md)
 - **Your meetings, kept on your computer** to search down to the exact line, organize, export or delete, with optional local audio recording on macOS for playback. If the earlier meeting is deleted before a resumed session saves, you can keep the new transcript separately. [Kept meetings](docs/meeting-history.md)
 - **Since last time and session-only loose ends:** explicitly link kept meetings into a named series to review decisions, open questions, and actions newest-first with exact saved note-line links. Choose **Pair two entries** to keep an entry from each of two meetings side by side with both sources; TalkQTE never suggests a pair or says that anything changed. You can also pick open questions into a private, in-memory **Loose ends** checklist beside your live notebook that only you can tick off and that clears when you stop. [Since last time](docs/loose-ends.md)
-- **Commitments across meetings:** confirm cited action items from a kept meeting's notes with separate optional corrections while keeping the original quote intact, then filter confirmed commitments by **Open**, **Closed**, or **All** and exact person label in **Meetings → Commitments**. Bring an open one into a call and it joins the same **Loose ends** checklist, with its person, date, quote and a link to the exact saved line. Ticking it there covers it for that call only. Commitments stay inside their source meeting and are deleted with it. [Confirmed commitments](docs/meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui)
+- **Commitments across meetings:** confirm cited action items from a kept meeting's notes with separate optional corrections while keeping the original quote intact, then filter confirmed commitments by **Open**, **Closed**, or **All** and exact person label in **Meetings → Commitments**. Bring an open one into a call and it joins the same **Loose ends** checklist, where a tick covers it for that call only. Commitments stay inside their source meeting and are deleted with it. [Confirmed commitments](docs/meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui)
 
 ## Key details
 
@@ -55,7 +55,7 @@ npm run desktop
 
 ## Where your meeting goes
 
-- Audio goes to your chosen transcription provider, and transcript context to your chosen cue provider. Notes and questions send the transcript, or just the lines you select, only when you ask. There is no fallback to another service.
+- Audio goes to your chosen transcription provider, and transcript context to your chosen cue provider. Meeting notes and questions send the transcript only when you ask; a question about selected lines sends just those lines. There is no fallback to another service.
 - During a live session, TalkQTE can write your transcript, speaker labels, notes and Focus lines to an unencrypted local recovery file, even with **Ask each time**. **Don’t save** skips periodic recovery. See [saving exceptions and recovery](docs/meeting-history.md#keeping-a-meeting).
 - Saved meetings (transcripts, notes, the cues shown, and any local recording) are unencrypted files on your computer until you delete them. Audio is kept only if you turn on local recording in Settings.
 

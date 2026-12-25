@@ -1,8 +1,8 @@
 # What would make TalkQTE worth opening every meeting?
 
-Today, on a Mac with permissions and your own provider keys, TalkQTE can transcribe a call, show a running topic list and surface an occasional cue. You can bring in earlier notes, ask questions about one transcript and request cited notes afterward. Non-empty meetings save locally by default. If someone changes a deadline while you're taking notes, you still have to hunt for the change or send a question and wait. The app can't reliably tell you what went unmentioned or suggest an answer before you speak.
+Today, on a Mac with permissions and your own provider keys, TalkQTE can transcribe a call, show a running topic list and surface an occasional cue. You can bring in earlier notes, ask questions about one transcript, or only some of its lines, and request cited notes afterward. Non-empty meetings save locally by default. If someone changes a deadline while you're taking notes, you still have to hunt for the change or send a question and wait. The app can't reliably tell you what went unmentioned or suggest an answer before you speak.
 
-Live search, marks and catch-up are built. The [roadmap](../ROADMAP.md) tracks the remaining checks for following a call while looking back. The estimates below describe the original proposals. “Local” means no additional provider call beyond the processing already chosen for the meeting.
+Live search, marks, catch-up and questions about selected lines are built. The [roadmap](../ROADMAP.md) tracks the remaining checks for following a call while looking back. The estimates below describe the original proposals. “Local” means no additional provider call beyond the processing already chosen for the meeting.
 
 ## Decisions, 15 December 2026
 

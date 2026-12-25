@@ -96,7 +96,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
   - **Remove and Undo.** **Undo** stays until you leave the meeting or remove another mark. If the meeting changed in the meantime, the mark stays, a message says so and the next try uses the current copy. Marks can't be added to a saved meeting.
   - **The saved meeting decides.** Once a line is saved, only Meetings changes its mark. **Resume**, **Update saved meeting** and a kept recovery take the saved meeting's marks for the lines it holds, so a removed mark does not return with an older copy. The same goes for a recovery kept as a separate meeting while the saved one can still be read. New lines bring their own. Saved lines have no ID, so they are matched by time and words, then by the rest of the line, then in order (`take_saved_marks` in `src-tauri/src/meeting_history.rs`).
   - **No new revision.** Removing a mark checks the meeting's revision and does not raise it, because search results, Ask answers and note drafts hold nothing about marks.
-  - **Limits.** A recovery copy can still hold a mark removed in Meetings until the copy is answered or replaced, also after its session has ended. If the saved meeting can't be read by then, a separate meeting kept from that copy has the mark again. A build from before this version drops marks if it rewrites the meeting.
+  - **Limits.** A recovery copy can still hold a mark removed in Meetings until the copy is answered or replaced, also after its session has ended. If the saved meeting can't be read by then, a separate meeting kept from that copy has the mark again. [An older build](release-path.md#going-back-to-an-older-build) drops marks.
 - **From a search result to its line (`src-tauri/src/meeting_history/search.rs`, `src/components/MeetingSearchHits.tsx`).** Under each matching meeting, a search shows where it found the words: transcript (with time and speaker), your notes, meeting notes, cue, title, folder or speaker name, one line per place with a short excerpt. Choosing one opens the meeting at that line, outlined and focused. **Back to results** returns to the same search, scroll position and result.
   - **What matches is unchanged.** Every word must occur somewhere in the meeting. If a line holds them all, only such lines are shown, with a count of the others in that place. If none does, the result says **No single line has all … words** and shows the closest line in each place with how many of the words it holds.
   - **Likely echoes.** As in **Find in transcript**, a hidden echo does not count while a spoken line matches as well. When only an echo holds the words, the result is labelled **Likely echo**, and choosing it shows that echo without the others.
@@ -292,7 +292,7 @@ the others: the meeting’s ID, its recording IDs, times and sources, the
 recording’s folder, and where each of its parts starts, with no title,
 transcript or notes. It is never offered as **Unsaved meeting found** by this
 build.
-[Builds from before `8c1a2680` offer it](release-path.md#recoverable-upgrades),
+[Builds from before `8c1a2680` offer it](release-path.md#going-back-to-an-older-build),
 and **Keep** there empties the saved meeting. Deleting the meeting or everything
 deletes it with the recording. The recording is not deleted to make room: the
 text is already saved, and moving the audio needs almost none.
@@ -553,14 +553,9 @@ separate checks.
   saved for the first time waits as a recovery copy. Deleting a meeting goes
   ahead without a new list, and the deletion record hides the meeting. That
   record has no size limit, so its size never blocks a deletion.
-- **A list over 1 MiB in an older build.** Builds from before this limit wrote
-  such a list but refuse to read it. They show no saved meetings and say that
-  one could not be read, cannot save new ones, and hide recoveries until a
-  build with the new limit opens. They leave the list and the meetings as they
-  are, but **Delete all meetings** still deletes everything. An older build
-  takes a deletion record over 1 MiB for a damaged one: with no recovery
-  waiting, its next launch sets that record aside and starts an empty one, so
-  it no longer blocks late copies of the meetings deleted before.
+- **An older build** can't read a list over 1 MiB, or a deletion record over
+  1 MiB. [Going back](release-path.md#going-back-to-an-older-build) says what
+  happens then.
 - **Versions.** Both files carry `"version": 1`. A file from a newer version
   is never overwritten. With a newer index, no meeting is shown or changed and
   [no new one is saved](#keeping-a-meeting). A newer meeting file is not shown
@@ -668,7 +663,9 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
   Markdown export. `meeting_history/search_tests.rs` covers where a search finds
   its words, and the limits on excerpts. `meeting_history/marks_tests.rs` covers
   saved marks: odd values, removal, races with other edits and equal lines.
-  `meeting_history_upgrade_tests.rs` reads files from earlier
+  `meeting_history/series_tests.rs` and `series_changes_tests.rs` cover linked
+  meetings and pairs, and `index_size_tests.rs` the size of the list and of the
+  deletion record. `meeting_history_upgrade_tests.rs` reads files from earlier
   builds.
 - **Rust, recovery and deletion:** `waiting_offers_tests.rs` covers which ways of
   leaving a meeting are an answer, failed saves, the queue and two running copies.
@@ -808,7 +805,7 @@ file before its list write fails. The error is shown, but the change can already
 be in the file. Backups and exports remain outside TalkQTE's control.
 
 The next P1/P3/U6 acceptance gap is the
-[native check of recovery](product-readiness.md#interrupted-saves-and-waiting-audio--24-december-2026).
+[native check of recovery](product-readiness.md#native-mac-checks-still-open).
 Synthetic failure injection does not establish filesystem or power-loss behavior
 on supported devices.
 

@@ -28,7 +28,7 @@ The intended flow is relevant context, an opportunity to respond, then the cue c
 
 ## Explicit live questions
 
-Alongside passive cues, the person can explicitly ask about the whole available current or one selected saved meeting transcript, with bounded accepted Q&A for follow-ups. A normal Send action authorizes each request separately. Oversized or truncated sources are refused rather than silently using a tail. Prior answers are conversational context, never evidence; only supplied transcript lines may be cited. This does not promise complete capture, cross-meeting search or model accuracy. Cue timing and Stop remain independent. See [live questions](docs/live-questions.md).
+Alongside passive cues, the person can explicitly ask about the whole available current or one selected saved meeting transcript, with bounded accepted Q&A for follow-ups. They can also [select one run of lines](docs/live-questions.md#only-the-lines-you-select) and ask about only those, without follow-up context. A normal Send action authorizes each request separately. Oversized or truncated sources are refused rather than silently using a tail. Prior answers are conversational context, never evidence; only supplied transcript lines may be cited. This does not promise complete capture, cross-meeting search or model accuracy. Cue timing and Stop remain independent. See [live questions](docs/live-questions.md).
 
 ## Goal and first proof
 
