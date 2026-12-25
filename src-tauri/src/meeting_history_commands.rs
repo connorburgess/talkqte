@@ -8,8 +8,9 @@ use crate::{
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
         CommitmentsListing, ConfirmCommitmentInput, Content, Error, KeepLineCommitmentInput, LetGo,
-        Listing, LooseEndCitation, Meeting, MeetingRef, Recovery, Series, SeriesListing,
-        SeriesLooseEnds, SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
+        Listing, LooseEndCitation, Meeting, MeetingRef, NextCallChoice, NextCallCleared,
+        NextCallListing, Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance,
+        Store, Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -1743,6 +1744,55 @@ pub(crate) async fn remove_series_change(
     .map_err(message)?;
     let _ = app.emit_to("main", "meeting-history:changed", ());
     Ok(())
+}
+
+/// Ticks or unticks one row for the next call. The payload names the row by
+/// IDs and numbers and never carries its words.
+#[tauri::command]
+pub(crate) async fn set_next_call_choice(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    choice: NextCallChoice,
+    on: bool,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let changed = blocking(&app, move |store| store.set_next_call_choice(&choice, on))
+        .await?
+        .map_err(message)?;
+    if changed {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(())
+}
+
+/// Empties what is chosen for the next call, or with `goneOnly` removes only
+/// the choices that lead to no row.
+#[tauri::command]
+pub(crate) async fn clear_next_call(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    gone_only: bool,
+) -> Result<NextCallCleared, String> {
+    main_only(&window)?;
+    let cleared = blocking(&app, move |store| store.clear_next_call(gone_only))
+        .await?
+        .map_err(message)?;
+    if cleared.removed > 0 {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(cleared)
+}
+
+/// What is chosen for the next call, each row as its source reads now.
+#[tauri::command]
+pub(crate) async fn list_next_call(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<NextCallListing, String> {
+    main_only(&window)?;
+    blocking(&app, Store::list_next_call)
+        .await?
+        .map_err(message)
 }
 
 #[tauri::command]

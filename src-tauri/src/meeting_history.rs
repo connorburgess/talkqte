@@ -1247,6 +1247,10 @@ pub enum Error {
     ChangesFull,
     ChangeCopyStale,
     ChangeWrite,
+    /// What was ticked for the next call is not there as the page read it.
+    NextCallStale,
+    NextCallFull,
+    NextCallWrite,
     /// The meetings or series behind a calendar series offer changed.
     CalendarSeriesStale,
     /// The series the offer would add to has no room for them.
@@ -1304,6 +1308,9 @@ impl Error {
             Error::ChangesFull => "You can keep up to 200 pairs. Remove one to add another.",
             Error::ChangeCopyStale => "This copy of TalkQTE no longer matches your saved meetings. Quit it and open TalkQTE again. Nothing was changed.",
             Error::ChangeWrite => "Your pairs could not be saved. Nothing was changed.",
+            Error::NextCallStale => "That changed since this page was read.",
+            Error::NextCallFull => "The list for your next call is full. Untick something first.",
+            Error::NextCallWrite => "That could not be saved. Try again.",
             Error::CalendarSeriesStale => "These meetings changed since this was shown. Open the meeting again.",
             Error::CalendarSeriesRoom => "That series has no room for these meetings, so nothing was linked.",
             Error::SourceUnverifiedAfterDeletion => series::SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
@@ -1429,6 +1436,15 @@ struct IndexFile {
         deserialize_with = "calendar_series::lenient"
     )]
     calendar_series: Vec<StoredCalendarSeries>,
+    /// What the person chose for their next call: IDs and numbers only.
+    /// Absent when nothing is chosen, so a history without choices is written
+    /// as before. Read leniently and unversioned, as the records above.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "next_call::lenient"
+    )]
+    next_call: Vec<StoredChoice>,
 }
 
 #[derive(Default)]
@@ -1437,6 +1453,7 @@ pub(super) struct IndexData {
     pub(super) folders: Vec<String>,
     pub(super) series: Vec<StoredSeries>,
     pub(super) calendar_series: Vec<StoredCalendarSeries>,
+    pub(super) next_call: Vec<StoredChoice>,
     pub(super) needs_series_repair: bool,
 }
 
@@ -1808,6 +1825,7 @@ mod recovery_guard;
 mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
 mod calendar_series;
+mod next_call;
 mod search;
 mod series;
 mod series_changes;
@@ -1824,6 +1842,11 @@ use deletions::{Deleted, DeletionEpoch, DeletionState};
 pub use line_commitments::KeepLineCommitmentInput;
 use line_commitments::LineCommitment;
 mod playback;
+use next_call::StoredChoice;
+pub use next_call::{
+    ChosenQuestion, NextCallChoice, NextCallCleared, NextCallGone, NextCallListing, NextCallRow,
+    SeriesChosen, MAX_NEXT_CALL,
+};
 pub use series::{
     valid_series_name, LooseEndCitation, LooseEndItem, LooseEndSection, LooseEndSourceKind,
     MeetingRef, Series, SeriesListing, SeriesLooseEnds, SeriesMeetingEntry, SeriesReadProvenance,
@@ -2141,11 +2164,18 @@ impl Store {
             &stated_series,
             &series,
         );
+        // A choice never outlives its meeting or the link it was ticked
+        // under. This only leaves it out: it asks for no repair write.
+        let mut next_call = index.next_call;
+        next_call::prune(&mut next_call, &series, |id| {
+            meetings.iter().any(|entry| entry.id == id)
+        });
         Ok(IndexData {
             meetings,
             folders,
             series,
             calendar_series,
+            next_call,
             needs_series_repair,
         })
     }
@@ -2187,6 +2217,7 @@ impl Store {
             series_version: (!data.series.is_empty()).then_some(SERIES_VERSION),
             series: data.series.clone(),
             calendar_series: data.calendar_series.clone(),
+            next_call: data.next_call.clone(),
         })
         .map(|bytes| PreparedWrite::new(&Self::index_path(root), &bytes))
         .transpose()
@@ -3321,6 +3352,9 @@ impl Store {
             &mut index_data.calendar_series,
             |candidate| candidate == id,
         );
+        next_call::prune(&mut index_data.next_call, &index_data.series, |listed| {
+            listed != id
+        });
         let sibling_ids: std::collections::HashSet<&str> = index_data
             .meetings
             .iter()

@@ -174,7 +174,17 @@ impl Deleted {
                         &mut index.calendar_series,
                         |id| record.contains(id),
                     );
-                    if had_deleted_meeting || series_changed || calendar_changed {
+                    // The index still names what was deleted, so its choices
+                    // are told from the record and not from the list.
+                    let choices_changed = index
+                        .next_call
+                        .iter()
+                        .any(|choice| record.contains(choice.meeting_id()));
+                    next_call::prune(&mut index.next_call, &index.series, |id| {
+                        !record.contains(id)
+                    });
+                    if had_deleted_meeting || series_changed || calendar_changed || choices_changed
+                    {
                         index.meetings.retain(|entry| !record.contains(&entry.id));
                         index.order.retain(|id| !record.contains(id));
                         if index.series.is_empty() {

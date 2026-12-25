@@ -591,7 +591,92 @@ export interface SeriesLooseEnds {
   meetings: SeriesMeetingEntry[];
   /** Entries the person paired, the newest later meeting first. */
   changes: SeriesChange[];
+  /** The open commitments of the linked meetings, newest meeting first. */
+  commitments: CommitmentRecord[];
+  /** Which of the rows above are chosen for the next call. */
+  chosen: SeriesChosen;
 }
+
+/** Which rows of one series read are chosen for the next call. Each names a
+ * row the same read returned. */
+export interface SeriesChosen {
+  /** Open questions ticked on this series' page. */
+  questions: { meetingId: string; lineNumber: number }[];
+  /** Commitments, whichever page they were ticked on. */
+  commitments: CommitmentId[];
+}
+
+/** What the page sends to tick or untick a row for the next call: IDs and
+ * numbers, never the row's words. */
+export type NextCallChoice =
+  | {
+      kind: 'question';
+      seriesId: string;
+      meetingId: string;
+      /** The meeting's revision as the page read it. Not checked to untick. */
+      meetingRevision: number;
+      /** 1-based line in the meeting's kept notes. */
+      lineNumber: number;
+    }
+  | {
+      kind: 'commitment';
+      id: CommitmentId;
+      /** The series whose page it is ticked on, if any. */
+      seriesId?: string;
+    };
+
+/** A chosen row as its source reads now. */
+export type NextCallRow =
+  | {
+      kind: 'question';
+      seriesId: string;
+      seriesName: string;
+      meetingTitle: string;
+      meetingStartedAtMs: number;
+      item: LooseEndItem;
+    }
+  | {
+      kind: 'commitment';
+      record: CommitmentRecord;
+      seriesId?: string;
+      seriesName?: string;
+    };
+
+/** How many stored choices lead to no row, by reason. Counts only. */
+export interface NextCallGone {
+  /** The kept notes behind an open question or a commitment changed. */
+  notesChanged: number;
+  /** The line a commitment was made from changed, became an echo or went. */
+  lineChanged: number;
+  closed: number;
+  /** The commitment was removed from its meeting. */
+  removed: number;
+  /** The meeting could not be read. */
+  unavailable: number;
+}
+
+export interface NextCallListing {
+  availability: HistoryAvailability;
+  /** In the order they were ticked. */
+  rows: NextCallRow[];
+  /** Still stored, until `clearNextCall(true)`. */
+  gone: NextCallGone;
+}
+
+export interface NextCallCleared {
+  /** How many stored choices went. */
+  removed: number;
+  /** Of those, the ones that led to no row, by reason. */
+  gone: NextCallGone;
+}
+
+/** Rust's refusal when a ticked row is not there as the page read it. */
+export const NEXT_CALL_CHANGED_MESSAGE =
+  'That changed since this page was read.';
+
+/** Rust's refusal of a choice beyond the 50 the list holds. */
+export const NEXT_CALL_FULL_MESSAGE =
+  'The list for your next call is full. Untick something first.';
 
 /** Two entries the person paired. TalkQTE never compares them. */
 export interface SeriesChange {
@@ -675,6 +760,40 @@ export function removeSeriesChange(
 ): Promise<void> {
   if (!desktop) return browserOnly();
   return invoke<void>('remove_series_change', { seriesId, changeId });
+}
+
+/** Ticks or unticks one row for the next call. Rust checks a tick against
+ * what the meeting holds now and stores IDs and numbers only. */
+export function setNextCallChoice(
+  choice: NextCallChoice,
+  on: boolean,
+): Promise<void> {
+  if (!desktop) return browserOnly();
+  return invoke<void>('set_next_call_choice', { choice, on });
+}
+
+/** Empties what is chosen for the next call, or with `goneOnly` removes only
+ * the choices that lead to no row. */
+export function clearNextCall(goneOnly: boolean): Promise<NextCallCleared> {
+  if (!desktop) return browserOnly();
+  return invoke<NextCallCleared>('clear_next_call', { goneOnly });
+}
+
+/** What is chosen for the next call, each row as its source reads now. */
+export function listNextCall(): Promise<NextCallListing> {
+  if (!desktop)
+    return Promise.resolve({
+      availability: 'unavailable',
+      rows: [],
+      gone: {
+        notesChanged: 0,
+        lineChanged: 0,
+        closed: 0,
+        removed: 0,
+        unavailable: 0,
+      },
+    });
+  return invoke<NextCallListing>('list_next_call');
 }
 
 export function verifyMeetingSeriesSources(

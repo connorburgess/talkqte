@@ -83,6 +83,19 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
                 .unwrap()
             })
             .collect(),
+        // Every choice for the next call, with the longest values.
+        next_call: (0..MAX_NEXT_CALL)
+            .map(|n| {
+                serde_json::from_value(serde_json::json!({
+                    "kind": "question",
+                    "seriesId": hex(3, n),
+                    "meetingId": hex(1, n),
+                    "notesRevision": u64::MAX,
+                    "lineNumber": usize::MAX,
+                }))
+                .unwrap()
+            })
+            .collect(),
         needs_series_repair: false,
     };
     // Every name is one the app accepts, at its full length.
@@ -100,6 +113,8 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
     assert!(read.series == largest.series && !read.needs_series_repair);
     assert_eq!(read.calendar_series.len(), MAX_CALENDAR_SERIES);
     assert!(read.calendar_series == largest.calendar_series);
+    assert_eq!(read.next_call.len(), MAX_NEXT_CALL);
+    assert!(read.next_call == largest.next_call);
 }
 
 /// One saved meeting in a full list of more than 1 MiB, the earlier limit.
