@@ -14,7 +14,20 @@ const TRIES: usize = 3;
 
 /// The locks this copy holds, by recording folder name.
 #[derive(Default)]
-pub(super) struct Held(Mutex<HashMap<String, File>>);
+pub(super) struct Held(Mutex<HashMap<String, Lock>>);
+
+/// One held lock, given up when it is dropped. Closing the file is not
+/// enough: a process this copy is just starting shares every open file until
+/// it has loaded its own program, and the system keeps a lock for as long as
+/// anything shares its file. A store opened in that moment would take the
+/// recording for one that another running copy still makes.
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 fn lock_path(recordings: &Path, name: &str) -> PathBuf {
     recordings.join(format!("{name}{LOCK}"))
@@ -42,7 +55,7 @@ impl Store {
                 Err(TryLockError::WouldBlock) => {}
                 Ok(()) => {
                     let mut held = self.recording_locks.0.lock().map_err(|_| Error::Write)?;
-                    held.insert(name.clone(), file);
+                    held.insert(name.clone(), Lock(file));
                     return Ok(name);
                 }
                 Err(TryLockError::Error(_)) => {
@@ -95,6 +108,16 @@ impl Store {
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
             Ok(file) => file.try_lock_shared().is_err(),
         }
+    }
+
+    /// The open lock files as a process this copy is just starting shares
+    /// them, until that process has loaded its own program.
+    #[cfg(test)]
+    pub(crate) fn locks_as_a_starting_process_shares_them_for_test(&self) -> Vec<File> {
+        let held = self.recording_locks.0.lock().unwrap();
+        held.values()
+            .map(|lock| lock.0.try_clone().unwrap())
+            .collect()
     }
 
     /// Removes the lock file `entry` of a recording that is gone. False when
