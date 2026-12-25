@@ -24,6 +24,7 @@ Reviewed the descriptions, diffs and source of [#976 to #982](https://github.com
 What changed for the person (P3, U6, U14):
 
 - **Marks stay with the saved meeting (#976, #982).** [Meetings](meeting-history.md#keeping-a-meeting) lists the marked lines, jumps to one, plays the recording from there and removes a mark with **Undo**.
+- **A marked line can be kept as a commitment (not merged when this was written).** In the saved meeting's [Marks](meeting-history.md#commitments-from-a-marked-line), **Keep as commitment** and a name make an ordinary commitment with no notes. TalkQTE proposes none, and a line that changed shows none of its old words.
 - **A commitment comes into the call (#977).** An open one can join the private [Loose ends](loose-ends.md#bring-a-confirmed-commitment) checklist. A tick covers it for that call and never closes it.
 - **Loose ends say why something left (#980).** A question whose saved line is unchanged [stays when its meeting changes](loose-ends.md#when-an-open-question-leaves). A commitment's transcript link no longer opens a line in a meeting that changed.
 - **A search result opens at its line (#978).** If the meeting changed since the search, it is not opened and the results refresh.
@@ -68,6 +69,7 @@ The only list; it replaces those of 21 to 24 December. Use a built app in an iso
 21. **Open from the companion.** Choose **Open** from **Meeting saved**, and in another session from **Kept**. Each must show its own meeting.
 22. **VoiceOver,** one screen at a time: Select lines, Marks, search results, pairs, Loose ends notices, Ask cancellation, errors and following a citation, the audio and recovery notices, and the reason that fields are read-only during a slow switch.
 23. **After Stop.** With two rows on the checklist and one ticked, mark two lines and stop. The ended session must list both marks and only the row not ticked, and each mark must open its line. Before leaving the page, search the app's data folder and WebKit's website data for the row's words: no file may hold them apart from the earlier meeting they came from. Open Settings and return: the row must be gone.
+24. **A marked line kept as a commitment.** In a saved meeting, keep a marked line as a commitment by keyboard, quit and relaunch: it must be under **Open** in **Commitments** with its line, and its tag in the meeting. Resume that meeting and stop: it must still be there. Open `meeting.json`: `lineCommitments` must hold no words of the line. Read the form, its messages and the row for a line no longer found with VoiceOver.
 
 These need a way to refuse or delay one step, so prepare it first:
 

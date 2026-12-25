@@ -665,7 +665,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `suggest_calendar_series`        | Whether **Suggest a series for repeating meetings** is on                                                                             |
 | `set_suggest_calendar_series`    | Changes it; off also removes every record and every fingerprint held in memory                                                        |
 | `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                   |
-| `keep_line_commitment`           | Keeps a marked line as a [commitment](#commitments-from-a-marked-line) for the person named. No page calls it yet                     |
+| `keep_line_commitment`           | Keeps a marked line as a [commitment](#commitments-from-a-marked-line) for the person named, from the saved meeting's Marks           |
 | `update_meeting_commitment`      | Updates a commitment's correction or open/closed status (refusing stale `notesRevision`, or a marked line no longer found)            |
 | `remove_meeting_commitment`      | Removes one commitment, of either kind, from its source `meeting.json`                                                                |
 | `list_meeting_commitments`       | Lists surviving commitments of both kinds newest-first across kept meetings with exact-match person filter options                    |
@@ -844,7 +844,23 @@ Newly kept meetings retain fixed-size, content-free [cue outcome counts](cue-out
 
 ### Commitments from a marked line
 
-Rust only so far: no page calls `keep_line_commitment`, so nothing can make one and nothing on screen changes. A mark alone never makes one.
+In a saved meeting's **Marks**, each marked line has one action, **Keep as commitment**. The person types who it is for, and optionally when. From there it is an ordinary commitment: listed in **Meetings → Commitments**, corrected, closed and removed there, and brought into a call like any other. A mark alone never makes one, and TalkQTE proposes none.
+
+**On screen.**
+
+- **The row.** Play, the line, then the action or, once kept, a plain tag such as "Commitment · Priya · Open", then the mark's removal. The tag takes the action's place, so the row keeps its height. Under 640 px the action or tag and the removal sit under the words. No action shows until the meeting's commitments have been read; if they cannot be read, the marks stay and a line says none can be kept now.
+- **The form.** One at a time, under its row: **Who**, **Due (optional)**, **Keep commitment** and **Cancel**. Focus goes to **Who**. Enter keeps. Escape or **Cancel** closes it and returns focus to the action. With nobody typed it says "Type who this is for.", keeps focus and sends nothing.
+- **After keeping.** A status line says "Kept as a commitment for Priya. It is listed in Commitments." with **Undo**, which removes it and returns focus to the action. Focus goes to the line, not to Undo. Undo stays until the person leaves the meeting or keeps another, and ends if the commitment was changed meanwhile.
+- **One press, one commitment.** One write at a time, and every control in the section does nothing meanwhile. For 500 ms after a commitment is kept or removed, a second click in the same place and a key press do nothing, and a held key never repeats onto what takes focus. Rust refuses a second for the same line whatever the page does.
+- **Removing the mark** keeps the commitment and says so: "Mark at 12:04 removed. Its commitment stays in Commitments." with **Undo**. The line then has no row here; the commitment is in **Commitments**.
+- **A line that is no longer found.** The commitment leaves **Commitments**, the open count and the checklists, and stays at the end of its meeting's Marks as a plain row: "A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown. It is left out of Commitments.", what the person typed, and **Remove commitment**. None of the line's old words are shown.
+- **Refusals.** After any refusal the page reads the meeting and its commitments again. If the line changed, the form closes and the page says that nothing was kept and that it now shows the meeting as it is saved. If the line already has one, its tag shows. If another line with the same time and words has one, Rust's sentence is followed by where that one is: in **Commitments**, or among the rows no longer found below. The limit and a failed write show their reason under the fields, and the form stays.
+- **A read never undoes a write.** These writes do not raise the meeting's revision, so every read is numbered and a read that began before a write ended is dropped.
+- **Words held in memory.** **Commitments**, the in-call checklist and the page after Stop hold a commitment's words while they are on screen. From the moment saved history changes until their own read answers, they hold back the words of a commitment made from a line, and its buttons are named without them. If the line changed, it leaves.
+- **In Commitments.** The words are labelled "Marked line" and the person's own "Your wording". The edit form requires **Who**. **Transcript 12:04** opens the line.
+- **One meeting, one file.** The saved meeting asks `list_meeting_commitments` for its own meeting only, and Rust then reads only that file, so opening a meeting never reads every other one. `owners` then holds that meeting's people only.
+
+Browser tests with a fictional meeting are in `tests/line-commitments.spec.ts`, in Chromium and WebKit. The installed app, VoiceOver and what an older build does to the field have not been tried.
 
 `src-tauri/src/meeting_history/line_commitments.rs` keeps a commitment the person makes from a marked line of a saved meeting, with no notes and no provider request. It needs who it is for; when it is due and the person's own wording are optional, with the limits of a correction above.
 
