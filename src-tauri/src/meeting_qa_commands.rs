@@ -45,8 +45,11 @@ fn finish_question(
     outcome.answer
 }
 
-/// Store -> saved record is the only nested lock order. Never holds either
-/// during transport, key access, or an async wait. Disk work stays off the UI.
+/// Store -> saved record is the only nested lock order here, and the session
+/// (`AppState`) is never locked inside either: a stopping call takes the
+/// session and then the store. What a path needs to know about the session it
+/// asks first, with neither held. Never holds either during transport, key
+/// access, or an async wait. Disk work stays off the UI.
 async fn saved_access<T: Send + 'static>(
     app: &tauri::AppHandle,
     selected: SavedRef,
@@ -154,29 +157,9 @@ pub fn cancel_question(
     saved: Option<SavedRef>,
     close: Option<bool>,
 ) -> Result<(), String> {
-    let cancel = |record: &mut Record| {
-        // A selection's or a draft's ticket withdraws only its own kind.
-        if record.cancel_selected(&ticket) || record.cancel_draft(&ticket) {
-            return;
-        }
-        if close == Some(true) {
-            record.close_ticket(&ticket);
-        } else {
-            record.cancel_ticket(&ticket);
-        }
-    };
-    if let Some(selected) = saved {
-        let state = app.state::<SavedQuestions>();
-        let mut record = state.0.lock().map_err(|_| "Ask unavailable.")?;
-        // A selection's ticket is its own; it does not open the saved chat.
-        if record.source() == Some(&selected.source())
-            || record.selected_ticket(&ticket)
-            || record.draft_ticket(&ticket)
-        {
-            cancel(&mut record);
-        }
-    } else {
-        cancel(
+    let close = close == Some(true);
+    if saved.is_none() {
+        cancel_in(
             &mut app
                 .state::<AppState>()
                 .0
@@ -184,9 +167,49 @@ pub fn cancel_question(
                 .map_err(|_| "Notebook unavailable.")?
                 .engine
                 .meeting_qa,
+            &ticket,
+            close,
         );
     }
+    // The session's lock is released before the saved record's is taken.
+    let state = app.state::<SavedQuestions>();
+    let mut record = state.0.lock().map_err(|_| "Ask unavailable.")?;
+    cancel_saved(
+        &mut record,
+        &ticket,
+        saved.map(|selected| selected.source()).as_ref(),
+        close,
+    );
     Ok(())
+}
+
+/// Cancel in one record. A selection's ticket withdraws only the selection.
+fn cancel_in(record: &mut Record, ticket: &str, close: bool) {
+    if record.cancel_selected(ticket) {
+        return;
+    }
+    if close {
+        record.close_ticket(ticket);
+    } else {
+        record.cancel_ticket(ticket);
+    }
+}
+
+/// Cancel in the saved-meeting record. A draft is only ever a saved
+/// meeting's, so its ticket withdraws it whether or not the caller named the
+/// meeting, and withdraws nothing else. Any other ticket acts only when
+/// `named` is the meeting whose chat is open, or the ticket is a selection's.
+pub(crate) fn cancel_saved(record: &mut Record, ticket: &str, named: Option<&Source>, close: bool) {
+    if record.cancel_draft(ticket) {
+        return;
+    }
+    let Some(named) = named else {
+        return;
+    };
+    // A selection's ticket is its own; it does not open the saved chat.
+    if record.source() == Some(named) || record.selected_ticket(ticket) {
+        cancel_in(record, ticket, close);
+    }
 }
 pub(crate) type Sent<T = Answer> = (
     meeting_qa::NetworkResult<T>,
@@ -540,12 +563,17 @@ const DRAFT_SAVED_ONLY: &str =
     "A follow-up can be drafted from a saved meeting only. Nothing was sent.";
 const DRAFT_RUNNING: &str =
     "This meeting's call is running again. Nothing was sent. Stop it first.";
+const DRAFT_STARTING: &str = "A call is starting. Nothing was sent. Try again in a moment.";
+const DRAFT_UNSAVED: &str = "This meeting's call has ended and its new lines are not saved yet. Nothing was sent. Try again once the meeting is saved.";
 const DRAFT_MEETING_CHANGED: &str = "This saved meeting was edited or deleted, so the lines you reviewed can’t be used. Nothing was sent. If the meeting is still there, review its marks again.";
 const DRAFT_MEETING_CHANGED_LATE: &str =
     "This saved meeting was edited or deleted before a draft arrived, so there is no draft to show.";
 const DRAFT_MARKS_CHANGED_LATE: &str = "A mark in this meeting was added or removed before a draft arrived, so there is no draft to show.";
 const DRAFT_RUNNING_LATE: &str =
     "This meeting's call started running again before a draft arrived, so there is no draft to show.";
+const DRAFT_STARTING_LATE: &str =
+    "A call started before a draft arrived, so there is no draft to show.";
+const DRAFT_UNSAVED_LATE: &str = "This meeting's call ended before a draft arrived and its new lines are not saved yet, so there is no draft to show.";
 const DRAFT_WITHDRAWN: &str = "The draft was cancelled or took too long, or a mark in this meeting changed while it waited. There is no draft to show.";
 
 /// Every draft message that follows Send ends with what happened to the
@@ -560,17 +588,64 @@ fn draft_settled(why: &str, request: &meeting_qa::Prepared) -> String {
     }
 }
 
-/// Whether a live session that is starting, running or still finishing
-/// continues the saved meeting `id`: one resumed from it, or the session it
-/// was kept from. Such a call adds lines to that meeting when it stops.
-pub(crate) fn call_continues(
+/// What a call is doing that keeps a draft from a saved meeting back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Call {
+    /// A call is starting from the session this meeting was kept from. It
+    /// may be a resume of this meeting or a new call: until it has started
+    /// there is no telling which.
+    Starting,
+    /// A call that continues this meeting is running or still finishing.
+    Running,
+    /// A call that continued this meeting has ended, and the lines it added
+    /// are not in the saved meeting: not yet, or the save failed.
+    Unsaved,
+}
+
+impl Call {
+    fn refusal(self) -> &'static str {
+        match self {
+            Call::Starting => DRAFT_STARTING,
+            Call::Running => DRAFT_RUNNING,
+            Call::Unsaved => DRAFT_UNSAVED,
+        }
+    }
+    fn late(self) -> &'static str {
+        match self {
+            Call::Starting => DRAFT_STARTING_LATE,
+            Call::Running => DRAFT_RUNNING_LATE,
+            Call::Unsaved => DRAFT_UNSAVED_LATE,
+        }
+    }
+}
+
+/// Whether a call keeps a draft from the saved meeting `id` back: one that
+/// continues it (resumed from it, or the session it was kept from) and is
+/// starting, running or still finishing, or one that has ended without its
+/// lines reaching the saved meeting. Such a call adds lines to that meeting.
+pub(crate) fn call_state(
     runtime: &crate::Runtime,
     keeping: &crate::meeting_history_commands::Keeping,
     id: &str,
-) -> bool {
-    runtime.live_session_open()
-        && crate::meeting_history_commands::kept_to_resume(&runtime.engine, keeping)
-            .is_some_and(|(kept, _)| kept == id)
+) -> Option<Call> {
+    let engine = &runtime.engine;
+    let continues = crate::meeting_history_commands::kept_to_resume(engine, keeping)
+        .is_some_and(|(kept, _)| kept == id);
+    if !continues {
+        return None;
+    }
+    if runtime.live_session_starting() {
+        return Some(Call::Starting);
+    }
+    if runtime.live_session_open() {
+        return Some(Call::Running);
+    }
+    // Stopped. Until the stop has written the resumed part into the saved
+    // meeting, the saved lines are not the whole meeting. A meeting that
+    // is continued and was not kept from this session is one it resumed.
+    let unsaved = engine.state.status == crate::engine::Status::Ended
+        && !keeping.kept_from(engine.history_session());
+    unsaved.then_some(Call::Unsaved)
 }
 
 /// There is no draft from a running session: its marks are not saved yet.
@@ -581,16 +656,29 @@ pub(crate) fn saved_only(source: Source) -> Result<SavedRef, String> {
     }
 }
 
-/// Asked without a lock held. If the session can't be read, the answer is
-/// yes, so nothing is sent.
-fn call_runs(app: &tauri::AppHandle, id: &str) -> bool {
-    app.state::<AppState>().0.lock().map_or(true, |runtime| {
-        call_continues(
-            &runtime,
-            &app.state::<crate::meeting_history_commands::Keeping>(),
-            id,
-        )
-    })
+/// Asked with no other lock held: the session's lock is never taken inside
+/// the store's or the saved record's. If the session can't be read, the
+/// answer is a running call, so nothing is sent.
+fn call_now(app: &tauri::AppHandle, id: &str) -> Option<Call> {
+    app.state::<AppState>()
+        .0
+        .lock()
+        .map_or(Some(Call::Running), |runtime| {
+            call_state(
+                &runtime,
+                &app.state::<crate::meeting_history_commands::Keeping>(),
+                id,
+            )
+        })
+}
+
+/// A refusal made before anything left says so, whatever else it says.
+fn unsent_draft(error: String) -> String {
+    if error.contains("Nothing was sent") {
+        error
+    } else {
+        format!("{error} Nothing was sent.")
+    }
 }
 
 /// Reviews the lines a follow-up would be drafted from: each named mark's
@@ -604,17 +692,24 @@ pub async fn marks_draft_scope(
     marks: Vec<String>,
 ) -> Result<Scope, String> {
     let saved = saved_only(source)?;
-    blocking(move || {
+    blocking_draft(move || {
         marks_saved_scope(
             &app.state::<Store>(),
             &app.state::<SavedQuestions>(),
             &saved,
             &marks,
             llm_provider::resolved_cue_model(),
-            |id| call_runs(&app, id),
+            |id| call_now(&app, id),
         )
     })
     .await
+}
+
+/// `blocking` for work that sends nothing: if the worker stops, that is said.
+async fn blocking_draft<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    blocking(work).await.map_err(unsent_draft)
 }
 
 /// Sends the reviewed lines once and returns the checked draft. Nothing of
@@ -631,16 +726,20 @@ pub async fn draft_from_marks(
     let target = llm_provider::resolved_cue_model();
     let (begin_app, send_app, selected) = (app.clone(), app.clone(), saved.clone());
     let meeting = saved.id.clone();
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let was_accepted = accepted.clone();
     send_once(
         move || {
-            begin_marks_saved(
+            let request = begin_marks_saved(
                 &begin_app.state::<Store>(),
                 &begin_app.state::<SavedQuestions>(),
                 &selected,
                 &ticket,
                 &target,
-                |id| call_runs(&begin_app, id),
-            )
+                |id| call_now(&begin_app, id),
+            )?;
+            accepted.store(true, std::sync::atomic::Ordering::Release);
+            Ok(request)
         },
         move |request| {
             let _flight = flight;
@@ -651,7 +750,7 @@ pub async fn draft_from_marks(
                         .get_with_revision(request.target.provider.key_provider())
                         .ok()
                 },
-                || call_runs(&send_app, &meeting),
+                || call_now(&send_app, &meeting).is_some(),
                 |key| meeting_qa::network_with(request, key, meeting_qa::check_draft),
             )
         },
@@ -663,11 +762,31 @@ pub async fn draft_from_marks(
                 request,
                 sent,
                 provider_keys::global(),
-                |id| call_runs(&app, id),
+                |id| call_now(&app, id),
             )
         },
     )
     .await
+    .map_err(|error| {
+        draft_message(
+            error,
+            was_accepted.load(std::sync::atomic::Ordering::Acquire),
+        )
+    })
+}
+
+/// Every message from Send says what happened to the request. One that
+/// says neither (a worker that stopped) gets the statement that is true of
+/// it: nothing was sent before Send was accepted, and after that it may
+/// have been.
+pub(crate) fn draft_message(error: String, accepted: bool) -> String {
+    if error.contains("Nothing was sent") || error.contains("billed") {
+        error
+    } else if accepted {
+        format!("{error} The request may already have been sent and billed.")
+    } else {
+        format!("{error} Nothing was sent.")
+    }
 }
 
 pub(crate) fn marks_saved_scope(
@@ -676,16 +795,17 @@ pub(crate) fn marks_saved_scope(
     saved: &SavedRef,
     marks: &[String],
     target: llm_provider::ResolvedModel,
-    running: impl FnOnce(&str) -> bool,
+    call: impl FnOnce(&str) -> Option<Call>,
 ) -> Result<Scope, String> {
-    if running(&saved.id) {
-        return Err(DRAFT_RUNNING.into());
+    // Asked before the store and the record are locked, never inside them.
+    if let Some(call) = call(&saved.id) {
+        return Err(call.refusal().into());
     }
     with_saved(store, questions, saved, |record, meeting| {
         let lines: Vec<_> = meeting_qa::saved_marked(meeting).collect();
         record.prepare_marks(marks, &lines, saved.source(), target)
     })
-    .map_err(|error| reword(error, DRAFT_MEETING_CHANGED))
+    .map_err(|error| unsent_draft(reword(error, DRAFT_MEETING_CHANGED)))
 }
 
 pub(crate) fn begin_marks_saved(
@@ -694,10 +814,11 @@ pub(crate) fn begin_marks_saved(
     saved: &SavedRef,
     ticket: &str,
     target: &llm_provider::ResolvedModel,
-    running: impl FnOnce(&str) -> bool,
+    call: impl FnOnce(&str) -> Option<Call>,
 ) -> Result<meeting_qa::Prepared, String> {
-    if running(&saved.id) {
-        return Err(DRAFT_RUNNING.into());
+    // Asked before the store and the record are locked, never inside them.
+    if let Some(call) = call(&saved.id) {
+        return Err(call.refusal().into());
     }
     with_saved(store, questions, saved, |record, meeting| {
         let lines: Vec<_> = meeting_qa::saved_marked(meeting).collect();
@@ -712,7 +833,7 @@ pub(crate) fn begin_marks_saved(
         }
         Ok(request)
     })
-    .map_err(|error| reword(error, DRAFT_MEETING_CHANGED))
+    .map_err(|error| unsent_draft(reword(error, DRAFT_MEETING_CHANGED)))
 }
 
 /// The one place a draft leaves this computer. Reading the key can wait on
@@ -746,14 +867,18 @@ pub(crate) fn finish_marks_saved(
     request: &meeting_qa::Prepared,
     (outcome, revision): Sent<meeting_qa::Draft>,
     keys: &provider_keys::Keys,
-    running: impl FnOnce(&str) -> bool,
+    call: impl FnOnce(&str) -> Option<Call>,
 ) -> Result<meeting_qa::Draft, String> {
+    // Asked first, with neither lock held: a stopping call holds the session
+    // while it waits for the store, so asking inside them could wait for ever.
+    // It only words the message of a draft that was withdrawn.
+    let call = call(&saved.id);
     // The same revision holds the same lines; any edit is refused here.
     with_saved(store, questions, saved, |record, meeting| {
         if !record.settle(request) {
             let lines: Vec<_> = meeting_qa::saved_marked(meeting).collect();
-            let why = if running(&saved.id) {
-                DRAFT_RUNNING_LATE
+            let why = if let Some(call) = call {
+                call.late()
             } else if request.scope.marks_stand(&lines).is_err() {
                 DRAFT_MARKS_CHANGED_LATE
             } else {
@@ -775,7 +900,8 @@ pub(crate) fn finish_marks_saved(
         if error == CHANGED {
             draft_settled(DRAFT_MEETING_CHANGED_LATE, request)
         } else {
-            error
+            // "Ask unavailable." too says what happened to the request.
+            draft_settled(&error, request)
         }
     })
 }

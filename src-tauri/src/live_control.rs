@@ -235,6 +235,17 @@ impl Runtime {
                 ))
     }
 
+    /// A live start holds the gate and its session is not running yet.
+    pub(crate) fn live_session_starting(&self) -> bool {
+        self.live.is_none()
+            && self.live_start.starting()
+            && !(self.engine.state.live
+                && matches!(
+                    self.engine.state.status,
+                    engine::Status::Running | engine::Status::Paused
+                ))
+    }
+
     /// A live session is actively running and not stopping.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn live_session_running(&self) -> bool {

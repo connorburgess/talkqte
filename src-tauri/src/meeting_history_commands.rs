@@ -273,6 +273,35 @@ struct Kept {
     content: Content,
 }
 
+impl Keeping {
+    /// Whether `session` has been kept as a saved meeting, or has written
+    /// its lines into the one it resumed. If that can't be read, the answer
+    /// is no.
+    pub(crate) fn kept_from(&self, session: u64) -> bool {
+        self.0.lock().is_ok_and(|keeping| {
+            keeping
+                .kept
+                .as_ref()
+                .is_some_and(|kept| kept.session == session)
+        })
+    }
+
+    /// As a stop leaves it once `session` is saved as meeting `id`.
+    #[cfg(test)]
+    pub(crate) fn kept_as(session: u64, id: &str, content: Content) -> Self {
+        let keeping = Self::default();
+        keeping.0.lock().unwrap().kept = Some(Kept {
+            audio_save_error: None,
+            session,
+            id: id.into(),
+            title: "Fictional meeting".into(),
+            include_application: false,
+            content,
+        });
+        keeping
+    }
+}
+
 impl Default for Keeping {
     fn default() -> Self {
         Self(Mutex::new(KeepingState::default()))
