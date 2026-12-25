@@ -9271,6 +9271,100 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
+                  <strong class="panel-h3">Check what Google Meet shows</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    macOS only; not shown on Windows or Linux. A one-time check
+                    for a planned feature. Nothing is read unless you press
+                    Check, and nothing is saved, sent or logged. Not available
+                    during a live session.
+                  </p>
+                  <p
+                    class="panel-muted"
+                    style="margin-top: 4px; font-size: 12px"
+                  >
+                    States: idle (empty name field, Check) · no name: “Enter a
+                    name shown in the call first.” · running, one status line
+                    per step (Reading 1 of 2. Keep one person talking. · Now
+                    change who is talking. Reading again in 8 seconds. ·
+                    Reading 2 of 2.) with Stop check in place of Check and the
+                    field read-only · stopped: “Check stopped. Nothing was
+                    kept.” · refused: Chrome not running, no Chrome window,
+                    front window not a Meet call, or during a live session
+                    (error text).
+                  </p>
+                  <div
+                    style="
+                      margin-top: 10px;
+                      padding: 12px 16px;
+                      border: 1px solid var(--g-line);
+                      border-radius: 8px;
+                    "
+                  >
+                    <strong style="font-size: 14px"
+                      >This check needs the macOS Accessibility
+                      permission</strong
+                    >
+                    <p class="panel-muted" style="margin-top: 4px">
+                      Permission needed: a hairline box on all four sides, never
+                      an accent strip. Two paragraphs say what is read and that
+                      TalkQTE only reads, then Ask macOS for access. After it:
+                      “macOS was asked. Turn on TalkQTE in System Settings →
+                      Privacy &amp; Security → Accessibility, then press Check
+                      again.” or “Allowed. Press Check again.”
+                    </p>
+                  </div>
+                  <ul
+                    class="panel-muted"
+                    style="margin-top: 10px; padding-left: 18px; font-size: 13px"
+                  >
+                    <li>
+                      <strong>Name:</strong> Found 3 times in the first reading
+                      and 2 times in the second: 4 as an element’s whole text, 1
+                      with other words. In AXGroup × 2, AXStaticText × 2,
+                      AXImage × 1.
+                    </li>
+                    <li>
+                      <strong>Changes:</strong> 2 pieces of text appeared and 5
+                      went away; 1 of them includes the name.
+                    </li>
+                    <li>
+                      <strong>Time:</strong> first reading 0.42 s (1,204
+                      elements, 310 with text), second 0.38 s (1,198 elements,
+                      307 with text).
+                    </li>
+                    <li>
+                      <strong>TalkQTE’s untested guess at Meet’s layout:</strong>
+                      It recognised 2 participant tiles, with 1 marked as
+                      speaking in the first reading and 0 in the second.
+                    </li>
+                  </ul>
+                  <p
+                    class="panel-muted"
+                    style="margin-top: 4px; font-size: 12px"
+                  >
+                    Result: four lines of counts, then “These four lines are
+                    all the check kept. They hold no text from the window.”
+                    Empty result: Not found in either reading · Nothing changed
+                    between the two readings · “stopped at its limit before the
+                    end” · It recognised no participant tiles.
+                  </p>
+                </div>
+                <div>
+                  <span
+                    style="
+                      display: block;
+                      font-size: 12px;
+                      font-weight: 600;
+                      margin-bottom: 4px;
+                    "
+                    >A name shown in the call</span
+                  >
+                  <div class="panel-input">Test Guest</div>
+                  <div class="panel-input" style="margin-top: 6px">Check</div>
+                </div>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
                   <strong class="panel-h3">When a call starts</strong>
                   <p class="panel-muted" style="margin-top: 4px">
                     Offer in the companion (on) and Start automatically (off),

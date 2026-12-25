@@ -3468,6 +3468,28 @@ svg {
   font-size: var(--text-sm);
   line-height: 1.45;
 }
+/* Settings → Check what Google Meet shows: what the Accessibility
+   permission is for, shown only once a check has found it missing. */
+.meet-names-permission {
+  display: grid;
+  gap: var(--space-8);
+  justify-items: start;
+  margin-top: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+}
+.meet-names-permission h4 {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.setting .meet-names-permission p {
+  margin: 0;
+}
 /* The session's audio is kept on this Mac: a red dot and a short word,
    in the notebook's strip and the dock's bar alike. */
 .session-recording {

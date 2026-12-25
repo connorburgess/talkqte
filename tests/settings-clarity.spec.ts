@@ -196,6 +196,7 @@ test('each Settings section reads as one outline: section, then setting or group
       '4 Microphone check',
       '4 Camera check',
       '3 Keep a local audio recording of each session',
+      '3 Check what Google Meet shows',
       '3 When a call starts',
       '3 Menu bar and login',
       '3 Calendars',

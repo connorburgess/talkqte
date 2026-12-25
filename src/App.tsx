@@ -73,6 +73,7 @@ import { ContextNotes } from './components/ContextNotes';
 import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
 import { useRecheckOnReturn } from './lib/useRecheckOnReturn';
 import { PermissionCheck } from './components/PermissionCheck';
+import { MeetNamesCheck } from './components/MeetNamesCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { copyMarkdownToClipboard } from './lib/copyMarkdown';
 import { KeepInHistory } from './components/KeepInHistory';
@@ -7571,6 +7572,8 @@ function Notebook() {
                   </p>
                 </div>
               </section>
+
+              <MeetNamesCheck key={`meet-names-${settingsEpoch}`} />
 
               <CallPromptSetting
                 key={settingsEpoch}
