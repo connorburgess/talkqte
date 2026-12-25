@@ -17,6 +17,7 @@ import {
   primaryNoteSource,
   transcriptSources,
 } from '../lib/commitments';
+import { commitmentKey } from '../lib/sessionCommitments';
 import { clockTime } from '../lib/types';
 import './meeting-commitments.css';
 
@@ -28,6 +29,16 @@ export interface CommitmentJumpTarget {
 }
 
 type StatusFilter = 'open' | 'closed' | 'all';
+
+/** The commitments chosen for a call, and the way to its checklist. */
+export interface CallChoice {
+  live: boolean;
+  chosen: ReadonlySet<string>;
+  /** Everything on the checklist, questions included. */
+  count: number;
+  onToggle: (record: CommitmentRecord) => void;
+  onOpen: () => void;
+}
 
 interface EditDraft {
   owner: string;
@@ -45,10 +56,12 @@ export function CommitmentsView({
   refreshKey,
   onJumpToSource,
   onChanged,
+  call,
 }: {
   refreshKey?: number;
   onJumpToSource: (target: CommitmentJumpTarget) => void;
   onChanged?: () => void;
+  call?: CallChoice;
 }) {
   const id = useId();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
@@ -116,8 +129,7 @@ export function CommitmentsView({
 
   const busy = busyKey !== null;
 
-  const recordKey = (record: CommitmentRecord) =>
-    `${record.id.meetingId}:${record.id.notesRevision}:${record.id.actionId}`;
+  const recordKey = commitmentKey;
 
   const saveCorrection = async (record: CommitmentRecord) => {
     const key = recordKey(record);
@@ -279,7 +291,20 @@ export function CommitmentsView({
         </p>
       )}
 
-      {listing && <p className="commitments-summary">{countLabel}</p>}
+      {listing && (
+        <div className="commitments-summary-row">
+          <p className="commitments-summary">{countLabel}</p>
+          {call && call.count > 0 && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={call.onOpen}
+            >
+              Open Loose ends in notebook ({call.count})
+            </button>
+          )}
+        </div>
+      )}
 
       {loading && !listing ? (
         <p className="history-help" role="status">
@@ -357,6 +382,20 @@ export function CommitmentsView({
                         </span>
                       )}
                     </div>
+                    {call && record.status === 'open' && (
+                      <label className="commitment-bring">
+                        <input
+                          type="checkbox"
+                          checked={call.chosen.has(key)}
+                          disabled={busy}
+                          aria-describedby={`${id}-wording-${record.id.actionId}`}
+                          onChange={() => call.onToggle(record)}
+                        />
+                        {call.live
+                          ? 'Bring to this call'
+                          : 'Bring to next call'}
+                      </label>
+                    )}
                   </div>
 
                   {record.correction.text ? (
@@ -365,7 +404,10 @@ export function CommitmentsView({
                         <span className="commitment-correction-label">
                           Your correction
                         </span>
-                        <p className="commitment-primary-text">
+                        <p
+                          id={`${id}-wording-${record.id.actionId}`}
+                          className="commitment-primary-text"
+                        >
                           {record.correction.text}
                         </p>
                       </div>
@@ -383,7 +425,10 @@ export function CommitmentsView({
                       <span className="commitment-quote-label">
                         Quoted from notes
                       </span>
-                      <p className="commitment-primary-text">
+                      <p
+                        id={`${id}-wording-${record.id.actionId}`}
+                        className="commitment-primary-text"
+                      >
                         {record.quotedText}
                       </p>
                     </div>

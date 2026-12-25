@@ -16,6 +16,7 @@ import {
   ArrowDown,
   Search,
   ArrowDownToLine,
+  ArrowLeft,
   ArrowUpRight,
   AudioLines,
   BookOpen,
@@ -126,6 +127,11 @@ import {
   verifyMeetingSeriesSources,
 } from './lib/meetingHistory';
 import { SessionLooseEndsChecklist } from './components/SessionLooseEndsChecklist';
+import { useSessionCommitments } from './lib/sessionCommitments';
+import {
+  LiveReadingPosition,
+  type ReadingPosition,
+} from './components/LiveReadingPosition';
 import {
   removeChecklistForSeries,
   removeChecklistItem,
@@ -2490,11 +2496,21 @@ function Notebook() {
   const [openMeetingRequest, setOpenMeetingRequest] = useState<{
     id: string;
     seq: number;
+    /** From a commitment on the checklist: its line, and the way back. */
+    target?: { revision: number; lineNumber: number };
+    looseEnd?: string;
   } | null>(null);
-  const openKeptMeeting = (id: string) => {
+  const openKeptMeeting = (
+    id: string,
+    from?: {
+      target: { revision: number; lineNumber: number };
+      looseEnd: string;
+    },
+  ) => {
     setMeetingsTab('saved');
     setOpenMeetingRequest((prev) => ({
       id,
+      ...from,
       seq: (prev?.seq ?? 0) + 1,
     }));
     setView('meetings');
@@ -2749,6 +2765,18 @@ function Notebook() {
       return next;
     });
   };
+  const [looseEndsFocus, setLooseEndsFocus] = useState<{
+    key?: string;
+  } | null>(null);
+  const settleLooseEndsFocus = useCallback((found: boolean) => {
+    setLooseEndsFocus(null);
+    if (!found) notebookNav.current?.focus();
+  }, []);
+  const openLooseEnds = (key?: string) => {
+    setLooseEndsFocus({ key });
+    setView('notebook');
+  };
+  const readingPosition = useRef<ReadingPosition | null>(null);
   const marks = useTranscriptMarks(
     state?.live && state.status === 'running' ? state.session : undefined,
     state?.sources?.echoes?.some((echo) => echo.kept)
@@ -2756,6 +2784,8 @@ function Notebook() {
           .filter(visibleTranscriptLine)
           .map(({ segment }) => segment)
       : liveTranscript,
+    state,
+    setError,
   );
   const [markJump, setMarkJump] = useState<{ id: string } | null>(null);
   const markedId =
@@ -2897,6 +2927,10 @@ function Notebook() {
 
     const el = transcriptScrollRef.current;
     if (!el) {
+      // Another page is open. Lines that arrive meanwhile are still unread.
+      const missed = liveTranscript.length - lastSeenTranscriptCountRef.current;
+      if (!transcriptPinnedRef.current && missed > 0)
+        setUnreadTranscriptCount((count) => count + missed);
       lastSeenTranscriptCountRef.current = liveTranscript.length;
       return;
     }
@@ -3283,6 +3317,16 @@ function Notebook() {
     view === 'notebook' &&
     (onboardingMode === 'manual' ||
       (onboardingMode === 'auto' && !state?.live && !preparing && !finishing));
+  const commitments = useSessionCommitments({
+    state,
+    historyRevision,
+    shown: view === 'notebook' && !showOnboarding,
+    onNotice: setLooseEndsInvalidationNotice,
+  });
+  const commitmentKeys = useMemo(
+    () => new Set(commitments.items.map((item) => item.key)),
+    [commitments.items],
+  );
   useEffect(() => {
     if (
       !bridge.desktop ||
@@ -4756,6 +4800,15 @@ function Notebook() {
 
         {view === 'notebook' && !showOnboarding && (
           <div className={`notebook-body ${notebookStateClass}`}>
+            <LiveReadingPosition
+              session={live ? state.session : undefined}
+              tab={tab}
+              saved={readingPosition}
+              onRestored={(panel) => {
+                if (panel && panel === transcriptScrollRef.current)
+                  lastTranscriptScrollHeightRef.current = panel.scrollHeight;
+              }}
+            />
             {!(live || preparing || finishing) && (
               <section
                 className={`session-strip ${notebookStateClass}`}
@@ -6368,6 +6421,18 @@ function Notebook() {
                 )}
                 <SessionLooseEndsChecklist
                   items={looseEnds}
+                  commitments={commitments.items}
+                  checking={!commitments.ready}
+                  focusTarget={looseEndsFocus}
+                  onFocusSettled={settleLooseEndsFocus}
+                  onToggleCommitment={commitments.tick}
+                  onRemoveCommitment={commitments.remove}
+                  onOpenCommitmentSource={(looseEnd, record, lineNumber) =>
+                    openKeptMeeting(record.id.meetingId, {
+                      target: { revision: record.meetingRevision, lineNumber },
+                      looseEnd,
+                    })
+                  }
                   targetLabel={looseEndsTargetLabel}
                   invalidationNotice={looseEndsInvalidationNotice}
                   onToggleChecked={(key) =>
@@ -6381,6 +6446,7 @@ function Notebook() {
                     })
                   }
                   onClearAll={() => {
+                    commitments.clear();
                     setLooseEnds([]);
                     setLooseEndsBoundSession(null);
                   }}
@@ -6751,6 +6817,18 @@ function Notebook() {
               </button>
             </nav>
             <hr className="ci-rule" />
+            {openMeetingRequest?.looseEnd && (
+              <div className="loose-ends-return">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => openLooseEnds(openMeetingRequest.looseEnd)}
+                >
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  {live ? 'Back to call' : 'Back to notebook'}
+                </button>
+              </div>
+            )}
             {meetingsTab === 'saved' ? (
               <MeetingHistory
                 refreshKey={historyRevision}
@@ -6794,8 +6872,15 @@ function Notebook() {
                   setLooseEndsInvalidationNotice(message);
                 }}
                 checklistTargetLabel={looseEndsTargetLabel}
-                checklistCount={looseEnds.length}
-                onGoToNotebook={() => setView('notebook')}
+                checklistCount={looseEnds.length + commitments.items.length}
+                onGoToNotebook={() => openLooseEnds()}
+                callChoice={{
+                  live: looseEndsTargetLabel === 'this live session',
+                  chosen: commitmentKeys,
+                  count: looseEnds.length + commitments.items.length,
+                  onToggle: commitments.toggle,
+                  onOpen: () => openLooseEnds(),
+                }}
               />
             ) : (
               <ImportedContextView

@@ -120,7 +120,7 @@
 }
 
 .loose-ends-check input {
-  margin-top: 2px;
+  margin: 2px 0 0;
   width: 18px;
   height: 18px;
   flex-shrink: 0;
@@ -154,6 +154,64 @@
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.loose-ends-group {
+  min-width: 0;
+}
+
+/* Withheld until each source has been read again. */
+.loose-ends-list.is-checking {
+  visibility: hidden;
+}
+
+.loose-ends-commitment {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-8);
+}
+
+/* Lines up with the wording, past the 18px box. */
+.loose-ends-origin {
+  display: grid;
+  gap: var(--space-4);
+  padding-left: calc(18px + var(--space-8));
+  min-width: 0;
+}
+
+.loose-ends-origin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+}
+
+/* Stays in reach however far down the cited line is. */
+.loose-ends-return {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: var(--space-12);
+  background: var(--paper);
+}
+
+/* Keeps a control reached by keyboard clear of it. */
+.history-page:has(.loose-ends-return) .history :is(button, input, select, a) {
+  scroll-margin-top: 72px;
+}
+
+.loose-ends-quote {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.loose-ends-panel .commitment-meta-chip {
   overflow-wrap: anywhere;
 }
 

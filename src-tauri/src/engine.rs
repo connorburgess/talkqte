@@ -1,6 +1,7 @@
 mod addressed;
 #[cfg(test)]
 mod addressed_tests;
+mod marks;
 mod speaker_merges;
 mod speaker_names;
 use crate::context::ContextItem;
@@ -684,6 +685,10 @@ pub struct Snapshot {
     /// meeting-notes request use the joined label, as the notebook shows it.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_merges: BTreeMap<u32, u32>,
+    /// IDs of the lines the person marked in the running session
+    /// (`mark_transcript_line`). Main window only; in memory, never saved.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub marked_lines: std::collections::BTreeSet<String>,
     /// Main-window invalidation only; proposal bodies never enter companion state.
     #[serde(default)]
     pub speaker_name_revision: u64,
@@ -1233,6 +1238,7 @@ impl Engine {
                 meeting_title: None,
                 speaker_names: BTreeMap::new(),
                 speaker_merges: BTreeMap::new(),
+                marked_lines: Default::default(),
                 speaker_name_revision: 0,
                 live_list: None,
                 shown_cues: vec![],
@@ -1678,6 +1684,7 @@ impl Engine {
             self.list_peek_open = false;
             self.list_peek_tall = false;
         }
+        self.drop_stale_marks();
         self.refresh_live_list_view();
         self.state.speaker_name_revision = self.speaker_suggestions.revision;
         self.state.session = self.generation.to_string();

@@ -38,6 +38,7 @@
     "allow-export-preview",
     "allow-set-keep-meeting",
     "allow-resolve-echo-line",
+    "allow-mark-transcript-line",
     "allow-rename-speaker",
     "allow-speaker-name-suggestions",
     "allow-respond-speaker-name",
