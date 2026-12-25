@@ -9,8 +9,8 @@
 //!   [`provider_keys::Keys::prepare`]), and nothing is sent to any provider.
 //! - Microphone access is requested if macOS has not asked yet; no audio is
 //!   captured.
-//! - Screen & System Audio Recording has no way to ask ahead without
-//!   starting capture, so it is reported as asked at the first session.
+//! - System Audio Recording Only has no way to ask ahead without starting
+//!   capture, so it is reported as asked at the first session.
 
 use crate::provider_keys::{self, KeyError, Provider};
 use serde::Serialize;

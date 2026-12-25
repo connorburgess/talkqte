@@ -35,9 +35,23 @@ Two teams discuss different budgets in one call. You want to know what the secon
 
 **After Send.** Each review is good for one question. The page then reviews the same lines again by itself, which sends nothing. If they changed, it says so and waits for you. It never sends a question again by itself. While one kind of question is still out, the other can’t be sent. Ordinary Ask says why and is ready again when it ends.
 
-Checked with fictional meetings and authored replies in Chromium and WebKit. No provider has answered a real question about selected lines, and VoiceOver and the installed app are unchecked.
+Checked with fictional meetings and authored replies in Chromium and WebKit. VoiceOver and the installed app are unchecked.
 
-The rest of this section describes the two Rust commands, `selected_lines_scope` and `ask_selected_lines`. Only the notebook window may call them.
+### One run with a real provider
+
+On 25 December 2026 a test sent ten fictional questions about the same five lines to Anthropic's `claude-haiku-5-5`, using the app's Rust code for the request and its checks. All ten were answered and passed rules written beforehand, for $0.001854 at the app's prices. Five asked for something the lines hold, wholly or in part, and got it with sources from the selection. The other five asked for something else, and each answer said the lines don't say or aren't supplied.
+
+What it found:
+
+- **A line number in the text.** One answer said “according to L5”, although the instructions say to keep numbers out. The page shows it as written, and the number may mean nothing to the reader.
+- **Thinking uses the answer's allowance.** The app sends no thinking setting, but the model thought on two questions, once for 496 of its 692 output tokens. Those count toward the 1,200-token limit. A harder question could reach it and show no answer for a request that is billed.
+- **Answers run long.** Some add facts that were not asked for, and most “don't say” answers go on to sum up the lines.
+
+This was one run over five tidy lines. It does not show that answers are good, or anything about long or badly transcribed selections, other models, OpenAI or Gemini. The page, its commands, the Keychain and a live call were not part of it.
+
+### What the two commands do
+
+The Rust commands are `selected_lines_scope` and `ask_selected_lines`. Only the notebook window may call them.
 
 **What a request holds.** The question, the fixed instructions, and the time and text of each selected line. The lines are numbered L1, L2 and so on. Their own IDs stay on this Mac, because a live ID tells which side of the call spoke and roughly how many lines came before. Rust turns the numbers cited in an answer back into the lines. The times still show when in the meeting the lines were said. The request holds no other line, earlier question or answer, note, title, Focus or prior context, and no speaker names at all. The page names the session or the saved meeting’s revision, and the line IDs. Rust reads the words itself. These are separate commands because `question_scope` without a selection means the whole transcript. Here, leaving out the lines is an error.
 

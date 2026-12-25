@@ -174,28 +174,31 @@ If selecting "Google Chrome for Testing" captures nothing, that route is out.
 
 ## Start capture
 
-In the notebook, under **Listen to** below the session strip (before a
-session):
+The notebook has no control for choosing an application since 25 November
+2026. Name it at launch instead, with the setting described under
+[Start and stop without clicks](#start-and-stop-without-clicks).
 
-1. Choose **One application only**, read the notice, then press **List
-   applications**.
-2. **The first listing shows the macOS Screen Recording prompt.** On recent
-   macOS this is listed as "Screen & System Audio Recording". Grant it to
-   TalkQTE in System Settings → Privacy & Security, then quit and reopen the
-   app if macOS asks (_to confirm_), and list again. The permission is granted
+1. Open the MP4 in **QuickTime Player** first and leave it paused. TalkQTE
+   looks for the application once, at launch, and does not try again.
+2. Launch TalkQTE with the arguments [above](#launch-with-the-timing-log) and
+   `--env TALKQTE_DEV_APPLICATION_SOURCE="QuickTime Player"`.
+3. **The first launch with it shows the macOS Screen Recording prompt.** On
+   recent macOS this is listed as "Screen & System Audio Recording". Grant it
+   to TalkQTE in System Settings → Privacy & Security, quit TalkQTE and launch
+   again with the same arguments and a new log file. The permission is granted
    once per build.
-3. Choose **QuickTime Player**, which is listed near the top, and press
-   **Start live session**. That starts a session for QuickTime Player alone,
-   with no microphone.
+
+TalkQTE then starts a session for QuickTime Player alone, with no microphone.
 
 Wait until the notebook's Cue processing panel says "Application audio from
 QuickTime Player is being captured", then press play in QuickTime Player.
 
 A session for one application starts only while the microphone is not
 capturing, no other live session or demo is running, and cloud transcription
-is selected for the launch with usable settings. A refusal is shown under the panel's Start in words. Only open
-applications with a window are listed, on any desktop. If QuickTime Player is
-missing, open the MP4, then press **List again**.
+is selected for the launch with usable settings. Only open applications with a
+window are found, on any desktop. The reason for a refusal is in
+`run-01.stderr` and in the timing log's `dev_source` line. Correct it and
+launch again.
 
 If the start fails, the panel names the reason where macOS or TalkQTE gave
 one:
@@ -218,8 +221,8 @@ conversation is thrown away untranscribed.
 
 ## Start and stop without clicks
 
-For a run nobody is at the Mac for, two development launch settings take the
-same steps. Only a `native-audio-spike` build reads them, once, at launch.
+Development launch settings choose the application, start its session and stop
+it. Only a `native-audio-spike` build reads them, once, at launch.
 Use them for fictional runs only.
 
 ```sh
@@ -230,8 +233,8 @@ open -a ./src-tauri/target/debug/bundle/macos/TalkQTE.app \
   --env TALKQTE_DEV_STOP_AFTER_S=600
 ```
 
-- **`TALKQTE_DEV_APPLICATION_SOURCE`** names the application exactly, as the
-  panel lists it. Setting it is your acknowledgement of the scope notice:
+- **`TALKQTE_DEV_APPLICATION_SOURCE`** names the application exactly, as macOS
+  names it. Setting it is your acknowledgement of the scope notice:
   audio from all windows of that application may be included. The app then
   lists applications once, reviews the one with exactly that name, and starts
   a session from it alone. It never starts the microphone. The panel says
@@ -250,8 +253,7 @@ open -a ./src-tauri/target/debug/bundle/macos/TalkQTE.app \
 - **`TALKQTE_DEV_STOP_AFTER_S`**, a whole number of seconds from 1, asks the
   ordinary Stop that long after capture is confirmed. Release then follows
   as in [Stop cleanly](#stop-cleanly). Any other value starts nothing.
-- **One attempt, no retry.** Nothing is started, and the reason is shown under
-  the panel's Start, when:
+- **One attempt, no retry.** Nothing is started when:
   - no running application, or more than one, has that exact name;
   - macOS refuses or never answers within 2 minutes;
   - the microphone or another session is running;

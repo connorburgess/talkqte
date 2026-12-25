@@ -18,7 +18,7 @@ One page to follow at the Mac for a recorded run of the real TalkQTE app hearing
 
 3. **Transcription.** Prepare an owner-only short-lived Deepgram token file outside the repository, and choose a minute cap from 1 to 60, as [cloud transcription](cloud-transcription.md#selecting-it) describes. On-device transcription and its speech model were removed on 16 November 2026.
 4. **Two permissions**, both "Screen & System Audio Recording" in System Settings → Privacy & Security:
-   - **TalkQTE**, for its own capture of QuickTime Player. It is asked for at the first "List applications" (step 9). Quit and reopen TalkQTE if macOS asks.
+   - **TalkQTE**, for its own capture of QuickTime Player. macOS asks at the first launch in step 7. Allow it, quit TalkQTE and repeat that launch with a new log file.
    - **The app you run the recorder from**, such as Terminal, for recording the two windows. Restart that app after allowing it.
 
 ## Each run
@@ -30,26 +30,24 @@ One page to follow at the Mac for a recorded run of the real TalkQTE app hearing
      --out <meeting folder> --voices-cache <voices cache> --portraits-cache <portraits cache>
    ```
 
-6. **Launch TalkQTE with a new timing log** (a new file each run, outside the repository):
+6. **Open the meeting video in QuickTime Player**, paused at the start. Nothing else plays in QuickTime Player. Do this before launching TalkQTE, which looks for the application once and does not try again.
+7. **Launch TalkQTE with a new timing log** (a new file each run, outside the repository):
 
    ```sh
    mkdir -p ~/talkqte-lab-runs
    open -a <bundle>/TalkQTE.app --stderr "$HOME/talkqte-lab-runs/run-01.stderr" \
      --env TALKQTE_TIMING_LOG="$HOME/talkqte-lab-runs/run-01.jsonl" \
+     --env TALKQTE_DEV_APPLICATION_SOURCE="QuickTime Player" \
      --env TALKQTE_DEV_STT_BACKEND=deepgram \
      --env TALKQTE_DEV_STT_TOKEN_FILE=<token file> \
      --env TALKQTE_DEV_STT_MINUTE_CAP=<1 to 60>
    ```
 
-   Only one copy of TalkQTE may be running: a preview build has the same name, and the recorder refuses when two copies have windows on screen.
+   `TALKQTE_DEV_APPLICATION_SOURCE` starts a session for QuickTime Player alone. The notebook has no control for choosing an application ([details](real-app-lab.md#start-capture)). Only one copy of TalkQTE may be running: a preview build has the same name, and the recorder refuses when two copies have windows on screen.
 
-7. **Check the log is on** once the session starts (step 9): `run-01.stderr` then has a line `TalkQTE timing log: on`. The file is opened at the first session, so the line is not there before.
-8. **Open the meeting video in QuickTime Player**, paused at the start. Nothing else plays in QuickTime Player. Keep its window and the TalkQTE companion both visible.
-9. **Start the session.** In the notebook, under **Listen to** below the session strip:
-   - choose **One application only**, then press **List applications**;
-   - choose **QuickTime Player**; only regular applications with a bundle identifier and a normal-level window are offered, with meeting/player apps first;
-   - press **Start live session**;
-   - wait for "Application audio from QuickTime Player is being captured". Do not press play yet;
+8. **Check that the log is on.** Once the session has started, `run-01.stderr` has a line `TalkQTE timing log: on`. Keep QuickTime Player's window and the TalkQTE companion both visible.
+9. **Approve the session.** Do not press play yet:
+   - wait for "Application audio from QuickTime Player is being captured". If it does not come, the reason is in `run-01.stderr`;
    - approve the session's cue processing review (**Enable for this session**). Until then nothing is sent to Deepgram and the captured audio is thrown away.
 10. **Dry-run the recorder.** Every line should read `ready`:
 
