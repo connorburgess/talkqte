@@ -54,6 +54,7 @@ fn fictional_content(
                 end_ms: Some(((idx as u64) + 1) * 5_000 + 3_000),
                 label: None,
                 echo: false,
+                marked: false,
                 speaker_id: None,
                 text: (*text).into(),
             })

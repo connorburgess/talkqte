@@ -66,3 +66,14 @@ export function previewMergeSpeakers(
   next[from] = root;
   return next;
 }
+
+/** Who a saved line is from; empty when a one-source meeting cannot say. */
+export function lineSpeaker(
+  line: { speakerId?: number; label?: 'you' | 'them' },
+  names?: Record<number, string>,
+  merges?: Record<number, number>,
+): string {
+  if (line.speakerId !== undefined)
+    return speakerLabel(line.speakerId, names, merges);
+  return line.label ? { you: 'You', them: 'Them' }[line.label] : '';
+}

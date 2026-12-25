@@ -106,6 +106,13 @@ export const ALLOWED_ONE_SIDED_BORDERS = [
     reason: 'Full-width 1px neutral section divider below Listen to sources.',
   },
   {
+    file: 'src/components/saved-marks.css',
+    selector: '.saved-marks li + li',
+    property: 'border-top',
+    kind: 'hairline',
+    reason: 'Full-width 1px neutral divider between rows of the Marks list.',
+  },
+  {
     file: 'src/components/provider-keys.css',
     selector: '.provider-keys',
     property: 'border-bottom',

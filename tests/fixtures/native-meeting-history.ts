@@ -84,6 +84,7 @@ export const commands = [
   'merge_kept_meeting_speaker',
   'unmerge_kept_meeting_speaker',
   'edit_kept_meeting_notes',
+  'set_kept_line_mark',
   'saved_notes_plan',
   'write_saved_notes',
   'cancel_saved_notes',
@@ -1272,6 +1273,34 @@ export function command(
       pendingExport = null;
       return structuredClone(meeting);
     }
+    case 'set_kept_line_mark': {
+      if (holdEdit) {
+        holdEdit = false;
+        return new Promise((resolve, reject) => {
+          releaseEdit = () => {
+            try {
+              resolve(command(name, args, current, session));
+            } catch (error) {
+              reject(error);
+            }
+          };
+        });
+      }
+      const { id, revision, index, marked } = args as {
+        id: string;
+        revision: number;
+        index: number;
+        marked: boolean;
+      };
+      const meeting = meetings.find((item) => item.id === id);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      const line = meeting.transcript[index];
+      if (meeting.revision !== revision || !line || (marked && line.echo))
+        throw 'This meeting changed, so its marks were left as they are. Try again.';
+      if (marked) line.marked = true;
+      else delete line.marked;
+      return null;
+    }
     case 'edit_kept_meeting_notes': {
       if (holdEdit) {
         holdEdit = false;
@@ -2267,6 +2296,8 @@ declare global {
       meetings: () => KeptMeeting[];
       /** The newest meeting's notes, as if edited in Meetings. */
       editNotes: (notes: string) => void;
+      /** The newest meeting's lines and revision change elsewhere. */
+      dropFirstLine: () => void;
       folders: () => string[];
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
@@ -2355,6 +2386,10 @@ window.historyTest = {
     release?.();
   },
   meetings: () => structuredClone(meetings),
+  dropFirstLine: () => {
+    meetings[0].transcript.shift();
+    meetings[0].revision += 1;
+  },
   editNotes: (notes) => {
     meetings[0].notes = notes;
     meetings[0].revision += 1;

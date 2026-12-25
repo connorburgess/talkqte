@@ -226,6 +226,21 @@ export function turnReplay(
   };
 }
 
+/** Whether any track holds this moment, in the last part that begins by then,
+ * which is the one the player uses. An unknown length covers nothing. */
+export function audioCoversMs(
+  parts: readonly {
+    offsetMs: number;
+    tracks: readonly { durationMs: number }[];
+  }[],
+  atMs: number,
+): boolean {
+  const part = [...parts].reverse().find((part) => part.offsetMs <= atMs);
+  return !!part?.tracks.some(
+    (track) => atMs < part.offsetMs + track.durationMs,
+  );
+}
+
 /** Manifest extents are an approximate legacy bound, not decoded EOF proof.
  * Refuse malformed or overflowed metadata rather than inventing a duration. */
 export function availableAudioEndMs(

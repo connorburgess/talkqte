@@ -56,6 +56,7 @@
     "allow-rename-kept-meeting",
     "allow-rename-kept-meeting-speaker",
     "allow-edit-kept-meeting-notes",
+    "allow-set-kept-line-mark",
     "allow-set-kept-meeting-archived",
     "allow-set-auto-prior-context",
     "allow-delete-kept-meeting",

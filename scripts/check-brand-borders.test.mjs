@@ -48,6 +48,7 @@ const ALLOWLIST = {
   '.comp-answer-block':
     '1px neutral hairline separating later answer from original source.',
   '.sm-header': '1px neutral hairline under talkqte.com hero preview header.',
+  '.mk-card li + li': '1px neutral hairline between saved Marks rows.',
   '.type-table th':
     '1px neutral hairline under typography specimen header cells.',
   '.type-table td': '1px neutral hairline separating typography specimen rows.',

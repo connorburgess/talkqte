@@ -255,3 +255,6 @@ fn a_discard_leaves_an_earlier_update_whose_meeting_is_lost() {
         assert_eq!(live_recordings(&root).len(), 1, "{how}");
     }
 }
+
+#[path = "kept_marks_tests.rs"]
+mod kept_marks_tests;

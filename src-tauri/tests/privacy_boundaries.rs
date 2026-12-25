@@ -197,6 +197,7 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-rename-kept-meeting",
         "allow-rename-kept-meeting-speaker",
         "allow-edit-kept-meeting-notes",
+        "allow-set-kept-line-mark",
         "allow-saved-notes-plan",
         "allow-write-saved-notes",
         "allow-cancel-saved-notes",

@@ -149,9 +149,9 @@ Reviewed merged `main` at [`76f00ec3`](https://github.com/connorburgess/talkqte/
 
 ## Looking back during a call — 16 December 2026
 
-At `a4d7539c`, **Mark** keeps line IDs for the current session. **Last two minutes** takes a local snapshot of visible confirmed lines and the current topic when available. Closing it clears the excerpt and returns to live speech. Neither control creates a separate saved copy or sends a request. The underlying transcript still follows the [meeting retention settings](meeting-history.md).
+At `a4d7539c`, **Mark** kept line IDs for the current session only. Marks are now [saved with the meeting](meeting-history.md). **Last two minutes** takes a local snapshot of visible confirmed lines and the current topic when available. Closing it clears the excerpt and returns to live speech. Neither control sends a request, and the excerpt is not saved. The underlying transcript still follows the [meeting retention settings](meeting-history.md).
 
-Fictional browser coverage in `tests/transcript-marks.spec.ts` and `tests/transcript-catch-up.spec.ts` exercises navigation and changing speech. For **U14**, use the keyboard in an installed build to mark a restored line, open the excerpt while more speech arrives, return to live speech and check that a new session starts without marks. Check whether the listener can still follow the discussion.
+Fictional browser coverage in `tests/transcript-marks.spec.ts` and `tests/transcript-catch-up.spec.ts` exercises navigation and changing speech. For **U14**, use the keyboard in an installed build to mark a restored line, open the excerpt while more speech arrives, return to live speech and check that a new session starts without marks. Then open the saved meeting, play a real recording from a mark, and remove the mark. Check whether the listener can still follow the discussion.
 
 For **U6**, PR #863 introduced [shared-clock playback](meeting-history.md#storage). See the [22 December review](#reading-stop-and-recovery--22-december-2026) for current checks.
 

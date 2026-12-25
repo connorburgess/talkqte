@@ -37,6 +37,8 @@ export interface KeptLine {
   label?: 'you' | 'them';
   /** Marked during the meeting as a likely echo of the application. */
   echo?: boolean;
+  /** The person marked this line. Shown in Meetings only. */
+  marked?: boolean;
   /** 0-based diarized remote speaker ID when distinct speakers were identified. */
   speakerId?: number;
   text: string;
@@ -358,6 +360,17 @@ export function editKeptMeetingNotes(
 export function renameKeptMeeting(id: string, title: string) {
   if (!desktop) return browserOnly();
   return invoke<KeptSummary>('rename_kept_meeting', { id, title });
+}
+
+/** Removes a saved line's mark, or puts it back. The revision stays. */
+export function setKeptLineMark(
+  id: string,
+  revision: number,
+  index: number,
+  marked: boolean,
+) {
+  if (!desktop) return browserOnly();
+  return invoke<void>('set_kept_line_mark', { id, revision, index, marked });
 }
 
 export function renameKeptMeetingSpeaker(

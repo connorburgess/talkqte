@@ -1,0 +1,70 @@
+.saved-marks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.saved-marks li + li {
+  border-top: 1px solid var(--line);
+}
+.saved-mark-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+}
+.saved-mark-row .icon-button {
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+}
+/* Keeps the times in one column beside rows that can be played. */
+.saved-mark-no-play {
+  flex: 0 0 44px;
+}
+.saved-mark-line {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-12);
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-8) 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  text-align: start;
+}
+.saved-mark-line time {
+  flex-shrink: 0;
+  min-width: 5ch;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* Two lines are enough to know it by; the transcript has the rest. */
+.saved-mark-line span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.saved-mark-line:hover {
+  color: var(--ink);
+}
+.saved-mark-line strong {
+  font-weight: 600;
+}
+.saved-marks .saved-marks-undo {
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: -8px;
+  justify-content: center;
+}
+.saved-marks li .saved-marks-refused {
+  margin-bottom: var(--space-8);
+}

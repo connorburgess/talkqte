@@ -142,6 +142,7 @@ fn main() {
             "rename_kept_meeting",
             "rename_kept_meeting_speaker",
             "edit_kept_meeting_notes",
+            "set_kept_line_mark",
             "saved_notes_plan",
             "write_saved_notes",
             "cancel_saved_notes",

@@ -50,6 +50,7 @@ import {
   mergeKeptMeetingSpeaker,
   unmergeKeptMeetingSpeaker,
   renameMeetingFolder,
+  setKeptLineMark,
   setKeptMeetingFolder,
   setKeptMeetingArchived,
   sourceNames,
@@ -78,6 +79,7 @@ import {
   type AudioPlaybackState,
   type AudioSeekRequest,
 } from './MeetingAudioPlayer';
+import { SavedMarks } from './SavedMarks';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
@@ -93,6 +95,7 @@ import { NameSpeakers } from './NameSpeakers';
 import { SpeakerChip } from './SpeakerChip';
 import { speakerQuickLabels } from '../lib/speakerQuickLabels';
 import {
+  lineSpeaker,
   mergedSpeaker,
   speakerLabel,
   speakerMergeOptions,
@@ -101,6 +104,7 @@ import {
   formatTurnTime,
   groupTranscriptTurns,
   turnReplay,
+  audioCoversMs,
   availableAudioEndMs,
   type GroupableLine,
 } from '../lib/transcriptTurns';
@@ -375,7 +379,7 @@ export function MeetingHistory({
   const toggleTurnAudio = (
     turnId: string,
     atMs: number,
-    endMs: number,
+    endMs: number | null,
     isActive: boolean,
   ) =>
     setAudioSeek((last) => ({
@@ -740,6 +744,22 @@ export function MeetingHistory({
         ? updated
         : current,
     );
+  };
+
+  /** Resolves to what to tell the person if the mark was left as it is. */
+  const changeLineMark = async (index: number, marked: boolean) => {
+    if (!selected) return;
+    const generation = openRequestRef.current;
+    setBusy(true);
+    try {
+      await setKeptLineMark(selected.id, selected.revision, index, marked);
+    } catch (problem) {
+      // Read again, so that the next try is against what is saved now.
+      await refreshSelectedContent(selected.id, generation).catch(() => {});
+      return failure(problem, 'The mark could not be changed.');
+    } finally {
+      if (generation === openRequestRef.current) setBusy(false);
+    }
   };
 
   const submitRename = async () => {
@@ -1845,6 +1865,19 @@ export function MeetingHistory({
             </section>
           ))}
 
+        <SavedMarks
+          key={`marks-${selected.id}`}
+          meeting={selected}
+          busy={busy}
+          change={changeLineMark}
+          jump={focusTranscriptLine}
+          canPlay={(atMs) => audioCoversMs(audioParts, atMs)}
+          playing={audioPlayback.playing ? audioPlayback.activeTurnId : null}
+          toggleAudio={(turnId, atMs, active) =>
+            toggleTurnAudio(turnId, atMs, null, active)
+          }
+        />
+
         {(() => {
           const originalIndices = new Map(
             selected.transcript.map((line, index) => [line, index]),
@@ -1897,18 +1930,11 @@ export function MeetingHistory({
                   atMs: line.atMs,
                   endMs: line.endMs,
                   text: line.text,
-                  speaker:
-                    line.speakerId !== undefined
-                      ? speakerLabel(
-                          line.speakerId,
-                          selected.speakerNames,
-                          selected.speakerMerges,
-                        )
-                      : line.label === 'them'
-                        ? 'Them'
-                        : line.label === 'you'
-                          ? 'You'
-                          : '',
+                  speaker: lineSpeaker(
+                    line,
+                    selected.speakerNames,
+                    selected.speakerMerges,
+                  ),
                   speakerId:
                     line.speakerId !== undefined
                       ? mergedSpeaker(line.speakerId, selected.speakerMerges)
@@ -2079,7 +2105,9 @@ export function MeetingHistory({
               const isTurnPlaying =
                 hasAudio &&
                 audioPlayback.playing &&
-                (audioPlayback.activeTurnId !== null
+                (audioPlayback.activeTurnId !== null &&
+                // Playing from a mark carries on, as Audio Play does.
+                !audioPlayback.activeTurnId.startsWith('mark-')
                   ? audioPlayback.activeTurnId === turn.id ||
                     turn.lines.some(
                       ({ line }) =>

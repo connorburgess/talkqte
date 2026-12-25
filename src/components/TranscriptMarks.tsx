@@ -226,7 +226,7 @@ export function TranscriptMarks({
         aria-label="Marked lines"
         className="transcript-marks-list"
       >
-        <p className="small muted">Marks disappear when this session ends.</p>
+        <p className="small muted">Marks are kept if this meeting is saved.</p>
         {!marked.length && (
           <p className="small">Use the bookmark beside a line to mark it.</p>
         )}

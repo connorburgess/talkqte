@@ -686,7 +686,7 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_merges: BTreeMap<u32, u32>,
     /// IDs of the lines the person marked in the running session
-    /// (`mark_transcript_line`). Main window only; in memory, never saved.
+    /// (`mark_transcript_line`). Main window only.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub marked_lines: std::collections::BTreeSet<String>,
     /// Main-window invalidation only; proposal bodies never enter companion state.
@@ -1124,6 +1124,11 @@ pub struct Engine {
     /// Changes to live speaker names and grouping, independent of speech and
     /// suggestion updates. The recovery writer need not retain a copy of names.
     speaker_edits: u64,
+    /// The marked lines of the session that ended, for a save after it. Not
+    /// published: the notebook's Marks list is the running session's.
+    ended_marks: std::collections::BTreeSet<String>,
+    /// Marks set or removed, so the recovery writer copies one made in silence.
+    mark_edits: u64,
     /// Zero until Focus changes during this session. Distinguishes an
     /// explicit clear after resuming from an untouched empty working copy.
     focus_edits: u64,
@@ -1283,6 +1288,8 @@ impl Engine {
             dismissed_sources: vec![],
             lines_heard: 0,
             speaker_edits: 0,
+            ended_marks: Default::default(),
+            mark_edits: 0,
             focus_edits: 0,
             ended_automatically: None,
             microphone_backend: None,
@@ -1748,7 +1755,7 @@ impl Engine {
             self.list_peek_open = false;
             self.list_peek_tall = false;
         }
-        self.drop_stale_marks();
+        self.settle_marks();
         self.refresh_live_list_view();
         self.state.speaker_name_revision = self.speaker_suggestions.revision;
         self.state.session = self.generation.to_string();
@@ -1861,6 +1868,9 @@ impl Engine {
         self.dismissed_sources.clear();
         self.lines_heard = 0;
         self.speaker_edits = 0;
+        self.state.marked_lines.clear();
+        self.ended_marks.clear();
+        self.mark_edits = 0;
         self.focus_edits = 0;
         self.ended_automatically = None;
         self.microphone_backend = None;
@@ -2081,6 +2091,10 @@ impl Engine {
 
     pub(crate) fn speaker_edits(&self) -> u64 {
         self.speaker_edits
+    }
+
+    pub(crate) fn mark_edits(&self) -> u64 {
+        self.mark_edits
     }
 
     fn record_speaker_edit(&mut self) {
