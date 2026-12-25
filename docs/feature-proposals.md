@@ -7,7 +7,7 @@ Live search, marks and catch-up are built. The [roadmap](../ROADMAP.md) tracks t
 ## Decisions, 15 December 2026
 
 - **First-round order, revised below** — 1 live search, 5 follow-up, 4 loose ends, 2 marks, then 3 catch-up. Follow-up and loose ends connect this week’s commitments to next week’s meeting.
-- **Deferred** — 6 selected-exchange Ask. Review the test request count and cost ceiling after the five builds.
+- **Deferred** — 6 selected-exchange Ask. Review the test request count and cost ceiling after the five builds. The owner approved building it on 25 December 2026, without any provider request.
 - **Declined** — 7 comparing records needs too much history to help early. Revisit 8 direct export only if people using 5 want to skip the paste and account access is approved.
 
 ## 1. Find a phrase while the call continues
@@ -65,6 +65,8 @@ Two teams discuss different budgets in one call. Select the second exchange, rev
 **Why open it?** Limit what leaves the device and keep unrelated numbers out of the answer.
 
 **First version** · 4 days · One paid request per Send, with separate approval for provider testing. **Proof** · A fictional request contains only the selected lines and question, excludes prior chat and rejects citations outside the selection.
+
+**Backend only so far.** [Rust checks and sends the selected lines](live-questions.md#only-the-lines-you-select-backend-only), tested with authored replies. No screen offers it and the app’s windows aren’t allowed to call it. A real provider test needs separate approval.
 
 ## 7. Compare two meeting records
 
