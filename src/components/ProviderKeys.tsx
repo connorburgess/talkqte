@@ -390,6 +390,28 @@ function CueProviderAndModelChoice({
     );
   }, [prefs?.cueProvider, prefs?.cueModelOverride, prefs?.effectiveCueCustom]);
 
+  // Opens by itself when it holds a choice or a notice, and then stays as the
+  // person has it: an answer given inside must not close it on them.
+  const [advanced, setAdvanced] = useState(false);
+  const holdsChoice = !!prefs?.cueModelOverride || !!prefs?.notesModelNotice;
+  useEffect(() => {
+    if (holdsChoice) setAdvanced(true);
+  }, [holdsChoice]);
+
+  // Keep's own button goes away with the notice, so focus moves to the menu
+  // it answered for, once that can take it.
+  const menu = useRef<HTMLSelectElement>(null);
+  const focusMenu = useRef(false);
+  useEffect(() => {
+    if (busy || !focusMenu.current) return;
+    focusMenu.current = false;
+    menu.current?.focus();
+  });
+  const keepCue = () => {
+    focusMenu.current = true;
+    return changeCuratedCue(effectiveCue);
+  };
+
   const changeProvider = async (next: CueProvider) => {
     setBusy(true);
     setError('');
@@ -540,10 +562,16 @@ function CueProviderAndModelChoice({
         <label htmlFor={`${id}-cue-model`}>Cue model</label>
         <select
           id={`${id}-cue-model`}
+          ref={menu}
           value={isCuratedSelected ? effectiveCue : '__custom__'}
           disabled={!prefs || busy}
           aria-describedby={
-            prefs?.cueModelNotice ? `${id}-cue-retired` : undefined
+            [
+              prefs?.cueModelNotice && `${id}-cue-retired`,
+              error && `${id}-cue-error`,
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined
           }
           onChange={(event) => {
             if (event.target.value !== '__custom__') {
@@ -574,7 +602,7 @@ function CueProviderAndModelChoice({
                 type="button"
                 className="secondary-button provider-key-btn"
                 disabled={busy}
-                onClick={() => void changeCuratedCue(defaultModel)}
+                onClick={() => void keepCue()}
               >
                 Keep {effectiveCue}
               </button>
@@ -582,11 +610,26 @@ function CueProviderAndModelChoice({
           </>
         )}
 
+        {error ? (
+          <p
+            id={`${id}-cue-error`}
+            className="provider-keys-error"
+            role="alert"
+          >
+            {error}
+          </p>
+        ) : (
+          note && (
+            <p className="provider-key-note" role="status">
+              {note}
+            </p>
+          )
+        )}
+
         <details
           className="provider-advanced"
-          open={
-            !!prefs?.cueModelOverride || !!prefs?.notesModelNotice || !!error
-          }
+          open={advanced}
+          onToggle={(event) => setAdvanced(event.currentTarget.open)}
         >
           <summary>Custom model ID &amp; meeting notes model</summary>
           <form className="provider-advanced-body" onSubmit={saveCustomCue}>
@@ -633,21 +676,6 @@ function CueProviderAndModelChoice({
                 </button>
               )}
             </div>
-            {error ? (
-              <p
-                id={`${id}-cue-error`}
-                className="provider-keys-error"
-                role="alert"
-              >
-                {error}
-              </p>
-            ) : (
-              note && (
-                <p className="provider-key-note" role="status">
-                  {note}
-                </p>
-              )
-            )}
           </form>
           {notesModelSlot}
         </details>

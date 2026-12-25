@@ -611,16 +611,16 @@ test('native fixture: a saved model that was retired says what is used instead u
   const notesNotice = page.getByText('You chose gpt-4.1.');
   await expect(cueSelect).toHaveValue('gpt-6-luna');
   await expect(cueSelect).toHaveAccessibleDescription(/You chose gpt-5-mini/);
-  await expect(notesSelect).toHaveValue('gpt-6.2-sol');
+  await expect(notesSelect).toHaveValue('gpt-6-luna');
   await expect(cueNotice).toBeVisible();
   // Its row opens by itself, so the notes notice is seen too.
   await expect(notesNotice).toBeVisible();
 
   // Keeping the replacement clears the notice, for good.
-  await page.getByRole('button', { name: 'Keep gpt-6-luna' }).click();
+  await page.getByRole('button', { name: 'Keep gpt-6-luna' }).first().click();
   await expect(cueNotice).toHaveCount(0);
   await expect(notesNotice).toBeVisible();
-  await notesSelect.selectOption('gpt-6-luna');
+  await notesSelect.selectOption('gpt-6.2-sol');
   await expect(notesNotice).toHaveCount(0);
   await reopen();
   await expect(cueSelect).toHaveValue('gpt-6-luna');
@@ -643,6 +643,71 @@ test('native fixture: a saved model that was retired says what is used instead u
   );
   await expect(page.getByText('You chose')).toHaveCount(0);
 });
+
+for (const viewport of [
+  { width: 390, height: 780 },
+  { width: 1320, height: 900 },
+]) {
+  test(`native fixture: Keep answers a retired model in place, ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openNative(page);
+    await page.evaluate(() =>
+      window.providerKeysTest.setSavedModels('openai', 'gpt-5', 'gpt-5-mini'),
+    );
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const cueSelect = page.getByLabel('Cue model', { exact: true });
+    const notesSelect = page.getByLabel('Model for meeting notes');
+    const keep = page.getByRole('button', { name: 'Keep gpt-6-luna' });
+    await expect(keep).toHaveCount(2);
+
+    // Notes: the replacement on screen is kept, not the dearer default.
+    await keep.last().click();
+    const notesStatus = page.getByText(
+      'Meeting notes model set to gpt-6-luna.',
+    );
+    await expect(notesStatus).toBeInViewport();
+    await expect(notesStatus).toHaveRole('status');
+    await expect(notesSelect).toBeFocused();
+    await expect(notesSelect).toHaveValue('gpt-6-luna');
+
+    // Cues: the last answer, which used to close the section on its own status.
+    await keep.click();
+    const cueStatus = page.getByText('Cue model set to gpt-6-luna.');
+    await expect(cueStatus).toBeInViewport();
+    await expect(cueStatus).toHaveRole('status');
+    await expect(cueSelect).toBeFocused();
+    await expect(page.getByText('You chose')).toHaveCount(0);
+    await expect(notesSelect).toBeVisible();
+
+    // Closed by hand it stays closed, and the cue status is still seen.
+    await page.getByText('Custom model ID & meeting notes model').click();
+    await expect(notesSelect).toBeHidden();
+    await cueSelect.selectOption('gpt-6.2-sol');
+    await expect(
+      page.getByText('Cue model set to gpt-6.2-sol.'),
+    ).toBeInViewport();
+  });
+
+  test(`native fixture: keeping both defaults leaves the section open, ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openNative(page);
+    await page.evaluate(() =>
+      window.providerKeysTest.setSavedModels('gemini', null, 'gemini-2.5-pro'),
+    );
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    // Helium is the default, so keeping it clears the last saved choice.
+    await page.getByRole('button', { name: 'Keep gemini-helium' }).click();
+    const status = page.getByText('Meeting notes model set to gemini-helium.');
+    await expect(status).toBeInViewport();
+    await expect(page.getByLabel('Model for meeting notes')).toBeFocused();
+  });
+}
 
 test('browser preview fake: narrow 390px viewport fits all five providers and custom model controls', async ({
   page,

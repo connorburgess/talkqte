@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   meetingNotesModel,
   notesModelsFor,
@@ -81,6 +81,20 @@ export function MeetingNotesModel({
     }
   };
 
+  // Keep's own button goes away with the notice, so focus moves to the menu
+  // it answered for, once that can take it.
+  const menu = useRef<HTMLSelectElement>(null);
+  const focusMenu = useRef(false);
+  useEffect(() => {
+    if (busy || !focusMenu.current) return;
+    focusMenu.current = false;
+    menu.current?.focus();
+  });
+  const keep = () => {
+    focusMenu.current = true;
+    return selectCurated(effective);
+  };
+
   const saveCustom = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -112,6 +126,7 @@ export function MeetingNotesModel({
       <label htmlFor={`${id}-model`}>Model for meeting notes</label>
       <select
         id={`${id}-model`}
+        ref={menu}
         value={isCurated ? effective : '__custom__'}
         disabled={model === undefined || busy}
         aria-describedby={`${id}-help${prefs?.notesModelNotice ? ` ${id}-retired` : ''}${error ? ` ${id}-error` : ''}`}
@@ -144,12 +159,23 @@ export function MeetingNotesModel({
               type="button"
               className="secondary-button provider-key-btn"
               disabled={busy}
-              onClick={() => void selectCurated(defaultModel)}
+              onClick={() => void keep()}
             >
               Keep {effective}
             </button>
           </div>
         </>
+      )}
+      {error ? (
+        <p id={`${id}-error`} className="provider-keys-error" role="alert">
+          {error}
+        </p>
+      ) : (
+        note && (
+          <p className="provider-key-note" role="status">
+            {note}
+          </p>
+        )
       )}
       <label htmlFor={`${id}-custom-model`}>
         Custom meeting notes model ID (optional)
@@ -194,17 +220,6 @@ export function MeetingNotesModel({
         one reviewed retry after failed validation). Leave custom blank for the
         curated model; cost estimates are unavailable for custom IDs.
       </p>
-      {error ? (
-        <p id={`${id}-error`} className="provider-keys-error" role="alert">
-          {error}
-        </p>
-      ) : (
-        note && (
-          <p className="provider-key-note" role="status">
-            {note}
-          </p>
-        )
-      )}
     </form>
   );
 }
