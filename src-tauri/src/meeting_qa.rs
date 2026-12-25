@@ -602,9 +602,21 @@ pub const MAX_ANSWER_CHARS: usize = 2400;
 /// and offer meeting notes for a whole-meeting summary instead.
 pub const UNCHECKED: &str = "The answer could not be checked against the transcript";
 
-/// The reply hit the output limit, which the model's thinking shares.
-const CUT_OFF: &str = "No answer came: the model reached its output limit before it finished. The request may still be billed. Try again, or ask a narrower question.";
-const INCOMPLETE: &str = "No complete, checked answer was returned. The request may still be billed. Retry or ask a shorter question.";
+/// Why a request that went out has nothing to show. `limit` is a reply that
+/// hit the output limit, which the model's thinking shares.
+fn nothing_came(limit: bool, draft: bool) -> String {
+    let (what, less) = if draft {
+        ("draft", "leave some marks out")
+    } else {
+        ("answer", "ask a narrower question")
+    };
+    let why = if limit {
+        format!("No {what} came: the model reached its output limit before it finished.")
+    } else {
+        format!("No complete, checked {what} was returned.")
+    };
+    format!("{why} The request may still be billed. Try again, or {less}.")
+}
 
 /// Words only, for spotting an echo copy of a line already cited.
 fn words(text: &str) -> String {
@@ -893,8 +905,10 @@ fn process_reply<T>(
     NetworkResult {
         answer: match result {
             llm_provider::Outcome::Decision(text) => check(&text, p),
-            llm_provider::Outcome::OutputLimit => Err(CUT_OFF.into()),
-            _ => Err(INCOMPLETE.into()),
+            other => Err(nothing_came(
+                other == llm_provider::Outcome::OutputLimit,
+                p.scope.draft,
+            )),
         },
         rejected: false,
     }

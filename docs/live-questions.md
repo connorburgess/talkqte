@@ -70,7 +70,7 @@ An answer can be up to 1,200 output tokens, and a model’s own thinking counts 
 | Gemini 2.5 Flash-Lite               | None                          | [Thinking is off](https://aistudio.google.com/docs/thinking) unless asked for                                                                                                                |
 | Gemini 2.5 Flash and Gemini 2.5 Pro | None                          | Google [routes them](https://aistudio.google.com/docs/deprecations) to newer models and doesn’t say which setting a routed request accepts                                                   |
 
-Low effort makes a cut-off answer less likely. It doesn’t rule one out. If it happens, the page says that no answer came and that the request may still be billed. The output limit and the spending limits are unchanged, and the cost shown before **Send** counts the setting’s few bytes. A follow-up drafted from marks sends no such setting.
+Low effort makes a cut-off answer less likely. It doesn’t rule one out. If it happens, the page says that no answer came and that the request may still be billed. For a follow-up drafted from marks, the message says that no draft came. The output limit and the spending limits are unchanged, and the cost shown before **Send** counts the setting’s few bytes. A follow-up drafted from marks sends no such setting.
 
 ### What the two commands do
 

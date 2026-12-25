@@ -473,27 +473,42 @@ fn a_reply_cut_off_at_the_limit_says_no_answer_came_and_may_be_billed() {
                     json!({"modelVersion":id,"candidates":[{"content":{"parts":[{"text":text}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":10,"thoughtsTokenCount":1190}}),
                 ],
             };
-            let read = |events: &[Value]| {
+            let read = |p: &Prepared, events: &[Value]| {
                 let data: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
                 let reply = crate::anthropic_api::Reply {
                     status: 200,
                     body: Box::new(std::io::Cursor::new(data.into_bytes())),
                 };
-                process_reply(&p, Ok(reply), |body| parse_stream(&p, body), validate)
+                process_reply(p, Ok(reply), |body| parse_stream(p, body), validate)
                     .answer
                     .unwrap_err()
             };
-            let error = read(&limit);
+            let error = read(&p, &limit);
             assert!(error.starts_with("No answer came"), "{id}: {error}");
             assert!(error.contains("output limit"), "{id}: {error}");
             assert!(error.contains("may still be billed"), "{id}: {error}");
             // A stream that just stops says it may be billed too.
-            let error = read(&limit[..limit.len() / 2]);
+            let error = read(&p, &limit[..limit.len() / 2]);
             assert!(
                 error.contains("No complete, checked answer"),
                 "{id}: {error}"
             );
             assert!(error.contains("may still be billed"), "{id}: {error}");
+            // A draft from marks has no question to ask again or to narrow.
+            let mut draft = p.clone();
+            draft.scope.draft = true;
+            for events in [&limit[..], &limit[..limit.len() / 2]] {
+                let error = read(&draft, events);
+                assert!(
+                    error.contains("draft") && error.contains("marks"),
+                    "{error}"
+                );
+                assert!(error.contains("may still be billed"), "{id}: {error}");
+                assert!(
+                    !error.contains("answer") && !error.contains("question"),
+                    "{error}"
+                );
+            }
         }
     }
 }
