@@ -6,6 +6,17 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Google Meet names check — 25 December 2026
+
+Reviewed the source of the Meet names reader and its check (**U9**), which are not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app or against Chrome.
+
+- **What the person can do.** On macOS, **Settings → Capture & prompts → Check what Google Meet shows** reads the Meet page in Chrome's front window twice when **Check** is pressed during a Meet call, and shows counts and times: whether a typed name was there, whether anything changed, how long it took. It needs the macOS Accessibility permission, asked for only by its own button. It refuses during a live session. Nothing else uses the reader: no session reads a call, and no name is offered from Meet.
+- **Evidence.** Rust tests with fictional element trees for the bounds on a hostile tree, cancelling, refusing a page that is not on Meet or has no address before its text is read, reading only the page, counting failed requests, each command refusing the companion by itself, refusal in a lab run, a live start or the notebook going away stopping a check, the result holding no window text, the companion's lack of access through the generated permissions, refusal during a live start, a child process that leaves no file and prints nothing from the window, and the path from a fictional window to a pending offer. Browser specs with a fictional native reply in Chromium and WebKit. Results are in the pull request.
+- **README and guidance.** [README](../README.md) names the check in one sentence. [PRIVACY.md](../PRIVACY.md) says what is read, when, and that nothing is kept. [The design](speaker-names-and-shared-screen-context.md#what-is-built-and-what-is-assumed) says what is built, what is a guess, and the steps of the check; [architecture](architecture.md#google-meet-names-boundary) has the boundary.
+- **Remaining gaps.** Every statement about Meet's layout is a guess. The macOS adapter has never read a window. The effect of its quarter-second limit on each request has not been measured, and a Chrome that has stopped answering can hold a reading past its time limit and past a live start's cancel. Whether the permission works without a relaunch, and from a worker thread, is unknown. The permission wording has not been agreed for anything beyond this check.
+
+**Next readiness blocker (U9):** nobody has seen what Chrome exposes of a Meet call to an outside app. **Acceptance check:** check 29 below is done once on a call with a second account, and its four lines are recorded with the build and the macOS and Chrome versions.
+
 ## Marks, pairs, search and selected lines — 25 December 2026
 
 Reviewed the descriptions, diffs and source of [#976 to #982](https://github.com/connorburgess/talkqte/compare/186caf72...8b94ff65), which are merged, and of [#983](https://github.com/connorburgess/talkqte/pull/983) and [#984](https://github.com/connorburgess/talkqte/pull/984), which were not merged when this was written. None has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
@@ -66,6 +77,10 @@ These need a way to refuse or delay one step, so prepare it first:
 26. **Two waiting recoveries.** Leave a recovered continuation undecided, and end a second recorded session without a save request. Delete the first one's saved meeting while its Keep is delayed, then relaunch. Only the second may remain, with its edits and no text or audio of the first. Keep it once and play it.
 27. **Late replies.** Delay a Resume while a second session starts and ends: no capture may start. Delay an attendee read: the meeting must open without waiting, and a session started first must get no speaker-side suggestions.
 28. **Late topics.** Under **Ask each time**, end a session without a save request during a topic update. Keep it from the companion and relaunch: one meeting with the final topics, and no offer.
+
+This one needs a Google Meet call in Chrome with a second account of your own, and no TalkQTE session:
+
+29. **Meet names check.** Follow [the three steps](speaker-names-and-shared-screen-context.md#what-only-a-live-call-can-answer-and-the-check). Record the four lines (or the sentence it refuses with), whether macOS asked for Accessibility when **Ask macOS for access** was pressed, and whether the check worked without relaunching TalkQTE. Then bring another Chrome tab to the front and press **Check**: it must refuse. Start a live session and press **Check**: it must refuse. Open the app's data folder before and after a check: no file may be new or changed.
 
 Outside the list: a paid question about selected lines needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

@@ -762,4 +762,37 @@ mod tests {
             }
         }
     }
+
+    /// The whole path from a window to an offer, with a tree shaped as the
+    /// reader's untested guess expects (`meet_names::assumed`): a name that
+    /// was read is offered with its evidence and applied only on Use name.
+    #[test]
+    fn a_name_read_from_a_call_window_is_only_offered_never_applied_by_itself() {
+        use crate::meet_names::assumed::fixtures::{call, reading, tile};
+        use crate::meet_names::{assumed, intervals::Tracker};
+        let mut e = live();
+        talks(&mut e, "ada", 0, 10_000);
+        let mut tracker = Tracker::default();
+        let mut offered = false;
+        // Two readings a second, as the session reader would take them.
+        for at_ms in (10_000..=22_000).step_by(500) {
+            let window = call(vec![tile("Ada Park", true), tile("You", false)]);
+            let tiles = assumed::tiles(&reading(window));
+            let intervals = tracker.observe(at_ms, &tiles);
+            // Off, as it is by default: the readings change nothing.
+            assert!(!e.observe_call_app_speaking(false, intervals.clone()));
+            offered |= e.observe_call_app_speaking(true, intervals);
+        }
+        assert!(offered);
+        let p = pending(&e).remove(0);
+        assert_eq!((p.speaker_id, p.name.as_str()), (0, "Ada Park"));
+        assert_eq!(
+            p.evidence,
+            crate::speaker_name_suggestions::Evidence::CallApp
+        );
+        assert!(e.state.transcript.iter().all(|l| l.speaker == "Speaker 1"));
+        let session = e.state.session.clone();
+        e.respond_speaker_name(&session, &p.id, false).unwrap();
+        assert!(e.state.transcript.iter().all(|l| l.speaker == "Speaker 1"));
+    }
 }

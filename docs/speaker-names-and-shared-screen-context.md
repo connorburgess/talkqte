@@ -5,7 +5,7 @@ Two questions came from the owner's first real call with TalkQTE beside a Google
 1. Granola labelled remote speakers with the names Meet showed, while TalkQTE showed **You**, **Speaker 1**, **Speaker 3**. How could TalkQTE learn who is speaking?
 2. Granola can take snapshots of shared screens. Would images of a shared screen give cues the referent when people say "this one" or "that button"?
 
-This is a research record and a **candidate**, not a commitment. No product code, permission or provider request changes with it. Everything was read on **1 December 2026** from public pages, with no account, sign-in or install. A linked statement is what that page says. **Claimed** marks marketing, a vendor comparison or another third party. **Inference** marks a conclusion of this document that no source states. Nothing here comes from the owner's meeting.
+This is a research record and a **candidate**, not a commitment. When written it changed no product code, permission or provider request; since 25 December 2026 part of the Meet reader and a one-press check are built ([what is built](#what-is-built-and-what-is-assumed)). Everything was read on **1 December 2026** from public pages, with no account, sign-in or install. A linked statement is what that page says. **Claimed** marks marketing, a vendor comparison or another third party. **Inference** marks a conclusion of this document that no source states. Nothing here comes from the owner's meeting.
 
 ## What TalkQTE does today
 
@@ -114,37 +114,53 @@ The matcher needs each line's **end** time. A transcript `Segment` carries only 
   - lines without an end time use the next line's start.
 - **Browser tests** for the new evidence wording, the conflict and the shared-name note.
 
-**Second slice:** the Chrome reader itself, macOS only. It adds the off-by-default setting and the Accessibility request in Settings and onboarding, never during a session. It walks only the frontmost Meet tab's tree, with no `AXEnhancedUserInterface`, polling about twice a second while a session runs and stopping at Stop. Its parser is tested against recorded **fictional** accessibility trees captured during the check below. Captions as evidence come in a third slice.
+**Second slice:** the Chrome reader itself, macOS only. It adds the off-by-default setting and the Accessibility request in Settings and onboarding, never during a session. It walks only the frontmost Meet tab's tree, with no `AXEnhancedUserInterface`, polling about twice a second while a session runs and stopping at Stop. Its parser is tested against **fictional** accessibility trees written from what the check below shows. Captions as evidence come in a third slice.
+
+### What is built, and what is assumed
+
+Built on 25 December 2026, without a live call. None of it has been run against Chrome: tests use fictional element trees, and a test may not read the windows of the Mac it runs on.
+
+**Built, and true whatever the check shows:**
+
+- **A bounded reader** (`src-tauri/src/meet_names.rs`). One reading visits at most 6,000 elements, 80 levels deep, 400 children of any one element, keeps at most 200 characters of a text and 512 KiB in all, and stops after 4 seconds or when cancelled. A page with endless or enormous content costs no more than that. It runs on a worker, apart from audio capture and the notebook.
+- **A macOS adapter** (`meet_names_macos.rs`) on the public accessibility client API. It reads titles, descriptions, values, roles, children and a page's address. It sets nothing (no `AXEnhancedUserInterface`), performs no action and posts no event. Before its first request it asks macOS for a quarter-second limit on every accessibility request TalkQTE makes (on the system-wide element, where the SDK header says the limit holds for the whole process), and reads nothing if macOS refuses. **What that limit does against a Chrome that has stopped answering has not been measured.** The reader looks at its time limit and its cancel flag only between elements, so one stuck request can hold a reading past its 4 seconds and past a live start's cancel, for as long as that request takes; the live start does not wait for it. Requests that fail or time out are counted, shown on the result's **Time** line, and make the reading count as cut short. Windows and Linux builds compile and report the check as unavailable.
+- **Not Meet, not read.** Before any text is read, a probe looks for the web page in Chrome's front window by element type and reads that page's address. Only a page on `meet.google.com` goes further; a page with no address, or a window with no page, is refused and says which. A window title is never used for this, since any site can choose its title. The reading starts at the page, so other tabs' titles, the address bar and bookmarks are not read. The probe and the reading are separate steps: if the front tab changes between them or during a reading, text from the new page can be read into memory before the next probe refuses; it is dropped like any other reading.
+- **The one-press check** in **Settings → Capture & prompts → Check what Google Meet shows** (below), which replaces the Terminal script this section used to carry.
+- **Readings to offers.** `meet_names/intervals.rs` turns successive readings into the speaking intervals of the first slice: a participant shown speaking in two readings at most 2 seconds apart was speaking in between. A test follows a fictional window all the way to a pending **Use Ada Park for Speaker 1?** and confirms that nothing is renamed without the person's answer.
+- **Guards.** Main window only (the companion has no permission for the three commands, and each command checks the window again itself). Never in a lab run. Never while a live session is starting, running or finishing, and a live start cancels a running check. Closing or hiding the notebook, leaving Settings and quitting cancel it too. One check at a time. macOS is asked for the permission only by its own button.
+
+**Assumed, in one file to replace** (`meet_names/assumed.rs`; its fixtures are labelled assumed, not observed):
+
+1. A Meet call is a web page whose address is on `meet.google.com`. Any page there passes, so the page before joining is read too; the result then says the name was not found and reminds the person to check from inside the call.
+2. A participant tile is a group inside the page whose title or description is the displayed name, with the same name again as text inside it.
+3. While Meet shows that participant speaking, some text inside the tile contains "speaking".
+4. The listener's own tile is labelled "You" or ends with "(You)".
+5. A presentation tile's label contains "presentation" or "presenting".
+
+The check reports what this guess made of a real call (how many tiles, how many marked as speaking), so its first run says how wrong the guess is.
+
+**Not built:** reading during a session, the polling, a control for **Use names shown in Google Meet**, captions, and the Accessibility line in **Check permissions** and onboarding. A session reader driven by a guess would offer nothing or the wrong thing, so it waits for the check.
 
 ### What only a live call can answer, and the check
 
-Unknown until tried: whether Chrome, read by an outside app without screen-reader mode, exposes Meet's tile names and a speaking marker at all; what that marker looks like; how far it lags the voice; and how a room device or a presentation tile appears.
+Unknown until tried: whether Chrome, read by an outside app without screen-reader mode, exposes Meet's tile names and a speaking marker at all; what that marker looks like; how far it lags the voice; and how a room device or a presentation tile appears. Also unproven: that macOS lets TalkQTE read Chrome from a worker thread once the permission is on, that the permission takes effect without relaunching TalkQTE, and that Chrome's front window is the one with the Meet tab when several windows or profiles are open. One known side effect: Chrome builds its web accessibility tree only once another app asks for it (see option A above), so a check can leave Chrome using more memory until that tab or Chrome is closed; how much is not measured.
 
-**About five minutes for the owner, with no TalkQTE build and nothing installed:**
+**About five minutes for the owner, in the installed app, with nothing in Terminal:**
 
-1. Join a Meet in Chrome from this Mac, and from a phone or second computer with another of your own accounts named, say, "Test Guest". Keep the Meet tab in front. Captions can stay off.
-2. In System Settings → Privacy & Security → Accessibility, allow **Terminal** (you can remove it afterwards).
-3. While **Test Guest** talks continuously, run this in Terminal (it reads Chrome's front window locally and prints its accessible text into a file; it may take up to a minute):
+1. Join a Meet in Chrome on this Mac, and from a phone or second computer with another of your own accounts named, say, "Test Guest". Keep the Meet tab in front in its Chrome window. Captions can stay off. Do not start a TalkQTE session: the check refuses during one.
+2. In TalkQTE, open **Settings → Capture & prompts → Check what Google Meet shows**, type `Test Guest` and press **Check**. The first time, it says the Accessibility permission is needed and what it is for. Press **Ask macOS for access**, turn TalkQTE on in System Settings → Privacy & Security → Accessibility, and come back.
+3. Have **Test Guest** talk continuously and press **Check**. When it says **Now change who is talking**, have the guest go quiet until the result appears (8 seconds, then a second reading).
 
-   ```sh
-   osascript -l JavaScript -e '
-   const win = Application("System Events").processes.byName("Google Chrome").windows[0];
-   const out = [];
-   function walk(el, depth) {
-     if (depth > 60 || out.length > 3000) return;
-     const read = (f) => { try { const v = el[f](); return typeof v === "string" ? v.trim() : ""; } catch (e) { return ""; } };
-     const text = [read("name"), read("description"), read("value")].filter(Boolean).join(" | ");
-     if (text) out.push(read("role") + ": " + text.slice(0, 100));
-     let kids = []; try { kids = el.uiElements(); } catch (e) {}
-     for (const kid of kids) walk(kid, depth + 1);
-   }
-   walk(win, 0); out.join("\n");' > ~/Desktop/meet-guest-talking.txt
-   ```
+Report the four lines it shows, as they are: **Name**, **Changes**, **Time** and **TalkQTE's untested guess at Meet's layout**. They hold counts, times and element type names (only names starting with `AX`, anything else shows as `other`), and no text from the window. If the check refuses instead, report the sentence it shows. If macOS did not ask, or the check only worked after quitting and reopening TalkQTE (it suggests that when macOS still reports no access after being asked), say that too.
 
-4. Stay silent on both sides and run it again into `~/Desktop/meet-nobody-talking.txt`. Then, while you talk yourself, run it into `~/Desktop/meet-me-talking.txt`.
-5. Run `diff ~/Desktop/meet-nobody-talking.txt ~/Desktop/meet-guest-talking.txt`, and check whether "Test Guest" appears in the files at all.
+What the lines decide:
 
-Report three things: whether the guest's name appears; whether anything in the diff changes with who is talking; and how long each run took. Share only those findings, not the files, which contain whatever Chrome's window showed. If the name appears but nothing marks the speaker, the route falls back to captions (repeat with captions on and look for a "Captions" region) or to names offered from the participant list without timing.
+- **Before reading "not found" as "Chrome gives nothing", look at the Time line.** A reading of a few dozen elements means Chrome exposed almost nothing of the page. A reading of thousands of elements without the name means the page is exposed and the name is somewhere the reader does not look, or the call had not been joined. A reading that says requests failed or that it stopped at its limit is cut short: the name may simply have been missed, and text that "went away" may only not have been read the second time. Repeat the check before drawing a conclusion from a cut-short reading.
+- **"Chrome's front window gave TalkQTE no web page" or "Chrome gave no address":** Chrome exposes less than assumed to an outside app. That is itself the finding; report which of the two.
+- **Name not found in either reading, both whole and with many elements:** Chrome gives an outside app the page but not the names. The route moves to captions, a browser extension, or names from the calendar's attendee list without timing.
+- **Name found, nothing changed with the name:** names are readable but the speaking marker is not text. Repeat with captions on; if a caption region changes with the name, captions become the evidence.
+- **Name found and changes include the name:** the marker is readable. The next step is a second look that records the shape around the name (element types and positions, still no text), from which the parser in `assumed.rs` is rewritten and its fixtures replaced.
+- **Time:** readings over about half a second rule out reading twice a second.
 
 ## Part 2: shared-screen snapshots
 

@@ -118,6 +118,10 @@ pub mod live_list;
 mod live_source;
 pub mod llm_provider;
 mod login_item;
+pub mod meet_names;
+mod meet_names_commands;
+#[cfg(target_os = "macos")]
+mod meet_names_macos;
 pub mod meeting_history;
 mod meeting_history_commands;
 pub mod meeting_notes;
@@ -1976,6 +1980,14 @@ fn cue_provider_name_for(
     Some(cue_provider.name())
 }
 
+/// Stops what only makes sense with the notebook in view: the camera check
+/// and a check of what Google Meet shows. Called when the notebook closes,
+/// hides or is destroyed and when the app quits. Never waits.
+pub(crate) fn stop_local_checks<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    camera_check_commands::stop_on_lifecycle(app);
+    meet_names_commands::cancel(app);
+}
+
 /// Whether a live session started without a joined application hears the
 /// system audio beside the microphone.
 fn start_hears_system_audio() -> bool {
@@ -3734,6 +3746,7 @@ fn run_application() {
         .manage(companion::WindowState::default())
         .manage(microphone::Controller::default())
         .manage(camera_check::Controller::for_app())
+        .manage(meet_names_commands::Controller::for_app())
         .manage(dictation::Controller::default())
         .manage(menu_bar::Shown::default())
         .manage(login_item::LoginItems(login_item::for_app()))
@@ -3888,6 +3901,9 @@ fn run_application() {
             provider_key_commands::test_provider_key,
             provider_key_commands::remove_provider_key,
             permission_check::check_permissions,
+            meet_names_commands::meet_names_check,
+            meet_names_commands::meet_names_request_access,
+            meet_names_commands::cancel_meet_names_check,
             provider_key_commands::cue_usage,
             provider_key_commands::transcription_provider,
             provider_key_commands::set_transcription_provider,
@@ -4128,7 +4144,7 @@ fn run_application() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
-                    camera_check_commands::stop_on_lifecycle(app);
+                    stop_local_checks(app);
                     let keep = app
                         .try_state::<settings::Store>()
                         .is_some_and(|store| settings_commands::keeps_running(&store));
@@ -4150,7 +4166,7 @@ fn run_application() {
                         menu_bar::Close::Quit => app.exit(0),
                     }
                 } else if matches!(event, tauri::WindowEvent::Destroyed) {
-                    camera_check_commands::stop_on_lifecycle(window.app_handle());
+                    stop_local_checks(window.app_handle());
                 }
             }
         })
@@ -4173,7 +4189,7 @@ fn run_application() {
                     feature = "lab-evaluator"
                 ))]
                 lab_evaluator::cancel_active(lab_evaluator::ControlReason::Exit);
-                camera_check_commands::stop_on_lifecycle(app);
+                stop_local_checks(app);
                 microphone::stop_on_exit(app);
                 dictation::stop_on_exit(app);
                 // End any model call still in flight, and its helpers.

@@ -20,7 +20,7 @@ A suggestion is an unverified transcript assertion. Transcription, diarization,
 rehearsed speech or a false introduction can all be wrong. Confirmation is necessary;
 it does not verify a person's identity. No previous meeting, imported note, voice
 identity or model output is used to infer a name. A second kind of evidence, which
-participant Google Meet showed speaking, has a matcher but no reader yet
+participant Google Meet showed speaking, has a matcher but no reader in a session yet
 ([below](#google-meet-evidence-matcher-only)). A prepared meeting's calendar
 attendees add evidence to an offer but never make one
 ([below](#calendar-attendee-evidence)).
@@ -108,10 +108,13 @@ overlap, and with one participant holding at least 80% of it.
   count. At most 4,000 intervals are kept per session, names are cleaned and limited
   to 80 characters, and intervals are dropped at Stop.
 
-Nothing calls the matcher yet. `Engine::observe_call_app_speaking` does nothing
-unless its caller passes the person's `meetSpeakerNames` setting. That setting is
-stored, off by default, and has no control until a reader exists. No Accessibility
-or other permission, reader or provider call is added.
+Nothing calls the matcher during a session yet. `Engine::observe_call_app_speaking`
+does nothing unless its caller passes the person's `meetSpeakerNames` setting. That
+setting is stored, off by default, and has no control. A bounded reader of Chrome's
+window and a one-press check in Settings exist
+([what is built](speaker-names-and-shared-screen-context.md#what-is-built-and-what-is-assumed)),
+but how Meet lays out its page is still a guess, so no session reads a call and no
+name is offered from Meet.
 
 ## Acceptance evidence and limits
 
