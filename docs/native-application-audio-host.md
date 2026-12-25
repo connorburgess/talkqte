@@ -2,7 +2,7 @@
 
 ## In the ordinary build — 24 November 2026
 
-Superseded on 25 November 2026: the notebook's **Listen to** choice was
+Superseded on 25 November 2026: the notebook's choice of one application was
 removed when live sessions moved to the Core Audio system-audio tap
 ([system audio plan](system-audio-plan.md)). The host and the
 `application_audio` command are still compiled into every macOS build, but
@@ -12,22 +12,17 @@ development launch settings below reach the listing. The rest of this
 section records the host as it was wired on 24 November.
 
 The host, the ScreenCaptureKit owner, the source worker and the
-`application_audio` command are now compiled into every macOS build; the
-`native-audio-spike` feature only adds the development launch settings below
-and the lab paths, and stays refused in a release. Before a live session the
-notebook's **Listen to** offers **Microphone**, **Microphone and one
-application**, or **One application only**. An application option shows the
-scope notice and says the first listing asks macOS for Screen & System Audio
-Recording; **List applications** sends `list` with the acknowledgement;
-choosing one and **Start live session** sends `review`, then either
-`start_live_session { application: review }` (both: the microphone session
-starts, declares the application, and the host's ordinary `start` attaches it)
-or `startSession` (alone). The session's review names exactly its sources and
-one Deepgram budget covers both streams; lines are labelled You and Them by
-source; a bounded echo guard drops microphone repeats; an application that
-stops, fails or never starts in a two-source session is shown while the
-microphone continues ([cloud transcription](cloud-transcription.md)). The panel
-no longer has its own application-alone start.
+`application_audio` command were compiled into every macOS build; the
+`native-audio-spike` feature only added the development launch settings below
+and the lab paths, and stays refused in a release. The notebook sent `list`
+with the acknowledgement, then `review`, then either
+`start_live_session { application: review }` (the microphone session starts,
+declares the application, and the host's ordinary `start` attaches it) or
+`startSession` (the application alone). The session's review named exactly its
+sources and one Deepgram budget covered both streams; lines were labelled You
+and Them by source; an application that stopped, failed or never started in a
+two-source session was shown while the microphone continued
+([cloud transcription](cloud-transcription.md)).
 
 Release checks: ScreenCaptureKit is no longer a development-only framework
 marker (`scripts/release-preflight.mjs`), and its bindings
@@ -223,12 +218,10 @@ audio, with no microphone.
   while unwinding.
 - A session stopped before its source began ends Off with no problem.
 
-Until 24 November 2026 the Cue processing panel offered this start in a
-development build; the notebook's **Listen to** → **One application only**
-now does, in every macOS build. Retrying a failed cleanup is still only the
-development command.
+Nothing in the notebook offers this start now. Retrying a failed cleanup is
+still only the development command.
 
-For unattended lab runs, in a debug build with `native-audio-spike` only (a
+For lab runs, in a debug build with `native-audio-spike` only (a
 release with the feature does not compile), `TALKQTE_DEV_APPLICATION_SOURCE`, read once at launch,
 takes the same steps through the same host: one listing, a review of the one
 application with exactly that name, and a session for it alone.
