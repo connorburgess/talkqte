@@ -10,8 +10,8 @@ use tauri::{Emitter, Manager};
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SavedRef {
-    id: String,
-    revision: u64,
+    pub(crate) id: String,
+    pub(crate) revision: u64,
 }
 impl SavedRef {
     fn source(&self) -> Source {
@@ -54,31 +54,41 @@ async fn saved_access<T: Send + 'static>(
 ) -> Result<T, String> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = app.state::<Store>().with_question_snapshot(
-            &selected.id,
-            selected.revision,
-            |meeting| {
-                let state = app.state::<SavedQuestions>();
-                let mut record = state.0.lock().map_err(|_| "Ask unavailable.")?;
-                work(&mut record, meeting)
-            },
-        );
-        match result {
-            Ok(value) => value,
-            Err(_) => {
-                // Invalidate chat/tickets as well as withholding the answer/auth
-                // side effect. Keep the process-lifetime ledger unchanged.
-                let state = app.state::<SavedQuestions>();
-                let mut record = state.0.lock().map_err(|_| "Ask unavailable.")?;
-                if record.source() == Some(&selected.source()) {
-                    record.forget();
-                }
-                Err(CHANGED.into())
-            }
-        }
+        with_saved(
+            &app.state::<Store>(),
+            &app.state::<SavedQuestions>(),
+            &selected,
+            work,
+        )
     })
     .await
     .map_err(|_| "Ask worker stopped.".to_string())?
+}
+
+fn with_saved<T>(
+    store: &Store,
+    questions: &SavedQuestions,
+    selected: &SavedRef,
+    work: impl FnOnce(&mut Record, &Meeting) -> Result<T, String>,
+) -> Result<T, String> {
+    let result = store.with_question_snapshot(&selected.id, selected.revision, |meeting| {
+        let mut record = questions.0.lock().map_err(|_| "Ask unavailable.")?;
+        work(&mut record, meeting)
+    });
+    match result {
+        Ok(value) => value,
+        Err(_) => {
+            // Invalidate chat/tickets as well as withholding the answer/auth
+            // side effect. Keep the process-lifetime ledger unchanged.
+            let mut record = questions.0.lock().map_err(|_| "Ask unavailable.")?;
+            let source = selected.source();
+            if record.source() == Some(&source) {
+                record.forget();
+            }
+            record.forget_selected(&source);
+            Err(CHANGED.into())
+        }
+    }
 }
 
 #[tauri::command]
@@ -144,6 +154,9 @@ pub fn cancel_question(
     close: Option<bool>,
 ) -> Result<(), String> {
     let cancel = |record: &mut Record| {
+        if record.cancel_selected(&ticket) {
+            return;
+        }
         if close == Some(true) {
             record.close_ticket(&ticket);
         } else {
@@ -153,7 +166,8 @@ pub fn cancel_question(
     if let Some(selected) = saved {
         let state = app.state::<SavedQuestions>();
         let mut record = state.0.lock().map_err(|_| "Ask unavailable.")?;
-        if record.source() == Some(&selected.source()) {
+        // A selection's ticket is its own; it does not open the saved chat.
+        if record.source() == Some(&selected.source()) || record.selected_ticket(&ticket) {
             cancel(&mut record);
         }
     } else {
@@ -168,6 +182,29 @@ pub fn cancel_question(
         );
     }
     Ok(())
+}
+pub(crate) type Sent = (
+    meeting_qa::NetworkResult,
+    Option<provider_keys::CredentialRevision>,
+);
+fn unsent(message: &str) -> Sent {
+    (
+        meeting_qa::NetworkResult {
+            answer: Err(message.into()),
+            rejected: false,
+        },
+        None,
+    )
+}
+/// The one place a question leaves this computer: one request, no retry.
+fn transport(request: &meeting_qa::Prepared) -> Sent {
+    if request.cancelled() {
+        return unsent("Question cancelled.");
+    }
+    match provider_keys::global().get_with_revision(request.target.provider.key_provider()) {
+        Ok((key, revision)) => (meeting_qa::network(request, key), Some(revision)),
+        Err(_) => unsent("Add the selected provider's key in Settings before asking."),
+    }
 }
 #[tauri::command]
 pub async fn ask_question(
@@ -203,40 +240,12 @@ pub async fn ask_question(
             .begin_question(&ticket, &question, &target)?
     };
     let request = p.clone();
-    let (outcome, credential_revision) =
-        tauri::async_runtime::spawn_blocking(move || {
-            let _flight = flight;
-            if request.cancelled() {
-                return (
-                    meeting_qa::NetworkResult {
-                        answer: Err("Question cancelled.".into()),
-                        rejected: false,
-                    },
-                    None,
-                );
-            }
-            match provider_keys::global().get_with_revision(request.target.provider.key_provider())
-            {
-                Ok((key, revision)) => (meeting_qa::network(&request, key), Some(revision)),
-                Err(_) => (
-                    meeting_qa::NetworkResult {
-                        answer: Err(
-                            "Add the selected provider's key in Settings before asking.".into()
-                        ),
-                        rejected: false,
-                    },
-                    None,
-                ),
-            }
-        })
-        .await
-        .unwrap_or((
-            meeting_qa::NetworkResult {
-                answer: Err("The answer worker stopped. You can retry.".into()),
-                rejected: false,
-            },
-            None,
-        ));
+    let (outcome, credential_revision) = tauri::async_runtime::spawn_blocking(move || {
+        let _flight = flight;
+        transport(&request)
+    })
+    .await
+    .unwrap_or_else(|_| unsent("The answer worker stopped. You can retry."));
     let complete = move |record: &mut Record| {
         // Acceptance and auth effects share the source/record lock. Never mark a
         // credential rejected because a withdrawn/edited/deleted source replied.
@@ -268,6 +277,222 @@ pub async fn ask_question(
                 .engine
                 .meeting_qa,
         )
+    }
+}
+/// Reviews exactly the lines the person selected; sends nothing. Its own
+/// command, not an option of `question_scope`, because leaving that option
+/// out would mean the whole transcript. The page names lines, never words.
+#[tauri::command]
+pub async fn selected_lines_scope(
+    app: tauri::AppHandle,
+    source: Source,
+    lines: Vec<String>,
+) -> Result<Scope, String> {
+    blocking(move || {
+        let target = llm_provider::resolved_cue_model();
+        match source {
+            Source::Saved { id, revision } => selected_saved_scope(
+                &app.state::<Store>(),
+                &app.state::<SavedQuestions>(),
+                &SavedRef { id, revision },
+                &lines,
+                target,
+            ),
+            Source::Current { session } => live(&app.state::<AppState>())?
+                .engine
+                .selected_scope(&session, &lines, target),
+        }
+    })
+    .await
+}
+
+/// Sends one question about the reviewed lines, once.
+#[tauri::command]
+pub async fn ask_selected_lines(
+    app: tauri::AppHandle,
+    source: Source,
+    ticket: String,
+    question: String,
+) -> Result<Answer, String> {
+    let flight = meeting_qa::Flight::acquire()?;
+    let target = llm_provider::resolved_cue_model();
+    let send = move |request: &meeting_qa::Prepared| {
+        let _flight = flight;
+        transport(request)
+    };
+    let (begin_app, asked) = (app.clone(), question.clone());
+    match source {
+        Source::Saved { id, revision } => {
+            let saved = SavedRef { id, revision };
+            let selected = saved.clone();
+            send_once(
+                move || {
+                    begin_selected_saved(
+                        &begin_app.state::<Store>(),
+                        &begin_app.state::<SavedQuestions>(),
+                        &selected,
+                        &ticket,
+                        &asked,
+                        &target,
+                    )
+                },
+                send,
+                move |request, sent| {
+                    finish_selected_saved(
+                        &app.state::<Store>(),
+                        &app.state::<SavedQuestions>(),
+                        &saved,
+                        request,
+                        question,
+                        sent,
+                        provider_keys::global(),
+                    )
+                },
+            )
+            .await
+        }
+        Source::Current { session } => {
+            send_once(
+                move || {
+                    live(&begin_app.state::<AppState>())?
+                        .engine
+                        .begin_selected_question(&session, &ticket, &asked, &target)
+                },
+                send,
+                move |request, sent| {
+                    finish_selected_live(
+                        &mut live(&app.state::<AppState>())?.engine,
+                        request,
+                        question,
+                        sent,
+                        provider_keys::global(),
+                    )
+                },
+            )
+            .await
+        }
+    }
+}
+
+fn live(state: &AppState) -> Result<std::sync::MutexGuard<'_, crate::Runtime>, String> {
+    state.0.lock().map_err(|_| "Notebook unavailable.".into())
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "Ask worker stopped.".to_string())?
+}
+
+/// Only a request `begin` accepted reaches `send`, once. No lock is held
+/// while it is out.
+pub(crate) async fn send_once(
+    begin: impl FnOnce() -> Result<meeting_qa::Prepared, String> + Send + 'static,
+    send: impl FnOnce(&meeting_qa::Prepared) -> Sent + Send + 'static,
+    complete: impl FnOnce(&meeting_qa::Prepared, Sent) -> Result<Answer, String> + Send + 'static,
+) -> Result<Answer, String> {
+    let prepared = blocking(begin).await?;
+    let request = prepared.clone();
+    let sent = tauri::async_runtime::spawn_blocking(move || send(&request))
+        .await
+        .unwrap_or_else(|_| unsent("The answer worker stopped. You can retry."));
+    blocking(move || complete(&prepared, sent)).await
+}
+
+const SELECTED_MEETING_CHANGED: &str = "This saved meeting was edited or deleted, so the lines you selected can’t be used. Nothing was sent. If the meeting is still there, open it again and select the lines.";
+const SELECTION_CHANGED_LATE: &str = "The lines you selected changed before the answer arrived, so the answer is not shown. The question may already have been sent and billed.";
+
+pub(crate) fn selected_saved_scope(
+    store: &Store,
+    questions: &SavedQuestions,
+    saved: &SavedRef,
+    ids: &[String],
+    target: llm_provider::ResolvedModel,
+) -> Result<Scope, String> {
+    with_saved(store, questions, saved, |record, meeting| {
+        record.prepare_selected(
+            ids,
+            meeting_qa::saved_lines(meeting),
+            saved.source(),
+            target,
+        )
+    })
+    .map_err(|error| reword(error, SELECTED_MEETING_CHANGED))
+}
+
+pub(crate) fn begin_selected_saved(
+    store: &Store,
+    questions: &SavedQuestions,
+    saved: &SavedRef,
+    ticket: &str,
+    question: &str,
+    target: &llm_provider::ResolvedModel,
+) -> Result<meeting_qa::Prepared, String> {
+    with_saved(store, questions, saved, |record, meeting| {
+        let request = record.begin_selected(
+            ticket,
+            question,
+            target,
+            &saved.source(),
+            meeting_qa::saved_lines(meeting),
+        )?;
+        // An edit or deletion from here on withdraws the request.
+        if store
+            .track_question(&meeting.id, request.withdrawal())
+            .is_err()
+        {
+            record.cancel_selected(ticket);
+            return Err(CHANGED.into());
+        }
+        Ok(request)
+    })
+    .map_err(|error| reword(error, SELECTED_MEETING_CHANGED))
+}
+
+pub(crate) fn finish_selected_saved(
+    store: &Store,
+    questions: &SavedQuestions,
+    saved: &SavedRef,
+    request: &meeting_qa::Prepared,
+    question: String,
+    (outcome, revision): Sent,
+    keys: &provider_keys::Keys,
+) -> Result<Answer, String> {
+    // The same revision holds the same lines; any edit is refused here.
+    with_saved(store, questions, saved, |record, _| {
+        finish_question(record, request, question, outcome, revision, keys)
+    })
+    .map_err(|error| reword(error, SELECTION_CHANGED_LATE))
+}
+
+pub(crate) fn finish_selected_live(
+    engine: &mut crate::engine::Engine,
+    request: &meeting_qa::Prepared,
+    question: String,
+    (outcome, revision): Sent,
+    keys: &provider_keys::Keys,
+) -> Result<Answer, String> {
+    if engine.meeting_qa.accepts(request) && !engine.selection_holds(request) {
+        engine.meeting_qa.cancel_selected(&request.scope.ticket);
+        return Err(SELECTION_CHANGED_LATE.into());
+    }
+    finish_question(
+        &mut engine.meeting_qa,
+        request,
+        question,
+        outcome,
+        revision,
+        keys,
+    )
+}
+
+fn reword(error: String, changed: &str) -> String {
+    if error == CHANGED {
+        changed.into()
+    } else {
+        error
     }
 }
 /// Explicit dock clicks alone focus the notebook. Passive cues never use this.

@@ -1,0 +1,670 @@
+//! Every reply here is authored and every transport is a counter: no test
+//! can reach a provider. Meetings and people are fictional.
+use super::*;
+use crate::engine::{Engine, LineOrigin, Segment, SessionSources};
+use crate::meeting_history::{Label, Sources, Store};
+use crate::meeting_qa_commands::{self as commands, SavedRef};
+use crate::provider_keys;
+use std::sync::Mutex;
+
+const ORCHARD: [&str; 3] = [
+    "Now the orchard budget.",
+    "Shall we settle on 450 pounds?",
+    "Yes, 450 pounds it is.",
+];
+const QUESTION: &str = "What amount did we settle on?";
+
+/// Two budgets in one call; the second exchange is lines 1 to 3.
+fn said() -> Vec<Segment> {
+    [
+        ("Ada Park", "The printing budget is 300 pounds."),
+        ("Ben Ortiz", ORCHARD[0]),
+        ("Ben Ortiz", ORCHARD[1]),
+        ("Cleo Marsh", ORCHARD[2]),
+        ("Ada Park", "The venue costs 900 pounds."),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (speaker, text))| Segment {
+        end_ms: None,
+        id: format!("line-{i}"),
+        at_ms: i as u64 * 1_000,
+        speaker: (*speaker).into(),
+        speaker_id: None,
+        text: (*text).into(),
+    })
+    .collect()
+}
+
+fn live_engine() -> Engine {
+    let mut engine = Engine::live();
+    engine.start().unwrap();
+    engine.advance(5_000);
+    for line in said() {
+        engine.ingest(engine.session(), line).unwrap();
+    }
+    engine.state.notes = "private-note-marker".into();
+    engine
+        .set_focus(vec!["private-focus-marker".into()])
+        .unwrap();
+    engine
+}
+
+struct Offline;
+impl provider_keys::Probe for Offline {
+    fn check(
+        &self,
+        _: provider_keys::Provider,
+        _: &provider_keys::Secret,
+    ) -> provider_keys::ProbeResult {
+        panic!("a selected question must not probe a provider");
+    }
+}
+
+/// A meeting being asked about, live or saved, with a counting transport.
+struct Desk {
+    engine: Arc<Mutex<Engine>>,
+    store: Arc<Store>,
+    questions: Arc<SavedQuestions>,
+    saved: Option<SavedRef>,
+    folder: std::path::PathBuf,
+    target: ResolvedModel,
+    /// The body of every request that reached the transport.
+    sent: Arc<Mutex<Vec<Value>>>,
+}
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+impl Desk {
+    fn new(saved: bool, target: ResolvedModel) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let folder = std::env::temp_dir().join(format!(
+            "talkqte-selected-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let store = Store::open(Some(folder.clone()), false);
+        let mut engine = live_engine();
+        let saved = saved.then(|| {
+            engine.end();
+            let mut content = engine.keepable_meeting(false).unwrap();
+            content.sources = Sources::Both;
+            content.application = Some("private-app-marker".into());
+            for line in &mut content.transcript {
+                line.label = Some(Label::You);
+            }
+            // A likely echo sits between the first two orchard lines.
+            let mut echo = content.transcript[1].clone();
+            echo.echo = true;
+            content.transcript.insert(2, echo);
+            let kept = store.keep("private-title-marker", content).unwrap();
+            let revision = store.open_meeting(&kept.id).unwrap().revision;
+            SavedRef {
+                id: kept.id,
+                revision,
+            }
+        });
+        Self {
+            engine: Arc::new(Mutex::new(engine)),
+            store: Arc::new(store),
+            questions: Arc::default(),
+            saved,
+            folder,
+            target,
+            sent: Arc::default(),
+        }
+    }
+    fn both() -> [Self; 2] {
+        [false, true].map(|saved| Self::new(saved, model(0)))
+    }
+    fn ids(&self) -> Vec<String> {
+        let ids: &[&str] = if self.saved.is_some() {
+            &["saved-line-1", "saved-line-3", "saved-line-4"]
+        } else {
+            &["line-1", "line-2", "line-3"]
+        };
+        ids.iter().map(|id| id.to_string()).collect()
+    }
+    fn outside(&self) -> &'static str {
+        if self.saved.is_some() {
+            "saved-line-5"
+        } else {
+            "line-4"
+        }
+    }
+    fn session(&self) -> String {
+        self.engine.lock().unwrap().state.session.clone()
+    }
+    fn review(&self, ids: &[String]) -> Result<Scope, String> {
+        match &self.saved {
+            Some(saved) => commands::selected_saved_scope(
+                &self.store,
+                &self.questions,
+                saved,
+                ids,
+                self.target.clone(),
+            ),
+            None => {
+                let session = self.session();
+                self.engine
+                    .lock()
+                    .unwrap()
+                    .selected_scope(&session, ids, self.target.clone())
+            }
+        }
+    }
+    /// The command's own path, with `during` run while the request is out.
+    fn ask_while(
+        &self,
+        ticket: &str,
+        reply: Value,
+        during: impl FnOnce() + Send + 'static,
+    ) -> Result<Answer, String> {
+        let sent = self.sent.clone();
+        let send = move |p: &Prepared| {
+            sent.lock().unwrap().push(p.body().clone());
+            during();
+            (provider_reply(p, &reply), None)
+        };
+        let (target, ticket) = (self.target.clone(), ticket.to_string());
+        let keys = provider_keys::Keys::new(
+            Box::<provider_keys::MemoryStore>::default(),
+            Box::new(Offline),
+        );
+        tauri::async_runtime::block_on(async {
+            if let Some(saved) = self.saved.clone() {
+                let (store, questions) = (self.store.clone(), self.questions.clone());
+                let (store2, questions2, saved2) =
+                    (store.clone(), questions.clone(), saved.clone());
+                commands::send_once(
+                    move || {
+                        commands::begin_selected_saved(
+                            &store, &questions, &saved, &ticket, QUESTION, &target,
+                        )
+                    },
+                    send,
+                    move |p, outcome| {
+                        commands::finish_selected_saved(
+                            &store2,
+                            &questions2,
+                            &saved2,
+                            p,
+                            QUESTION.into(),
+                            outcome,
+                            &keys,
+                        )
+                    },
+                )
+                .await
+            } else {
+                let session = self.session();
+                let (engine, engine2) = (self.engine.clone(), self.engine.clone());
+                commands::send_once(
+                    move || {
+                        engine
+                            .lock()
+                            .unwrap()
+                            .begin_selected_question(&session, &ticket, QUESTION, &target)
+                    },
+                    send,
+                    move |p, outcome| {
+                        commands::finish_selected_live(
+                            &mut engine2.lock().unwrap(),
+                            p,
+                            QUESTION.into(),
+                            outcome,
+                            &keys,
+                        )
+                    },
+                )
+                .await
+            }
+        })
+    }
+    fn ask(&self, ticket: &str, reply: Value) -> Result<Answer, String> {
+        self.ask_while(ticket, reply, || {})
+    }
+    fn record<T>(&self, work: impl FnOnce(&mut Record) -> T) -> T {
+        if self.saved.is_some() {
+            work(&mut self.questions.0.lock().unwrap())
+        } else {
+            work(&mut self.engine.lock().unwrap().meeting_qa)
+        }
+    }
+    /// Requests out, sends counted and money reserved.
+    fn spent(&self) -> (usize, u8, u64) {
+        let out = self.sent.lock().unwrap().len();
+        self.record(|r| (out, r.count, r.reserved))
+    }
+    fn refuses(&self, ticket: &str, expected: &str) {
+        let before = self.spent();
+        let error = self.ask(ticket, good(&self.ids())).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+        assert_eq!(self.spent(), before, "a refusal sent or spent something");
+    }
+    /// Ordinary Ask over the whole transcript, answered.
+    fn ordinary(&self, question: &str) -> (Scope, Value) {
+        let target = self.target.clone();
+        let scope = self.whole_scope();
+        self.record(|r| {
+            r.last = None;
+            let p = r.begin(&scope.ticket, question, &target).unwrap();
+            let answer = Answer {
+                answer: format!("whole-answer to {question}"),
+                insufficient: false,
+                citations: vec![p.scope.lines[0].id.clone()],
+                checks: vec![],
+            };
+            assert!(r.finish(&p, question.into(), &Ok(answer)));
+            (p.scope.clone(), p.body().clone())
+        })
+    }
+    fn whole_scope(&self) -> Scope {
+        let target = self.target.clone();
+        let (lines, source): (Vec<Line>, _) = match &self.saved {
+            Some(saved) => (
+                saved_lines(&self.store.open_meeting(&saved.id).unwrap()).collect(),
+                Source::Saved {
+                    id: saved.id.clone(),
+                    revision: saved.revision,
+                },
+            ),
+            None => (
+                said().iter().map(Line::from).collect(),
+                Source::Current {
+                    session: self.session(),
+                },
+            ),
+        };
+        self.record(|r| r.prepare_source(lines, source, false, target).unwrap())
+    }
+}
+
+fn model(provider: usize) -> ResolvedModel {
+    ResolvedModel::from_curated(
+        [
+            &llm_provider::ANTHROPIC_MODELS[0],
+            &llm_provider::OPENAI_MODELS[0],
+            &llm_provider::GEMINI_MODELS[0],
+        ][provider],
+    )
+}
+
+fn good(ids: &[String]) -> Value {
+    json!({"answer":"You settled on 450 pounds.","insufficient":false,"citations":[ids[2]]})
+}
+
+/// An authored reply in the provider's own stream format, read by the real
+/// reader and checker.
+fn provider_reply(p: &Prepared, reply: &Value) -> NetworkResult {
+    let (id, text) = (&p.target.id, reply.to_string());
+    let events = match p.target.provider {
+        CueProvider::Anthropic => vec![
+            json!({"type":"message_start","message":{"model":id,"usage":{"input_tokens":100,"output_tokens":1}}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":text}}),
+            json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":100}}),
+            json!({"type":"message_stop"}),
+        ],
+        CueProvider::OpenAi => vec![
+            json!({"type":"response.created","response":{"model":id,"status":"in_progress"}}),
+            json!({"type":"response.output_text.delta","delta":text}),
+            json!({"type":"response.completed","response":{"model":id,"status":"completed","usage":{"input_tokens":100,"output_tokens":100}}}),
+        ],
+        CueProvider::Gemini => vec![
+            json!({"modelVersion":id,"candidates":[{"content":{"parts":[{"text":text}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":100}}),
+        ],
+    };
+    let data: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+    process_reply(
+        p,
+        Ok(crate::anthropic_api::Reply {
+            status: 200,
+            body: Box::new(std::io::Cursor::new(data.into_bytes())),
+        }),
+        |body| parse_stream(p, body),
+    )
+}
+
+#[test]
+fn live_and_saved_questions_send_only_the_selection_to_each_provider_and_check_the_reply() {
+    for saved in [false, true] {
+        for provider in 0..3 {
+            let desk = Desk::new(saved, model(provider));
+            // Earlier ordinary questions must not travel with a selection.
+            desk.ordinary("whole-question-marker?");
+            let ids = desk.ids();
+            let lines: Vec<Value> = ids
+                .iter()
+                .zip(ORCHARD)
+                .enumerate()
+                .map(|(i, (id, text))| json!({"id":id,"atMs":(i + 1) * 1000,"text":text}))
+                .collect();
+            let user = json!({"question":QUESTION,"selectedLines":lines}).to_string();
+            // Written out in full, so nothing else can be in the request.
+            let expected = match provider {
+                0 => json!({
+                    "model":desk.target.id,"max_tokens":1200,"system":SYSTEM,
+                    "messages":[{"role":"user","content":user}],
+                    "output_config":{"format":{"type":"json_schema","schema":schema()}},
+                    "stream":true
+                }),
+                1 => json!({
+                    "model":desk.target.id,"instructions":SYSTEM,"input":user,
+                    "max_output_tokens":1200,"store":false,"stream":true,
+                    "text":{"format":{"type":"json_schema","name":"talkqte_meeting_notes","strict":true,"schema":schema()}}
+                }),
+                _ => json!({
+                    "systemInstruction":{"parts":[{"text":SYSTEM}]},
+                    "contents":[{"role":"user","parts":[{"text":user}]}],
+                    "generationConfig":{"maxOutputTokens":1200,"responseMimeType":"application/json","responseJsonSchema":schema()}
+                }),
+            };
+            let outside = desk.outside();
+            for (reply, n) in [
+                (good(&ids), 1),
+                (
+                    json!({"answer":"900 pounds.","insufficient":false,"citations":[outside]}),
+                    2,
+                ),
+                (
+                    json!({"answer":"The selected lines don't say.","insufficient":true,"citations":[]}),
+                    3,
+                ),
+            ] {
+                desk.record(|r| r.last = None);
+                let scope = desk.review(&ids).unwrap();
+                assert_eq!(desk.sent.lock().unwrap().len(), n - 1, "review sent");
+                let result = desk.ask(&scope.ticket, reply);
+                let sent = desk.sent.lock().unwrap();
+                assert_eq!(sent.len(), n, "one request per Send");
+                assert_eq!(sent[n - 1], expected);
+                match n {
+                    1 => {
+                        let answer = result.unwrap();
+                        assert_eq!(answer.citations, [ids[2].clone()]);
+                        assert!(answer.checks.is_empty());
+                    }
+                    2 => {
+                        let error = result.unwrap_err();
+                        assert!(error.starts_with(UNCHECKED), "{error}");
+                        assert!(error.contains("lines you selected"), "{error}");
+                    }
+                    _ => {
+                        let answer = result.unwrap();
+                        assert!(answer.insufficient && answer.citations.is_empty());
+                        assert_eq!(answer.answer, "The selected lines don't say.");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_outside_citation_beside_a_good_one_is_removed_and_said() {
+    for desk in Desk::both() {
+        let ids = desk.ids();
+        let scope = desk.review(&ids).unwrap();
+        let answer = desk
+            .ask(
+                &scope.ticket,
+                json!({"answer":"450 pounds.","insufficient":false,"citations":[ids[2], desk.outside()]}),
+            )
+            .unwrap();
+        assert_eq!(answer.citations, [ids[2].clone()]);
+        assert_eq!(
+            answer.checks,
+            ["1 cited line was not in your selection and was removed."]
+        );
+    }
+}
+
+#[test]
+fn only_an_exact_unbroken_run_of_lines_can_be_reviewed() {
+    for desk in Desk::both() {
+        let ids = desk.ids();
+        let pick = |order: &[usize]| order.iter().map(|&i| ids[i].clone()).collect::<Vec<_>>();
+        assert!(desk.review(&[]).unwrap_err().contains("at least one"));
+        for wrong in [
+            pick(&[0, 2]),
+            pick(&[1, 0]),
+            pick(&[1, 1]),
+            vec![ids[0].clone(), "no-such-line".into()],
+            vec!["no-such-line".into()],
+        ] {
+            assert_eq!(desk.review(&wrong).unwrap_err(), SELECTION_CHANGED);
+        }
+        assert_eq!(desk.spent(), (0, 0, 0));
+    }
+    // A likely echo is refused by name, never quietly left out.
+    let saved = Desk::new(true, model(0));
+    let with_echo = ["saved-line-1", "saved-line-2", "saved-line-3"].map(String::from);
+    assert_eq!(saved.review(&with_echo).unwrap_err(), SELECTION_CHANGED);
+}
+
+const COPIED: &str = "The fictional orchard rota moves to Saturday morning.";
+
+fn heard(engine: &mut Engine, origin: LineOrigin, id: &str, at_ms: u64) {
+    let line = Segment {
+        end_ms: None,
+        id: id.into(),
+        at_ms,
+        speaker: "Speaker".into(),
+        speaker_id: None,
+        text: COPIED.into(),
+    };
+    engine.ingest_from(engine.session(), origin, line).unwrap();
+}
+
+/// A call whose one microphone line, `mic-0`, turns out to be an echo as
+/// soon as the call's own line arrives.
+fn desk_before_an_echo() -> Desk {
+    let mut engine = Engine::live();
+    engine.start().unwrap();
+    engine.set_sources(SessionSources::system_audio());
+    engine.advance(3_000);
+    heard(&mut engine, LineOrigin::Microphone, "mic-0", 1_000);
+    let mut desk = Desk::new(false, model(0));
+    desk.engine = Arc::new(Mutex::new(engine));
+    desk
+}
+
+#[test]
+fn a_live_line_that_becomes_an_echo_or_a_new_session_stops_the_question() {
+    let desk = desk_before_an_echo();
+    let ids = ["mic-0".to_string()];
+    let scope = desk.review(&ids).unwrap();
+    heard(
+        &mut desk.engine.lock().unwrap(),
+        LineOrigin::Application,
+        "app-0",
+        1_100,
+    );
+    desk.refuses(&scope.ticket, "marked as a likely echo");
+    desk.refuses(&scope.ticket, "expired");
+    assert_eq!(desk.review(&ids).unwrap_err(), SELECTION_CHANGED);
+
+    // The same, but the question is already out: its answer is withheld.
+    let desk = desk_before_an_echo();
+    let scope = desk.review(&ids).unwrap();
+    let engine = desk.engine.clone();
+    let reply = json!({"answer":"Saturday.","insufficient":false,"citations":["mic-0"]});
+    let error = desk
+        .ask_while(&scope.ticket, reply, move || {
+            heard(
+                &mut engine.lock().unwrap(),
+                LineOrigin::Application,
+                "app-0",
+                1_100,
+            )
+        })
+        .unwrap_err();
+    assert!(error.contains("is not shown"), "{error}");
+    assert!(desk.record(|r| r.active.is_none()));
+
+    let desk = Desk::new(false, model(0));
+    let scope = desk.review(&desk.ids()).unwrap();
+    let old = desk.session();
+    {
+        let mut engine = desk.engine.lock().unwrap();
+        engine.end();
+        engine.start().unwrap();
+        assert!(engine
+            .selected_scope(&old, &["line-1".into()], model(0))
+            .is_err());
+    }
+    desk.refuses(&scope.ticket, "expired");
+}
+
+#[test]
+fn an_edited_or_deleted_saved_meeting_sends_nothing() {
+    for delete in [false, true] {
+        let desk = Desk::new(true, model(0));
+        let id = desk.saved.as_ref().unwrap().id.clone();
+        let scope = desk.review(&desk.ids()).unwrap();
+        if delete {
+            desk.store.delete(&id).unwrap();
+        } else {
+            desk.store.rename(&id, "Fictional new title").unwrap();
+        }
+        desk.refuses(&scope.ticket, "edited or deleted");
+        let error = desk.review(&desk.ids()).unwrap_err();
+        assert!(error.contains("Nothing was sent"), "{error}");
+        assert!(desk.record(|r| r.selected_plan.is_none()));
+    }
+}
+
+#[test]
+fn a_change_while_the_question_is_out_withholds_the_answer_and_frees_ask() {
+    let desk = Desk::new(true, model(0));
+    let scope = desk.review(&desk.ids()).unwrap();
+    let (store, id) = (desk.store.clone(), desk.saved.as_ref().unwrap().id.clone());
+    let error = desk
+        .ask_while(&scope.ticket, good(&desk.ids()), move || {
+            store.delete(&id).unwrap()
+        })
+        .unwrap_err();
+    assert!(error.contains("is not shown"), "{error}");
+    assert!(desk.record(|r| r.active.is_none()));
+
+    let desk = Desk::new(false, model(0));
+    let scope = desk.review(&desk.ids()).unwrap();
+    let (engine, ticket) = (desk.engine.clone(), scope.ticket.clone());
+    let error = desk
+        .ask_while(&scope.ticket, good(&desk.ids()), move || {
+            assert!(engine.lock().unwrap().meeting_qa.cancel_selected(&ticket));
+        })
+        .unwrap_err();
+    assert!(error.contains("cancelled"), "{error}");
+    assert!(desk.record(|r| r.active.is_none()));
+}
+
+#[test]
+fn a_used_replaced_or_foreign_ticket_sends_nothing() {
+    for desk in Desk::both() {
+        let ids = desk.ids();
+        let replaced = desk.review(&ids).unwrap();
+        let scope = desk.review(&ids[..2]).unwrap();
+        assert_eq!(scope.lines.len(), 2);
+        desk.refuses(&replaced.ticket, "expired");
+        // An ordinary Ask ticket never sends a selection, nor the reverse.
+        let whole = desk.whole_scope();
+        desk.refuses(&whole.ticket, "expired");
+        let target = desk.target.clone();
+        assert!(desk
+            .record(|r| r.begin(&scope.ticket, QUESTION, &target))
+            .is_err());
+        assert_eq!(desk.spent(), (0, 0, 0));
+        let reply = json!({"answer":"450.","insufficient":false,"citations":[ids[1]]});
+        desk.ask(&scope.ticket, reply).unwrap();
+        desk.record(|r| r.last = None);
+        desk.refuses(&scope.ticket, "expired");
+    }
+}
+
+#[test]
+fn one_allowance_covers_both_kinds_of_ask() {
+    for desk in Desk::both() {
+        let (whole, _) = desk.ordinary("What was discussed?");
+        desk.record(|r| r.last = None);
+        let ids = desk.ids();
+        let scope = desk.review(&ids).unwrap();
+        desk.ask(&scope.ticket, good(&ids)).unwrap();
+        let total = whole.worst_micro_usd + scope.worst_micro_usd;
+        assert_eq!(desk.spent(), (1, 2, total));
+        // The two-second gap is shared too.
+        let next = desk.review(&ids).unwrap();
+        desk.refuses(&next.ticket, "Wait a moment");
+        // A limit reached after the review, by either kind, stops the send.
+        for (count, reserved) in [(20, total), (2, SESSION_CAP)] {
+            desk.record(|r| (r.count, r.reserved, r.last) = (2, total, None));
+            let next = desk.review(&ids).unwrap();
+            desk.record(|r| (r.count, r.reserved) = (count, reserved));
+            desk.refuses(&next.ticket, "limit");
+            assert!(desk.review(&ids).unwrap_err().contains("limit"));
+        }
+    }
+}
+
+#[test]
+fn neither_kind_of_ask_sees_or_closes_the_other() {
+    for desk in Desk::both() {
+        let (whole, _) = desk.ordinary("whole-question-marker?");
+        desk.record(|r| r.last = None);
+        let ids = desk.ids();
+        let scope = desk.review(&ids).unwrap();
+        assert_eq!((scope.prior_pairs, scope.omitted_pairs), (0, 0));
+        // Leaving ordinary Ask closes its conversation, not the selection.
+        desk.record(|r| r.close_ticket(&whole.conversation_ticket));
+        let reply =
+            json!({"answer":"selected-answer-marker","insufficient":false,"citations":[ids[0]]});
+        desk.ask(&scope.ticket, reply).unwrap();
+        assert!(desk.record(|r| r.history()).is_empty());
+        let (after, body) = desk.ordinary("What else?");
+        assert_eq!((after.prior_pairs, after.omitted_pairs), (0, 0));
+        assert!(!body.to_string().contains("selected-answer-marker"));
+        assert!(!body.to_string().contains(QUESTION));
+        // Cancelling a selection keeps the ordinary conversation.
+        let scope = desk.review(&ids).unwrap();
+        assert!(desk.record(|r| r.cancel_selected(&scope.ticket)));
+        assert!(!desk.record(|r| r.cancel_selected(&after.ticket)));
+        assert_eq!(desk.record(|r| r.history()).len(), 1);
+        desk.record(|r| r.last = None);
+        desk.refuses(&scope.ticket, "expired");
+    }
+}
+
+#[test]
+fn stopping_the_session_withdraws_a_selected_question_and_live_questions_are_counted() {
+    let desk = Desk::new(false, model(0));
+    let ids = desk.ids();
+    let scope = desk.review(&ids).unwrap();
+    let engine = desk.engine.clone();
+    let error = desk
+        .ask_while(&scope.ticket, good(&ids), move || {
+            engine.lock().unwrap().begin_live_stop()
+        })
+        .unwrap_err();
+    assert!(error.contains("No answer was added"), "{error}");
+    let mut engine = desk.engine.lock().unwrap();
+    assert_eq!(engine.questions_asked(), 1);
+    assert!(engine.meeting_qa.active.is_none());
+    engine.end();
+}
+
+#[test]
+fn the_source_and_lines_must_be_named() {
+    // A page that forgets the lines or the source gets an error, not the
+    // whole transcript.
+    for bad in [json!(null), json!({}), json!({"kind":"saved"})] {
+        assert!(serde_json::from_value::<Source>(bad).is_err());
+    }
+    let sent = Source::Saved {
+        id: "fictional".into(),
+        revision: 3,
+    };
+    let page = serde_json::to_value(&sent).unwrap();
+    assert_eq!(serde_json::from_value::<Source>(page).unwrap(), sent);
+}

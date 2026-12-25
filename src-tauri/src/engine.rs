@@ -1313,16 +1313,17 @@ impl Engine {
         }
     }
 
-    pub(crate) fn question_scope(&mut self) -> Result<crate::meeting_qa::Scope, String> {
+    fn askable(&self) -> Result<(), String> {
         if !self.state.live || self.live_stopping || self.state.status == Status::Ready {
             return Err("Start a live session and wait for transcript lines before asking.".into());
         }
+        Ok(())
+    }
+
+    pub(crate) fn question_scope(&mut self) -> Result<crate::meeting_qa::Scope, String> {
+        self.askable()?;
         self.meeting_qa.prepare_source(
-            self.meeting.iter().map(|line| crate::meeting_qa::Line {
-                id: line.id.clone(),
-                at_ms: line.at_ms,
-                text: line.text.clone(),
-            }),
+            self.meeting.iter().map(crate::meeting_qa::Line::from),
             crate::meeting_qa::Source::Current {
                 session: self.state.session.clone(),
             },
@@ -1342,10 +1343,65 @@ impl Engine {
         target: &crate::llm_provider::ResolvedModel,
     ) -> Result<crate::meeting_qa::Prepared, String> {
         let prepared = self.meeting_qa.begin(ticket, question, target)?;
+        self.count_question();
+        Ok(prepared)
+    }
+
+    fn count_question(&mut self) {
         if self.state.live && self.state.status == Status::Running && !self.live_stopping {
             self.questions_asked = self.questions_asked.saturating_add(1);
         }
+    }
+
+    /// Reviews only the lines named by `ids`, which must belong to `session`.
+    pub(crate) fn selected_scope(
+        &mut self,
+        session: &str,
+        ids: &[String],
+        target: crate::llm_provider::ResolvedModel,
+    ) -> Result<crate::meeting_qa::Scope, String> {
+        self.askable()?;
+        if session != self.state.session {
+            return Err(crate::meeting_qa::SELECTION_CHANGED.into());
+        }
+        self.meeting_qa.prepare_selected(
+            ids,
+            self.meeting.iter().map(crate::meeting_qa::Line::from),
+            crate::meeting_qa::Source::Current {
+                session: session.into(),
+            },
+            target,
+        )
+    }
+
+    /// Starts a question about reviewed lines, if every one is unchanged.
+    /// It counts toward "questions asked" as an ordinary Ask question does.
+    pub(crate) fn begin_selected_question(
+        &mut self,
+        session: &str,
+        ticket: &str,
+        question: &str,
+        target: &crate::llm_provider::ResolvedModel,
+    ) -> Result<crate::meeting_qa::Prepared, String> {
+        let source = crate::meeting_qa::Source::Current {
+            session: session.into(),
+        };
+        let prepared = self.meeting_qa.begin_selected(
+            ticket,
+            question,
+            target,
+            &source,
+            self.meeting.iter().map(crate::meeting_qa::Line::from),
+        )?;
+        self.count_question();
         Ok(prepared)
+    }
+
+    /// Whether the lines a question was asked about are still as they were.
+    pub(crate) fn selection_holds(&self, prepared: &crate::meeting_qa::Prepared) -> bool {
+        prepared
+            .scope
+            .still_in(self.meeting.iter().map(crate::meeting_qa::Line::from))
     }
 
     /// Questions sent from Ask during this session so far.

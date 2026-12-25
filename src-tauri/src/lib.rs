@@ -3733,6 +3733,8 @@ fn run_application() {
             meeting_qa_commands::ask_question,
             meeting_qa_commands::cancel_question,
             meeting_qa_commands::question_history,
+            meeting_qa_commands::selected_lines_scope,
+            meeting_qa_commands::ask_selected_lines,
             meeting_qa_commands::open_meeting_panel,
             meeting_notes_commands::meeting_notes_plan,
             meeting_notes_commands::write_meeting_notes,
