@@ -251,23 +251,38 @@ export function SavedMarks({
       : null;
 
   // Where focus was last put. A tag or an action is taken away while the
-  // meeting is read again and comes back when it has answered; if focus was
-  // on it, it returns there, unless the person has moved on meanwhile.
-  const wanted = useRef<{ target: string; until: number } | null>(null);
+  // meeting is read again and comes back when it has answered. Focus that
+  // was on it, or was to go to it, is put there then, unless the person has
+  // moved on meanwhile.
+  const wanted = useRef<{
+    target: string;
+    until: number;
+    /** What had focus when the target was not there to take it. */
+    waitingFrom?: Element | null;
+  } | null>(null);
   useLayoutEffect(() => {
-    const lost =
-      !document.activeElement || document.activeElement === document.body;
+    const now = document.activeElement;
+    const last = wanted.current;
     const back =
-      lost && wanted.current && performance.now() < wanted.current.until
-        ? wanted.current.target
+      last &&
+      performance.now() < last.until &&
+      (!now ||
+        now === document.body ||
+        ('waitingFrom' in last && now === last.waitingFrom))
+        ? last.target
         : null;
     const target = focusNext.current ?? back;
     if (!target) return;
     const next = section.current?.querySelector<HTMLElement>(target);
     if (focusNext.current) {
+      // A new place for focus. If it is not there yet, it waits for it.
       focusNext.current = null;
-      wanted.current = { target, until: performance.now() + REFOCUS_MS };
-    }
+      wanted.current = {
+        target,
+        until: performance.now() + REFOCUS_MS,
+        ...(next ? {} : { waitingFrom: now }),
+      };
+    } else if (next && last) wanted.current = { target, until: last.until };
     next?.focus();
   });
 
