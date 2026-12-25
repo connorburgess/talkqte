@@ -1229,6 +1229,11 @@ pub enum Error {
     SeriesMissing,
     SeriesFull,
     SeriesRepairFailed,
+    ChangeSides,
+    ChangeStale,
+    ChangesFull,
+    ChangesNoRoom,
+    ChangeWrite,
     SourceUnverifiedAfterDeletion,
     CommitmentField,
     CommitmentSource,
@@ -1269,6 +1274,11 @@ impl Error {
             Error::SeriesMissing => "That meeting series no longer exists.",
             Error::SeriesFull => "You can create up to 200 meeting series. Unlink one to create another.",
             Error::SeriesRepairFailed => "Linked meeting records could not be repaired. Reopen Meetings to try again.",
+            Error::ChangeSides => "Choose one entry from each of two meetings in this series.",
+            Error::ChangeStale => "That entry changed since this page was read. Choose it again.",
+            Error::ChangesFull => "You can keep up to 200 pairs. Remove one to add another.",
+            Error::ChangesNoRoom => "Your meetings list has no room for another pair. Delete meetings you no longer need, then try again.",
+            Error::ChangeWrite => "Your pairs could not be saved. Nothing was changed.",
             Error::SourceUnverifiedAfterDeletion => series::SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
             Error::CommitmentField => "Check the commitment owner, date, and wording: up to 80 characters for owner or date and 1,000 characters for wording, without control characters.",
             Error::CommitmentSource => "That action does not match a cited action item in the kept meeting notes.",
@@ -1377,14 +1387,14 @@ struct IndexFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     series_version: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    series: Vec<Series>,
+    series: Vec<StoredSeries>,
 }
 
 #[derive(Default)]
 pub(super) struct IndexData {
     pub(super) meetings: Vec<Summary>,
     pub(super) folders: Vec<String>,
-    pub(super) series: Vec<Series>,
+    pub(super) series: Vec<StoredSeries>,
     pub(super) needs_series_repair: bool,
 }
 
@@ -1740,6 +1750,7 @@ mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
 mod search;
 mod series;
+mod series_changes;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
     CommitmentStatus, CommitmentsListing, ConfirmCommitmentInput, ConfirmedCommitment,
@@ -1755,6 +1766,8 @@ pub use series::{
     MAX_SERIES, MAX_SERIES_MEMBERS, MAX_SERIES_NAME_CHARS, SERIES_VERSION,
     SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
 };
+use series_changes::StoredSeries;
+pub use series_changes::{SeriesChange, SeriesChangeSide, MAX_SERIES_CHANGES};
 
 /// Auxiliary outcome; primary failures are still returned as `Error`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

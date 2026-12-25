@@ -7,9 +7,9 @@ use crate::{
     engine::{EndPrompt, EndPromptAction, EndPromptState, StaleRecoveryCopy},
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
-        CommitmentsListing, ConfirmCommitmentInput, Content, Error, LetGo, Listing, Meeting,
-        MeetingRef, Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance, Store,
-        Summary, UpdateCommitmentInput,
+        CommitmentsListing, ConfirmCommitmentInput, Content, Error, LetGo, Listing,
+        LooseEndCitation, Meeting, MeetingRef, Recovery, Series, SeriesListing, SeriesLooseEnds,
+        SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -1667,6 +1667,41 @@ pub(crate) async fn read_meeting_series_loose_ends(
     blocking(&app, move |store| store.read_series_loose_ends(&series_id))
         .await?
         .map_err(message)
+}
+
+/// Keeps two cited entries as a pair and returns its id.
+#[tauri::command]
+pub(crate) async fn add_series_change(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    series_id: String,
+    sides: [LooseEndCitation; 2],
+) -> Result<String, String> {
+    main_only(&window)?;
+    let id = blocking(&app, move |store| {
+        store.add_series_change(&series_id, &sides)
+    })
+    .await?
+    .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(id)
+}
+
+#[tauri::command]
+pub(crate) async fn remove_series_change(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    series_id: String,
+    change_id: String,
+) -> Result<(), String> {
+    main_only(&window)?;
+    blocking(&app, move |store| {
+        store.remove_series_change(&series_id, &change_id)
+    })
+    .await?
+    .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(())
 }
 
 #[tauri::command]

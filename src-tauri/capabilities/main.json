@@ -75,6 +75,8 @@
     "allow-unlink-meeting-from-series",
     "allow-read-meeting-series-loose-ends",
     "allow-verify-meeting-series-sources",
+    "allow-add-series-change",
+    "allow-remove-series-change",
     "allow-confirm-meeting-commitment",
     "allow-update-meeting-commitment",
     "allow-remove-meeting-commitment",

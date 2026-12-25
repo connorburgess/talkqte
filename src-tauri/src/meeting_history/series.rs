@@ -1,11 +1,14 @@
 //! Explicitly linked meeting series and newest-first loose-ends extraction.
 //!
-//! Series memberships live in a bounded, versioned extension of `index.json`.
-//! No question text, excerpts, search index, or comparison cache is stored with
+//! Series memberships live in a bounded, versioned extension of `index.json`,
+//! with the pairs the person made (`series_changes`). No question text, excerpts, search index, or comparison cache is stored with
 //! the links: every read derives entries afresh from the surviving linked
 //! meetings' effective kept notes, citing exact saved note lines (`sourceKind:
 //! "note"`).
 
+use super::series_changes::{
+    drop_unlinked_changes, resolve_changes, sanitize_changes, SeriesChange, StoredSeries,
+};
 use super::{
     chars, has_bidi_override, has_controls, new_id, read_meeting, valid_id, Availability, Deleted,
     Error, Found, Meeting, Store,
@@ -152,6 +155,9 @@ pub struct SeriesLooseEnds {
     pub series: Series,
     pub provenance: SeriesReadProvenance,
     pub meetings: Vec<SeriesMeetingEntry>,
+    /// Entries the person paired. Nothing here says that anything changed.
+    #[serde(default)]
+    pub changes: Vec<SeriesChange>,
 }
 
 /// Normalizes and validates a series display name.
@@ -168,25 +174,28 @@ pub fn valid_series_name(name: &str) -> Result<String, Error> {
 
 /// Prunes a single meeting ID from all series and dissolves any series dropping
 /// below two members. Returns true if any series changed.
-pub(super) fn prune_meeting_from_series(series: &mut Vec<Series>, meeting_id: &str) -> bool {
+pub(super) fn prune_meeting_from_series(series: &mut Vec<StoredSeries>, meeting_id: &str) -> bool {
     prune_meetings_from_series(series, |id| id == meeting_id)
 }
 
 /// Prunes matching meeting IDs from all series and dissolves any series
 /// dropping below two members. Returns true if any series changed.
 pub(super) fn prune_meetings_from_series(
-    series: &mut Vec<Series>,
+    series: &mut Vec<StoredSeries>,
     is_removed: impl Fn(&str) -> bool,
 ) -> bool {
     let before_len = series.len();
     let mut changed = false;
     series.retain_mut(|item| {
-        let prev = item.meeting_ids.len();
-        item.meeting_ids.retain(|id| !is_removed(id));
-        if item.meeting_ids.len() != prev {
+        let prev = item.links.meeting_ids.len();
+        item.links.meeting_ids.retain(|id| !is_removed(id));
+        if item.links.meeting_ids.len() != prev {
             changed = true;
         }
-        item.meeting_ids.len() >= 2
+        if drop_unlinked_changes(item) {
+            changed = true;
+        }
+        item.links.meeting_ids.len() >= 2
     });
     if series.len() != before_len {
         changed = true;
@@ -197,15 +206,20 @@ pub(super) fn prune_meetings_from_series(
 /// Sanitizes deserialized series entries against live index entries and
 /// tombstones. Returns `(clean_series, needed_repair)`.
 pub(super) fn sanitize_series_list(
-    raw: Vec<Series>,
+    raw: Vec<StoredSeries>,
     live_ids: &HashSet<&str>,
     deleted: &Deleted,
-) -> (Vec<Series>, bool) {
+) -> (Vec<StoredSeries>, bool) {
     let mut clean = Vec::new();
     let mut seen_series_ids = HashSet::new();
+    let mut seen_change_ids = HashSet::new();
     let mut changed = false;
 
-    for item in raw {
+    for StoredSeries {
+        links: item,
+        changes,
+    } in raw
+    {
         if clean.len() >= MAX_SERIES {
             changed = true;
             break;
@@ -242,11 +256,16 @@ pub(super) fn sanitize_series_list(
             changed = true;
             continue;
         }
-        clean.push(Series {
-            id: item.id,
-            name,
-            meeting_ids: members,
-        });
+        let mut series = StoredSeries {
+            links: Series {
+                id: item.id,
+                name,
+                meeting_ids: members,
+            },
+            changes,
+        };
+        sanitize_changes(&mut series, &mut seen_change_ids);
+        clean.push(series);
     }
 
     (clean, changed)
@@ -507,7 +526,7 @@ impl Store {
         let index = self.reconcile_series_locked(&root)?;
         Ok(SeriesListing {
             availability: Availability::On,
-            series: index.series,
+            series: index.series.into_iter().map(|s| s.links).collect(),
             deletion_counter: self.deletion_counter(),
         })
     }
@@ -557,7 +576,10 @@ impl Store {
             name,
             meeting_ids,
         };
-        index.series.push(created.clone());
+        index.series.push(StoredSeries {
+            links: created.clone(),
+            changes: Vec::new(),
+        });
         Self::write_index_data(&root, &index)?;
         Ok(created)
     }
@@ -588,10 +610,10 @@ impl Store {
         let position = index
             .series
             .iter()
-            .position(|s| s.id == series_id)
+            .position(|s| s.links.id == series_id)
             .ok_or(Error::SeriesMissing)?;
 
-        let existing = &index.series[position];
+        let existing = &index.series[position].links;
         if existing.meeting_ids.len() + members.len() > MAX_SERIES_MEMBERS {
             return Err(Error::SeriesMembers);
         }
@@ -617,7 +639,7 @@ impl Store {
             }
         }
 
-        let target = &mut index.series[position];
+        let target = &mut index.series[position].links;
         for member in members {
             target.meeting_ids.push(member.id.clone());
         }
@@ -647,21 +669,24 @@ impl Store {
         let position = index
             .series
             .iter()
-            .position(|s| s.id == series_id)
+            .position(|s| s.links.id == series_id)
             .ok_or(Error::SeriesMissing)?;
         let Some(member_pos) = index.series[position]
+            .links
             .meeting_ids
             .iter()
             .position(|id| id == meeting_id)
         else {
             return Err(Error::Missing);
         };
-        index.series[position].meeting_ids.remove(member_pos);
-        let result = if index.series[position].meeting_ids.len() < 2 {
+        let series = &mut index.series[position];
+        series.links.meeting_ids.remove(member_pos);
+        drop_unlinked_changes(series);
+        let result = if series.links.meeting_ids.len() < 2 {
             index.series.remove(position);
             None
         } else {
-            Some(index.series[position].clone())
+            Some(series.links.clone())
         };
         Self::write_index_data(&root, &index)?;
         Ok(result)
@@ -688,15 +713,18 @@ impl Store {
 
         // Phase 1: Capture deletion counter, membership, and readable meetings
         // under the shared history mutation lock.
-        let (series, provenance, loaded_meetings) = {
+        let (series, changes, provenance, loaded_meetings) = {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
             let root = self.root.clone().ok_or(Error::Off)?;
             let index = self.reconcile_series_locked(&root)?;
             let deletion_counter = self.deletion_counter.load(Ordering::Acquire);
-            let series = index
+            let StoredSeries {
+                links: series,
+                changes,
+            } = index
                 .series
                 .into_iter()
-                .find(|s| s.id == series_id)
+                .find(|s| s.links.id == series_id)
                 .ok_or(Error::SeriesMissing)?;
 
             let folder_by_id: HashMap<&str, Option<String>> = index
@@ -731,7 +759,7 @@ impl Store {
                 deletion_counter,
                 sources,
             };
-            (series, provenance, loaded)
+            (series, changes, provenance, loaded)
         };
 
         // Phase 2: Pure extraction outside the lock (zero provider calls).
@@ -750,6 +778,7 @@ impl Store {
             .into_iter()
             .map(|(_, entry)| entry)
             .collect();
+        let changes = resolve_changes(changes, &meetings);
 
         between_read_and_verify(&provenance);
 
@@ -763,6 +792,7 @@ impl Store {
             series,
             provenance,
             meetings,
+            changes,
         })
     }
 
@@ -808,11 +838,20 @@ impl Store {
         };
         let deleted = Deleted::read(&root).map_err(|_| fail(Error::Unreadable))?;
 
-        let Some(series) = index.series.iter().find(|s| s.id == provenance.series_id) else {
+        let Some(series) = index
+            .series
+            .iter()
+            .find(|s| s.links.id == provenance.series_id)
+        else {
             return Err(fail(Error::SeriesMissing));
         };
         let expected_ids: Vec<&str> = provenance.sources.iter().map(|s| s.id.as_str()).collect();
-        let actual_ids: Vec<&str> = series.meeting_ids.iter().map(String::as_str).collect();
+        let actual_ids: Vec<&str> = series
+            .links
+            .meeting_ids
+            .iter()
+            .map(String::as_str)
+            .collect();
         if actual_ids != expected_ids {
             return Err(fail(Error::Revision));
         }
