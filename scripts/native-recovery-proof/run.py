@@ -617,13 +617,20 @@ def kept(meeting, tag):
 
 
 def listed(meeting):
-    """Meetings lists it once."""
+    """Meetings lists it once, and opens it with its lines and no audio notice."""
     press("Meetings", "first")
-    seen = wait_for("the kept meeting in Meetings", lambda s: s.shows(meeting["title"]), 30)
+    wait_for("the kept meeting in Meetings", lambda s: s.shows(meeting["title"]), 30)
     seen = screen("meetings")
-    rows = [r for r in seen.records if meeting["title"] in (r[1], r[2], r[3])]
-    log(f"elements that are exactly the title: {len(rows)}")
+    rows = [name for name in seen.buttons() if name.startswith(meeting["title"] + " ")]
+    expect(len(rows) == 1, f"Meetings lists “{meeting['title']}” once {rows}")
     expect(not seen.shows(DISCARDED["word"]), "Meetings shows nothing of the discarded meeting")
+    press(rows[0])
+    first, last = meeting["lines"][0][1], meeting["lines"][-1][1]
+    wait_for("the kept meeting's lines", lambda s: s.shows(first) and s.shows(last), 30)
+    seen = screen("kept-meeting")
+    for notice in ("wasn’t saved", "isn’t in place yet", "isn’t in the meeting yet"):
+        expect(not seen.shows(notice), f"the kept meeting shows no notice that audio “{notice}”")
+    log(f"buttons of the kept meeting: {seen.buttons()}")
 
 
 if __name__ == "__main__":
