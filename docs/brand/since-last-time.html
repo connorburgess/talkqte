@@ -380,7 +380,7 @@
             <span>[x] Book the first-aid tent.</span>
             <span class="muted"
               >Ticked: stored, and the page read again. Focus stays on the box
-              and no row moves.</span
+              and the rows keep their order.</span
             >
           </div>
           <div class="subcard">
@@ -409,10 +409,11 @@
             </button>
           </div>
           <p class="muted">
-            After a refusal the page is read again and the box stays as it was.
-            A marked line’s words are held back, and its box named without
+            After a refusal the page is read again, the box stays as it was, and
+            the sentence stays in view at the top while the page scrolls. A
+            marked line’s words are held back, and its box named without
             them, from the moment saved history changes until the page has been
-            read again.
+            read again. Their space stays, so nothing below moves.
           </p>
         </section>
 
@@ -650,6 +651,10 @@
           </div>
           <div class="alert-box" role="alert">
             Loose ends couldn’t be read, so none are shown.
+          </div>
+          <div class="alert-box" role="alert">
+            Loose ends couldn’t be read when the call ended, so they stay for
+            your next call. What you covered is not ticked any more.
           </div>
           <div class="alert-box" role="alert">
             A choice is not shown because its meeting couldn’t be read.
