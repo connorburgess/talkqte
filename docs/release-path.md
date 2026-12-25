@@ -310,7 +310,7 @@ What a person loses today, read from the source of the builds named here. No old
 | **A recovery whose saved meeting can't be read** | #972 (`06cf89be`) | It can be offered, and **Discard** there deletes that meeting's audio. | If `meetings/undecided` stays, it may hold [one TalkQTE can't offer yet](meeting-history.md#known-limits-after-a-crash). Don't go back. |
 | **A first save that a crash interrupted** | #971 (`1eda35a7`) | The recovery is offered instead. After **Discard** there, a newer build [lists the meeting again](meeting-history.md#a-crash-during-the-first-save). | Open this build once, so that it finishes the save. |
 
-Builds from before #885 also drop the series themselves, and those from before #886 drop confirmed commitments. Builds from before #855 don't know the deletion record and can [offer deleted text again](../PRIVACY.md). Settings from a newer format are left alone, as above.
+Builds from before #885 also drop the series themselves, and those from before #886 drop confirmed commitments. Builds from #886 up to the change that took confirmed commitments out of the recovery copy write a resumed meeting's commitments into `recovery.json` again, and a recovery kept there as a separate meeting [repeats them](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui). Nothing is lost by it. Builds from before #855 don't know the deletion record and can [offer deleted text again](../PRIVACY.md). Settings from a newer format are left alone, as above.
 
 ### Data written by earlier builds
 
