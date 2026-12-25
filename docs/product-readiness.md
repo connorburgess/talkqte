@@ -6,6 +6,66 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Marks, pairs, search and selected lines — 25 December 2026
+
+Reviewed the descriptions, diffs and source of [#976 to #982](https://github.com/connorburgess/talkqte/compare/186caf72...8b94ff65), which are merged, and of [#983](https://github.com/connorburgess/talkqte/pull/983) and [#984](https://github.com/connorburgess/talkqte/pull/984), which were not merged when this was written. None has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
+
+What changed for the person (P3, U6, U14):
+
+- **Marks stay with the saved meeting (#976, #982).** [Meetings](meeting-history.md#keeping-a-meeting) lists the marked lines, jumps to one, plays the recording from there and removes a mark with **Undo**.
+- **A commitment comes into the call (#977).** An open one can join the private [Loose ends](loose-ends.md#bring-a-confirmed-commitment) checklist. A tick covers it for that call and never closes it.
+- **Loose ends say why something left (#980).** A question whose saved line is unchanged [stays when its meeting changes](loose-ends.md#when-an-open-question-leaves). A commitment's transcript link no longer opens a line in a meeting that changed.
+- **A search result opens at its line (#978).** If the meeting changed since the search, it is not opened and the results refresh.
+- **Two entries can be kept side by side (#983).** The person [makes the pair](loose-ends.md#pair-two-entries). TalkQTE never suggests one or says that anything changed.
+- **A question can cover only some lines (#979, then its screens).** [Select lines](live-questions.md#only-the-lines-you-select) sends the question and those lines, live or from a saved meeting.
+- **A long meetings list opens again (#981).** TalkQTE could write a list that it then refused to read. Both now share [one limit](meeting-history.md#storage), and size never blocks a deletion.
+
+**Evidence.** Automated tests with fictional meetings, synthetic audio and temporary folders: [marks](../src-tauri/src/kept_marks_tests.rs), [pairs](../src-tauri/src/meeting_history/series_changes_tests.rs), [search](../src-tauri/src/meeting_history/search_tests.rs), [list size](../src-tauri/src/meeting_history/index_size_tests.rs) and [selected lines](../src-tauri/src/meeting_qa/selected_tests.rs) in Rust, and [saved marks](../tests/saved-marks.spec.ts), [commitments in a call](../tests/commitment-in-call.spec.ts), [notices](../tests/loose-ends-notices.spec.ts), [search](../tests/search-to-line.spec.ts), [pairs](../tests/series-pairs.spec.ts) and [selected lines](../tests/selected-lines.spec.ts) in Chromium and WebKit with a stand-in for the native side. **No real provider has answered a question about selected lines;** every reply was authored.
+
+**Going back.** Marks and pairs are lost in an older build, and a long list looks empty there. [One table](release-path.md#going-back-to-an-older-build) says what goes and what to do first.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with this source for marks, pairs, search, Loose ends and both kinds of question. Corrected: it said that Ask includes a line kept with **It was me**, which is true only for a saved meeting.
+
+**Next readiness blocker (P3, U6), unchanged:** no built app has shown that a meeting left by a crash survives until the person answers, and goes when discarded. **Acceptance check:** check 1 below passes on a built app, with the build, macOS version and folder listing recorded.
+
+### Native Mac checks still open
+
+The only list; it replaces those of 21 to 24 December. Use a built app in an isolated macOS profile, with fictional material and separate authorization. Live sessions use real provider keys and can be billed. Record the build, macOS version and result. The most valuable come first, and each should take one person a few minutes.
+
+1. **Crash, then Discard.** With recording on, speak, wait 20 seconds and force TalkQTE to quit. Relaunch and leave **Unsaved meeting found** unanswered. Hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard**: no text or audio of that meeting may remain in the data folder.
+2. **Crash, then Keep.** Do the same, but choose **Keep in Meetings**. The meeting must be listed once, play its audio and not be offered again.
+3. **Marks.** In a recorded session, mark two lines and stop. In Meetings, play from the second mark: the sound must match the line. Remove the first mark and relaunch: it must stay removed. A new session must start without marks.
+4. **Delete.** Delete a saved meeting, quit and relaunch. It must not return, and its folder must be gone. Repeat with **Delete all meetings**.
+5. **Pairs.** Pair two entries and relaunch. Edit one paired line: its side must go blank and say why. Delete that meeting: `index.json` must hold no `changes`.
+6. **Select lines.** During a call, choose and review a few lines by keyboard while speech goes on. The box must show exactly those lines. **Back to transcript** must return to the same place. Don't press **Send**.
+7. **Commitment in a call.** Bring one into a live session, open its saved line and choose **Back to call**. Capture must still run and the place must be the same. After Stop the checklist must be empty.
+8. **Resume before saving.** Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
+9. **Search.** Search for a phrase from the middle of a long meeting and open the result by keyboard. The line must be in view and focused. **Back to results** must return to that result.
+10. **Loose ends.** Bring in an open question. Rename its meeting: it must stay. Edit its line: it must leave with the reason.
+11. **Full disk.** Fill the disk during a session. The recovery copy notice must appear, and go once space is freed.
+12. **Call ended.** Leave the prompt unanswered. The microphone must be released, the meeting saved and a new session able to start. Resume it: the gap must name that prompt. Repeat with **No final transcript lines**, which takes about 15 minutes of silence.
+13. **Pause playback.** Pause a saved recording for a few minutes and press **Play**. Record any delay before sound and any message. Then jump about in **Both** and check that both voices stay aligned.
+14. **Dictation, then Start.** Dictate a note and press **Start live session**. The last words must be saved and the microphone pass to the session. Repeat with the camera check on.
+15. **Long list.** With a fictional `index.json` over 1 MiB, open Meetings, rename one and delete one.
+16. **Newer history.** Set a fictional `index.json` to version 2, then start and stop a recorded session. The notebook must say before, during and after it that nothing is saved, the export must work, and the `meetings` folder must be unchanged.
+17. **Cleared notes.** Resume a saved meeting, clear its notes and stop before anything is heard. The saved notes must be empty, the transcript and audio unchanged, and no offer may appear at the next launch.
+18. **Prepared meeting.** End one, change its notes, then start a session without a prepared meeting. The person's own notes must appear and the saved meeting must hold the change.
+19. **Switching meetings.** With a test calendar of fictional events, type in Notes and Focus, select another meeting and keep typing. Each must keep its own text. Narrow the window quickly and look for a frame wider than it.
+20. **Keyboard.** Delete a meeting in Meetings, leave the page and return: check the list and the focus. During a call, open **Last two minutes** while speech goes on and return to live speech.
+21. **Open from the companion.** Choose **Open** from **Meeting saved**, and in another session from **Kept**. Each must show its own meeting.
+22. **VoiceOver,** one screen at a time: Select lines, Marks, search results, pairs, Loose ends notices, Ask cancellation, errors and following a citation, the audio and recovery notices, and the reason that fields are read-only during a slow switch.
+
+These need a way to refuse or delay one step, so prepare it first:
+
+23. **Refused audio move.** Refuse the move of a resumed meeting's new part. Both windows must say that the audio isn't in the meeting yet. Reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen it: both must play. Repeat with the waiting part's `audio.json` damaged: the meeting must name that part as lost.
+24. **Damaged meeting.** Make the update of a resumed meeting fail, quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
+25. **Edits in silence.** Refuse one recovery write. Correct an echo, rename a speaker, clear Focus and ask one question without further speech. The next check must save them and a question count of one, but no question text, before Stop.
+26. **Two waiting recoveries.** Leave a recovered continuation undecided, and end a second recorded session without a save request. Delete the first one's saved meeting while its Keep is delayed, then relaunch. Only the second may remain, with its edits and no text or audio of the first. Keep it once and play it.
+27. **Late replies.** Delay a Resume while a second session starts and ends: no capture may start. Delay an attendee read: the meeting must open without waiting, and a session started first must get no speaker-side suggestions.
+28. **Late topics.** Under **Ask each time**, end a session without a save request during a topic update. Keep it from the companion and relaunch: one meeting with the final topics, and no offer.
+
+Outside the list: a paid question about selected lines needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
+
 ## Interrupted saves and waiting audio — 24 December 2026
 
 Reviewed the descriptions, diffs and source of [#966 and #968 to #972](https://github.com/connorburgess/talkqte/compare/4d0c4260...06cf89be) and [#973](https://github.com/connorburgess/talkqte/pull/973). All are merged; none has been checked in the native Mac app. This review ran no app tests. Nothing here closes a roadmap item.
@@ -25,26 +85,7 @@ What changed for the person (P3, U6):
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) and [kept meetings](meeting-history.md) with this source. Corrected: a recovery is not always offered at the next launch, the first-save file was not named, and a history from a newer version hides recoveries instead of offering **Discard**.
 
-**Native Mac checks still open.** Use an isolated macOS profile, fictional material and separate authorization. This list replaces those of 22 and 23 December. The [21 December checks](#stop-and-ask--21-december-2026) of prompts and Ask also remain.
-
-1. Leave a recovered continuation with audio undecided. In a second recorded meeting under **Ask each time**, correct an echo, rename a speaker, clear Focus and submit one valid question during silence. Force one checkpoint write to fail. Verify the next eligible check saves the edits without further speech, before Stop can write its own snapshot.
-2. Simulate a session ending without a save request (the notebook’s **End and save** would override the setting). Delay Keep on the first recovery until deletion of its parent succeeds. Relaunch and verify only the second recovery remains, with the corrected lines, speaker label, empty Focus and count of one, no chat text and no first recording.
-3. Keep it once and check both voices after a seek, interruption and retry. Repeat the pending Ask focus paths with keyboard and VoiceOver.
-4. Resume a meeting with playable audio and refuse only the new part's move. Both windows must say that the audio isn't in the meeting yet. Dismiss the card, quit and reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen the meeting: both parts must play. Repeat, but damage the waiting part's `audio.json` before allowing the move: the meeting must name that part as lost. Choose **Open** from both **Meeting saved** and **Kept**. Then delay a Resume while a second session starts and ends, and verify no capture starts.
-5. Dictate a fictional note and press **Start live session**. Verify the last words are saved and the microphone passes to the session. Repeat with the camera check on, then with a start that is refused.
-6. Play a saved recording, pause it for a while and press **Play**. The app does not show when it changes to a fresh clock, so record any delay before sound and any interruption message.
-7. With a connected test calendar holding only fictional events, type in Notes and Focus, select another meeting and keep typing. Verify each meeting keeps its own text. Repeat with a slow attendee read: the meeting must open without waiting for it, and a session started first must get no speaker-side suggestions. Use VoiceOver to check that a switch longer than 0.4 seconds says why the fields are read-only. Then narrow the window quickly and look for a frame wider than it.
-8. Resume an unsaved meeting with recording on, keep it, and play audio from both parts.
-9. Under **Save automatically** or **Ask each time**, force TalkQTE to quit during a recorded session, more than 15 seconds after the last speech, and relaunch. Leave **Unsaved meeting found** unanswered, hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard** and look in the data folder: no text or audio of that meeting may remain. Repeat with **Keep in Meetings**: the meeting must be listed once, play its audio and not be offered again.
-10. With recording on, resume a saved meeting and make its update fail. Quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
-11. End a prepared meeting, change its notes, then start a session without a prepared meeting. The person's own notes must appear and the saved meeting must hold the change.
-12. Delete a meeting in Meetings by keyboard, leave the page and return. Check the list and where focus goes.
-13. Fill the disk during a session. The recovery copy notice must appear, and go once space is freed.
-14. Set a fictional `meetings/index.json` to version 2, then start and stop a session with recording on. The notebook must say before, during and after it that nothing is saved. Export it with its transcript and confirm that the `meetings` folder is unchanged.
-15. Resume a saved meeting, clear its notes and stop before anything is heard. The saved notes must be empty, its transcript and audio unchanged, and no offer may appear at the next launch.
-16. VoiceOver on the paths above, including the recovery copy notice and the lost and waiting audio notices.
-
-**Next readiness blocker (P3, U6):** no built app has shown that a meeting left by a crash survives until the person answers, and goes when discarded. **Acceptance check:** step 9 passes on a built app, with the build, macOS version and folder listing recorded.
+**Native Mac checks still open:** see the [one list](#native-mac-checks-still-open) in the 25 December entry.
 
 ## Resumed audio, waiting offers and last edits — 23 December 2026
 
@@ -62,11 +103,11 @@ Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md), [kept meetings](meeting-history.md) and [prepared meetings](prepared-meetings.md) with source at `127477e7`. Confirmed what deletes a recovery copy and its audio, that waiting copies have no time limit, what launch cleanup leaves, and what **Don’t save** deletes. Corrected: PRIVACY.md said that later notes reach a saved meeting only through **Update saved meeting**, that a start always keeps the notes on screen, and, in one place, that **Don’t save** deletes every part even after an earlier part's save failed. Rechecked at `bd28021c` for sessions that cannot be saved. Corrected: PRIVACY.md, kept meetings and the [release path](release-path.md) called a newer history read-only, but an older app does not show it and saves no new meetings.
 
-**Native Mac checks still open:** see the [one list](#interrupted-saves-and-waiting-audio--24-december-2026) in the 24 December entry.
+**Native Mac checks still open:** see the [one list](#native-mac-checks-still-open) in the 25 December entry.
 
 ## Reading, Stop and recovery — 22 December 2026
 
-Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932, then [#935 to #940](https://github.com/connorburgess/talkqte/compare/fdc9f441...32fdf479) and [#942](https://github.com/connorburgess/talkqte/compare/760e7f22...12a56d65), and [#943, #944 and #946 to #952](https://github.com/connorburgess/talkqte/compare/6ae94beb...57cb1994). All are merged; none has been accepted in the native Mac app. This review adds no execution results. The [21 December checks](#stop-and-ask--21-december-2026) still apply.
+Reviewed source and fictional test cases across [20 first-parent merges](https://github.com/connorburgess/talkqte/compare/53a6b25c...8a83b67a) through #932, then [#935 to #940](https://github.com/connorburgess/talkqte/compare/fdc9f441...32fdf479) and [#942](https://github.com/connorburgess/talkqte/compare/760e7f22...12a56d65), and [#943, #944 and #946 to #952](https://github.com/connorburgess/talkqte/compare/6ae94beb...57cb1994). All are merged; none has been accepted in the native Mac app. This review adds no execution results.
 
 **Keeping your place (U7, U11).** [Last two minutes](../tests/transcript-catch-up.spec.ts) shows when the last topic changed. It may predate the excerpt. The tests track a visible line as a topic disappears or a warning arrives, and [earlier speech](../tests/live-transcript-autoscroll.spec.ts) as the first echo control appears. After regrouping, [Mark and glossary lookup](../tests/session-glossary.spec.ts) retain their separate keyboard targets. If a cited line disappears, [Back to Ask](../tests/live-list.spec.ts) remains reachable from the transcript panel. Identical replacement text gets no citation. After a provider failure, [turning the list off and back on](../src-tauri/src/engine/live_list.rs) starts with new speech and skips lines from the gap.
 
@@ -92,7 +133,7 @@ Reviewed source and fictional test cases across [20 first-parent merges](https:/
 
 **Update restart (P1).** The old copy [releases the Fireflies archive](release-path.md#never-during-a-call) before the new one starts, or defers the restart (#949). In-app updates are not configured, so no installed copy has done this.
 
-**Native Mac checks still open:** see the [one list](#interrupted-saves-and-waiting-audio--24-december-2026) in the 24 December entry.
+**Native Mac checks still open:** see the [one list](#native-mac-checks-still-open) in the 25 December entry.
 
 The update restart waits for a signed build with updates configured. Real Google accounts have their own [check beyond day seven](direct-calendars.md#ongoing-sync-and-quota-behavior).
 
@@ -108,7 +149,9 @@ Source and fictional cases reviewed through [`7a354212`](https://github.com/conn
 - **Saved Ask (#909, tests only).** The [fixture](../tests/fixtures/native-meeting-qa.ts) now matches [Rust](../src-tauri/src/meeting_qa.rs). It numbers lines before excluding likely echoes. The browser cases check citation targets and disabled Send when no lines remain.
 - **Keyboard reading (U7, U11, #911).** [Ask](../src/components/MeetingAsk.tsx) preserves a focused source and reading position across follow-ups. If the source disappears, focus moves to **Answer sources**. If the exchange drops out, focus moves to the first remaining question. When a [topic source](../tests/live-list.spec.ts) changes while Space is held, releasing the key does not open its replacement.
 
-On macOS, check device release and rapid restart with each prompt, including delayed transcription. Resume each timed-out meeting and compare its gap reason with the prompt. Under **Ask each time**, simulate an end without a save request during a topic update, wait for the final reply, keep the meeting from the dock and relaunch. Check for one saved meeting with the final topics and no duplicate recovery offer. With keyboard and VoiceOver, check the focus targets above, cancellation and failure, then follow a citation during refresh and verify zero prior exchanges on return. Cross-app focus, provider timing, billing and usefulness during a call remain open.
+**Native Mac checks still open:** see the [one list](#native-mac-checks-still-open) in the 25 December entry.
+
+Cross-app focus, provider timing, billing and usefulness during a call remain open.
 
 ## Interaction and processing boundaries — 20 December 2026
 
@@ -123,8 +166,6 @@ Source review through [`b9567ffb`](https://github.com/connorburgess/talkqte/comm
 Reviewed merged `main` at [`a320ec05`](https://github.com/connorburgess/talkqte/commit/a320ec05d137ad3f4ddb86f66e6b19bdde35ff02), covering the 7 pull requests merged after the [19 December capability note](#capability-note--19-december-2026) (PR #883, `3dd49aa5`). Three states stay separate: **Merged** on `main` at `a320ec05` with the automated checks below; **Installed** on the test Mac is still `28591a2b` (now 23 pull requests behind `main`; none of these 7 pull requests is recorded as installed); **Validated** — nothing here is validated in a real meeting or native desktop build. No roadmap checkbox or release gate closes here.
 
 - **Explicit meeting series and session-only Loose ends (Proposals 4 & 9, P3 / U6 — PR #885, PR #887).** Rust storage (`src-tauri/src/meeting_history/series.rs`) persists explicit series memberships (series ID, display name, ordered unique meeting IDs) in a bounded, versioned extension of `meetings/index.json` without storing question text, excerpts, or comparison caches; derives newest-first Decisions, **Open at this meeting**, and Action items from surviving meetings' effective kept notes with exact 1-based saved note-line citations; enforces fail-closed deletion-counter provenance checks, atomic deletion cleanup, and dangling-membership reconciliation; and exposes main-window Tauri commands alongside promoted [docs/loose-ends.md](loose-ends.md) (PR #885). PR #887 adds the **Meetings** series picker (`MeetingSeriesPicker.tsx`), **Since last time** view (`MeetingSeriesView.tsx`) with saved note-line jumps, and the strictly in-memory, person-ticked session-only **Loose ends** checklist beside the live notebook (`SessionLooseEndsChecklist.tsx`, `src/lib/sessionLooseEnds.ts`). Covered by offline fictional Rust tests (`src-tauri/src/meeting_history/series_tests.rs`, `src-tauri/src/meeting_history_upgrade_tests.rs`) and fictional Chromium/WebKit browser specs (`tests/since-last-time.spec.ts`); native desktop persistence/relaunch, VoiceOver, real-meeting use, and any four-of-five human lookup comparison remain open.
-- **Pairs in Since last time (Proposal 9, P3 / U6).** The person can keep [two entries from linked meetings](loose-ends.md#pair-two-entries) side by side. `src-tauri/src/meeting_history/series_changes.rs` stores pointers and fingerprints in the series, without the words. Covered by fictional Rust tests (`src-tauri/src/meeting_history/series_changes_tests.rs`) and Chromium/WebKit specs (`tests/series-pairs.spec.ts`). Next check, on an installed build with fictional meetings: make a pair, relaunch, edit one line, then delete that meeting and confirm that `index.json` holds nothing of the pair. VoiceOver and whether people read two entries side by side as a claim also remain open.
-- **Questions about selected lines (Proposal 6, P3).** The person can [ask about only the lines they select](live-questions.md#only-the-lines-you-select), live or in a saved meeting. Covered by fictional Rust tests (`src-tauri/src/meeting_qa/selected_tests.rs`) and Chromium/WebKit specs (`tests/selected-lines.spec.ts`) with authored replies. Next check, with separate approval for the cost: on an installed build with a fictional meeting holding two budgets, select the second exchange, ask what was settled, and confirm that the answer cites only those lines. Then repeat it by keyboard with VoiceOver.
 - **Commitments across meetings (Proposal 10, P3 / U6 — PR #886, PR #889).** Rust storage (`src-tauri/src/meeting_history/commitments.rs`) co-locates confirmed commitments inside each kept meeting's `meeting.json` (never a separate global store) under stable `(meetingId, notesRevision, actionId)` identity, keeps verified source line references and original quoted wording immutable beside optional separate corrections (`owner`, `due`, `text`), enforces exact-match person filtering without merging similar names, guards stale `notesRevision` entries (`needsReconfirmation`), removes commitments atomically with single or bulk meeting deletion, and exposes main-window Tauri commands (PR #886). PR #889 adds the per-meeting **Confirm commitments** panel beside kept Action items (`MeetingCommitmentsPanel.tsx`) and the cross-meeting **Meetings → Commitments** view (`CommitmentsView.tsx`) with exact-match Person and **Open** / **Closed** / **All** filters, stale reconfirmation, and saved note-line / transcript citation jumps. Covered by offline fictional Rust tests (`src-tauri/src/meeting_history/commitments_tests.rs`, `src-tauri/src/meeting_history_upgrade_tests.rs`) and fictional Chromium/WebKit browser specs (`tests/commitments.spec.ts`); native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open.
 - **Onboarding and Action Follow-up accessibility polish (P2 / U7 / U15 — PR #884).** UI/UX and accessibility refinements across Onboarding (`#874`/`#879`), Action Follow-up (`#854`), and `docs/brand/index.html`, with fictional Chromium/WebKit regression checks (`tests/onboarding-followup-ui.spec.ts`). Native desktop layout, VoiceOver, clipboard behavior, and clean-Mac setup remain open.
 - **Live reconnect drain and CI test reliability (T5 / U6 — PR #882, PR #888).** PR #882 waits for `document.fonts.ready` in `tests/live-session-steady.spec.ts` and adds non-invasive `AudioContext` alert diagnostics in `tests/playback-clock.spec.ts`. PR #888 fixes a `LiveSession` drain/stop reconnect race and deterministic backoff chunking in `src-tauri/src/live.rs`, and reconstructs Chromium `AudioWorkletGlobalScope.currentFrame` burst repeats in `tests/playback-clock.spec.ts`. Covered by offline Rust tests and fictional browser specs; real-network reconnect/Stop and native desktop audio playback remain open.
@@ -153,7 +194,7 @@ Reviewed merged `main` at [`76f00ec3`](https://github.com/connorburgess/talkqte/
 
 At `a4d7539c`, **Mark** kept line IDs for the current session only. Marks are now [saved with the meeting](meeting-history.md). **Last two minutes** takes a local snapshot of visible confirmed lines and the current topic when available. Closing it clears the excerpt and returns to live speech. Neither control sends a request, and the excerpt is not saved. The underlying transcript still follows the [meeting retention settings](meeting-history.md).
 
-Fictional browser coverage in `tests/transcript-marks.spec.ts` and `tests/transcript-catch-up.spec.ts` exercises navigation and changing speech. For **U14**, use the keyboard in an installed build to mark a restored line, open the excerpt while more speech arrives, return to live speech and check that a new session starts without marks. Then open the saved meeting, play a real recording from a mark, and remove the mark. Check whether the listener can still follow the discussion.
+Fictional browser coverage in `tests/transcript-marks.spec.ts` and `tests/transcript-catch-up.spec.ts` exercises navigation and changing speech. The **U14** checks are in the [one list](#native-mac-checks-still-open). Whether the listener can still follow the discussion needs a real call.
 
 For **U6**, PR #863 introduced [shared-clock playback](meeting-history.md#storage). See the [22 December review](#reading-stop-and-recovery--22-december-2026) for current checks.
 
@@ -933,4 +974,4 @@ session warning and the earlier audio part on resume. [Browser cases](../tests/d
 cover both companion confirmations and the ended notebook. Further store tests
 check the note kept with the meeting: a lost part of a resumed meeting, a later
 part that saves, deletion, recovery after a restart and recording off. The native check is
-step 4 of the [open native checks](#interrupted-saves-and-waiting-audio--24-december-2026).
+the refused move in the [open native checks](#native-mac-checks-still-open).
