@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, so the one cheap thing a person does during a call, pressing **Mark**, led nowhere afterwards. Only item 12 is accepted and built; the others in the round are undecided.
+Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Only item 12 is accepted and built; the others in the round are undecided.
 
 ### 12. Wrap-up page
 

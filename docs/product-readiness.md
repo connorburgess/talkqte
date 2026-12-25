@@ -56,6 +56,7 @@ The only list; it replaces those of 21 to 24 December. Use a built app in an iso
 20. **Keyboard.** Delete a meeting in Meetings, leave the page and return: check the list and the focus. During a call, open **Last two minutes** while speech goes on and return to live speech.
 21. **Open from the companion.** Choose **Open** from **Meeting saved**, and in another session from **Kept**. Each must show its own meeting.
 22. **VoiceOver,** one screen at a time: Select lines, Marks, search results, pairs, Loose ends notices, Ask cancellation, errors and following a citation, the audio and recovery notices, and the reason that fields are read-only during a slow switch.
+23. **After Stop.** With two rows on the checklist and one ticked, mark two lines and stop. The ended session must list both marks and only the row not ticked, and each mark must open its line. Before leaving the page, search the app's data folder and WebKit's website data for the row's words: no file may hold them apart from the earlier meeting they came from. Open Settings and return: the row must be gone.
 
 These need a way to refuse or delay one step, so prepare it first:
 
