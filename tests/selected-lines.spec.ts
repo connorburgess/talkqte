@@ -267,6 +267,9 @@ test('lines that come back different after a Send are never swapped in', async (
     'The lines you selected have changed. Nothing more was sent. Select the lines again.',
   );
   await expect(panel(page)).not.toContainText('900 pounds');
+  await expect
+    .poll(() => page.evaluate(() => window.selectedTest.waitingTicket()))
+    .toBeUndefined();
   await question(page).fill('And when?');
   await expect(send(page)).toBeDisabled();
   expect(await sent(page)).toHaveLength(1);
@@ -490,6 +493,96 @@ test('repeated keys send once, and a held key never sends', async ({
   expect(await sent(page)).toHaveLength(1);
 });
 
+test('a held Space or Enter in the list, or Enter on Send, does nothing more', async ({
+  page,
+}) => {
+  await live(page);
+  await start(page).click();
+  await list(page).press('Home');
+  // The first press chooses one line. Held, it would end the selection there.
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(status(page)).toContainText('Choose the last line');
+  // Enter held since before the list was in focus.
+  await panel(page).focus();
+  await page.keyboard.down('Enter');
+  await list(page).focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expect(await calls(page, 'selected_lines_scope')).toEqual([]);
+
+  await list(page).press('Enter');
+  await question(page).fill(QUESTION);
+  await settled(page);
+  await page.keyboard.down('Enter');
+  await send(page).focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(100);
+  expect(await sent(page)).toEqual([]);
+});
+
+test('answers about other lines are cleared when different lines are reviewed', async ({
+  page,
+}) => {
+  await live(page);
+  await review(page);
+  await ask(page);
+  await expect(panel(page)).toContainText('450 pounds for the orchard');
+  await button(page, 'Change lines').click();
+  await settled(page);
+  await row(page, 'The venue costs 900 pounds.').click();
+  await button(page, 'Review 1 line').click();
+  await expect(question(page)).toBeFocused();
+  await expect(panel(page)).not.toContainText('450 pounds for the orchard');
+});
+
+test('following a citation from ordinary Ask closes the panel', async ({
+  page,
+}) => {
+  await saved(page);
+  const whole = page.locator('.meeting-ask:not(.selected-lines)');
+  await page.evaluate(() =>
+    window.qaTest.answer({
+      answer: 'The venue costs 900 pounds.',
+      insufficient: false,
+      citations: ['saved-line-5'],
+    }),
+  );
+  await whole.getByRole('textbox').fill('What does the venue cost?');
+  await whole.getByRole('button', { name: 'Send', exact: true }).click();
+  await review(page);
+  await whole.getByRole('button', { name: 'Transcript 3:04' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.locator('[id$="-saved-line-5"]')).toBeFocused();
+});
+
+test('following a citation from the follow-up closes the panel', async ({
+  page,
+}) => {
+  await standIn(page, '/?actions=several');
+  await publish(page, {
+    live: true,
+    status: 'ended',
+    meetingNotes: 'none',
+    transcript: [
+      ['t1-0-0', 5000, 'The fictional greenhouse keys are in the blue tin.'],
+      ['t1-0-1', 10000, 'Kai will order seeds by Friday.'],
+      ['t1-0-2', 15000, 'We should water the herbs.'],
+    ].map(([id, atMs, text]) => ({ id, atMs, speaker: 'Speaker', text })),
+  });
+  await page.getByRole('button', { name: 'Generate notes' }).click();
+  await page.locator('.action-follow-up > summary').click();
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  await start(page).click();
+  await expect(list(page)).toBeFocused();
+  await page.getByRole('button', { name: 'transcript 00:10' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.locator('#transcript-line-t1-0-1')).toBeFocused();
+});
+
 test('an expired review is checked again but never sent by itself', async ({
   page,
 }) => {
@@ -579,6 +672,13 @@ test('the end of the call stops the wait, keeps the question and warns', async (
   await expect(status(page)).toContainText(
     'Meeting ended. Stopped waiting. A question already sent may still be billed.',
   );
+  const [request] = await calls(page, 'ask_selected_lines');
+  const { ticket } = request.args as { ticket: string };
+  expect(
+    (await calls(page, 'cancel_question')).map(
+      (call) => (call.args as { ticket: string }).ticket,
+    ),
+  ).toContain(ticket);
   await expect(question(page)).toHaveValue(QUESTION);
   await expect(question(page)).toBeFocused();
   // The old request has not come back, so Send waits for it.
@@ -589,6 +689,112 @@ test('the end of the call stops the wait, keeps the question and warns', async (
   await expect(panel(page)).not.toContainText('450 pounds for the orchard');
   expect(await sent(page)).toHaveLength(1);
 });
+
+const BILLED =
+  'The question was cancelled, took too long or its session ended. There is no answer to show. The question may already have been sent and billed.';
+
+test('Stop refusing the review keeps the warning about the sent question', async ({
+  page,
+}) => {
+  await live(page);
+  await review(page);
+  // Stop withdraws the question, and refuses reviews until the call has ended.
+  await page.evaluate((text) => {
+    window.selectedTest.fail(text);
+    window.selectedTest.delay(100);
+  }, BILLED);
+  await ask(page);
+  await page.evaluate(() =>
+    window.selectedTest.failScope(
+      'Start a live session and wait for transcript lines before asking.',
+    ),
+  );
+  const alert = panel(page).getByRole('alert');
+  await expect(alert).toContainText(BILLED);
+  await expect(alert).toContainText('Start a live session');
+  await page.evaluate(() => window.selectedTest.failScope(''));
+  await publish(page, { status: 'ended' });
+  await expect(send(page)).toBeEnabled();
+  await expect(alert).toHaveText(BILLED);
+  await expect(question(page)).toHaveValue(QUESTION);
+
+  // Other lines don't take it away either. Another Send does.
+  await button(page, 'Change lines').click();
+  await expect(panel(page)).toContainText(BILLED);
+  await settled(page);
+  await row(page, 'The venue costs 900 pounds.').click();
+  await button(page, 'Review 1 line').click();
+  await expect(alert).toHaveText(BILLED);
+  await settled(page);
+  await send(page).click();
+  await expect(panel(page)).toContainText('450 pounds for the orchard');
+  await expect(panel(page)).not.toContainText('billed');
+});
+
+test('a refused review can be tried again without losing the warning', async ({
+  page,
+}) => {
+  await live(page);
+  await review(page);
+  await page.evaluate((text) => {
+    window.selectedTest.fail(text);
+    window.selectedTest.delay(100);
+  }, BILLED);
+  await ask(page);
+  await page.evaluate(() =>
+    window.selectedTest.failScope('Ask requires a priced model.'),
+  );
+  await expect(button(page, 'Try again')).toBeVisible();
+  await page.evaluate(() => window.selectedTest.failScope(''));
+  await button(page, 'Try again').click();
+  await expect(send(page)).toBeEnabled();
+  await expect(panel(page).getByRole('alert')).toHaveText(BILLED);
+});
+
+test('a saved meeting edited while a question is out keeps the warning', async ({
+  page,
+}) => {
+  await saved(page);
+  await review(page);
+  await page.evaluate((text) => {
+    window.selectedTest.fail(text);
+    window.selectedTest.delay(300);
+  }, BILLED);
+  await ask(page);
+  // Rust knows of the new revision before the page does.
+  await page.evaluate(() =>
+    window.selectedTest.failScope(
+      'This saved meeting was edited or deleted, so the lines you selected can’t be used. Nothing was sent. If the meeting is still there, open it again and select the lines.',
+    ),
+  );
+  const alert = panel(page).getByRole('alert');
+  await expect(alert).toContainText(BILLED);
+  await expect(alert).toContainText('edited or deleted');
+  await page.evaluate(() => window.selectedTest.failScope(''));
+  await rename(page);
+  await expect(send(page)).toBeEnabled();
+  await expect(alert).toHaveText(BILLED);
+});
+
+for (const [what, change] of [
+  ['the call ends', (page: Page) => publish(page, { status: 'ended' })],
+  ['the meeting is renamed', rename],
+] as const)
+  test(`Send comes back when ${what} during the review after an answer`, async ({
+    page,
+  }) => {
+    await (what === 'the call ends' ? live(page) : saved(page));
+    await review(page);
+    await page.evaluate(() => window.selectedTest.holdScope());
+    await ask(page);
+    await expect(panel(page)).toContainText('450 pounds for the orchard');
+    await change(page);
+    await page.waitForTimeout(100);
+    await page.evaluate(() => window.selectedTest.releaseScope());
+    await question(page).fill('And when?');
+    await expect(send(page)).toBeEnabled();
+    expect(await sent(page)).toHaveLength(1);
+  });
 
 test('a cancelled question can be edited, and is sent again only by hand', async ({
   page,
@@ -602,6 +808,12 @@ test('a cancelled question can be edited, and is sent again only by hand', async
   await expect(question(page)).toBeFocused();
   await expect(send(page)).toBeEnabled();
   expect(await sent(page)).toHaveLength(1);
+  // Choosing other lines keeps the warning.
+  await button(page, 'Change lines').click();
+  await expect(panel(page)).toContainText('may still be billed');
+  await settled(page);
+  await button(page, 'Review 3 lines').click();
+  await expect(status(page)).toContainText('may still be billed');
 });
 
 const many = (count: number, from = 0): Segment[] =>
@@ -669,6 +881,52 @@ test('new and late lines leave the selection, the place and focus alone', async 
   // It stays there as the call goes on.
   await publish(page, { transcript: [...next, ...many(9, 230)] });
   expect(Math.abs((await top(line)) - held)).toBeLessThan(6);
+});
+
+test('the keyboard keeps its place when its line becomes a hidden echo', async ({
+  page,
+}) => {
+  const lines = many(100);
+  await live(page, lines);
+  await start(page).click();
+  await list(page).press('End');
+  const active = () => list(page).getAttribute('aria-activedescendant');
+  expect(await active()).toBe('transcript-line-m99');
+  await publish(page, {
+    transcript: lines.slice(0, 99),
+    sources: {
+      microphone: true,
+      application: 'Fictional Call',
+      echoDropped: 1,
+      echoes: [lines[99]],
+    },
+  });
+  await expect.poll(active).toBe('transcript-line-m98');
+  await list(page).press('ArrowUp');
+  expect(await active()).toBe('transcript-line-m97');
+  await expect(row(page, 'Fictional remark 97 ')).toBeInViewport();
+});
+
+test('a line that arrives right after a key press leaves the scroll alone', async ({
+  page,
+}) => {
+  await live(page, many(200));
+  await start(page).click();
+  await list(page).press('End');
+  await expect(row(page, 'Fictional remark 199 ')).toBeInViewport();
+  // Both before the browser reports the scroll.
+  await page.evaluate((transcript) => {
+    document.querySelector('[role="listbox"]')!.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Home',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    return window.liveTest.publish({ transcript });
+  }, many(201));
+  await expect(list(page).getByRole('option')).toHaveCount(201);
+  await expect(row(page, 'Fictional remark 0 ')).toBeInViewport();
 });
 
 test('a new line in a long call draws only itself', async ({ page }) => {

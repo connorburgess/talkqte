@@ -31,7 +31,10 @@ export interface Leaving {
   place?: TranscriptPlace;
   line?: string;
 }
+/** A refusal: nothing was sent. */
 type Problem = { text: string; lines?: 'changed' };
+/** What became of a question that may have been sent, so may be billed. */
+type Earlier = { text: string; failed?: boolean };
 type Answered = { key: string; question: string; answer: qa.QaAnswer };
 
 /** Long enough that a double press can't send again after a quick failure. */
@@ -84,7 +87,8 @@ export function SelectedLinesAsk({
   const [problem, setProblem] = useState<Problem | null>(null);
   /** Reviewing the lines again failed: wait for the person. */
   const [stuck, setStuck] = useState(false);
-  const [notice, setNotice] = useState('');
+  /** Kept until the next Send, whatever happens to the lines or the call. */
+  const [earlier, setEarlier] = useState<Earlier | null>(null);
   /** Said to a screen reader only: the page shows it already. */
   const [said, setSaid] = useState('');
   const [entries, setEntries] = useState<Answered[]>([]);
@@ -174,13 +178,13 @@ export function SelectedLinesAsk({
       const next = await review(ids);
       if (!next) return;
       listPlace.current = listed();
-      if (!scope || !sameLines(scope.lines, next.lines)) setEntries([]);
+      // Answers belong to the review they came from.
+      setEntries([]);
       setNames(new Map(selection.lines.map((line) => [line.id, line.speaker])));
       setScope(next);
       setTicket(next.ticket);
       setStuck(false);
       setMarked(null);
-      setNotice('');
       setFocusOn({ on: 'question' });
       settle();
     } catch (error) {
@@ -222,9 +226,8 @@ export function SelectedLinesAsk({
         setStuck(true);
         const changed = text.startsWith(qa.LINES_CHANGED);
         setProblem((before) => ({
-          // The send that failed may have gone out; this review did not.
           text: !before
-            ? // An earlier question may have gone out.
+            ? // A question before this one may have gone out.
               text.replace('Nothing was sent.', 'Nothing more was sent.')
             : before.text === text
               ? text
@@ -233,7 +236,8 @@ export function SelectedLinesAsk({
         }));
       },
     );
-  }, [lines, ticket, busy, anyOut, stuck]);
+    // The last two drop a review that is out, so another has to start.
+  }, [lines, ticket, busy, anyOut, stuck, sourceKey, ended]);
 
   // The other question ended, so the lines can be reviewed now.
   useLayoutEffect(() => {
@@ -263,7 +267,12 @@ export function SelectedLinesAsk({
     if (!scope) return;
     void cancelHeld().catch(() => {});
     setTicket(null);
-    if (stuck) setProblem(null);
+    if (stuck) {
+      // Its refusal goes. What became of an earlier question stays.
+      if (focused(problemBox.current) && !earlier?.failed)
+        setFocusOn({ on: 'question' });
+      setProblem(null);
+    }
     setStuck(false);
   }, [sourceKey, ended]);
 
@@ -272,7 +281,7 @@ export function SelectedLinesAsk({
     turn.current++;
     sending.current = false;
     setBusy(false);
-    setNotice(why);
+    setEarlier({ text: why });
   }
   async function send() {
     const asked = question.trim();
@@ -292,7 +301,7 @@ export function SelectedLinesAsk({
     setTicket(null);
     setBusy(true);
     setProblem(null);
-    setNotice('');
+    setEarlier(null);
     setSaid('');
     try {
       const answer = await qa.askSelectedLines(source, ticket, asked);
@@ -304,11 +313,12 @@ export function SelectedLinesAsk({
     } catch (error) {
       if (mine !== turn.current) return;
       const text = qa.saysIfSent(error);
-      setProblem({
-        text: text.startsWith(qa.SELECTION_EXPIRED)
-          ? 'This review had expired. Nothing was sent. The same lines are being checked again. Press Send when it is ready.'
-          : text,
-      });
+      if (text.startsWith(qa.SELECTION_EXPIRED))
+        setProblem({
+          text: 'This review had expired. Nothing was sent. The same lines are being checked again. Press Send when it is ready.',
+        });
+      else if (qa.mayBeBilled(text)) setEarlier({ text, failed: true });
+      else setProblem({ text });
       if (focused(input.current, cancelButton.current))
         setFocusOn({ on: 'problem' });
     } finally {
@@ -347,7 +357,6 @@ export function SelectedLinesAsk({
     setTicket(null);
     setScope(null);
     setProblem(null);
-    setNotice('');
     setSaid('');
     if (!keep) setSelection(NONE);
   }
@@ -380,10 +389,13 @@ export function SelectedLinesAsk({
         ?.scrollIntoView({ block: 'nearest' });
   }, [entries]);
 
-  const problemView = problem && (
+  const failed = !!scope && earlier?.failed;
+  const notice = earlier && !earlier.failed ? earlier.text : '';
+  const problemView = (problem || failed) && (
     <div ref={problemBox} tabIndex={-1} role="alert" className="ask-error">
-      <p>{problem.text}</p>
-      {scope && stuck && (
+      {failed && <p>{earlier.text}</p>}
+      {problem && <p>{problem.text}</p>}
+      {scope && stuck && problem && (
         <div className="ask-actions">
           {problem.lines ? (
             <button
@@ -443,7 +455,14 @@ export function SelectedLinesAsk({
             setProblem(null);
           }}
           reviewing={reviewing}
-          problem={problemView}
+          problem={
+            <>
+              {earlier && (
+                <p className="ask-notice">Your last question: {earlier.text}</p>
+              )}
+              {problemView}
+            </>
+          }
           onReview={(event) => {
             dropSecondPress(event.nativeEvent);
             void reviewSelection();
@@ -599,7 +618,7 @@ export function SelectedLinesAsk({
                   Cancel answer
                 </button>
               )}
-              {problem && question ? (
+              {problemView && question ? (
                 <span className="muted">Your question is kept.</span>
               ) : null}
               {question.length > 0 && (

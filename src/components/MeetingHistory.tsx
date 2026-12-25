@@ -1256,13 +1256,14 @@ export function MeetingHistory({
       if (!line) return;
       const request = ++citationRequest.current;
       const generation = openRequestRef.current;
-      const section = transcriptSection.current;
       setSearchLine(null);
       setSelecting(null);
       setCitedEcho(line.echo ? line : undefined);
       setTranscriptQuery('');
       setSpeakerFilter(null);
-      requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        // Read here: the transcript is back if lines were being selected.
+        const section = transcriptSection.current;
         requestAnimationFrame(() => {
           if (
             request !== citationRequest.current ||
@@ -1277,8 +1278,8 @@ export function MeetingHistory({
           if (!target || !section.contains(target)) return;
           target.scrollIntoView({ block: 'center' });
           target.focus({ preventScroll: true });
-        }),
-      );
+        });
+      });
     };
     const foundLine =
       searchLine?.meetingId === selected.id &&

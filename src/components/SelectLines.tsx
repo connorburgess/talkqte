@@ -172,9 +172,18 @@ export function SelectLines({
       shown[0]?.id,
   );
   const [refusal, setRefusal] = useState('');
+  // If the active line goes, the one now in its place takes over.
+  const lastAt = useRef(0);
   const activeRow = shown.some((row) => row.id === active)
     ? active
-    : shown[0]?.id;
+    : shown[Math.min(lastAt.current, shown.length - 1)]?.id;
+  useLayoutEffect(() => {
+    lastAt.current = Math.max(
+      0,
+      shown.findIndex((row) => row.id === activeRow),
+    );
+    setActive(activeRow);
+  }, [rows, activeRow]);
   const { lines } = selection;
   const chosen = new Set(lines.map((row) => row.id));
   const holds = !lines.length || stillThere(lines, rows);
@@ -251,6 +260,8 @@ export function SelectLines({
       document
         .getElementById(rowElement(row.id))
         ?.scrollIntoView({ block: 'nearest' });
+      // A line can arrive before the browser reports this scroll.
+      remember();
     } else if (event.key === ' ' || event.key === 'Enter') {
       event.preventDefault();
       // A held key that opened this list must not choose or review.

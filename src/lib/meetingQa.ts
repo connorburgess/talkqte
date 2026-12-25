@@ -55,6 +55,10 @@ export function saysIfSent(problem: unknown, reviewing = false): string {
   return `${text} The question may already have been sent and billed.`;
 }
 
+/** Of a failure `saysIfSent` worded: whether the question may have gone out. */
+export const mayBeBilled = (text: string) =>
+  !/nothing was sent|no request was sent/i.test(text);
+
 // Rust sends one question at a time, of either kind. A cancelled one still
 // holds that place until its request returns, and so does its command.
 type Kind = 'whole' | 'selected';

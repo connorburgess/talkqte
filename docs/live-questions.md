@@ -31,7 +31,7 @@ Two teams discuss different budgets in one call. You want to know what the secon
 
 **By keyboard.** The list is one Tab stop. Up, Down, Home and End move. Space chooses the first line, then the last. Shift with Up or Down extends. Enter reviews.
 
-**During a call.** New lines join the end of the list without moving your selection, place or focus. A line that lands inside your selection clears it, and the page asks you to choose again. If the call ends while you wait, the page stops waiting, keeps your question and warns that it may be billed.
+**During a call.** New lines join the end of the list without moving your selection, place or focus. A line that lands inside your selection clears it, and the page asks you to choose again. If the call ends while you wait, the page stops waiting, keeps your question and warns that it may be billed. A warning about a question already sent stays until you send again or close the panel, even if you choose other lines.
 
 **After Send.** Each review is good for one question. The page then reviews the same lines again by itself, which sends nothing. If they changed, it says so and waits for you. It never sends a question again by itself. While one kind of question is still out, the other can’t be sent. Ordinary Ask says why and is ready again when it ends.
 
