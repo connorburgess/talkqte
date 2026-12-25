@@ -274,9 +274,13 @@ const FIVE = [TENT, MAP, LANTERNS, STAGE, LICENCE];
 
 async function tickFive(page: Page) {
   await openSeries(page, PLANNING);
+  // On a narrow page, scrolling can put the next box where the last press
+  // was; there a press within half a second is a double click's second.
+  const narrow = page.viewportSize()!.width < 520;
   for (const text of FIVE) {
     await bring(page, text).click();
     await expect(bring(page, text)).toBeChecked();
+    if (narrow) await page.waitForTimeout(550);
   }
 }
 
@@ -330,6 +334,12 @@ for (const width of [390, 1320]) {
     await expect(
       commitments(page).getByRole('heading', { name: 'Open commitments (3)' }),
     ).toBeVisible();
+    // One meeting's, newest confirmed first.
+    await expect(commitments(page).locator('.series-item-text')).toHaveText([
+      LANTERNS,
+      TENT,
+      MAP,
+    ]);
     // Each row: its words, who and when if recorded, its meeting, one link.
     const tent = commitments(page).getByRole('listitem').filter({
       hasText: TENT,
@@ -514,6 +524,13 @@ test('ticks work from the keyboard alone: focus stays on the box and no row move
   const back = page.getByRole('button', { name: 'Back to meetings' });
   await expect(back).toBeFocused();
 
+  // The one confirmed last comes first, then its link.
+  await page.keyboard.press(tab);
+  await expect(bring(page, LANTERNS)).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(
+    commitments(page).getByRole('button', { name: `Transcript 12:04, ${P3}` }),
+  ).toBeFocused();
   await page.keyboard.press(tab);
   await expect(bring(page, TENT)).toBeFocused();
   await page.keyboard.press('Space');
@@ -603,6 +620,12 @@ test('a refusal reads the page again and says what happened; the 51st choice is 
   await open(page);
   await openSeries(page, PLANNING);
   const status = view(page).getByRole('status').first();
+  // The page has settled: its opening focus has landed and the marks are
+  // read, so neither takes the press below or reads the page again first.
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings' }),
+  ).toBeFocused();
+  await expect(card(page, P3).locator('.saved-marks')).toContainText(GATES);
 
   // The meeting changed where the page was not told.
   await page.evaluate(
@@ -760,6 +783,15 @@ test('a choice whose meeting cannot be read is said once, kept, and back when it
   );
   await expect(rows(page)).toHaveCount(1);
   await expect(checklist(page)).not.toContainText(BAKER);
+
+  // Its series page is refused whole, as Rust refuses it.
+  await meetingsPage(page);
+  await page.locator('.series-list-item', { hasText: SUPPLIERS }).click();
+  await expect(view(page).getByRole('alert')).toContainText(
+    'That meeting could not be read.',
+  );
+  await expect(view(page).getByRole('checkbox')).toHaveCount(0);
+  await notebook(page);
 
   // Counted at every read, said once, and never cleared in a loop.
   await checklist(page).getByRole('button', { name: 'Dismiss' }).click();
@@ -1335,3 +1367,357 @@ for (const width of [390, 1320]) {
     await shot(page, `checklist-row-left-${width}`);
   });
 }
+
+/** Ticks these on the series page that is open. */
+async function tick(page: Page, ...texts: string[]) {
+  for (const text of texts) {
+    await bring(page, text).click();
+    await expect(bring(page, text)).toBeChecked();
+  }
+}
+const editNotes = async (page: Page, title: string, edit: string) => {
+  const { id, revision } = await kept(page, title);
+  await run(page, 'edit_kept_meeting_notes', { id, revision, edit });
+};
+/** Says that saved history changed, with nothing of these rows changed, and
+ * waits for the checklist's own read of it to have been answered. */
+async function historyRead(page: Page) {
+  const before = (await sent(page, 'list_next_call')).length;
+  await page.evaluate(
+    (title) => window.historyTest.changeLine(title, 0, {}),
+    P1,
+  );
+  await expect
+    .poll(async () => (await sent(page, 'list_next_call')).length)
+    .toBeGreaterThan(before);
+  await painted(page);
+}
+const painted = (page: Page) =>
+  page.evaluate(async () => {
+    for (let frame = 0; frame < 4; frame++)
+      await new Promise((done) => requestAnimationFrame(done));
+  });
+const unticked = (page: Page) =>
+  page.getByRole('region', { name: 'Not ticked' });
+const carry = (page: Page, text: string) =>
+  unticked(page).getByRole('button', { name: `Carry to next call: ${text}` });
+const held = (page: Page, what: 'clearHeld' | 'choiceHeld' | 'nextCallHeld') =>
+  expect
+    .poll(() => page.evaluate((name) => window.historyTest[name](), what))
+    .toBe(true);
+
+test('what left while another page was open is all said when the checklist opens, and nothing is removed before that', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, LICENCE, TENT);
+  // Two departures, each read by the page while Meetings is on screen.
+  await editNotes(page, P2, '## Open questions\n- Who brings the ladders?');
+  await historyRead(page);
+  const p3 = await kept(page, P3);
+  await run(page, 'update_meeting_commitment', {
+    input: {
+      id: { meetingId: p3.id, actionId: 'a1', notesRevision: 1 },
+      meetingRevision: p3.revision,
+      status: 'closed',
+    },
+  });
+  await historyRead(page);
+  // Nobody has been told, so a quit here must still find them.
+  expect(await sent(page, 'clear_next_call')).toEqual([]);
+  expect(await stored(page)).toHaveLength(2);
+
+  await notebook(page);
+  await expect(said(page)).toHaveText(
+    'An open question left this list. Its notes changed. A commitment left this list. It was closed.',
+  );
+  await expect.poll(() => stored(page)).toEqual([]);
+  expect(await sent(page, 'clear_next_call')).toEqual([{ goneOnly: true }]);
+
+  // Said once.
+  await checklist(page).getByRole('button', { name: 'Dismiss' }).click();
+  await meetingsPage(page);
+  await notebook(page);
+  await painted(page);
+  await expect(alert(page)).toHaveCount(0);
+});
+
+test('a row unticked on the series page is not said to have left', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, LICENCE, TENT);
+  await bring(page, LICENCE).click();
+  await expect(bring(page, LICENCE)).not.toBeChecked();
+  await historyRead(page);
+  await notebook(page);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(checklist(page)).toContainText('0/1 covered');
+  await expect(alert(page)).toHaveCount(0);
+});
+
+test('a row taken off is not said to have left, whichever answer comes first', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await expect(rows(page)).toHaveCount(2);
+  // A read is out when Remove is pressed, and Rust serves it after the
+  // write. The write is stored and announced before it is answered.
+  await page.evaluate(() => {
+    window.historyTest.holdNextCall(true);
+    window.historyTest.changeLine('Harbour Fair planning · week 1', 0, {});
+  });
+  await held(page, 'nextCallHeld');
+  await page.evaluate(() => window.historyTest.holdNextChoice(true));
+  await checklist(page)
+    .getByRole('button', { name: `Remove loose end: ${STAGE}` })
+    .click();
+  await held(page, 'choiceHeld');
+  await painted(page);
+  await expect(alert(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseNextCall());
+  await painted(page);
+  await expect(alert(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseChoice());
+  await expect(rows(page)).toHaveCount(1);
+  await painted(page);
+  await expect(alert(page)).toHaveCount(0);
+});
+
+test('a write still out at Stop does not bring the ended call’s rows back or say that one left', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await expect(rows(page)).toHaveCount(2);
+  await page.evaluate(() => {
+    window.historyTest.holdNextChoice();
+    window.historyTest.holdClears(true);
+  });
+  await checklist(page)
+    .getByRole('button', { name: `Remove loose end: ${STAGE}` })
+    .click();
+  await held(page, 'choiceHeld');
+  await stop(page);
+  await page.evaluate(() => window.historyTest.releaseChoice());
+  await held(page, 'clearHeld');
+  await painted(page);
+  await expect(checklist(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.holdClears(false));
+  await expect.poll(() => stored(page)).toEqual([]);
+  await painted(page);
+  await expect(checklist(page)).toHaveCount(0);
+});
+
+test('a read still out at Stop does not bring the ended call’s rows back', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await expect(rows(page)).toHaveCount(2);
+  await page.evaluate(() => {
+    window.historyTest.holdNextCalls();
+    window.historyTest.changeLine('Harbour Fair planning · week 1', 0, {});
+  });
+  await held(page, 'nextCallHeld');
+  await page.evaluate(() => window.historyTest.holdClears(true));
+  await stop(page);
+  await held(page, 'clearHeld');
+  await page.evaluate(() => window.historyTest.releaseNextCall());
+  await painted(page);
+  await expect(checklist(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.holdClears(false));
+  await expect.poll(() => stored(page)).toEqual([]);
+  await painted(page);
+  await expect(checklist(page)).toHaveCount(0);
+});
+
+test('a row carried while the clear at Stop is still out waits for it and is kept', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await expect(rows(page)).toHaveCount(2);
+  await page.evaluate(() => window.historyTest.holdClears(true));
+  await stop(page);
+  await held(page, 'clearHeld');
+  await carry(page, LICENCE).click();
+  await painted(page);
+  // Not sent yet: the clear would take it.
+  expect(await sent(page, 'set_next_call_choice')).toHaveLength(2);
+  await page.evaluate(() => window.historyTest.holdClears(false));
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(LICENCE);
+  await expect(carry(page, LICENCE)).toHaveCount(0);
+  await expect(carry(page, STAGE)).toBeVisible();
+  expect(await stored(page)).toHaveLength(1);
+  expect(await sent(page, 'set_next_call_choice')).toHaveLength(3);
+});
+
+test('a refused carry keeps focus on its own row, so Enter tries the same one again', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await stop(page);
+  await expect.poll(() => stored(page)).toEqual([]);
+  await page.evaluate(() =>
+    window.historyTest.failNextChoice('That could not be saved. Try again.'),
+  );
+  await carry(page, STAGE).focus();
+  await page.keyboard.press('Enter');
+  await expect(unticked(page).getByRole('status')).toContainText('Try again');
+  await page.waitForTimeout(650);
+  await expect(carry(page, STAGE)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(STAGE);
+  // Stored now, so its row went and focus moved to the one that is left.
+  await expect(carry(page, LICENCE)).toBeFocused();
+  expect(await stored(page)).toHaveLength(1);
+});
+
+test('another question on a covered line is not covered, and the one that left is said', async ({
+  page,
+}) => {
+  const LADDERS = 'Who brings the ladders?';
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, LICENCE);
+  await notebook(page);
+  await call(page);
+  await checklist(page).getByRole('checkbox', { name: LICENCE }).check();
+  await expect(checklist(page)).toContainText('1/1 covered');
+  await openSeries(page, PLANNING);
+  await editNotes(page, P2, `## Open questions\n- ${LADDERS}`);
+  await openSeries(page, PLANNING);
+  await bring(page, LADDERS, 'this').click();
+  await expect(bring(page, LADDERS, 'this')).toBeChecked();
+  await notebook(page);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(LADDERS);
+  await expect(checklist(page)).toContainText('0/1 covered');
+  await expect(said(page)).toHaveText(
+    'An open question left this list. Its notes changed.',
+  );
+  // Not covered, so it is offered after Stop.
+  await stop(page);
+  await expect(carry(page, LADDERS)).toBeVisible();
+});
+
+test('a call that ends while the rows cannot be read keeps them, says so, and offers none of them twice', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await expect(rows(page)).toHaveCount(2);
+  await checklist(page).getByRole('checkbox', { name: STAGE }).check();
+  await expect(checklist(page)).toContainText('1/2 covered');
+  await page.evaluate(() => {
+    window.historyTest.setAvailability('unavailable');
+    window.historyTest.changeLine('Harbour Fair planning · week 1', 0, {});
+  });
+  await expect(said(page)).toHaveText(
+    'Loose ends couldn’t be read, so none are shown.',
+  );
+  await expect(rows(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.setAvailability('on'));
+  await stop(page);
+
+  const KEPT =
+    'Loose ends couldn’t be read when the call ended, so they stay for your next call. What you covered is not ticked any more.';
+  await expect(said(page)).toHaveText(KEPT);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(checklist(page)).toContainText('0/2 covered');
+  // On the checklist only: not offered to be carried as well.
+  await expect(unticked(page)).toHaveCount(0);
+  expect(await sent(page, 'clear_next_call')).toEqual([]);
+  expect(await stored(page)).toHaveLength(2);
+
+  // The next session has each row once, and still says why.
+  await call(page);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(checklist(page)).toContainText('0/2 covered');
+  await expect(said(page)).toHaveText(KEPT);
+  // That call was read, so its Stop empties the list as always.
+  await stop(page);
+  await expect.poll(() => stored(page)).toEqual([]);
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(2);
+});
+
+test('a key press on another row straight after a tick counts', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings' }),
+  ).toBeFocused();
+  await bring(page, TENT).focus();
+  await page.keyboard.press('Space');
+  await expect(bring(page, TENT)).toBeChecked();
+  await expect(bring(page, TENT)).toHaveAttribute('aria-disabled', 'false');
+  await bring(page, MAP).focus();
+  await expect(bring(page, MAP)).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(bring(page, MAP)).toBeChecked();
+  expect(await sent(page, 'set_next_call_choice')).toHaveLength(2);
+});
+
+test('at 390 px a held marked line keeps its height, and a refusal is in view where it was pressed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page);
+  await openSeries(page, PLANNING);
+  await expect(card(page, P3).locator('.saved-marks')).toContainText(GATES);
+  const top = () =>
+    bring(page, LICENCE).evaluate(
+      (box) => box.getBoundingClientRect().top + scrollY,
+    );
+  const before = await top();
+  await page.evaluate(() => {
+    window.historyTest.holdNextVerification();
+    window.historyTest.changeLine('Harbour Fair suppliers · week 1', 0, {});
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.verificationHeld()))
+    .toBe(true);
+  await expect(commitments(page)).not.toContainText(LANTERNS);
+  expect(Math.abs((await top()) - before)).toBeLessThan(1);
+  await page.evaluate(() => window.historyTest.releaseVerification());
+  await expect(commitments(page)).toContainText(LANTERNS);
+
+  await page.evaluate(() =>
+    window.historyTest.failNextChoice('That could not be saved. Try again.'),
+  );
+  await bring(page, LICENCE).click();
+  const status = view(page).getByRole('status').first();
+  await expect(status).toHaveText('That could not be saved. Try again.');
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(bring(page, LICENCE)).toBeInViewport();
+  if (process.env.BEFORE_CALL_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BEFORE_CALL_SHOTS}/series-refused-in-view-390-${test.info().project.name}.png`,
+    });
+});

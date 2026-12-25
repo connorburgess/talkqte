@@ -6980,7 +6980,6 @@ function Notebook() {
                         (!meetingId || item.record.id.meetingId === meetingId),
                     ).length,
                   set: nextCall.set,
-                  notice: nextCall.notice,
                   onOpen: () => openLooseEnds(),
                 }}
               />

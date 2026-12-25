@@ -261,7 +261,7 @@ function pruneNextCall() {
 /** Meetings whose file is there and cannot be read, by ID. */
 const unreadableMeetings = new Set<string>();
 // Set before launch for a first read of the rows that is slow.
-let holdNextCallRead = false;
+let holdNextCallRead: boolean | 'late' = false;
 // Every read waits, from launch if set before it.
 let holdNextCallReads = !!preloaded.standInHoldNextCall;
 let releaseNextCallRead: (() => void) | undefined;
@@ -270,7 +270,7 @@ let holdClears = false;
 let releaseClears: (() => void) | undefined;
 let failClears = false;
 let failNextChoice: string | null = null;
-let holdChoice = false;
+let holdChoice: boolean | 'answer' = false;
 let releaseChoice: (() => void) | undefined;
 const NO_GONE: NextCallGone = {
   notesChanged: 0,
@@ -558,15 +558,17 @@ function commitmentsReply(listing: CommitmentsListing) {
 /** The checklist's rows are read by `list_next_call`. A hold of "the next
  * read of the commitments" takes whichever of the two reads comes first,
  * and `holdNextCall` takes this one only. The answer is what was read when
- * the command began. */
-function nextCallReply(listing: NextCallListing) {
+ * the command began, or when it is released if it was held `late`. */
+function nextCallReply(read: () => NextCallListing) {
+  const late = holdNextCallRead === 'late';
+  const listing = read();
   if (holdNextCallRead || holdNextCallReads) {
     holdNextCallRead = false;
     return new Promise<NextCallListing>((resolve) => {
       const earlier = releaseNextCallRead;
       releaseNextCallRead = () => {
         earlier?.();
-        resolve(listing);
+        resolve(late ? read() : listing);
       };
     });
   }
@@ -2031,6 +2033,9 @@ export function command(
         const mid = target.meetingIds[i];
         const meeting = meetings.find((item) => item.id === mid);
         if (!meeting) throw 'That meeting is no longer kept.';
+        // One linked meeting that cannot be read refuses the whole page.
+        if (unreadableMeetings.has(meeting.id))
+          throw 'That meeting could not be read.';
         sources.push({ id: meeting.id, revision: meeting.revision });
         entries.push({ order: i, entry: extractMeetingLooseEnds(meeting) });
       }
@@ -2053,8 +2058,8 @@ export function command(
         chosen: { questions: [], commitments: [] },
       };
       // The open commitments of the linked meetings and of no other, newest
-      // meeting first: the rows are built from the members, then matched
-      // against what is stored.
+      // meeting first and then newest confirmed: the rows are built from the
+      // members, then matched against what is stored.
       pruneNextCall();
       for (const { meetingId } of result.meetings) {
         const meeting = meetings.find((item) => item.id === meetingId)!;
@@ -2064,6 +2069,7 @@ export function command(
           ),
         );
       }
+      result.commitments.sort(newestConfirmed);
       for (const choice of nextCall) {
         const meeting = meetings.find((item) => item.id === choice.meetingId);
         if (!meeting || !target.meetingIds.includes(meeting.id)) continue;
@@ -2379,12 +2385,7 @@ export function command(
           records.push(record);
         }
       }
-      records.sort(
-        (a, b) =>
-          b.meetingStartedAtMs - a.meetingStartedAtMs ||
-          b.confirmedAtMs - a.confirmedAtMs ||
-          a.id.actionId.localeCompare(b.id.actionId),
-      );
+      records.sort(newestConfirmed);
       const listing: CommitmentsListing = {
         availability: 'on',
         commitments: records,
@@ -2408,6 +2409,13 @@ export function command(
         return null;
       };
       if (!holdChoice) return write();
+      if (holdChoice === 'answer') {
+        holdChoice = false;
+        const answer = write();
+        return new Promise<null>((resolve) => {
+          releaseChoice = () => resolve(answer);
+        });
+      }
       holdChoice = false;
       return new Promise<void>((resolve) => {
         releaseChoice = resolve;
@@ -2444,19 +2452,19 @@ export function command(
         releaseClears = resolve;
       }).then(clear);
     }
-    case 'list_next_call': {
-      if (availability !== 'on')
-        return nextCallReply({ availability, rows: [], gone: { ...NO_GONE } });
-      pruneNextCall();
-      const rows: NextCallRow[] = [];
-      const gone = { ...NO_GONE };
-      for (const stored of nextCall) {
-        const answer = resolveChoice(stored);
-        if (typeof answer === 'string') gone[answer] += 1;
-        else rows.push(answer);
-      }
-      return nextCallReply(structuredClone({ availability: 'on', rows, gone }));
-    }
+    case 'list_next_call':
+      return nextCallReply(() => {
+        const rows: NextCallRow[] = [];
+        const gone = { ...NO_GONE };
+        if (availability !== 'on') return { availability, rows, gone };
+        pruneNextCall();
+        for (const stored of nextCall) {
+          const answer = resolveChoice(stored);
+          if (typeof answer === 'string') gone[answer] += 1;
+          else rows.push(answer);
+        }
+        return structuredClone({ availability: 'on', rows, gone });
+      });
   }
   throw new Error(`unknown history command ${name}`);
 }
@@ -2606,6 +2614,12 @@ function allCommitments(meeting: KeptMeeting): CommitmentRecord[] {
     .map((item) => projectCommitmentRecord(meeting, item))
     .concat(linesKept(meeting).map((item) => lineRecord(meeting, item)));
 }
+
+/** Rust's order of commitments: newest meeting first, then newest confirmed. */
+const newestConfirmed = (a: CommitmentRecord, b: CommitmentRecord) =>
+  b.meetingStartedAtMs - a.meetingStartedAtMs ||
+  b.confirmedAtMs - a.confirmedAtMs ||
+  (a.id.actionId < b.id.actionId ? -1 : 1);
 
 /** The open question at that line of the meeting's kept notes, as they are. */
 function openQuestion(meeting: KeptMeeting, lineNumber: number) {
@@ -3030,8 +3044,9 @@ declare global {
       nextCall: () => StoredChoice[];
       /** Fills the stored list with choices that lead to no row. */
       fillNextCall: (count: number) => void;
-      /** The next read of the checklist's rows waits. */
-      holdNextCall: () => void;
+      /** The next read of the checklist's rows waits. Its answer is what was
+       * stored when it began, or when it is released if `late`. */
+      holdNextCall: (late?: boolean) => void;
       /** Every read of the checklist's rows waits until released. */
       holdNextCalls: () => void;
       nextCallHeld: () => boolean;
@@ -3043,8 +3058,9 @@ declare global {
       failClears: (fail: boolean) => void;
       /** The next tick or untick is refused with these words. */
       failNextChoice: (message: string) => void;
-      /** The next tick or untick waits to be written. */
-      holdNextChoice: () => void;
+      /** The next tick or untick waits to be written, or with `answer` is
+       * written and announced at once and only its answer waits. */
+      holdNextChoice: (answer?: boolean) => void;
       choiceHeld: () => boolean;
       releaseChoice: () => void;
       /** A meeting's file is there and cannot be read, or can again. This
@@ -3236,8 +3252,8 @@ window.historyTest = {
     }));
     writeNextCall();
   },
-  holdNextCall: () => {
-    holdNextCallRead = true;
+  holdNextCall: (late) => {
+    holdNextCallRead = late ? 'late' : true;
   },
   nextCallHeld: () => !!releaseNextCallRead,
   holdNextCalls: () => {
@@ -3262,8 +3278,8 @@ window.historyTest = {
   failNextChoice: (message) => {
     failNextChoice = message;
   },
-  holdNextChoice: () => {
-    holdChoice = true;
+  holdNextChoice: (answer) => {
+    holdChoice = answer ? 'answer' : true;
   },
   choiceHeld: () => !!releaseChoice,
   releaseChoice: () => {

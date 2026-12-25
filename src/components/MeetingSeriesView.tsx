@@ -114,6 +114,26 @@ function pairingAfter(pairing: Pairing, fresh: SeriesLooseEnds): Pairing {
   return next;
 }
 
+/** A commitment's words. While a marked line's are held back they are not in
+ * the page, and their space stays, so nothing below moves. */
+function Wording({ held, children }: { held: boolean; children: string }) {
+  const text = useRef<HTMLSpanElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    if (!held && text.current)
+      height.current = text.current.getBoundingClientRect().height;
+  });
+  return (
+    <span
+      ref={text}
+      className="series-item-text"
+      style={held ? { minHeight: height.current } : undefined}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function MeetingSeriesView({
   seriesId,
   refreshKey,
@@ -139,16 +159,20 @@ export function MeetingSeriesView({
   const [error, setError] = useState('');
   const [invalidatedMessage, setInvalidatedMessage] = useState('');
   const [notice, setNotice] = useState('');
+  /** `notice` says why a tick was refused; it stays in view. */
+  const [refused, setRefused] = useState(false);
   const [pairing, setPairing] = useState(NOT_PAIRING);
   const [pairStatus, setPairStatus] = useState('');
   const page = useRef<HTMLDivElement>(null);
   /** Where focus goes once a render shows it, whichever read brings it. */
   const focusNext = useRef<string | null>(null);
-  /** The last press, where it was (no place for a key) and what it did. */
-  const press = useRef<{ at: [number, number] | null; paired: boolean }>({
-    at: null,
-    paired: false,
-  });
+  /** The last press: where it was (no place for a key), the row's box it was
+   * on, if any, and what it did. */
+  const press = useRef<{
+    at: [number, number] | null;
+    pick?: string;
+    paired: boolean;
+  }>({ at: null, paired: false });
   const settledAt = useRef(0);
   const readGenRef = useRef(0);
   // The saved history this page was read for. A marked line's words are held
@@ -189,10 +213,13 @@ export function MeetingSeriesView({
     }
   }, [data, pairing]);
 
-  /** Drops the second click of a double click, whatever is under it now. A
-   * press elsewhere is meant, so it always counts. */
+  /** Drops the second click of a double click, whatever is under it now, and
+   * a key pressed twice. A press elsewhere is meant, so it always counts: a
+   * key has no place, so there the row's box says which it was. */
   const dropSecondPress = (event: MouseEvent) => {
-    const { at } = press.current;
+    const { at, pick: before } = press.current;
+    const pick = (event.target as Element).closest<HTMLElement>('[data-pick]')
+      ?.dataset.pick;
     // A key press reports no click count.
     const here: [number, number] | null = event.detail
       ? [event.clientX, event.clientY]
@@ -200,12 +227,12 @@ export function MeetingSeriesView({
     const same =
       at && here
         ? Math.hypot(at[0] - here[0], at[1] - here[1]) <= SAME_SPOT_PX
-        : at === here;
+        : at === here && !(pick && before && pick !== before);
     if (same && performance.now() < settledAt.current) {
       event.preventDefault();
       event.stopPropagation();
     } else if (!busy) {
-      press.current = { at: here, paired: false };
+      press.current = { at: here, pick, paired: false };
       settledAt.current = 0;
     }
   };
@@ -351,12 +378,14 @@ export function MeetingSeriesView({
     press.current.paired = true;
     setBusy(true);
     setNotice('');
+    setRefused(false);
     try {
       if ((await call.set(choice, on)) === 'done') await refresh();
     } catch (problem) {
       const message = failure(problem, NEXT_CALL_NOT_SAVED);
       if (await refresh()) {
         setNotice(message);
+        setRefused(true);
         // What was read again can be another revision of the same row, drawn
         // as a new box: focus stays on it, or goes back if the row left.
         requestAnimationFrame(() => {
@@ -482,6 +511,7 @@ export function MeetingSeriesView({
     setBusy(true);
     setError('');
     setNotice('');
+    setRefused(false);
     setPairing(NOT_PAIRING);
     setPairStatus('');
     const pairs = dataRef.current?.changes ?? [];
@@ -601,7 +631,14 @@ export function MeetingSeriesView({
         )}
       </div>
 
-      <p className={notice ? 'history-help' : 'visually-hidden'} role="status">
+      <p
+        className={
+          !notice
+            ? 'visually-hidden'
+            : `history-help${refused ? ' series-refused' : ''}`
+        }
+        role="status"
+      >
         {notice}
       </p>
       <p className="visually-hidden" role="status">
@@ -701,7 +738,7 @@ export function MeetingSeriesView({
                           </label>
                         )}
                         <div className="series-commitment-text">
-                          <span className="series-item-text">{wording}</span>
+                          <Wording held={!wording}>{wording}</Wording>
                           {(owner || due) && (
                             <span className="commitment-badges">
                               {owner && (

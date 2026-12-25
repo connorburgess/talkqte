@@ -50,8 +50,6 @@ export interface CallChoice {
   under: (seriesId: string, meetingId?: string) => number;
   /** Stores or removes one choice. Rejects with what to say. */
   set: NextCall['set'];
-  /** What the checklist last said about a choice that left. */
-  notice: string;
   onOpen: () => void;
 }
 

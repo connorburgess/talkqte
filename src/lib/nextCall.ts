@@ -95,6 +95,13 @@ const rowKey = (row: NextCallRow) =>
       )
     : commitmentKey(row.record);
 
+/** Whether both are the same row. A question's key is its place, so after an
+ * edit another question can have it. */
+const sameRow = (one: NextCallRow, other: NextCallRow) =>
+  one.kind !== 'question' ||
+  other.kind !== 'question' ||
+  one.item.text === other.item.text;
+
 const NO_GONE: NextCallGone = {
   notesChanged: 0,
   lineChanged: 0,
@@ -107,6 +114,10 @@ const REASONS = Object.keys(NO_GONE) as (keyof NextCallGone)[];
 export const NEXT_CALL_UNREADABLE =
   'Loose ends couldn’t be read, so none are shown.';
 export const NEXT_CALL_NOT_SAVED = 'That could not be saved. Try again.';
+/** Said when a call ended while its rows could not be read. */
+export const NEXT_CALL_KEPT =
+  'Loose ends couldn’t be read when the call ended, so they stay for your next call.';
+const NEXT_CALL_UNCOVERED = 'What you covered is not ticked any more.';
 
 const said = (
   count: number,
@@ -277,6 +288,8 @@ export function useNextCall({
 
   const [rows, setRows] = useState<NextCallRow[]>([]);
   const [covered, setCovered] = useState<ReadonlySet<string>>(new Set());
+  const coveredNow = useRef(covered);
+  coveredNow.current = covered;
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   /** The place the last used read was issued for. */
@@ -289,7 +302,8 @@ export function useNextCall({
   const alive = useRef(true);
   const now = useRef({ place, historyRevision });
   now.current = { place, historyRevision };
-  /** The rows of the last answer, for telling what vanished since. */
+  /** The rows of the last answer, for telling what vanished since. With the
+   * checklist off screen, also those that left and were not told yet. */
   const answered = useRef<NextCallRow[]>([]);
   /** Keys the person took off themselves; their going is not news. */
   const takenOff = useRef(new Set<string>());
@@ -303,7 +317,9 @@ export function useNextCall({
   const lastSession = useRef<string | null | undefined>(undefined);
   /** Writes queued or out. */
   const waiting = useRef(0);
-  /** The clear at Stop is out; its own read follows it. */
+  /** A write is out; its own read follows it. */
+  const running = useRef(false);
+  /** The clear at Stop is queued or out. */
   const ending = useRef(false);
 
   useEffect(() => {
@@ -327,11 +343,14 @@ export function useNextCall({
     waiting.current += 1;
     const result = queue.current.then(async () => {
       // A read that began before this write is not used, whenever its
-      // answer comes; the read below is then the newest.
+      // answer comes, and none begins while it is out: either could show
+      // what the write did before this page knows whose doing it was.
       issued.current += 1;
+      running.current = true;
       try {
         return await run();
       } finally {
+        running.current = false;
         waiting.current -= 1;
         await readAgain.current(sweep);
       }
@@ -349,12 +368,29 @@ export function useNextCall({
       at: { place: string | null; historyRevision: number },
       sweep: boolean,
     ) => {
-      const keys = new Set(answer.rows.map(rowKey));
+      const found = new Map(answer.rows.map((row) => [rowKey(row), row]));
+      const replaced: NextCallRow[] = [];
       const vanished = answered.current.filter((row) => {
         const key = rowKey(row);
-        return !keys.has(key) && !takenOff.current.has(key);
+        const is = found.get(key);
+        if (is && !sameRow(is, row)) replaced.push(row);
+        return is ? !sameRow(is, row) : !takenOff.current.has(key);
       });
       takenOff.current.clear();
+      if (at.place === null) {
+        // Nobody can see the checklist, so nothing is said and nothing is
+        // removed: what left is held, and the read on opening tells it all.
+        answered.current = [...vanished, ...answer.rows];
+        stored.current =
+          answered.current.length ||
+          REASONS.some((reason) => answer.gone[reason] > 0)
+            ? 'some'
+            : 'none';
+        onShow.current = answer.rows.length > 0;
+        setRows(answer.rows);
+        setReadFor(at.historyRevision);
+        return;
+      }
       const before = told.current;
       const fresh = { ...NO_GONE };
       for (const reason of REASONS)
@@ -372,15 +408,23 @@ export function useNextCall({
       setRows(answer.rows);
       // A tick goes with its row: one that left takes its tick with it.
       setCovered((ticks) => {
-        const kept = new Set([...ticks].filter((key) => keys.has(key)));
+        const kept = new Set([...ticks].filter((key) => found.has(key)));
         return kept.size === ticks.size ? ticks : kept;
       });
       setCheckedFor(at.place);
       setReadFor(at.historyRevision);
-      const message = leftNotice(fresh, vanished);
-      setNotice((earlier) =>
-        message ? message : earlier === NEXT_CALL_UNREADABLE ? '' : earlier,
+      // A choice that took the place of one from earlier notes took its
+      // entry too, so Rust does not count the one that left.
+      const message = leftNotice(
+        { ...fresh, notesChanged: fresh.notesChanged + replaced.length },
+        vanished,
       );
+      setNotice((earlier) => {
+        if (!message) return earlier === NEXT_CALL_UNREADABLE ? '' : earlier;
+        return earlier.startsWith(NEXT_CALL_KEPT)
+          ? `${earlier} ${message}`
+          : message;
+      });
       // Told once: what leads to no row is removed now, in one command. A
       // choice that command keeps (its meeting may read again) is counted
       // at every read; it is remembered as told and asks for no other clear.
@@ -405,6 +449,9 @@ export function useNextCall({
 
   const read = useCallback(
     async (sweep = true) => {
+      // A write reads when it is done, so nothing is missed. Before the
+      // clear at Stop is, any read would put the ended call's rows back.
+      if (running.current || ending.current) return;
       const mine = ++issued.current;
       const at = now.current;
       let answer: NextCallListing | null;
@@ -436,6 +483,7 @@ export function useNextCall({
       // emptied by a command of its own: nothing that saves the meeting
       // sends it or waits for it. If it fails the rows are back for the next
       // session, read again, and nothing is said.
+      const had = answered.current.length > 0;
       answered.current = [];
       takenOff.current.clear();
       told.current = NO_GONE;
@@ -445,9 +493,22 @@ export function useNextCall({
       // With nothing stored and no write on its way there is nothing to
       // empty, and a Stop sends no command for this list at all.
       if (stored.current === 'none' && waiting.current === 0) return;
+      if (stored.current === 'unknown') {
+        // The last read failed, so none of these rows was on screen and
+        // none is offered after Stop. They are kept, and that is said: rows
+        // covered before the failure come back without their tick.
+        if (had)
+          setNotice(
+            coveredNow.current.size
+              ? `${NEXT_CALL_KEPT} ${NEXT_CALL_UNCOVERED}`
+              : NEXT_CALL_KEPT,
+          );
+        void read();
+        return;
+      }
       stored.current = 'unknown';
-      // Until it answers no other read is started: one that overtook it
-      // would put the ended call's rows back on screen.
+      // Until it answers no read is started; a write that is still out has
+      // already put aside any that was.
       ending.current = true;
       void write(() =>
         clearNextCall(false).finally(() => {
@@ -457,7 +518,7 @@ export function useNextCall({
       return;
     }
     // With nothing stored, only this page's own writes can change that.
-    if (stored.current !== 'none' && !ending.current) void read();
+    if (stored.current !== 'none') void read();
   }, [historyRevision, place, session, read, write]);
 
   const set = useCallback(
@@ -471,6 +532,10 @@ export function useNextCall({
       return write(async () => {
         await setNextCallChoice(choice, on);
         if (!on) takenOff.current.add(key);
+        else {
+          // Ticked now, so not covered: the key can be another question's.
+          setCovered((ticks) => new Set([...ticks].filter((k) => k !== key)));
+        }
       })
         .then(
           () => 'done' as const,
@@ -554,7 +619,7 @@ export function useNextCall({
   const dismiss = useCallback(() => setNotice(''), []);
   /** Reads again after something this page did that Rust may not announce. */
   const reread = useCallback(() => {
-    if (stored.current !== 'none' && !ending.current) void read();
+    if (stored.current !== 'none') void read();
   }, [read]);
 
   return {
