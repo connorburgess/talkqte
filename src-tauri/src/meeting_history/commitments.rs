@@ -280,6 +280,7 @@ pub struct CommitmentFilter {
     pub owner: Option<String>,
     #[serde(default)]
     pub status: Option<CommitmentStatus>,
+    /// Only this meeting is read, and `owners` then holds its people only.
     #[serde(default)]
     pub meeting_id: Option<String>,
     /// Defaults to `false` so stale commitments requiring fresh confirmation
@@ -765,6 +766,11 @@ impl Store {
         let mut owners = BTreeSet::new();
 
         for entry in &index.meetings {
+            // One meeting asked for: only its file is read, so that opening
+            // a saved meeting never reads every other one.
+            if filter.meeting_id.as_ref().is_some_and(|id| id != &entry.id) {
+                continue;
+            }
             let Found::Meeting(meeting) =
                 read_meeting(&Self::meeting_path(&root, &entry.id), &entry.id)
             else {

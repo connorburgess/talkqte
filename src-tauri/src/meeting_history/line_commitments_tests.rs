@@ -1053,6 +1053,43 @@ fn the_201st_across_both_kinds_is_refused() {
     assert_eq!(every(&folder.store()).len(), 200);
 }
 
+/// The saved meeting's own page asks for its commitments each time it opens.
+#[test]
+fn asking_for_one_meeting_reads_only_that_meeting() {
+    let (folder, store, orchard_id) = kept("line-commitments-one-meeting", orchard());
+    let cellar_id = store
+        .keep(
+            "Cellar plan",
+            holding(1_796_100_000_000, vec![line(2_000, LADDER, true)]),
+        )
+        .unwrap()
+        .id;
+    keep(&store, &orchard_id, 0, "Priya");
+    keep(&store, &cellar_id, 0, "Sasha");
+
+    let only = |id: &str| {
+        store
+            .list_commitments(Some(CommitmentFilter {
+                meeting_id: Some(id.into()),
+                include_stale: true,
+                ..Default::default()
+            }))
+            .unwrap()
+    };
+    let orchard_only = only(&orchard_id);
+    assert_eq!(orchard_only.commitments.len(), 1);
+    assert_eq!(orchard_only.commitments[0].id.meeting_id, orchard_id);
+    // The other meeting's person is not there: its file was not read.
+    assert_eq!(orchard_only.owners, ["Priya"]);
+    assert_eq!(only(&cellar_id).owners, ["Sasha"]);
+    // Without a meeting, every one is read, as before.
+    assert_eq!(
+        store.list_commitments(None).unwrap().owners,
+        ["Priya", "Sasha"]
+    );
+    drop(folder);
+}
+
 #[test]
 fn nothing_is_kept_in_a_lab_run_or_without_a_history_folder() {
     let folder = Folder::new("line-off");
