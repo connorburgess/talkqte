@@ -46,7 +46,7 @@ At the next planning meeting you open last week's kept notes and tick two open q
 
 **First version** · 3 days · Local, session only. **Proof** · Only checked questions appear, speech never marks one done and the checklist stays out of provider requests and exports.
 
-**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md).
+**First slice built** (PR #885, PR #887; fictional Rust and browser coverage; native desktop, VoiceOver, real-meeting, and four-of-five human evaluation remain open). See [Since last time · first slice design](loose-ends.md). Confirmed commitments from proposal 10 can now [join the same checklist](loose-ends.md#bring-a-confirmed-commitment).
 
 ## 5. Make a follow-up from selected commitments
 
@@ -119,6 +119,8 @@ During wrap-up, review an action beside its quote, correct who promised what and
 **Delete** · Delete the source meeting to remove its commitments, including edits, closed history and search entries. Recheck after restart. Keep independently confirmed items from other calls separate.
 
 **First version built** (PR #886, PR #889; Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
+
+**Brought into a call.** Approved on 25 December 2026. Choose an open commitment before or during a call and it joins the private **Loose ends** checklist, checked against its source before it shows. Ticking it covers it for that call only. Fictional Chromium and WebKit checks only. See [Bring a confirmed commitment](loose-ends.md#bring-a-confirmed-commitment).
 
 ### 11. Meeting memory · research only
 

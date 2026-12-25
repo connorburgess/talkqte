@@ -2,7 +2,7 @@
 
 [Proposals 4 and 9](feature-proposals.md#9-since-last-time) start with a question someone left open last week. Before today's call, see what the linked meetings recorded. Pick two questions for a private checklist beside the notebook. Only the person can tick them off. A tick means “covered this time” and expires with this session. It never changes the historical record.
 
-This is a design for local kept meetings. Pairing changes, confirming commitments across meetings and calendar suggestions are outside this slice.
+This is a design for local kept meetings. Pairing changes and calendar suggestions are outside this slice. Confirmed commitments joined the checklist [later](#bring-a-confirmed-commitment).
 
 **Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands landed in PR #885 (covered by offline fictional Rust tests). The follow-up UI slice landed in PR #887, wiring the **Meetings** picker and **Since last time** series view, saved note-line jump, temporary session-only **Loose ends** checklist beside the live notebook, deletion invalidation, and fictional Chromium/WebKit browser specs (`tests/since-last-time.spec.ts`). Native desktop acceptance, VoiceOver, real-meeting use, and any four-of-five lookup comparison with people remain open gates.
 
@@ -24,7 +24,7 @@ Open the page immediately after saving. Group by meeting, newest start first, us
 
 ## Future confirmed actions
 
-*Proposal 10 now has a first Rust and Notebook UI slice merged on `main` (PR #886, PR #889; fictional Rust and browser coverage only; native relaunch/deletion, VoiceOver, and real-meeting checks remain open — see [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui)). The design rules below govern that implementation.*
+_Proposal 10 now has a first Rust and Notebook UI slice merged on `main` (PR #886, PR #889; fictional Rust and browser coverage only; native relaunch/deletion, VoiceOver, and real-meeting checks remain open — see [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui)). The design rules below govern that implementation._
 
 For proposal 10, identify a confirmation by saved meeting ID, notes revision and a stable action ID assigned by Rust. Never persist an array position or derive identity from a name or the action wording. Keep the verified source lines and original quote immutable. Store the person's correction separately, leaving missing owners and dates blank. Only an explicit link can associate people across meetings. Require fresh confirmation when the underlying action changes.
 
@@ -33,6 +33,17 @@ Keep confirmations with the source record. Deleting it must remove the action, c
 ## Keep the checklist separate
 
 Project only selected questions and their source references into temporary session state. Make the destination session explicit and clear the list on removal, stop, replacement or restart. Speech and cues cannot tick a box. Keep the list out of written notes, recovery, provider inputs, prior context, exports and the companion. Existing independent prior-context settings still apply to the source meetings.
+
+## Bring a confirmed commitment
+
+In **Meetings → Commitments**, tick **Bring to next call**, or **Bring to this call** during a live session, on an open commitment. It joins the open questions on the same checklist, showing the person's own correction with the quote kept apart, the owner and due date only when recorded, the meeting and its date, and one link to the exact saved note line. During a call that link leaves the session running, and **Back to call** returns to the same tick marks, tab, transcript line and page position. A tick means covered in this call. It never closes the commitment, and closing one stays in **Meetings**.
+
+- **Identity.** A choice is held by saved meeting ID, notes revision and the action ID assigned by Rust, never by name or wording. Two people with similar names stay two rows.
+- **Checked before shown.** The app reads the commitments again when saved history changes, when the checklist opens and when a session starts. On opening and at session start the rows stay hidden until that read answers. During a history change they stay on screen until it answers. This uses the existing `list_meeting_commitments` command. It adds no command, stored format, permission or provider request.
+- **What leaves.** A commitment that was closed, removed, needs confirming again or lost its meeting leaves the list. A short alert says which of these happened without a title, name or quote. If the read fails, every commitment leaves. Open questions keep their own check, so a failure of either kind does not remove the other.
+- **What it never does.** The same limits as the open questions apply: memory only, bound to one session and cleared at Stop, with nothing in notes, recovery, provider requests, prior context, exports or the companion.
+
+Fictional Chromium and WebKit checks are in `tests/commitment-in-call.spec.ts`. Native use, VoiceOver and real calls have not been tried. An open **Last two minutes** excerpt closes when another page opens, as before.
 
 ## Unlink and delete
 

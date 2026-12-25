@@ -64,7 +64,11 @@ import {
 import { MeetingSeriesPicker } from './MeetingSeriesPicker';
 import { MeetingSeriesView, type NoteJumpTarget } from './MeetingSeriesView';
 import { MeetingCommitmentsPanel } from './MeetingCommitmentsPanel';
-import { CommitmentsView, type CommitmentJumpTarget } from './CommitmentsView';
+import {
+  CommitmentsView,
+  type CallChoice,
+  type CommitmentJumpTarget,
+} from './CommitmentsView';
 import type { SessionLooseEndInput } from '../lib/sessionLooseEnds';
 import { clockTime } from '../lib/types';
 import { keptMicrophoneLabel } from '../lib/microphone';
@@ -143,6 +147,7 @@ export function MeetingHistory({
   checklistTargetLabel = 'this session',
   checklistCount = 0,
   onGoToNotebook,
+  callChoice,
 }: {
   refreshKey?: number;
   followUpWarningId?: string;
@@ -150,7 +155,11 @@ export function MeetingHistory({
   /** A change finished after this page was left. A page opened since may have
    * read the list before the change, and Rust does not announce every one. */
   onChangedAfterLeaving?: () => void;
-  openRequest?: { id: string; seq: number } | null;
+  openRequest?: {
+    id: string;
+    seq: number;
+    target?: { revision: number; lineNumber: number };
+  } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;
   checklistKeys?: Set<string>;
@@ -160,6 +169,7 @@ export function MeetingHistory({
   checklistTargetLabel?: string;
   checklistCount?: number;
   onGoToNotebook?: () => void;
+  callChoice?: CallChoice;
 }) {
   const id = useId();
   const platform = usePlatform();
@@ -600,7 +610,7 @@ export function MeetingHistory({
   useEffect(() => {
     if (!openRequest || openRequest.seq <= handledOpenSeq.current) return;
     handledOpenSeq.current = openRequest.seq;
-    void openMeeting(openRequest.id);
+    void openMeeting(openRequest.id, openRequest.target);
   }, [openRequest]);
 
   // Summary responses cannot safely supply a revision for cached full content:
@@ -2648,6 +2658,7 @@ export function MeetingHistory({
             >
               <CommitmentsView
                 refreshKey={refreshKey}
+                call={callChoice}
                 onJumpToSource={(target: CommitmentJumpTarget) => {
                   void openMeeting(target.meetingId, {
                     revision: target.revision,
