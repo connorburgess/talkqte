@@ -357,7 +357,7 @@ test('a session starts with nothing on show until each source has been read agai
 
   await page.evaluate(() => window.historyTest.releaseCommitments());
   await expect(panel(page).getByRole('alert')).toContainText(
-    'Commitments couldn’t be checked, so they left this list.',
+    'Loose ends couldn’t be read, so none are shown.',
   );
   await expect(rows(page)).toHaveCount(0);
 });

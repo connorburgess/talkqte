@@ -73,7 +73,6 @@ import {
   type CallChoice,
   type CommitmentJumpTarget,
 } from './CommitmentsView';
-import type { SessionLooseEndInput } from '../lib/sessionLooseEnds';
 import { clockTime } from '../lib/types';
 import { keptMicrophoneLabel } from '../lib/microphone';
 import {
@@ -186,13 +185,8 @@ export function MeetingHistory({
   onChangedAfterLeaving,
   openRequest,
   deletionWaits = false,
-  checklistKeys,
-  onToggleChecklistItem,
   onSeriesDissolved,
   onSeriesInvalidated,
-  checklistTargetLabel = 'this session',
-  checklistCount = 0,
-  onGoToNotebook,
   callChoice,
 }: {
   refreshKey?: number;
@@ -214,13 +208,8 @@ export function MeetingHistory({
   } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;
-  checklistKeys?: Set<string>;
-  onToggleChecklistItem?: (input: SessionLooseEndInput) => void;
   onSeriesDissolved?: (seriesId: string) => void;
   onSeriesInvalidated?: (seriesId: string, message: string) => void;
-  checklistTargetLabel?: string;
-  checklistCount?: number;
-  onGoToNotebook?: () => void;
   callChoice?: CallChoice;
 }) {
   const id = useId();
@@ -1230,6 +1219,7 @@ export function MeetingHistory({
           void openMeeting(target.meetingId, {
             revision: target.revision,
             lineNumber: target.lineNumber,
+            transcriptLineIndex: target.transcriptLineIndex,
             fromSeriesId: activeSeriesId,
           });
         }}
@@ -1244,11 +1234,7 @@ export function MeetingHistory({
           onSeriesInvalidated?.(invalidId, msg);
           void loadList();
         }}
-        checklistKeys={checklistKeys ?? new Set()}
-        onToggleChecklistItem={(input) => onToggleChecklistItem?.(input)}
-        checklistTargetLabel={checklistTargetLabel}
-        checklistCount={checklistCount}
-        onGoToNotebook={() => onGoToNotebook?.()}
+        call={callChoice}
       />
     );
   }

@@ -7,8 +7,7 @@ import {
   type CommitmentRecord,
 } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
-import type { SessionCommitment } from '../lib/sessionCommitments';
-import type { SessionLooseEndItem } from '../lib/sessionLooseEnds';
+import type { ChecklistCommitment, ChecklistQuestion } from '../lib/nextCall';
 import './meeting-commitments.css';
 import './session-loose-ends.css';
 
@@ -19,7 +18,7 @@ function CommitmentRow({
   onRemove,
   onOpenSource,
 }: {
-  item: SessionCommitment;
+  item: ChecklistCommitment;
   /** Saved history changed and this row has not been read again yet. */
   unread: boolean;
   onToggle: () => void;
@@ -139,8 +138,8 @@ export function SessionLooseEndsChecklist({
   onClearAll,
   onDismissNotice,
 }: {
-  items: SessionLooseEndItem[];
-  commitments: SessionCommitment[];
+  items: ChecklistQuestion[];
+  commitments: ChecklistCommitment[];
   /** Sources are being read again; every row stays hidden. */
   checking: boolean;
   /** Saved history changed and the commitments were not read again yet. */

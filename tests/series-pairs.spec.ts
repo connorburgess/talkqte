@@ -118,6 +118,11 @@ const settled = (page: Page) => page.waitForTimeout(550);
 async function choose(page: Page, first: string, second: string) {
   await start(page).click();
   await button(page, `Choose: ${first}`).click();
+  // The page scrolls to the second entry, which can put it where the first
+  // press was, and a press in the same place within the settle time is a
+  // double click and is dropped. A person does not scroll and press that
+  // fast, so the helper waits it out.
+  await settled(page);
   await button(page, `Pair with this: ${second}`).click();
 }
 
@@ -561,7 +566,7 @@ test('pairing during a call leaves the call and its Loose ends as they were', as
 }) => {
   await open(page);
   await page
-    .getByRole('checkbox', { name: `Carry to session checklist: ${KEYS}` })
+    .getByRole('checkbox', { name: `Bring to next call: ${KEYS}` })
     .check();
   await startLive(page);
   await button(page, 'Notebook').click();

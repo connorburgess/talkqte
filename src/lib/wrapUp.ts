@@ -3,32 +3,104 @@ import {
   fromMarkedLine,
   listMeetingCommitments,
   openKeptMeeting,
+  readMeetingSeriesLooseEnds,
+  type CommitmentRecord,
   type KeptMeeting,
 } from './meetingHistory';
 import {
   commitmentKey,
-  commitmentsDeparture,
-  COMMITMENTS_UNREADABLE,
-  type SessionCommitment,
-} from './sessionCommitments';
-import {
-  checkSeriesQuestions,
-  questionDeparture,
-  uniqueChecklistProvenances,
-  type SessionLooseEndItem,
-} from './sessionLooseEnds';
+  leftList,
+  type ChecklistCommitment,
+  type ChecklistQuestion,
+} from './nextCall';
 import type { Snapshot } from './types';
+
+export const COMMITMENTS_UNREADABLE =
+  'Commitments couldn’t be checked, so they left this list. Choose them again in Meetings.';
+
+/** Says what left without a title, name or quote from the source. */
+export function commitmentsDeparture(
+  gone: (CommitmentRecord | undefined)[],
+): string {
+  if (gone.length > 1)
+    return `${gone.length} commitments left this list. They were closed, changed or deleted.`;
+  const [record] = gone;
+  if (!record) return leftList.deleted(1);
+  if (!record.needsReconfirmation) return leftList.closed(1);
+  return fromMarkedLine(record)
+    ? leftList.line(1)
+    : leftList.commitmentNotes(1);
+}
+
+/** Why a question left: its notes changed, its meeting is no longer in its
+ * series, or the series could not be read. */
+type QuestionDeparture = 'notes' | 'gone' | 'unreadable';
+
+/** Reads one series again and answers for each question held from it: the
+ * question as it reads now, or why it leaves. A question stays only if its
+ * meeting is still linked and its line is still the same open question at
+ * the same place. */
+async function checkSeriesQuestions(
+  seriesId: string,
+): Promise<(item: ChecklistQuestion) => ChecklistQuestion | QuestionDeparture> {
+  try {
+    const fresh = await readMeetingSeriesLooseEnds(seriesId);
+    return (item) => {
+      const was = item.citation;
+      const meeting = fresh.meetings.find(
+        ({ meetingId }) => meetingId === was.meetingId,
+      );
+      if (!meeting) return 'gone';
+      const same = meeting.items.find(
+        ({ text, citation }) =>
+          text === item.text &&
+          citation.section === was.section &&
+          citation.sectionHeading === was.sectionHeading &&
+          citation.lineNumber === was.lineNumber &&
+          citation.lineText === was.lineText,
+      );
+      if (!same) return 'notes';
+      return {
+        ...item,
+        seriesName: fresh.series.name,
+        meetingTitle: meeting.title,
+        meetingStartedAtMs: meeting.startedAtMs,
+        citation: same.citation,
+      };
+    };
+  } catch {
+    return () => 'unreadable';
+  }
+}
+
+/** Says what left without a title, name or quote from the source. */
+function questionDeparture(gone: QuestionDeparture[]): string {
+  const count = (reason: QuestionDeparture) =>
+    gone.filter((left) => left === reason).length;
+  const unreadable = count('unreadable');
+  return [
+    leftList.questionNotes(count('notes')),
+    leftList.questionGone(count('gone')),
+    unreadable === 1 &&
+      'An open question couldn’t be checked, so it left this list. Choose it again in Meetings.',
+    unreadable > 1 &&
+      `${unreadable} open questions couldn’t be checked, so they left this list. Choose them again in Meetings.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** The checklist rows nobody ticked, kept after Stop for the ended session
  * screen and for no longer than the person stays on it.
  *
- * Strictly in-memory in React, as the checklist is: never persisted, never
- * sent to Rust, providers, prior context, recovery, exports or the companion.
- * A reload, crash or quit leaves nothing. */
+ * Strictly in-memory in React: never persisted, never sent to Rust,
+ * providers, prior context, recovery, exports or the companion. Stop empties
+ * the stored list of choices, so a reload, crash or quit leaves nothing of
+ * these rows. **Carry to next call** stores a row's choice again, as IDs. */
 export interface UntickedChecklist {
   session: string;
-  questions: SessionLooseEndItem[];
-  commitments: SessionCommitment[];
+  questions: ChecklistQuestion[];
+  commitments: ChecklistCommitment[];
 }
 
 const none = (held: UntickedChecklist | null) =>
@@ -51,8 +123,8 @@ export function useUntickedChecklist({
    * minimised window does not change this. */
   onPage: boolean;
   /** The checklist as it stands now. */
-  questions: SessionLooseEndItem[];
-  commitments: SessionCommitment[];
+  questions: ChecklistQuestion[];
+  commitments: ChecklistCommitment[];
   historyRevision: number;
 }) {
   const liveSession =
@@ -72,6 +144,10 @@ export function useUntickedChecklist({
   const [checked, setChecked] = useState<string | null>(null);
   /** The saved history the last read answered for. */
   const [readFor, setReadFor] = useState(-1);
+  /** Raised to read the rows again after a carry was refused, and why it
+   * was, for that read to say with what it finds. */
+  const [rereads, setRereads] = useState(0);
+  const refusal = useRef('');
   const page = useRef(onPage);
   page.current = onPage;
 
@@ -111,12 +187,9 @@ export function useUntickedChecklist({
     const read = async () => {
       const checks = new Map(
         await Promise.all(
-          uniqueChecklistProvenances(asked.questions).map(
-            async (provenance) =>
-              [
-                provenance.seriesId,
-                await checkSeriesQuestions(provenance),
-              ] as const,
+          [...new Set(asked.questions.map(({ seriesId }) => seriesId))].map(
+            async (seriesId) =>
+              [seriesId, await checkSeriesQuestions(seriesId)] as const,
           ),
         ),
       );
@@ -128,8 +201,7 @@ export function useUntickedChecklist({
           settled.filter((answer) => typeof answer === 'string'),
         ),
       ];
-      let usable: (key: string) => SessionCommitment['record'] | null = () =>
-        null;
+      let usable: (key: string) => CommitmentRecord | null = () => null;
       if (asked.commitments.length) {
         try {
           const listing = await listMeetingCommitments({ includeStale: true });
@@ -176,7 +248,9 @@ export function useUntickedChecklist({
             }),
       );
       const message = said.filter(Boolean).join(' ');
-      if (message) setNotice(message);
+      if (message)
+        setNotice([refusal.current, message].filter(Boolean).join(' '));
+      refusal.current = '';
       setChecked(asked.session);
       setReadFor(historyRevision);
     };
@@ -200,13 +274,19 @@ export function useUntickedChecklist({
     return () => {
       current = false;
     };
-  }, [heldSession, historyRevision]);
+  }, [heldSession, historyRevision, rereads]);
 
-  /** Takes a row off this list, for the checklist to hold from here on. */
-  const take = useCallback((key: string) => {
+  /** The row with this key, for sending its choice to be stored. */
+  const find = useCallback((key: string) => {
     const now = heldRef.current;
-    const question = now?.questions.find((item) => item.key === key);
-    const commitment = now?.commitments.find((item) => item.key === key);
+    return {
+      question: now?.questions.find((item) => item.key === key),
+      commitment: now?.commitments.find((item) => item.key === key),
+    };
+  }, []);
+  /** Takes a row off this list once its choice is stored: the checklist
+   * shows it from here on. */
+  const take = useCallback((key: string) => {
     setHeld(
       (held) =>
         held &&
@@ -216,7 +296,12 @@ export function useUntickedChecklist({
           commitments: held.commitments.filter((item) => item.key !== key),
         }),
     );
-    return { question, commitment };
+  }, []);
+  /** A carry was not stored: says why, and reads the rows again. */
+  const refuse = useCallback((message: string) => {
+    refusal.current = message;
+    setNotice(message);
+    setRereads((count) => count + 1);
   }, []);
 
   const shown = held && held.session === endedSession && onPage ? held : null;
@@ -235,7 +320,9 @@ export function useUntickedChecklist({
         : [],
     ),
     notice: onPage ? notice : '',
+    find,
     take,
+    refuse,
   };
 }
 

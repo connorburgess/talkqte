@@ -41,6 +41,11 @@ import type {
   LooseEndSection,
   MeetingRef,
   MeetingSeries,
+  NextCallChoice,
+  NextCallCleared,
+  NextCallGone,
+  NextCallListing,
+  NextCallRow,
   SeriesLooseEnds,
   SeriesMeetingEntry,
   SearchHit,
@@ -114,9 +119,13 @@ export const commands = [
   'update_meeting_commitment',
   'remove_meeting_commitment',
   'list_meeting_commitments',
+  'set_next_call_choice',
+  'clear_next_call',
+  'list_next_call',
 ];
 
 const preloaded = window as typeof window & {
+  standInHoldNextCall?: boolean;
   standInMeetings?: (Omit<KeptMeeting, 'id' | 'revision'> & {
     id?: string;
     revision?: number;
@@ -130,6 +139,10 @@ const preloaded = window as typeof window & {
   standInAutoPriorContext?: boolean;
   /** Whether meetings can be saved in this fictional launch. */
   standInAvailability?: HistoryAvailability;
+  /** Series that are there at launch, by their meetings' titles. */
+  standInSeries?: { name: string; titles: string[] }[];
+  /** Marked lines kept as commitments before launch. */
+  standInLineCommitments?: { title: string; index: number; owner: string }[];
 };
 
 /** Every command the notebook invoked, with its arguments. */
@@ -201,6 +214,71 @@ function dropUnlinkedPairs() {
     );
   });
 }
+/** Stands in for `nextCall` in Rust's index: what the person ticked to bring
+ * to their next call, as IDs and numbers and nothing else. It is the one
+ * thing here that outlives a reload, as the index outlives a quit: it is
+ * kept in this tab's session storage, where a test can read exactly what
+ * was written. */
+type StoredChoice =
+  | {
+      kind: 'question';
+      seriesId: string;
+      meetingId: string;
+      notesRevision: number;
+      lineNumber: number;
+    }
+  | {
+      kind: 'commitment';
+      meetingId: string;
+      notesRevision: number;
+      actionId: string;
+      seriesId?: string;
+    };
+const NEXT_CALL_STORE = 'standInNextCall';
+const MAX_NEXT_CALL = 50;
+let nextCall: StoredChoice[] = [];
+function writeNextCall() {
+  if (nextCall.length)
+    sessionStorage.setItem(NEXT_CALL_STORE, JSON.stringify(nextCall));
+  else sessionStorage.removeItem(NEXT_CALL_STORE);
+}
+/** As every Rust read does: a choice goes when its meeting is not listed or
+ * the series it was ticked under no longer holds it. */
+function pruneNextCall() {
+  const kept = nextCall.filter(
+    (choice) =>
+      meetings.some(({ id }) => id === choice.meetingId) &&
+      (!choice.seriesId ||
+        seriesList
+          .find(({ id }) => id === choice.seriesId)
+          ?.meetingIds.includes(choice.meetingId)),
+  );
+  if (kept.length !== nextCall.length) {
+    nextCall = kept;
+    writeNextCall();
+  }
+}
+/** Meetings whose file is there and cannot be read, by ID. */
+const unreadableMeetings = new Set<string>();
+// Set before launch for a first read of the rows that is slow.
+let holdNextCallRead = false;
+// Every read waits, from launch if set before it.
+let holdNextCallReads = !!preloaded.standInHoldNextCall;
+let releaseNextCallRead: (() => void) | undefined;
+/** `clear_next_call` waits, or fails, until told otherwise. */
+let holdClears = false;
+let releaseClears: (() => void) | undefined;
+let failClears = false;
+let failNextChoice: string | null = null;
+let holdChoice = false;
+let releaseChoice: (() => void) | undefined;
+const NO_GONE: NextCallGone = {
+  notesChanged: 0,
+  lineChanged: 0,
+  closed: 0,
+  removed: 0,
+  unavailable: 0,
+};
 let nextAction = 0;
 let autoContextItems: ContextItem[] = [];
 const manualContextItems = new Map<string, ContextItem>();
@@ -211,6 +289,25 @@ for (const item of preloaded.standInMeetings ?? []) {
   const revision = item.revision ?? 1;
   meetings.push({ ...item, id, revision });
   if (item.folder && !folders.includes(item.folder)) folders.push(item.folder);
+}
+for (const { name, titles } of preloaded.standInSeries ?? [])
+  seriesList.push({
+    id: `s${(++nextSeries).toString(16).padStart(31, '0')}`,
+    name,
+    meetingIds: titles.map(
+      (title) => meetings.find((item) => item.title === title)!.id,
+    ),
+  });
+// What an earlier load of this tab stored, as the index is there after a
+// quit. Read leniently, as Rust reads it. `pruneNextCall` runs once the
+// commitments made from lines are in place, at the end of this file.
+try {
+  const kept: unknown = JSON.parse(
+    sessionStorage.getItem(NEXT_CALL_STORE) ?? '[]',
+  );
+  if (Array.isArray(kept)) nextCall = kept as StoredChoice[];
+} catch {
+  nextCall = [];
 }
 
 const AUTO_STOP_WORDS = new Set([
@@ -433,6 +530,8 @@ let nextPositionFailure: string | null = null;
 let holdVerification = false;
 let releaseVerification: (() => void) | undefined;
 let holdOpen = false;
+// The held read answers with the meeting as it is when released.
+let holdOpenLate = false;
 let releaseOpen: (() => void) | null = null;
 let openHeld = false;
 let holdEdit = false;
@@ -453,6 +552,27 @@ function commitmentsReply(listing: CommitmentsListing) {
   if (!holdCommitments) return listing;
   holdCommitments = false;
   return new Promise<CommitmentsListing>((resolve) => {
+    releaseCommitments = () => resolve(listing);
+  });
+}
+/** The checklist's rows are read by `list_next_call`. A hold of "the next
+ * read of the commitments" takes whichever of the two reads comes first,
+ * and `holdNextCall` takes this one only. The answer is what was read when
+ * the command began. */
+function nextCallReply(listing: NextCallListing) {
+  if (holdNextCallRead || holdNextCallReads) {
+    holdNextCallRead = false;
+    return new Promise<NextCallListing>((resolve) => {
+      const earlier = releaseNextCallRead;
+      releaseNextCallRead = () => {
+        earlier?.();
+        resolve(listing);
+      };
+    });
+  }
+  if (!holdCommitments) return listing;
+  holdCommitments = false;
+  return new Promise<NextCallListing>((resolve) => {
     releaseCommitments = () => resolve(listing);
   });
 }
@@ -993,7 +1113,8 @@ export function command(
   if (
     failNext &&
     name !== 'meeting_history_status' &&
-    name !== 'kept_meetings'
+    name !== 'kept_meetings' &&
+    name !== 'list_next_call'
   ) {
     const failure = failNext;
     failNext = null;
@@ -1209,10 +1330,14 @@ export function command(
       if (holdOpen) {
         holdOpen = false;
         openHeld = true;
+        const late = holdOpenLate;
+        holdOpenLate = false;
         return new Promise((resolve) => {
           releaseOpen = () => {
             openHeld = false;
-            resolve(response);
+            resolve(
+              late ? storedMeeting((args as { id: string }).id) : response,
+            );
           };
         });
       }
@@ -1516,6 +1641,7 @@ export function command(
         }))
         .filter((s) => s.meetingIds.length >= 2);
       dropUnlinkedPairs();
+      pruneNextCall();
       autoContextItems = autoContextItems.filter(
         (item) => item.sourceId !== id,
       );
@@ -1533,6 +1659,8 @@ export function command(
       folders = [];
       seriesList = [];
       pairs = [];
+      nextCall = [];
+      writeNextCall();
       deletionCounter += 1;
       autoContextItems = [];
       manualContextItems.clear();
@@ -1878,12 +2006,17 @@ export function command(
       const memberIdx = seriesList[idx].meetingIds.indexOf(meetingId);
       if (memberIdx === -1) throw 'That meeting is no longer in this series.';
       seriesList[idx].meetingIds.splice(memberIdx, 1);
+      // As Rust does: what was ticked under the link goes in the same
+      // write, and the page is told that saved history changed.
+      void emit('meeting-history:changed');
       if (seriesList[idx].meetingIds.length < 2) {
         seriesList.splice(idx, 1);
         dropUnlinkedPairs();
+        pruneNextCall();
         return null;
       }
       dropUnlinkedPairs();
+      pruneNextCall();
       return structuredClone(seriesList[idx]);
     }
     case 'read_meeting_series_loose_ends': {
@@ -1916,10 +2049,44 @@ export function command(
         },
         meetings: entries.map((e) => e.entry),
         changes: [],
-        // No page reads these yet, and this stand-in stores no choice.
         commitments: [],
         chosen: { questions: [], commitments: [] },
       };
+      // The open commitments of the linked meetings and of no other, newest
+      // meeting first: the rows are built from the members, then matched
+      // against what is stored.
+      pruneNextCall();
+      for (const { meetingId } of result.meetings) {
+        const meeting = meetings.find((item) => item.id === meetingId)!;
+        result.commitments.push(
+          ...allCommitments(meeting).filter(
+            (record) => record.status === 'open' && !record.needsReconfirmation,
+          ),
+        );
+      }
+      for (const choice of nextCall) {
+        const meeting = meetings.find((item) => item.id === choice.meetingId);
+        if (!meeting || !target.meetingIds.includes(meeting.id)) continue;
+        if (choice.kind === 'question') {
+          if (
+            choice.seriesId === target.id &&
+            choice.notesRevision === (meeting.notesRevision ?? 1) &&
+            openQuestion(meeting, choice.lineNumber)
+          )
+            result.chosen.questions.push({
+              meetingId: choice.meetingId,
+              lineNumber: choice.lineNumber,
+            });
+        } else {
+          const row = result.commitments.find(
+            ({ id }) =>
+              id.meetingId === choice.meetingId &&
+              id.notesRevision === choice.notesRevision &&
+              id.actionId === choice.actionId,
+          );
+          if (row) result.chosen.commitments.push(row.id);
+        }
+      }
       const place = (id: string) =>
         result.meetings.findIndex(({ meetingId }) => meetingId === id);
       result.changes = pairs
@@ -2226,6 +2393,70 @@ export function command(
       };
       return commitmentsReply(listing);
     }
+    case 'set_next_call_choice': {
+      const { choice, on } = args as { choice: NextCallChoice; on: boolean };
+      const write = () => {
+        if (failNextChoice) {
+          const problem = failNextChoice;
+          failNextChoice = null;
+          throw problem;
+        }
+        if (setNextCallChoice(choice, on)) {
+          writeNextCall();
+          void emit('meeting-history:changed');
+        }
+        return null;
+      };
+      if (!holdChoice) return write();
+      holdChoice = false;
+      return new Promise<void>((resolve) => {
+        releaseChoice = resolve;
+      }).then(write);
+    }
+    case 'clear_next_call': {
+      const { goneOnly } = args as { goneOnly: boolean };
+      const clear = (): NextCallCleared => {
+        if (failClears) throw 'That could not be saved. Try again.';
+        if (availability !== 'on')
+          throw 'Kept meetings are not available in this launch.';
+        pruneNextCall();
+        const before = nextCall.length;
+        const gone = { ...NO_GONE };
+        nextCall = goneOnly
+          ? nextCall.filter((stored) => {
+              const answer = resolveChoice(stored);
+              if (typeof answer !== 'string') return true;
+              // Its meeting may read again: the tick stays.
+              if (answer === 'unavailable') return true;
+              gone[answer] += 1;
+              return false;
+            })
+          : [];
+        const removed = before - nextCall.length;
+        if (removed > 0) {
+          writeNextCall();
+          void emit('meeting-history:changed');
+        }
+        return { removed, gone };
+      };
+      if (!holdClears) return clear();
+      return new Promise<void>((resolve) => {
+        releaseClears = resolve;
+      }).then(clear);
+    }
+    case 'list_next_call': {
+      if (availability !== 'on')
+        return nextCallReply({ availability, rows: [], gone: { ...NO_GONE } });
+      pruneNextCall();
+      const rows: NextCallRow[] = [];
+      const gone = { ...NO_GONE };
+      for (const stored of nextCall) {
+        const answer = resolveChoice(stored);
+        if (typeof answer === 'string') gone[answer] += 1;
+        else rows.push(answer);
+      }
+      return nextCallReply(structuredClone({ availability: 'on', rows, gone }));
+    }
   }
   throw new Error(`unknown history command ${name}`);
 }
@@ -2367,6 +2598,158 @@ function extractMeetingLooseEnds(meeting: KeptMeeting): SeriesMeetingEntry {
     openNotesFallback: items.length === 0 || ambiguous,
     ...(missingReason ? { missingReason } : {}),
   };
+}
+
+/** Every commitment of one meeting, from notes and from marked lines. */
+function allCommitments(meeting: KeptMeeting): CommitmentRecord[] {
+  return (meeting.commitments ?? [])
+    .map((item) => projectCommitmentRecord(meeting, item))
+    .concat(linesKept(meeting).map((item) => lineRecord(meeting, item)));
+}
+
+/** The open question at that line of the meeting's kept notes, as they are. */
+function openQuestion(meeting: KeptMeeting, lineNumber: number) {
+  return extractMeetingLooseEnds(meeting).items.find(
+    (item) =>
+      item.section === 'openQuestions' &&
+      item.citation.lineNumber === lineNumber,
+  );
+}
+
+/** The row a stored choice leads to, built from the meeting as it is now, or
+ * the reason it has none. By Rust's rules, in Rust's order. */
+function resolveChoice(stored: StoredChoice): NextCallRow | keyof NextCallGone {
+  const meeting = meetings.find((item) => item.id === stored.meetingId);
+  if (!meeting || unreadableMeetings.has(meeting.id)) return 'unavailable';
+  const series = stored.seriesId
+    ? seriesList.find(({ id }) => id === stored.seriesId)
+    : undefined;
+  if (stored.seriesId && !series?.meetingIds.includes(meeting.id))
+    return 'unavailable';
+  if (stored.kind === 'question') {
+    if ((meeting.notesRevision ?? 1) !== stored.notesRevision)
+      return 'notesChanged';
+    const item = openQuestion(meeting, stored.lineNumber);
+    if (!item) return 'notesChanged';
+    return {
+      kind: 'question',
+      seriesId: series!.id,
+      seriesName: series!.name,
+      meetingTitle: meeting.title,
+      meetingStartedAtMs: meeting.startedAtMs,
+      item,
+    };
+  }
+  const record = allCommitments(meeting).find(
+    ({ id }) =>
+      id.notesRevision === stored.notesRevision &&
+      id.actionId === stored.actionId,
+  );
+  if (!record) return 'removed';
+  if (record.status !== 'open') return 'closed';
+  if (record.needsReconfirmation)
+    return stored.notesRevision === 0 ? 'lineChanged' : 'notesChanged';
+  return {
+    kind: 'commitment',
+    record,
+    ...(series ? { seriesId: series.id, seriesName: series.name } : {}),
+  };
+}
+
+const NEXT_CALL_STALE = 'That changed since this page was read.';
+
+/** Rust's `set_next_call_choice`: its checks, in its order, with its words.
+ * Returns whether the stored list changed. */
+function setNextCallChoice(choice: NextCallChoice, on: boolean): boolean {
+  if (availability !== 'on')
+    throw 'Kept meetings are not available in this launch.';
+  pruneNextCall();
+  const before = JSON.stringify(nextCall);
+  const meetingId =
+    choice.kind === 'question' ? choice.meetingId : choice.id.meetingId;
+  if (!on) {
+    nextCall = nextCall.filter((stored) =>
+      choice.kind === 'question'
+        ? !(
+            stored.kind === 'question' &&
+            stored.seriesId === choice.seriesId &&
+            stored.meetingId === choice.meetingId &&
+            stored.lineNumber === choice.lineNumber
+          )
+        : !(
+            stored.kind === 'commitment' &&
+            stored.meetingId === choice.id.meetingId &&
+            stored.notesRevision === choice.id.notesRevision &&
+            stored.actionId === choice.id.actionId
+          ),
+    );
+    return JSON.stringify(nextCall) !== before;
+  }
+  const meeting = meetings.find((item) => item.id === meetingId);
+  if (
+    !meeting ||
+    (choice.seriesId &&
+      !seriesList
+        .find(({ id }) => id === choice.seriesId)
+        ?.meetingIds.includes(meetingId))
+  )
+    throw NEXT_CALL_STALE;
+  if (unreadableMeetings.has(meeting.id))
+    throw 'That meeting could not be read.';
+  let stored: StoredChoice;
+  if (choice.kind === 'question') {
+    if (
+      meeting.revision !== choice.meetingRevision ||
+      !openQuestion(meeting, choice.lineNumber)
+    )
+      throw NEXT_CALL_STALE;
+    const current = meeting.notesRevision ?? 1;
+    // The same line ticked under earlier notes leads nowhere now.
+    nextCall = nextCall.filter(
+      (other) =>
+        !(
+          other.kind === 'question' &&
+          other.seriesId === choice.seriesId &&
+          other.meetingId === choice.meetingId &&
+          other.lineNumber === choice.lineNumber &&
+          other.notesRevision !== current
+        ),
+    );
+    stored = {
+      kind: 'question',
+      seriesId: choice.seriesId,
+      meetingId,
+      notesRevision: current,
+      lineNumber: choice.lineNumber,
+    };
+  } else {
+    const record = allCommitments(meeting).find(
+      ({ id }) =>
+        id.notesRevision === choice.id.notesRevision &&
+        id.actionId === choice.id.actionId,
+    );
+    if (!record || record.status !== 'open' || record.needsReconfirmation)
+      throw NEXT_CALL_STALE;
+    stored = {
+      kind: 'commitment',
+      meetingId,
+      notesRevision: choice.id.notesRevision,
+      actionId: choice.id.actionId,
+      ...(choice.seriesId ? { seriesId: choice.seriesId } : {}),
+    };
+  }
+  const same = (other: StoredChoice) =>
+    other.kind === 'question' || stored.kind === 'question'
+      ? JSON.stringify(other) === JSON.stringify(stored)
+      : other.meetingId === stored.meetingId &&
+        other.notesRevision === stored.notesRevision &&
+        other.actionId === stored.actionId;
+  if (!nextCall.some(same)) {
+    if (nextCall.length >= MAX_NEXT_CALL)
+      throw 'The list for your next call is full. Untick something first.';
+    nextCall.push(stored);
+  }
+  return JSON.stringify(nextCall) !== before;
 }
 
 const LINE_GONE =
@@ -2599,7 +2982,9 @@ declare global {
       holdNextVerification: () => void;
       verificationHeld: () => boolean;
       releaseVerification: () => void;
-      holdNextOpen: () => void;
+      /** The next read of a saved meeting waits. With `late` it answers with
+       * the meeting as it is when released, as a slow read would. */
+      holdNextOpen: (late?: boolean) => void;
       /** The next commitment kept from a line waits to be written. */
       holdNextKeep: () => void;
       keepHeld: () => boolean;
@@ -2641,6 +3026,30 @@ declare global {
       cancelNextExport: () => void;
       series: () => MeetingSeries[];
       deleteExternal: (id: string) => Promise<void>;
+      /** What is stored for the next call: IDs and numbers. */
+      nextCall: () => StoredChoice[];
+      /** Fills the stored list with choices that lead to no row. */
+      fillNextCall: (count: number) => void;
+      /** The next read of the checklist's rows waits. */
+      holdNextCall: () => void;
+      /** Every read of the checklist's rows waits until released. */
+      holdNextCalls: () => void;
+      nextCallHeld: () => boolean;
+      releaseNextCall: () => void;
+      /** Every `clear_next_call` waits until released. */
+      holdClears: (hold: boolean) => void;
+      clearHeld: () => boolean;
+      /** Whether `clear_next_call` fails. */
+      failClears: (fail: boolean) => void;
+      /** The next tick or untick is refused with these words. */
+      failNextChoice: (message: string) => void;
+      /** The next tick or untick waits to be written. */
+      holdNextChoice: () => void;
+      choiceHeld: () => boolean;
+      releaseChoice: () => void;
+      /** A meeting's file is there and cannot be read, or can again. This
+       * page is not told. */
+      setMeetingUnreadable: (title: string, unreadable: boolean) => void;
     };
   }
 }
@@ -2659,8 +3068,9 @@ window.historyTest = {
     releaseVerification?.();
     releaseVerification = undefined;
   },
-  holdNextOpen: () => {
+  holdNextOpen: (late = false) => {
     holdOpen = true;
+    holdOpenLate = late;
   },
   holdNextKeep: () => {
     holdKeep = true;
@@ -2812,6 +3222,61 @@ window.historyTest = {
       }))
       .filter((s) => s.meetingIds.length >= 2);
     dropUnlinkedPairs();
+    pruneNextCall();
     await emit('meeting-history:changed');
   },
+  nextCall: () => structuredClone(nextCall),
+  fillNextCall: (count) => {
+    const [meeting] = meetings;
+    nextCall = Array.from({ length: count }, (_, index) => ({
+      kind: 'commitment' as const,
+      meetingId: meeting.id,
+      notesRevision: 1,
+      actionId: index.toString(16).padStart(32, 'f'),
+    }));
+    writeNextCall();
+  },
+  holdNextCall: () => {
+    holdNextCallRead = true;
+  },
+  nextCallHeld: () => !!releaseNextCallRead,
+  holdNextCalls: () => {
+    holdNextCallReads = true;
+  },
+  releaseNextCall: () => {
+    holdNextCallReads = false;
+    releaseNextCallRead?.();
+    releaseNextCallRead = undefined;
+  },
+  holdClears: (hold) => {
+    holdClears = hold;
+    if (!hold) {
+      releaseClears?.();
+      releaseClears = undefined;
+    }
+  },
+  clearHeld: () => !!releaseClears,
+  failClears: (fail) => {
+    failClears = fail;
+  },
+  failNextChoice: (message) => {
+    failNextChoice = message;
+  },
+  holdNextChoice: () => {
+    holdChoice = true;
+  },
+  choiceHeld: () => !!releaseChoice,
+  releaseChoice: () => {
+    releaseChoice?.();
+    releaseChoice = undefined;
+  },
+  setMeetingUnreadable: (title, unreadable) => {
+    const { id } = meetings.find((item) => item.title === title)!;
+    if (unreadable) unreadableMeetings.add(id);
+    else unreadableMeetings.delete(id);
+  },
 };
+
+for (const { title, index, owner } of preloaded.standInLineCommitments ?? [])
+  window.historyTest.keepLineElsewhere(title, index, owner);
+pruneNextCall();
