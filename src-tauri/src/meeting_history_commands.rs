@@ -1015,6 +1015,13 @@ pub(crate) async fn update_kept_session_meeting(
             }
         }
     }
+    // The saved meeting's lines may have changed (an echo answer does that),
+    // so every page that holds words from it must read it again. Said here
+    // and not left to the page that asked: that page says nothing when its
+    // next step fails.
+    if result.is_ok() {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
     result.map_err(update_refused)
 }
 
