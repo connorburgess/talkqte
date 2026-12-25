@@ -26,7 +26,7 @@ A supplier mentions a fee just as the conversation moves on. Press **Mark** once
 
 **First version** · 2 days · Local, current session only. **Proof** · Two marks a minute apart return to the right lines, removing one leaves the other intact and the next session starts empty.
 
-**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. PRs #861, #862 and #864 cover restored echo lines, their marks and keyboard focus as the visible lines change. When an echo correction regroups a line, keyboard focus stays on the same visible action, **Mark** or **My definitions**. Choosing **It was me** puts focus on **Mark** when that button is visible. Native use has not been tried.
+**Built in #859.** The fictional browser checks covered marking, jumping, removal and session reset. PRs #861, #862 and #864 cover restored echo lines, their marks and keyboard focus as the visible lines change. When an echo correction regroups a line, keyboard focus stays on the same visible action, **Mark** or **My definitions**. Choosing **It was me** puts focus on **Mark** when that button is visible. The app’s Rust core now holds the marks for the running session and drops one when its line is removed or becomes a likely echo. They still end with the session and are not saved. Native use has not been tried.
 
 ## 3. Catch up after stepping away
 
