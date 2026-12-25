@@ -607,6 +607,22 @@ test('a review that arrives after closing is given up', async ({ page }) => {
   await page.evaluate(() => window.selectedTest.holdScope());
   await button(page, 'Review 3 lines').click();
   await expect(button(page, 'Checking…')).toBeDisabled();
+  // Chromium takes focus off a disabled button a frame or two later, so the
+  // key is pressed when a person could press it, not in the same instant.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+  await page.waitForTimeout(100);
+  expect(
+    await page.evaluate(
+      () =>
+        !!document.activeElement?.closest('.selected-lines') &&
+        !(document.activeElement as HTMLButtonElement).disabled,
+    ),
+  ).toBe(true);
   await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
   await expect(start(page)).toBeFocused();

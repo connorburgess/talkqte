@@ -121,6 +121,18 @@ export function SelectedLinesAsk({
   }, [focusOn]);
   const focused = (...boxes: (HTMLElement | null)[]) =>
     boxes.includes(document.activeElement as HTMLElement);
+  // A pressed button that is then disabled, as Review is while the lines are
+  // checked, keeps focus in Chromium but gets no keys, and focus soon drops
+  // to the body. Focus moves to the panel instead, so Escape still works.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLButtonElement &&
+      active.disabled &&
+      root.current?.contains(active)
+    )
+      root.current.focus();
+  });
 
   function cancelHeld() {
     const token = held.current;
