@@ -3,7 +3,10 @@ use super::*;
 impl Engine {
     /// Marks or unmarks one line of the running session, for the notebook's
     /// Marks list. Saved with the meeting and its recovery copy; never part of
-    /// an export or any request.
+    /// an export, and no request made during the session holds it. Once the
+    /// meeting is saved, a follow-up drafted from marks sends the lines around
+    /// the marks the person leaves in, after they review them, and says which
+    /// were marked (`meeting_qa/marks.rs`).
     ///
     /// Asking again for what already holds changes nothing, and neither does
     /// unmarking a line that has gone.

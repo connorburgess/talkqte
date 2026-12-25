@@ -124,6 +124,8 @@ fn main() {
             "question_history",
             "selected_lines_scope",
             "ask_selected_lines",
+            "marks_draft_scope",
+            "draft_from_marks",
             "open_meeting_panel",
             "meeting_notes_plan",
             "write_meeting_notes",

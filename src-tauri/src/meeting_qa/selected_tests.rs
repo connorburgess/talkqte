@@ -381,6 +381,7 @@ fn provider_reply(p: &Prepared, reply: &Value) -> NetworkResult {
             body: Box::new(std::io::Cursor::new(data.into_bytes())),
         }),
         |body| parse_stream(p, body),
+        validate,
     )
 }
 

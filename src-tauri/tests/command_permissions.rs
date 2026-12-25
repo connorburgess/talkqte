@@ -18,7 +18,19 @@ use std::{
 /// Commands in the handler list that no window may call, on purpose. Each
 /// needs its reason. The page may name one (to be ready for it), and the
 /// built app refuses the call.
-const CLOSED: &[(&str, &str)] = &[];
+const CLOSED: &[(&str, &str)] = &[
+    (
+        "marks_draft_scope",
+        "reviews the lines a follow-up drafted from marks would send; its \
+         screen is not built, so no window may call it until that change \
+         allows it",
+    ),
+    (
+        "draft_from_marks",
+        "sends the lines around marks to a provider; its screen is not \
+         built, so no window may call it until that change allows it",
+    ),
+];
 
 /// Commands allowed outside the capability files. Each needs its reason.
 const ALLOWED_AT_STARTUP: &[(&str, &str)] = &[(

@@ -9,7 +9,9 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod marks;
 mod selected;
+pub use marks::{check as check_draft, saved_marked, Draft};
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_TOKENS: u64 = 1_200;
@@ -97,11 +99,31 @@ pub struct Scope {
     pub worst_micro_usd: u64,
     /// Only the lines the person selected, never the whole transcript.
     pub selected: bool,
+    /// How many of `lines` each excerpt of a draft from marks holds, in
+    /// order. Empty for a question.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excerpts: Vec<usize>,
+    /// Where in `lines` the marks the person named are. Empty for a question.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<usize>,
+    /// A follow-up drafted from marks: reviewed lines and no question.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
+    /// Every reviewed line that was marked in the meeting at review, named
+    /// or not, so a mark added or removed among them is seen at Send.
+    #[serde(skip)]
+    marked_then: Vec<usize>,
 }
 impl Scope {
+    /// A question about selected lines, and not a draft from marks.
+    fn selection(&self) -> bool {
+        self.selected && !self.draft
+    }
     /// The exact provider body for this scope and question.
     fn body(&self, target: &ResolvedModel, question: &str) -> Value {
-        if self.selected {
+        if self.draft {
+            marks::request_body(target, self)
+        } else if self.selected {
             selected::request_body(target, &self.lines, question)
         } else {
             request_body(target, &self.lines, &self.conversation, question)
@@ -182,6 +204,9 @@ pub struct Record {
     /// A reviewed selection waiting for Send. Its questions and answers are
     /// never kept here, so neither kind of Ask can see the other's.
     selected_plan: Option<(Scope, ResolvedModel)>,
+    /// Reviewed windows around marks waiting for Send. A slot of its own, so
+    /// a selection and a draft cannot replace or withdraw each other.
+    marks_plan: Option<(Scope, ResolvedModel)>,
     active: Option<Prepared>,
     history: Vec<Entry>,
     reserved: u64,
@@ -196,11 +221,13 @@ impl Drop for Record {
     }
 }
 impl Record {
-    /// Withdraws everything pending: whole-transcript and selected lines.
+    /// Withdraws everything pending: whole-transcript, selected lines and a
+    /// draft from marks.
     pub fn cancel(&mut self) {
         self.withdraw(|_| true);
         self.plan = None;
         self.selected_plan = None;
+        self.marks_plan = None;
     }
     fn withdraw(&mut self, which: impl FnOnce(&Scope) -> bool) {
         if let Some(p) = self.active.take_if(|p| which(&p.scope)) {
@@ -361,6 +388,10 @@ impl Record {
             lines: selected,
             worst_micro_usd: cost,
             selected: false,
+            excerpts: Vec::new(),
+            marks: Vec::new(),
+            draft: false,
+            marked_then: Vec::new(),
         };
         self.plan = Some((scope.clone(), target));
         Ok(scope)
@@ -465,23 +496,28 @@ impl Record {
                 .as_ref()
                 .is_some_and(|a| a.scope.ticket == p.scope.ticket)
     }
+    /// Ends the wait for `p`. False if it was withdrawn: its result is not
+    /// to be shown. Nothing of the result is kept here.
+    pub(crate) fn settle(&mut self, p: &Prepared) -> bool {
+        let accepted = self.accepts(p);
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|a| a.scope.ticket == p.scope.ticket)
+        {
+            self.active = None;
+        }
+        accepted
+    }
     pub fn finish(
         &mut self,
         p: &Prepared,
         question: String,
         result: &Result<Answer, String>,
     ) -> bool {
-        if !self.accepts(p) {
-            if self
-                .active
-                .as_ref()
-                .is_some_and(|a| a.scope.ticket == p.scope.ticket)
-            {
-                self.active = None;
-            }
+        if !self.settle(p) {
             return false;
         }
-        self.active = None;
         // An answer about selected lines goes back to the page only.
         if let (Ok(answer), false) = (result, p.scope.selected) {
             self.accepted_pairs += 1;
@@ -510,17 +546,19 @@ fn request_body(
     question: &str,
 ) -> Value {
     let user = json!({"question":question,"scope":"Whole available selected transcript", "priorConversation":conversation,"transcript":lines}).to_string();
-    envelope(target, SYSTEM, user)
+    envelope(target, SYSTEM, user, schema())
 }
-fn envelope(target: &ResolvedModel, system: &str, user: String) -> Value {
+/// The provider's own request around the fixed instructions, one user
+/// message and the shape its reply must have.
+fn envelope(target: &ResolvedModel, system: &str, user: String, schema: Value) -> Value {
     match target.provider {
         CueProvider::Anthropic => {
-            json!({"model":target.id,"max_tokens":MAX_TOKENS,"system":system,"messages":[{"role":"user","content":user}],"output_config":{"format":{"type":"json_schema","schema":schema()}},"stream":true})
+            json!({"model":target.id,"max_tokens":MAX_TOKENS,"system":system,"messages":[{"role":"user","content":user}],"output_config":{"format":{"type":"json_schema","schema":schema}},"stream":true})
         }
         CueProvider::OpenAi => {
-            crate::openai_api::notes_body(&target.id, system, &user, &schema(), MAX_TOKENS)
+            crate::openai_api::notes_body(&target.id, system, &user, &schema, MAX_TOKENS)
         }
-        CueProvider::Gemini => crate::gemini_api::notes_body(system, &user, &schema(), MAX_TOKENS),
+        CueProvider::Gemini => crate::gemini_api::notes_body(system, &user, &schema, MAX_TOKENS),
     }
 }
 
@@ -690,11 +728,19 @@ impl Drop for Flight {
 
 /// Fixed provider transports only; auth rejection is reported as data and applied
 /// under the engine lock only if this request is still accepted.
-pub struct NetworkResult {
-    pub answer: Result<Answer, String>,
+pub struct NetworkResult<T = Answer> {
+    pub answer: Result<T, String>,
     pub rejected: bool,
 }
 pub fn network(p: &Prepared, key: crate::provider_keys::Secret) -> NetworkResult {
+    network_with(p, key, validate)
+}
+/// One request, its reply read by `check`: an answer's checker or a draft's.
+pub fn network_with<T>(
+    p: &Prepared,
+    key: crate::provider_keys::Secret,
+    check: impl FnOnce(&str, &Prepared) -> Result<T, String>,
+) -> NetworkResult<T> {
     use crate::anthropic_api::{self, Transport as _};
     let cancelled = || p.cancelled();
     if cancelled() {
@@ -731,7 +777,7 @@ pub fn network(p: &Prepared, key: crate::provider_keys::Secret) -> NetworkResult
         .map_err(|_| anthropic_api::NoReply::Lost),
     };
     drop(key);
-    process_reply(p, reply, |body| parse_stream(p, body))
+    process_reply(p, reply, |body| parse_stream(p, body), check)
 }
 fn parse_stream(p: &Prepared, body: Box<dyn std::io::Read + Send>) -> llm_provider::Outcome {
     use crate::anthropic_api;
@@ -761,11 +807,12 @@ fn parse_stream(p: &Prepared, body: Box<dyn std::io::Read + Send>) -> llm_provid
     }
 }
 
-fn process_reply(
+fn process_reply<T>(
     p: &Prepared,
     reply: Result<crate::anthropic_api::Reply, crate::anthropic_api::NoReply>,
     parse: impl FnOnce(Box<dyn std::io::Read + Send>) -> llm_provider::Outcome,
-) -> NetworkResult {
+    check: impl FnOnce(&str, &Prepared) -> Result<T, String>,
+) -> NetworkResult<T> {
     let fail = |message: &str, rejected| NetworkResult {
         answer: Err(message.into()),
         rejected,
@@ -806,7 +853,7 @@ fn process_reply(
     }
     NetworkResult {
         answer: match result {
-            llm_provider::Outcome::Decision(text) => validate(&text, p),
+            llm_provider::Outcome::Decision(text) => check(&text, p),
             _ => Err(
                 "No complete, checked answer was returned. Retry or ask a shorter question.".into(),
             ),
@@ -978,6 +1025,7 @@ mod tests {
                         body: Box::new(Cursor::new(data.into_bytes())),
                     }),
                     |body| parse_stream(&p, body),
+                    validate,
                 )
             };
             assert!(run(sse.clone()).answer.is_ok(), "{}", model.id);
@@ -1572,6 +1620,7 @@ mod tests {
                             body: Box::new(Cursor::new(Vec::<u8>::new())),
                         }),
                         |_| panic!("auth response cannot parse as answer"),
+                        validate,
                     )
                 });
                 ready.recv().unwrap();
@@ -1587,6 +1636,7 @@ mod tests {
                         body: Box::new(Cursor::new(Vec::<u8>::new())),
                     }),
                     |_| unreachable!(),
+                    validate,
                 );
                 assert!(!active.rejected);
                 let mut fresh = Record::default();
@@ -1598,6 +1648,7 @@ mod tests {
                         body: Box::new(Cursor::new(Vec::<u8>::new())),
                     }),
                     |_| unreachable!(),
+                    validate,
                 );
                 assert!(active.rejected);
             }
@@ -1626,6 +1677,7 @@ mod tests {
                 body: Box::new(body),
             }),
             |_| unreachable!(),
+            validate,
         );
         assert!(!out.rejected);
         let mut r = Record::default();
@@ -1640,6 +1692,7 @@ mod tests {
                 p.cancel.store(true, Ordering::Release);
                 llm_provider::Outcome::Decision("{}".into())
             },
+            validate,
         );
         assert!(out.answer.is_err());
     }

@@ -821,7 +821,7 @@ struct ActionShape {
 
 /// Words for matching: NFC, lower case, apostrophes of every kind dropped
 /// inside words, and every other non-alphanumeric character a separator.
-fn words(text: &str) -> Vec<String> {
+pub(crate) fn words(text: &str) -> Vec<String> {
     let text = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(text);
     let mut out = Vec::new();
     let mut word = String::new();
@@ -907,15 +907,7 @@ fn stated_in(value: &[String], lines: &[Line]) -> bool {
 /// least two letters, not only pronouns or stand-ins, not a bare number.
 fn owner_stated(owner: &str, lines: &[Line]) -> bool {
     let value = words(owner);
-    let letters = value
-        .iter()
-        .flat_map(|word| word.chars())
-        .filter(|c| c.is_alphabetic())
-        .count();
-    letters >= 2
-        && value.iter().any(|word| {
-            word.chars().any(char::is_alphabetic) && !NOT_A_NAME.contains(&word.as_str())
-        })
+    name_like(&value)
         && lines.iter().any(|line| {
             contains_words(&line.text, &value)
                 || line
@@ -925,11 +917,42 @@ fn owner_stated(owner: &str, lines: &[Line]) -> bool {
         })
 }
 
+/// At least two letters, and not only pronouns, stand-ins or numbers.
+fn name_like(value: &[String]) -> bool {
+    let letters = value
+        .iter()
+        .flat_map(|word| word.chars())
+        .filter(|c| c.is_alphabetic())
+        .count();
+    letters >= 2
+        && value.iter().any(|word| {
+            word.chars().any(char::is_alphabetic) && !NOT_A_NAME.contains(&word.as_str())
+        })
+}
+
+/// At least two characters of words.
+fn date_like(value: &[String]) -> bool {
+    value.iter().map(|word| word.chars().count()).sum::<usize>() >= 2
+}
+
 /// Accepts a due date only when it is at least two characters of whole
 /// words that one of the cited lines contains.
 fn due_stated(due: &str, lines: &[Line]) -> bool {
     let value = words(due);
-    value.iter().map(|word| word.chars().count()).sum::<usize>() >= 2 && stated_in(&value, lines)
+    date_like(&value) && stated_in(&value, lines)
+}
+
+/// `owner_stated` over plain text: the owner is a name-like run of whole
+/// words in one of `texts`.
+pub(crate) fn owner_in(owner: &str, texts: &[&str]) -> bool {
+    let value = words(owner);
+    name_like(&value) && texts.iter().any(|text| contains_words(text, &value))
+}
+
+/// `due_stated` over plain text.
+pub(crate) fn due_in(due: &str, texts: &[&str]) -> bool {
+    let value = words(due);
+    date_like(&value) && texts.iter().any(|text| contains_words(text, &value))
 }
 
 /// Model text as inert Markdown: links of any kind removed, and the
@@ -986,7 +1009,7 @@ const PLACEHOLDERS: &[&str] = &[
     "no open questions were raised",
 ];
 
-fn placeholder(text: &str) -> bool {
+pub(crate) fn placeholder(text: &str) -> bool {
     let text = flat(text).to_lowercase();
     let text = text.trim_end_matches(['.', '!', '…']).trim();
     PLACEHOLDERS.contains(&text)
@@ -996,8 +1019,13 @@ fn placeholder(text: &str) -> bool {
 /// `…`, followed by a space or the end) and fits the limit; `None` when no
 /// sentence end fits. Nothing is added or reworded.
 pub(crate) fn shorten(text: &str) -> Option<String> {
+    shorten_to(text, MAX_ITEM_CHARS)
+}
+
+/// `shorten` with the limit given, in characters.
+pub(crate) fn shorten_to(text: &str, limit: usize) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
-    (1..=chars.len().min(MAX_ITEM_CHARS))
+    (1..=chars.len().min(limit))
         .rev()
         .find(|&end| {
             matches!(chars[end - 1], '.' | '!' | '?' | '…')

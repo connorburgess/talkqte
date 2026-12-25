@@ -236,7 +236,10 @@ pub struct Line {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub echo: bool,
     /// The person marked this line, to find it again. Shown in Meetings only:
-    /// excluded from exports, search, prior context and provider requests.
+    /// excluded from exports, search and prior context, and sent to nobody by
+    /// itself. One request can hold it: a follow-up drafted from marks
+    /// (`meeting_qa/marks.rs`) sends the lines around the marks the person
+    /// leaves in, after they review them, and says which of them were marked.
     #[serde(
         default,
         skip_serializing_if = "std::ops::Not::not",
@@ -1870,6 +1873,9 @@ pub struct Store {
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    /// A follow-up drafted from marks that Send accepted. Apart from the
+    /// question's, because a changed mark withdraws this and nothing else.
+    draft_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
     notes_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
     cue_history_issue: Mutex<Option<crate::cue_outcome_history::Issue>>,
     audio_metadata: Arc<playback::MetadataState>,
@@ -1912,6 +1918,7 @@ impl Store {
             refused_saves: Mutex::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
+            draft_withdrawal: Mutex::new(None),
             notes_withdrawal: Mutex::new(None),
             cue_history_issue: Mutex::new(None),
             audio_metadata: Arc::new(playback::MetadataState::new()),
@@ -1940,6 +1947,30 @@ impl Store {
             old.store(true, Ordering::Release);
         }
         Ok(())
+    }
+
+    /// As `track_question`, for a follow-up drafted from marks: an edit or a
+    /// deletion withdraws it, and so does a changed mark of that meeting.
+    pub(crate) fn track_draft(&self, id: &str, flag: Arc<AtomicBool>) -> Result<(), Error> {
+        let Ok(mut active) = self.draft_withdrawal.lock() else {
+            flag.store(true, Ordering::Release);
+            return Err(Error::Unreadable);
+        };
+        if let Some((_, old)) = active.replace((id.into(), flag)) {
+            old.store(true, Ordering::Release);
+        }
+        Ok(())
+    }
+
+    /// A mark of `id` is about to change. A draft on its way was reviewed
+    /// with the marks as they were, so it does not go out. A question holds
+    /// nothing about marks and is left alone.
+    fn withdraw_draft(&self, id: &str) {
+        if let Ok(mut active) = self.draft_withdrawal.lock() {
+            if let Some((_, flag)) = active.take_if(|(selected, _)| selected == id) {
+                flag.store(true, Ordering::Release);
+            }
+        }
     }
 
     /// Under the store snapshot guard, independently of Ask's cancellation.
@@ -1987,7 +2018,11 @@ impl Store {
     }
 
     fn withdraw_question(&self, id: Option<&str>) {
-        for withdrawal in [&self.question_withdrawal, &self.notes_withdrawal] {
+        for withdrawal in [
+            &self.question_withdrawal,
+            &self.draft_withdrawal,
+            &self.notes_withdrawal,
+        ] {
             let Ok(mut active) = withdrawal.lock() else {
                 continue;
             };
@@ -2301,6 +2336,12 @@ impl Store {
         }
         let _guard = self.lock.lock();
         self.open_meeting_locked(id)
+    }
+
+    /// Whether no change or snapshot holds the store's lock now.
+    #[cfg(test)]
+    pub(crate) fn lock_free(&self) -> bool {
+        self.lock.try_lock().is_ok()
     }
 
     /// Short snapshot/acceptance work under the mutation lock, never network I/O.
@@ -2771,7 +2812,10 @@ impl Store {
     /// The revision stays: it stands for the lines, notes and names that a
     /// search result, an Ask answer or a reviewed draft was made from, and a
     /// mark is part of none of them. For the same reason the list is not
-    /// written, and a question on its way is not withdrawn.
+    /// written, and a question on its way is not withdrawn. A follow-up
+    /// drafted from marks is the exception: its request says which lines
+    /// were marked, so one on its way is withdrawn, and one waiting for Send
+    /// is checked against the marks again at Send (`meeting_qa/marks.rs`).
     pub fn set_line_mark(
         &self,
         id: &str,
@@ -2792,6 +2836,7 @@ impl Store {
         if line.marked == marked {
             return Ok(());
         }
+        self.withdraw_draft(id);
         line.marked = marked;
         Self::write_meeting(&root, &mut meeting).map(|_| ())
     }
