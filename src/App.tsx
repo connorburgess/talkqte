@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -110,6 +111,18 @@ import { ImportedContextView } from './components/ImportedContextView';
 import { useFollowUp } from './components/ActionFollowUp';
 import { MeetingNotes } from './components/MeetingNotes';
 import { MeetingAsk } from './components/MeetingAsk';
+import {
+  SelectedLinesAsk,
+  type Leaving,
+  type TranscriptRow,
+} from './components/SelectedLinesAsk';
+import { dropSecondPress } from './lib/secondPress';
+import {
+  focusLine,
+  readPlace,
+  restorePlace,
+  type TranscriptPlace,
+} from './lib/transcriptPlace';
 import { MarkLine, useTranscriptMarks } from './components/TranscriptMarks';
 import { transcriptLines, visibleTranscriptLine } from './lib/transcriptLines';
 import { useSessionGlossary } from './components/SessionGlossary';
@@ -1387,6 +1400,37 @@ const focusLines = (focus: string) =>
     .map((line) => line.trim())
     .filter(Boolean);
 
+const liveLineElement = (id: string) => `transcript-line-${id}`;
+
+/** The live transcript, line by line, as a selection of it sees them. */
+function transcriptRows(state: Snapshot, showEchoes: boolean): TranscriptRow[] {
+  return transcriptLines(state).map(({ segment, echo }) => {
+    const { speakerId } = segment;
+    const merges = state.speakerMerges;
+    return {
+      id: segment.id,
+      atMs: segment.atMs,
+      text: segment.text,
+      speaker:
+        speakerId === undefined
+          ? segment.speaker
+          : (state.speakerNames?.[mergedSpeaker(speakerId, merges)] ??
+            (merges?.[speakerId] === undefined
+              ? segment.speaker
+              : speakerLabel(speakerId, state.speakerNames, merges))),
+      // Rust holds neither kind of echo among a live call's lines.
+      leftOut: echo
+        ? echo.kept
+          ? 'kept'
+          : 'echo'
+        : segment.partial
+          ? 'forming'
+          : undefined,
+      hidden: !showEchoes && !visibleTranscriptLine({ echo }),
+    };
+  });
+}
+
 function Notebook() {
   const [measureShell, shellWidth] = useElementWidth();
   // Layout preferences, never meeting data: kept in the settings file.
@@ -2621,6 +2665,7 @@ function Notebook() {
   ) {
     if (!state) return;
     setPanelFocus(null);
+    setSelecting(null);
     setJump({ line, session: state.session, from, source, pending: true });
     setTab('transcript');
   }
@@ -2978,6 +3023,68 @@ function Notebook() {
     citation,
     reading,
   ]);
+
+  // Asking about selected lines takes the transcript's place in its tab.
+  const [selecting, setSelecting] = useState<{
+    session: string;
+    place?: TranscriptPlace;
+  } | null>(null);
+  const selectingLines =
+    selecting &&
+    tab === 'transcript' &&
+    view === 'notebook' &&
+    selecting.session === state?.session
+      ? selecting
+      : null;
+  useLayoutEffect(() => {
+    if (selecting && !selectingLines) setSelecting(null);
+  }, [selecting, selectingLines]);
+  const selectLinesButton = useRef<HTMLButtonElement>(null);
+  const leavingLines = useRef<Leaving | null>(null);
+  function startSelecting(event: ReactMouseEvent) {
+    if (!state) return;
+    dropSecondPress(event.nativeEvent);
+    const panel = transcriptScrollRef.current;
+    const place = readPlace(
+      panel?.querySelectorAll('[id^="transcript-line-"]') ?? [],
+      panel,
+    );
+    setJump(null);
+    setFindText('');
+    setSelectedMatch(null);
+    setMarkJump(null);
+    // Lines that arrive meanwhile are unread, and don't pull the page down.
+    transcriptPinnedRef.current = false;
+    setSelecting({ session: state.session, place });
+  }
+  useLayoutEffect(() => {
+    const leaving = leavingLines.current;
+    const panel = transcriptScrollRef.current;
+    if (selectingLines || !leaving) return;
+    leavingLines.current = null;
+    if (!panel) return;
+    restorePlace(leaving.place, panel);
+    const line =
+      leaving.line && document.getElementById(liveLineElement(leaving.line));
+    // After the commit: `keepTranscriptFocus` takes focus from a line whose
+    // ref React's Strict Mode detaches and attaches again.
+    queueMicrotask(() => {
+      if (line) focusLine(line, panel);
+      else selectLinesButton.current?.focus({ preventScroll: true });
+    });
+    handleTranscriptScroll();
+  }, [selectingLines]);
+  const selectLines = state?.transcript.some((line) => !line.partial) && (
+    <button
+      ref={selectLinesButton}
+      type="button"
+      className="text-button"
+      onClick={startSelecting}
+    >
+      <ListChecks size={14} aria-hidden="true" />
+      Select lines
+    </button>
+  );
 
   const handleTranscriptScroll = () => {
     if (reading) {
@@ -5713,6 +5820,26 @@ function Notebook() {
                         </p>
                       )}
                   </div>
+                ) : selectingLines ? (
+                  <div
+                    key="selecting"
+                    id="transcript-panel"
+                    role="tabpanel"
+                    aria-labelledby="transcript-tab"
+                    className="transcript transcript-scroll"
+                  >
+                    <SelectedLinesAsk
+                      source={{ kind: 'current', session: state.session }}
+                      rows={transcriptRows(state, showEchoes)}
+                      rowElement={liveLineElement}
+                      ended={state.status === 'ended'}
+                      place={selectingLines.place}
+                      onClose={(leaving) => {
+                        leavingLines.current = leaving;
+                        setSelecting(null);
+                      }}
+                    />
+                  </div>
                 ) : (
                   <div
                     ref={transcriptScrollRef}
@@ -5757,6 +5884,7 @@ function Notebook() {
                             }}
                           />
                         </div>
+                        {!findText && selectLines}
                         {!findText && glossary.controls}
                         <TranscriptCatchUp
                           key={state.session}
@@ -5934,6 +6062,7 @@ function Notebook() {
                                 Jump to latest line
                               </button>
                             )}
+                            {!canFind && selectLines}
                             {state.transcript.length > 0 && (
                               <button
                                 type="button"

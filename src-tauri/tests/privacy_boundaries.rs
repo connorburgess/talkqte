@@ -155,6 +155,8 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-ask-question",
         "allow-cancel-question",
         "allow-question-history",
+        "allow-selected-lines-scope",
+        "allow-ask-selected-lines",
         // The call-starting prompt's settings are the notebook's alone.
         "allow-call-prompt-settings",
         "allow-set-call-prompt",

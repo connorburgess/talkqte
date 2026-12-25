@@ -53,7 +53,7 @@ function parseAskAnswer(text: string): AskAnswerBlock[] {
   return blocks;
 }
 
-function AskAnswerBody({ text }: { text: string }) {
+export function AskAnswerBody({ text }: { text: string }) {
   const blocks = parseAskAnswer(text);
   return (
     <div className="ask-answer">
@@ -300,6 +300,9 @@ export function MeetingAsk({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  // A question about selected lines is out. Rust refuses this one meanwhile.
+  const selectedOut = qa.useIsOut('selected');
+  const [refusedMeanwhile, setRefusedMeanwhile] = useState(false);
   const generation = useRef(0);
   const priorStatus = useRef(snapshot?.status);
   const active = useRef<string | null>(null);
@@ -394,6 +397,7 @@ export function MeetingAsk({
       }
       setPreparing(true);
       setScope(null);
+      const selectedWasOut = qa.isOut('selected');
       try {
         const next = await qa.questionScope(saved);
         if (turn === generation.current) {
@@ -401,7 +405,10 @@ export function MeetingAsk({
           setScope(next);
         }
       } catch (e) {
-        if (turn === generation.current) {
+        if (turn !== generation.current) return;
+        if (selectedWasOut && String(e).startsWith(qa.IN_PROGRESS)) {
+          setRefusedMeanwhile(true);
+        } else {
           setError(String(e));
           if (
             trigger === 'manual' &&
@@ -416,6 +423,11 @@ export function MeetingAsk({
     },
     [savedId, savedRevision],
   );
+  useEffect(() => {
+    if (!refusedMeanwhile || selectedOut) return;
+    setRefusedMeanwhile(false);
+    void refresh();
+  }, [refusedMeanwhile, selectedOut, refresh]);
   const lineCount = transcript.length;
   useEffect(() => {
     generation.current++;
@@ -490,7 +502,7 @@ export function MeetingAsk({
     }
   }
   async function send() {
-    if (!scope || busy || !question.trim()) return;
+    if (!scope || busy || selectedOut || !question.trim()) return;
     const turn = generation.current;
     const sent = question.trim();
     active.current = scope.ticket;
@@ -753,7 +765,9 @@ export function MeetingAsk({
             onKeyDown={(event) => {
               if (event.key === 'Enter' && event.repeat) event.preventDefault();
             }}
-            disabled={!scope || preparing || busy || !question.trim()}
+            disabled={
+              !scope || preparing || busy || selectedOut || !question.trim()
+            }
             aria-describedby={scope ? 'ask-scope' : undefined}
           >
             {busy ? 'Answering…' : 'Send'}
@@ -836,11 +850,15 @@ export function MeetingAsk({
         <p
           role="status"
           aria-live="polite"
-          className={busy || notice ? 'ask-notice' : 'visually-hidden'}
+          className={
+            busy || selectedOut || notice ? 'ask-notice' : 'visually-hidden'
+          }
         >
           {busy
             ? 'Waiting for a model answer. You can cancel.'
-            : notice || announcement}
+            : selectedOut
+              ? 'A question about selected lines is still in progress. You can send when it ends, within about 30 seconds.'
+              : notice || announcement}
         </p>
         {scope && first && last && (
           <div className="ask-scope" id="ask-scope">
