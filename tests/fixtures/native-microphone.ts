@@ -324,6 +324,21 @@ function hostAction(action: ApplicationAudioAction) {
 }
 /** The notebook's answers about lines marked as a likely echo. */
 const echoAnswers: unknown[] = [];
+const markRequests: Commands['mark_transcript_line'][] = [];
+let markGate: Promise<void> | null = null;
+let openMarkGate: (() => void) | null = null;
+let markRefusal = '';
+/** As Rust: a mark lasts while its session runs and its line is shown. */
+function liveMarks(next: Snapshot) {
+  if (!next.live || next.status !== 'running') return [];
+  const lines = new Set(
+    [
+      ...next.transcript.filter((line) => !line.partial),
+      ...(next.sources?.echoes ?? []).filter((echo) => echo.kept),
+    ].map((line) => line.id),
+  );
+  return (next.markedLines ?? []).filter((id) => lines.has(id));
+}
 /** Native reports its status on a tick, so the window can still show a start
  * as loading after it ended. */
 let heldStatus = false;
@@ -618,6 +633,7 @@ function projectCueSnapshot(base: Snapshot): Snapshot {
     }
   }
   const cueSnapshot: Snapshot = structuredClone(base);
+  delete cueSnapshot.markedLines;
   const lines = base.transcript ?? [];
   if (liveRunning && lines.length > 0)
     cueSnapshot.transcriptCount = lines.length;
@@ -753,6 +769,10 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     revision: Math.max(session.revision, 1_000) + 1,
     session: String(historySession),
   };
+  if (session && next.session !== session.session) delete next.markedLines;
+  const marks = liveMarks(next);
+  if (marks.length) next.markedLines = marks;
+  else delete next.markedLines;
   delete next.hasPreparedNotes;
   delete next.notesPeekOpen;
   delete next.preparedNotes;
@@ -2048,6 +2068,28 @@ mockIPC(
       case 'resolve_echo_line':
         echoAnswers.push(structuredClone(args));
         return;
+      case 'mark_transcript_line': {
+        const request = structuredClone(
+          args,
+        ) as Commands['mark_transcript_line'];
+        markRequests.push(request);
+        await markGate;
+        if (markRefusal) {
+          const message = markRefusal;
+          markRefusal = '';
+          throw message;
+        }
+        if (request.session !== session.session || session.status !== 'running')
+          throw 'This meeting has changed. Open its transcript and try again.';
+        const others = (session.markedLines ?? []).filter(
+          (id) => id !== request.id,
+        );
+        const markedLines = request.marked ? [...others, request.id] : others;
+        if (liveMarks({ ...session, markedLines }).length < markedLines.length)
+          throw 'That line is no longer in this session.';
+        await publish({ markedLines });
+        return;
+      }
       case 'speaker_name_suggestions':
         return speakerNamesFixture.list((args as { session: string }).session);
       case 'respond_speaker_name':
@@ -2275,6 +2317,13 @@ declare global {
       hostChanged: (value: Partial<ApplicationAudioStatus>) => Promise<void>;
       refuseStart: (problem: string) => void;
       echoAnswers: unknown[];
+      /** Every request to mark or unmark a line, in order. */
+      markRequests: Commands['mark_transcript_line'][];
+      /** Leaves requests to mark a line unanswered until released. */
+      holdMarks: () => void;
+      releaseMarks: () => void;
+      /** Refuses the next request to mark a line, as Rust would. */
+      refuseNextMark: (message: string) => void;
       releaseStart: () => void;
       holdStart: () => void;
       /** The window stops hearing status changes until released. */
@@ -2431,6 +2480,19 @@ window.captureTest = {
     hostRefusal = problem;
   },
   echoAnswers,
+  markRequests,
+  holdMarks: () => {
+    markGate = new Promise((resolve) => {
+      openMarkGate = resolve;
+    });
+  },
+  releaseMarks: () => {
+    openMarkGate?.();
+    markGate = null;
+  },
+  refuseNextMark: (message) => {
+    markRefusal = message;
+  },
   holdStart: () => {
     heldStart = true;
   },

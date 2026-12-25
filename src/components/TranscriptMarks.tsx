@@ -1,37 +1,90 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { Bookmark, X } from 'lucide-react';
-import { clockTime, type Segment } from '../lib/types';
+import * as bridge from '../lib/bridge';
+import { clockTime, type Segment, type Snapshot } from '../lib/types';
 import './transcript-marks.css';
 
-// Keep IDs across tab changes. Never keep a copy of the words or carry
-// a mark into a later session, even if the same line ID is reused.
+/** A press Rust has not confirmed in a snapshot yet. `accepted` is the
+ * snapshot revision on screen when Rust took it. */
+type Press = { marked: boolean; accepted?: number };
+type Presses = { session?: string; lines: ReadonlyMap<string, Press> };
+
+// Rust holds the marks and drops one with its line. A press shows at once
+// and is forgotten when Rust refuses it, or once it is taken and a snapshot
+// agrees or a newer one arrives. The page never keeps a mark of its own.
 export function useTranscriptMarks(
   session: string | undefined,
   lines: Segment[],
+  snapshot: Pick<Snapshot, 'markedLines' | 'revision'> | null,
+  setError: Dispatch<SetStateAction<string>>,
 ) {
-  const [marks, setMarks] = useState<{ session?: string; ids: string[] }>({
-    ids: [],
-  });
-  const selected = new Set(
-    session && session === marks.session ? marks.ids : [],
-  );
-  const marked = lines.filter((line) => !line.partial && selected.has(line.id));
+  const [presses, setPresses] = useState<Presses>({ lines: new Map() });
+  const revision = snapshot?.revision ?? 0;
+  const latest = useRef({ presses, revision });
+  const refusal = useRef('');
+  const saved = new Set(session ? snapshot?.markedLines : []);
+  const pressed =
+    session && session === presses.session ? presses.lines : undefined;
+  const isMarked = (id: string) => pressed?.get(id)?.marked ?? saved.has(id);
+  const marked = session
+    ? lines.filter((line) => !line.partial && isMarked(line.id))
+    : [];
+  const selected = new Set(marked.map((line) => line.id));
+
   useLayoutEffect(() => {
-    if (session !== marks.session || marked.length !== marks.ids.length) {
-      setMarks({ session, ids: marked.map((line) => line.id) });
-    }
-  }, [session, marks, marked]);
+    latest.current = { presses, revision };
+    if (!presses.lines.size) return;
+    const shown = new Set(lines.map((line) => line.id));
+    const waiting = [...(pressed ?? [])].filter(
+      ([id, press]) =>
+        shown.has(id) &&
+        (press.accepted === undefined ||
+          (press.accepted === revision && saved.has(id) !== press.marked)),
+    );
+    if (waiting.length !== presses.lines.size)
+      setPresses({ session, lines: new Map(waiting) });
+  });
 
   function toggle(id: string) {
-    setMarks((previous) => {
-      const ids = previous.session === session ? previous.ids : [];
-      return {
-        session,
-        ids: ids.includes(id)
-          ? ids.filter((value) => value !== id)
-          : [...ids, id],
-      };
-    });
+    if (!session) return;
+    const press: Press = { marked: !isMarked(id) };
+    const { current: refused } = refusal;
+    if (refused) setError((shown) => (shown === refused ? '' : shown));
+    refusal.current = '';
+    // A later press on the same line, or the line's end, replaces this one.
+    const answer = (next?: Press) =>
+      setPresses((now) => {
+        if (now.session !== session || now.lines.get(id) !== press) return now;
+        const lines = new Map(now.lines);
+        if (next) lines.set(id, next);
+        else lines.delete(id);
+        return { session, lines };
+      });
+    setPresses((now) => ({
+      session,
+      lines: new Map(now.session === session ? now.lines : []).set(id, press),
+    }));
+    bridge
+      .command('mark_transcript_line', { session, id, marked: press.marked })
+      .then(
+        () => answer({ ...press, accepted: latest.current.revision }),
+        (problem: unknown) => {
+          const { presses: now } = latest.current;
+          if (now.session === session && now.lines.get(id) === press) {
+            refusal.current =
+              problem instanceof Error ? problem.message : String(problem);
+            setError(refusal.current);
+          }
+          answer();
+        },
+      );
   }
   return { marked, toggle, selected };
 }
