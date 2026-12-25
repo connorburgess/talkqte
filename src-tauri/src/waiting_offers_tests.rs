@@ -572,6 +572,24 @@ fn a_crash_lets_go_of_its_recording() {
     assert_eq!(live_recordings(&root), Vec::<PathBuf>::new());
 }
 
+/// A lock lasts while any process shares its open file, and a process the
+/// app is starting shares every open file until its own program is loaded.
+/// A store that is closed in that moment must not leave its recordings
+/// looking as if another copy of the app still made them.
+#[test]
+fn a_closed_store_frees_its_recordings_though_a_process_being_started_shares_them() {
+    for mode in MODES {
+        let app = crashed(mode);
+        app.start(Some(SIBLING), true, false);
+        app.checkpoint();
+        let shared = app.store.locks_as_a_starting_process_shares_them_for_test();
+        assert_eq!(shared.len(), 1);
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), showing(RECOVERED, 1), "{mode:?}");
+        drop(shared);
+    }
+}
+
 const WAITS: &str = "waits on this";
 
 /// What the companion says after Stop.
