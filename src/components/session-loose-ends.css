@@ -166,6 +166,13 @@
   visibility: hidden;
 }
 
+/* A marked line's words, held back while its commitment is read again. */
+.loose-ends-item.is-unread .loose-ends-text:not(.is-typed),
+.loose-ends-item.is-unread .loose-ends-quote,
+.loose-ends-text.is-unread {
+  visibility: hidden;
+}
+
 .loose-ends-commitment {
   flex: 1 1 auto;
   min-width: 0;

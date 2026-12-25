@@ -557,14 +557,18 @@ test('the open commitments count comes with the listing, whatever the search, an
   await expect(rows).toHaveCount(1);
 
   // A second read of every meeting would keep the next search waiting on it.
-  expect(
-    await page.evaluate(
-      () =>
-        window.historyTest.calls.filter(
-          (call) => call.command === 'list_meeting_commitments',
-        ).length,
-    ),
-  ).toBe(0);
+  // The meeting that was opened read its own commitments, and only its own.
+  const reads = await page.evaluate(() =>
+    window.historyTest.calls
+      .filter((call) => call.command === 'list_meeting_commitments')
+      .map(
+        (call) =>
+          (call.args as { filter?: { meetingId?: string } }).filter
+            ?.meetingId ?? null,
+      ),
+  );
+  expect(reads.filter((meeting) => meeting === null)).toEqual([]);
+  expect(new Set(reads).size).toBe(1);
 });
 
 test('unavailable saved history closes the open meeting', async ({ page }) => {

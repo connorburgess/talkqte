@@ -760,7 +760,7 @@ export interface ConfirmCommitmentInput {
 
 /**
  * What `keep_line_commitment` takes: a marked line as the saved meeting shows
- * it, and who it is for (`correction.owner`, required). No page sends it yet.
+ * it, and who it is for (`correction.owner`, required).
  */
 export interface KeepLineCommitmentInput {
   meetingId: string;
@@ -780,6 +780,7 @@ export interface UpdateCommitmentInput {
 export interface CommitmentFilter {
   owner?: string | null;
   status?: CommitmentStatus | null;
+  /** Only this meeting is read, and `owners` then holds its people only. */
   meetingId?: string | null;
   includeStale?: boolean;
 }
@@ -798,6 +799,25 @@ export function confirmMeetingCommitment(
   if (!desktop) return browserOnly();
   return invoke<CommitmentRecord>('confirm_meeting_commitment', { input });
 }
+
+/** Keeps a marked line of a saved meeting as a commitment. Rust checks that
+ * the line is still there as shown, and stores none of its words. */
+export function keepLineCommitment(
+  input: KeepLineCommitmentInput,
+): Promise<CommitmentRecord> {
+  if (!desktop) return browserOnly();
+  return invoke<CommitmentRecord>('keep_line_commitment', { input });
+}
+
+/** Rust's exact words when the line shares its time and words with a line
+ * that already has a commitment, found or not. The page adds where that one
+ * is. `tests/line-commitments.spec.ts` checks it against the Rust source. */
+export const LINE_COMMITMENT_TWIN_MESSAGE =
+  'This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line.';
+
+/** Whether a commitment was made from a marked line, not from notes. */
+export const fromMarkedLine = ({ id }: Pick<CommitmentRecord, 'id'>) =>
+  id.notesRevision === 0;
 
 export function updateMeetingCommitment(
   input: UpdateCommitmentInput,

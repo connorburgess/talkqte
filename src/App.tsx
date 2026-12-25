@@ -6648,6 +6648,7 @@ function Notebook() {
                     marks={wrapUpMarks.marks}
                     unticked={unticked.held}
                     checking={unticked.checking}
+                    unread={unticked.unread}
                     notice={unticked.notice}
                     onOpenMark={(transcriptLineIndex) => {
                       const { meeting } = wrapUpMarks;
@@ -6682,9 +6683,10 @@ function Notebook() {
                   onFocusSettled={settleLooseEndsFocus}
                   onToggleCommitment={commitments.tick}
                   onRemoveCommitment={commitments.remove}
-                  onOpenCommitmentSource={(looseEnd, record, lineNumber) =>
+                  unread={commitments.unread}
+                  onOpenCommitmentSource={(looseEnd, record, source) =>
                     openKeptMeeting(record.id.meetingId, {
-                      target: { revision: record.meetingRevision, lineNumber },
+                      target: { revision: record.meetingRevision, ...source },
                       looseEnd,
                     })
                   }

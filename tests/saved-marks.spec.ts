@@ -134,9 +134,9 @@ for (const width of [390, 1440]) {
     const marks = section(page);
     await expect(marks.getByRole('heading')).toHaveText('Marks (3)');
     await expect(marks.getByRole('listitem')).toHaveText([
-      `0:01Robin ${fee}`,
-      `11:38You ${friday}`,
-      `21:32Sasha ${long}`,
+      `0:01Robin ${fee}Keep as commitment`,
+      `11:38You ${friday}Keep as commitment`,
+      `21:32Sasha ${long}Keep as commitment`,
     ]);
     // After Audio, before Transcript.
     const headings = await page.locator('.history h2').allTextContents();

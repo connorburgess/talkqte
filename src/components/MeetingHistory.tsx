@@ -1928,7 +1928,24 @@ export function MeetingHistory({
           key={`marks-${selected.id}`}
           meeting={selected}
           busy={busy}
+          refreshKey={refreshKey}
           change={changeLineMark}
+          reread={async () => {
+            const { id } = selected;
+            const generation = openRequestRef.current;
+            try {
+              const saved = await openKeptMeeting(id);
+              if (generation !== openRequestRef.current) return null;
+              setSelected((current) =>
+                current?.id === id && saved.revision >= current.revision
+                  ? saved
+                  : current,
+              );
+              return saved;
+            } catch {
+              return null;
+            }
+          }}
           jump={focusTranscriptLine}
           canPlay={(atMs) => audioCoversMs(audioParts, atMs)}
           playing={audioPlayback.playing ? audioPlayback.activeTurnId : null}

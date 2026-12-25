@@ -2247,6 +2247,124 @@
         color: #9c3418;
         font-size: 14px;
       }
+      /* Wide enough for the row's one-line layout. */
+      .mk-grid-wide {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr));
+      }
+      .mk-does {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px;
+        width: 17rem;
+        min-height: 44px;
+      }
+      .mk-keep {
+        min-height: 44px;
+        border: 0;
+        background: transparent;
+        color: var(--g-amber-ink);
+        font: inherit;
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        white-space: nowrap;
+      }
+      .mk-kept {
+        color: var(--g-muted);
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .mk-form {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 12px;
+        padding: 16px;
+        background: var(--g-band);
+        border: 1px solid var(--g-line);
+        border-radius: 8px;
+      }
+      .mk-fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 8px 12px;
+        align-items: start;
+      }
+      .mk-fields label {
+        display: grid;
+        gap: 4px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .mk-fields input {
+        min-height: 44px;
+        padding: 5px 10px;
+        border: 1px solid var(--g-muted);
+        border-radius: 2px;
+        background: #ffffff;
+        font: inherit;
+        font-size: 14px;
+      }
+      .mk-fields input[aria-invalid='true'] {
+        border-color: #9c3418;
+      }
+      .mk-missing {
+        color: #9c3418;
+        font-weight: 600;
+      }
+      .mk-form .mk-error {
+        margin: 0;
+      }
+      .mk-form-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .mk-btn {
+        min-height: 44px;
+        padding: 0 14px;
+        border: 1px solid var(--g-muted);
+        border-radius: 2px;
+        background: #ffffff;
+        color: var(--g-ink);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .mk-btn-primary {
+        border-color: var(--g-ink);
+        background: var(--g-ink);
+        color: #ffffff;
+      }
+      .mk-lost {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding-block: 12px;
+        font-size: 14px;
+      }
+      .mk-lost div {
+        flex: 1;
+        min-width: 0;
+      }
+      .mk-narrow {
+        max-width: 358px;
+      }
+      .mk-narrow .mk-row {
+        flex-wrap: wrap;
+      }
+      .mk-narrow .mk-does {
+        flex: 1 1 100%;
+        justify-content: space-between;
+        width: auto;
+      }
+      .mk-narrow .mk-lost {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
       .up-boundary {
         margin-top: 14px;
         padding: 12px 14px;
@@ -14287,6 +14405,590 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
               </section>
             </div>
           </div>
+          <h3 id="saved-meeting-line-commitments">
+            Saved meeting · A marked line kept as a commitment
+          </h3>
+          <p>
+            In the Marks section. Each marked line has one action, Keep as
+            commitment; the person types who it is for, and optionally when.
+            TalkQTE proposes nothing. The commitment stores the line’s time,
+            place and a fingerprint of its words, never the words: they are
+            read from the line each time, and a line that changed shows none.
+            Correcting and closing happen in Meetings → Commitments. All
+            targets are 44 px.
+          </p>
+          <div class="mk-grid mk-grid-wide">
+            <div>
+              <p>Each marked line has one action. Nothing says a line is a commitment before the person keeps it as one; nothing is shown in its place until the commitments have been read.</p>
+              <section class="mk-card">
+                <h4>Marks (3)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>21:32</time><span><strong>Sasha</strong> If the shed roof is not fixed before the frost we should move the tools into the hall.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 21:32">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The form, under its row. Focus is in Who. Enter keeps; Escape or Cancel closes and returns focus to the action. One form at a time.</p>
+              <section class="mk-card">
+                <h4>Marks (3)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="" /></label>
+                        <label>Due (optional) <input type="text" value="" /></label>
+                      </div>
+                      <p class="mk-note">You are keeping this line as a commitment. TalkQTE has not checked what the line means.</p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keep commitment</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>21:32</time><span><strong>Sasha</strong> If the shed roof is not fixed before the frost we should move the tools into the hall.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 21:32">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Nobody typed: it says so, the field is marked and keeps focus, and nothing is sent</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="" aria-invalid="true" /></label>
+                        <label>Due (optional) <input type="text" value="" /></label>
+                      </div>
+                      <p class="mk-note"><strong class="mk-missing">Type who this is for.</strong></p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keep commitment</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>While it is written: every control here does nothing, and one press makes one commitment</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="Priya" /></label>
+                        <label>Due (optional) <input type="text" value="Sunday" /></label>
+                      </div>
+                      <p class="mk-note">You are keeping this line as a commitment. TalkQTE has not checked what the line means.</p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keeping…</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Kept. The tag takes the action’s place and the row keeps its height. Focus is on the line, not on Undo. Undo stays until the person leaves the meeting or keeps another.</p>
+              <section class="mk-card">
+                <h4>Marks (3)</h4>
+                <p class="mk-note">Kept as a commitment for Priya. It is listed in Commitments. <button class="mk-undo">Undo</button></p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <span class="mk-kept">Commitment · Priya · Open</span>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>21:32</time><span><strong>Sasha</strong> If the shed roof is not fixed before the frost we should move the tools into the hall.</span>
+                      </button>
+                      <div class="mk-does">
+                        <span class="mk-kept">Commitment · Sasha · Closed</span>
+                        <button class="mk-icon" aria-label="Remove mark at 21:32">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Removing a mark keeps its commitment, and says so</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <p class="mk-note">Mark at 0:04 removed. Its commitment stays in Commitments. <button class="mk-undo">Undo</button></p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <span class="mk-kept">Commitment · Priya · Open</span>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Undo of a commitment. Focus returns to the line’s action.</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <p class="mk-note">Commitment for Priya removed.</p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The line changed since the page was read: nothing is kept, the form closes and the page shows the meeting as it is saved</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <p class="mk-error">That line changed since this page was read, so nothing was kept. The page now shows the meeting as it is saved.</p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the deposit once the keys are back.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Another line has the same time and words and already has a commitment that is listed in Commitments</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="Sasha" /></label>
+                        <label>Due (optional) <input type="text" value="" /></label>
+                      </div>
+                      <p class="mk-note">You are keeping this line as a commitment. TalkQTE has not checked what the line means.</p>
+                      <p class="mk-error">This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line. It is for Priya, in Meetings → Commitments.</p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keep commitment</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The same, when the one in the way is no longer found: it is at the end of this section, with Remove commitment</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="Sasha" /></label>
+                        <label>Due (optional) <input type="text" value="" /></label>
+                      </div>
+                      <p class="mk-note">You are keeping this line as a commitment. TalkQTE has not checked what the line means.</p>
+                      <p class="mk-error">This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line. It is one of the commitments below whose line is no longer found.</p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keep commitment</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                  <li class="mk-lost">
+                    <div>
+                      <p>A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown. It is left out of Commitments.</p>
+                      <p class="mk-note">Your wording: Refund the Larch Lane deposit · Due the 14th</p>
+                    </div>
+                    <button class="mk-btn">Remove commitment</button>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The limit, or a write that failed: the reason under the fields, and the form stays with what was typed</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="Priya" /></label>
+                        <label>Due (optional) <input type="text" value="Sunday" /></label>
+                      </div>
+                      <p class="mk-note">You are keeping this line as a commitment. TalkQTE has not checked what the line means.</p>
+                      <p class="mk-error">You can confirm up to 200 commitments per meeting. Remove one to confirm another.</p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keep commitment</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>Kept elsewhere meanwhile: no second one. The tag shows and the form closes.</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <p class="mk-note">This line already has a commitment for Sasha. It is listed in Commitments.</p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <span class="mk-kept">Commitment · Sasha · Open</span>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The line is no longer found (edited, a likely echo, or gone). No line, no Play and none of its old words: only what the person typed. It has left Commitments and every checklist.</p>
+              <section class="mk-card">
+                <h4>Marks (1)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <span class="mk-kept">Commitment · Sasha · Open</span>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li class="mk-lost">
+                    <div>
+                      <p>A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown. It is left out of Commitments.</p>
+                      <p class="mk-note">Your wording: Refund the Larch Lane deposit · Due the 14th</p>
+                    </div>
+                    <button class="mk-btn">Remove commitment</button>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>The commitments could not be read: the marks stay and no action is offered</p>
+              <section class="mk-card">
+                <h4>Marks (2)</h4>
+                <p class="mk-note">Commitments made from these lines could not be read, so none can be kept here now.</p>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+            <div>
+              <p>390 px: the words keep the full width; the action or tag and the mark’s removal sit under them. The fields stack.</p>
+              <section class="mk-card mk-narrow">
+                <h4>Marks (2)</h4>
+                <ul>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>0:04</time><span><strong>Priya</strong> I will refund the Larch Lane deposit by the 14th.</span>
+                      </button>
+                      <div class="mk-does">
+                        <span class="mk-kept">Commitment · Priya · Open</span>
+                        <button class="mk-icon" aria-label="Remove mark at 0:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="mk-row">
+                      <button class="mk-line">
+                        <time>12:04</time><span><strong>You</strong> Let me check the water meter reading on Sunday.</span>
+                      </button>
+                      <div class="mk-does">
+                        <button class="mk-keep">Keep as commitment</button>
+                        <button class="mk-icon" aria-label="Remove mark at 12:04">
+                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                    <div class="mk-form">
+                      <div class="mk-fields">
+                        <label>Who <input type="text" value="" /></label>
+                        <label>Due (optional) <input type="text" value="" /></label>
+                      </div>
+                      <p class="mk-note">You are keeping this line as a commitment. TalkQTE has not checked what the line means.</p>
+                      <div class="mk-form-actions">
+                        <button class="mk-btn mk-btn-primary">Keep commitment</button>
+                        <button class="mk-btn">Cancel</button>
+                      </div>
+                    </div>
+                  </li>
+                  <li class="mk-lost">
+                    <div>
+                      <p>A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown. It is left out of Commitments.</p>
+                      <p class="mk-note">Your wording: Refund the Larch Lane deposit · Due the 14th</p>
+                    </div>
+                    <button class="mk-btn">Remove commitment</button>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </div>
           <h3>Saved transcript with one cited echo</h3>
           <p>
             Following a citation reveals its line. View transcript keeps the
@@ -15340,7 +16042,12 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
           Commitments view (Open/Closed/All status filter, exact-match Person
           filter without merging similar names, saved note-line and transcript
           jumps, a transcript line refused because its meeting changed, Bring to
-          this call or next call, and empty state)</a
+          this call or next call, a commitment made from a marked line with its
+          own labels and a required person, its row on the in-call checklist,
+          and empty state)</a
+        >
+        <a href="#saved-meeting-line-commitments"
+          >Keeping a marked line as a commitment, in the saved meeting</a
         >
       </p>
     </section>

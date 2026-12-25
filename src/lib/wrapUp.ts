@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  fromMarkedLine,
   listMeetingCommitments,
   openKeptMeeting,
   type KeptMeeting,
@@ -69,6 +70,8 @@ export function useUntickedChecklist({
   const [notice, setNotice] = useState('');
   /** The session whose rows have been read again at least once. */
   const [checked, setChecked] = useState<string | null>(null);
+  /** The saved history the last read answered for. */
+  const [readFor, setReadFor] = useState(-1);
   const page = useRef(onPage);
   page.current = onPage;
 
@@ -175,6 +178,7 @@ export function useUntickedChecklist({
       const message = said.filter(Boolean).join(' ');
       if (message) setNotice(message);
       setChecked(asked.session);
+      setReadFor(historyRevision);
     };
     // A read that fails in a way its own checks did not expect takes every
     // row with it, as an unreadable source does on the checklist: rows are
@@ -191,6 +195,7 @@ export function useUntickedChecklist({
           .join(' '),
       );
       setChecked(asked.session);
+      setReadFor(historyRevision);
     });
     return () => {
       current = false;
@@ -219,6 +224,16 @@ export function useUntickedChecklist({
     held: shown,
     /** The rows are held back until their first read has answered. */
     checking: !!shown && checked !== shown.session,
+    /** The rows whose words are held back: saved history changed, and a
+     * commitment made from a marked line has not been read again yet. If its
+     * line changed it leaves, and its old words are never shown. */
+    unread: new Set(
+      shown && readFor !== historyRevision
+        ? shown.commitments
+            .filter(({ record }) => fromMarkedLine(record))
+            .map(({ key }) => key)
+        : [],
+    ),
     notice: onPage ? notice : '',
     take,
   };
