@@ -83,7 +83,7 @@ impl StoredChoice {
         }
     }
 
-    pub(super) fn meeting_id(&self) -> &str {
+    fn meeting_id(&self) -> &str {
         match self {
             Self::Question { meeting_id, .. } | Self::Commitment { meeting_id, .. } => meeting_id,
         }
@@ -247,7 +247,8 @@ pub struct NextCallGone {
     pub closed: usize,
     /// The commitment was removed from its meeting.
     pub removed: usize,
-    /// The meeting could not be read.
+    /// The meeting could not be read. While its file is there, `goneOnly`
+    /// leaves such a choice stored, so it is counted again.
     pub unavailable: usize,
 }
 
@@ -475,6 +476,16 @@ pub(super) fn chosen(
 }
 
 impl Store {
+    /// The Keep of a queued recovery copy as its own meeting is finished at
+    /// launch only if the index still has the bytes it had when the Keep
+    /// began. A write of the list of choices changes those bytes, so what an
+    /// interrupted Keep left is finished first, under the same lock, as the
+    /// reads that offer recoveries do. One that cannot be finished stays as
+    /// it was and does not stop the tick or the clear.
+    fn finish_pending_keeps(&self) {
+        drop(self.pending_copies());
+    }
+
     /// Ticks or unticks one row for the next call. Returns whether the stored
     /// list changed.
     ///
@@ -502,6 +513,7 @@ impl Store {
             return Err(Error::NextCallStale);
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        self.finish_pending_keeps();
         let (root, mut index) = self.writable().map_err(copy_stale)?;
         let before = index.next_call.clone();
 
@@ -619,19 +631,29 @@ impl Store {
     }
 
     /// Empties the stored list, or with `gone_only` removes only the choices
-    /// that lead to no row and says how many went for each reason. A launch
-    /// without a history has nothing to clear.
+    /// that lead to no row and says how many went for each reason. With
+    /// `gone_only` a choice whose meeting file is there but cannot be read
+    /// stays. A launch without a history has nothing to clear.
     pub fn clear_next_call(&self, gone_only: bool) -> Result<NextCallCleared, Error> {
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         if self.root.is_none() {
             return Ok(NextCallCleared::default());
         }
+        self.finish_pending_keeps();
         let (root, mut index) = self.writable().map_err(copy_stale)?;
         let before = index.next_call.len();
         let mut gone = NextCallGone::default();
         if gone_only {
             let mut resolved = resolve_all(&root, &index.next_call, &index.series).into_iter();
-            index.next_call.retain(|_| match resolved.next() {
+            index.next_call.retain(|choice| match resolved.next() {
+                // A meeting that cannot be read now may read again, after
+                // an update of TalkQTE or a passing error: while its file is
+                // there the tick stays, and only the full clear ends it.
+                Some(Err(Gone::Unavailable))
+                    if Self::meeting_path(&root, choice.meeting_id()).exists() =>
+                {
+                    true
+                }
                 Some(Err(reason)) => {
                     gone.count(reason);
                     false

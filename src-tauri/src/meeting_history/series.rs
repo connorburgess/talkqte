@@ -504,11 +504,12 @@ impl Store {
         if series_changed {
             needs_repair = true;
         }
-        // Its choices go in the same write. Alone they ask for none: a
-        // choice must not be able to make linked meetings unavailable.
-        super::next_call::prune(&mut index.next_call, &index.series, |id| {
-            Self::meeting_path(root, id).exists()
-        });
+        // What was ticked under a link this took away goes in the same
+        // write, and nothing else: a choice of a missing meeting that was
+        // ticked outside any series stays, so that it is counted and told.
+        // Alone this asks for no write: a choice must not be able to make
+        // linked meetings unavailable.
+        super::next_call::prune(&mut index.next_call, &index.series, |_| true);
 
         if needs_repair {
             if let Err(err) = self.ensure_current_deletion_epoch(root) {

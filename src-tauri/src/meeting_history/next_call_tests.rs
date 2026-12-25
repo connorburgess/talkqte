@@ -782,7 +782,26 @@ fn unlinking_dissolving_and_deleting_take_the_choices_and_leave_the_others() {
     h.tick(&h.question(0, 1, &gate("birch")));
     fs::remove_dir_all(h.folder.root().join(&h.meetings[0][0])).unwrap();
     let reopened = h.folder.store();
-    assert_eq!(h.stored().as_array().unwrap().len(), 1);
+    // The one ticked outside any series is no part of that repair. It stays
+    // and is counted, before and after any read that repairs a series.
+    assert_eq!(h.stored().as_array().unwrap().len(), 2);
+    assert_eq!(h.stored()[0]["kind"], json!("commitment"));
+    let missing = NextCallGone {
+        unavailable: 1,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let listing = reopened.list_next_call().unwrap();
+        assert_eq!(shown(&listing), [gate("birch")]);
+        assert_eq!(listing.gone, missing);
+        reopened.list_series().unwrap();
+        reopened.read_series_loose_ends(&h.series[0]).unwrap();
+        reopened.create_folder("Fairs").ok();
+    }
+    assert_eq!(h.stored().as_array().unwrap().len(), 2);
+    // Its file is gone, so the clear of what has no row takes it.
+    let cleared = reopened.clear_next_call(true).unwrap();
+    assert_eq!((cleared.removed, cleared.gone), (1, missing));
     assert_eq!(shown(&reopened.list_next_call().unwrap()), [gate("birch")]);
 
     // Delete all meetings: the list goes with the folder.
@@ -1269,7 +1288,9 @@ fn a_choice_that_leads_to_no_row_is_counted_until_it_is_cleared_and_not_after() 
     h.store
         .remove_commitment(&stays.id, third.revision)
         .unwrap();
-    fs::write(h.folder.root().join(&h.meetings[0][1]).join(MEETING), b"{").unwrap();
+    let second = h.folder.root().join(&h.meetings[0][1]).join(MEETING);
+    let readable = fs::read(&second).unwrap();
+    fs::write(&second, b"{").unwrap();
     let listing = h.listing();
     assert!(listing.rows.is_empty());
     let expected = NextCallGone {
@@ -1278,6 +1299,128 @@ fn a_choice_that_leads_to_no_row_is_counted_until_it_is_cleared_and_not_after() 
         ..Default::default()
     };
     assert_eq!(listing.gone, expected);
-    assert_eq!(h.store.clear_next_call(true).unwrap().gone, expected);
-    assert!(!h.index().contains("nextCall"));
+    // The removed commitment goes. The meeting that cannot be read now has
+    // its file, so its tick stays and is still counted.
+    let cleared = h.store.clear_next_call(true).unwrap();
+    let removed = NextCallGone {
+        removed: 1,
+        ..Default::default()
+    };
+    assert_eq!((cleared.removed, cleared.gone), (1, removed));
+    let unavailable = NextCallGone {
+        unavailable: 1,
+        ..Default::default()
+    };
+    assert_eq!(h.listing().gone, unavailable);
+    assert_eq!(h.store.clear_next_call(true).unwrap().removed, 0);
+    // When the file reads again the tick is there.
+    fs::write(&second, readable).unwrap();
+    assert_eq!(shown(&h.listing()), [gate("birch")]);
+    assert_eq!(h.listing().gone, NONE_GONE);
+    assert_eq!(h.read(0).chosen.questions.len(), 1);
+}
+
+#[test]
+fn a_tick_of_a_meeting_saved_by_a_newer_build_waits_for_it_to_read_again() {
+    let h = harbour("newer-file");
+    let first = h.folder.root().join(&h.meetings[0][0]).join(MEETING);
+    let record = h.confirm(0, 0, &tents("amber"));
+    h.tick(&h.question(0, 0, &gate("amber")));
+    h.tick(&h.commitment(&record, None));
+    let readable = fs::read_to_string(&first).unwrap();
+    let mut newer: Value = serde_json::from_str(&readable).unwrap();
+    newer["version"] = json!(newer["version"].as_u64().unwrap() + 1);
+    fs::write(&first, newer.to_string()).unwrap();
+
+    let unavailable = NextCallGone {
+        unavailable: 2,
+        ..Default::default()
+    };
+    for store in [&h.store, &h.folder.store()] {
+        assert!(store.list_next_call().unwrap().rows.is_empty());
+        assert_eq!(store.list_next_call().unwrap().gone, unavailable);
+        assert_eq!(store.clear_next_call(true), Ok(NextCallCleared::default()));
+    }
+    fs::write(&first, &readable).unwrap();
+    assert_eq!(shown(&h.listing()), [gate("amber"), tents("amber")]);
+
+    // Only the full clear ends a tick whose meeting cannot be read.
+    fs::write(&first, newer.to_string()).unwrap();
+    assert_eq!(h.store.clear_next_call(false).unwrap().removed, 2);
+    fs::write(&first, readable).unwrap();
+    assert!(h.listing().rows.is_empty());
+}
+
+#[test]
+fn a_question_ticked_on_one_series_page_is_not_ticked_on_another() {
+    let h = harbour("two-series");
+    let first = h.meetings[0][0].clone();
+    // The meeting is linked in both series.
+    let meeting = h.store.open_meeting(&first).unwrap();
+    let member = MeetingRef {
+        id: meeting.id,
+        revision: meeting.revision,
+    };
+    h.store
+        .add_meetings_to_series(&h.series[1], std::slice::from_ref(&member))
+        .unwrap();
+    let record = h.confirm(0, 0, &tents("amber"));
+    h.tick(&h.question(0, 0, &gate("amber")));
+    h.tick(&h.commitment(&record, Some(0)));
+
+    for store in [&h.store, &h.folder.store()] {
+        let here = store.read_series_loose_ends(&h.series[0]).unwrap();
+        assert_eq!(here.chosen.questions.len(), 1);
+        let there = store.read_series_loose_ends(&h.series[1]).unwrap();
+        // The other page shows the same open question, unticked.
+        let entry = there.meetings.iter().find(|m| m.meeting_id == first);
+        assert!(entry.unwrap().items.iter().any(|i| i.text == gate("amber")));
+        assert!(there.chosen.questions.is_empty());
+        // A commitment is one commitment: ticked wherever it is listed.
+        assert_eq!(there.chosen.commitments, std::slice::from_ref(&record.id));
+        assert_eq!(here.chosen.commitments, there.chosen.commitments);
+    }
+
+    // Ticked there too, it is a second choice, and each names its series.
+    let cited = h.item(0, 0, &gate("amber")).citation;
+    h.tick(&NextCallChoice::Question {
+        series_id: h.series[1].clone(),
+        meeting_id: cited.meeting_id,
+        meeting_revision: cited.revision,
+        line_number: cited.line_number,
+    });
+    assert_eq!(h.read(1).chosen.questions.len(), 1);
+    let names: Vec<String> = h
+        .listing()
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            NextCallRow::Question { series_name, .. } => Some(series_name.clone()),
+            NextCallRow::Commitment { .. } => None,
+        })
+        .collect();
+    assert_eq!(names, NAMES);
+}
+
+#[test]
+fn a_commitment_of_a_meeting_the_list_does_not_name_cannot_be_ticked() {
+    let h = harbour("unlisted");
+    let first = h.meetings[0][0].clone();
+    let record = h.confirm(0, 0, &tents("amber"));
+    // The meeting's file is in place and the list does not name it, as
+    // after a save that was interrupted before the list was written.
+    let mut index: Value = serde_json::from_str(&h.index()).unwrap();
+    let listed = index["meetings"].as_array_mut().unwrap();
+    listed.retain(|entry| entry["id"] != json!(first));
+    fs::write(h.folder.root().join(INDEX), index.to_string()).unwrap();
+    assert!(h.folder.root().join(&first).join(MEETING).exists());
+    assert_eq!(h.store.list(None).meetings.len(), 5);
+
+    let before = h.index();
+    let choice = h.commitment(&record, None);
+    assert_eq!(
+        h.store.set_next_call_choice(&choice, true),
+        Err(Error::NextCallStale)
+    );
+    assert_eq!(h.index(), before);
 }

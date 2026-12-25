@@ -19,7 +19,7 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
-fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
+fn main_only<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
     (window.label() == "main")
         .then_some(())
         .ok_or_else(|| "Only the notebook can use kept meetings.".into())
@@ -469,8 +469,8 @@ fn mark_unsaveable(store: &Store, snapshot: &mut crate::engine::CueSnapshot) {
 }
 
 /// Runs `work` with the store on a blocking thread.
-async fn blocking<T: Send + 'static>(
-    app: &tauri::AppHandle,
+async fn blocking<R: tauri::Runtime, T: Send + 'static>(
+    app: &tauri::AppHandle<R>,
     work: impl FnOnce(&Store) -> T + Send + 'static,
 ) -> Result<T, String> {
     let app = app.clone();
@@ -1749,9 +1749,9 @@ pub(crate) async fn remove_series_change(
 /// Ticks or unticks one row for the next call. The payload names the row by
 /// IDs and numbers and never carries its words.
 #[tauri::command]
-pub(crate) async fn set_next_call_choice(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
+pub(crate) async fn set_next_call_choice<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    app: tauri::AppHandle<R>,
     choice: NextCallChoice,
     on: bool,
 ) -> Result<(), String> {
@@ -1768,9 +1768,9 @@ pub(crate) async fn set_next_call_choice(
 /// Empties what is chosen for the next call, or with `goneOnly` removes only
 /// the choices that lead to no row.
 #[tauri::command]
-pub(crate) async fn clear_next_call(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
+pub(crate) async fn clear_next_call<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    app: tauri::AppHandle<R>,
     gone_only: bool,
 ) -> Result<NextCallCleared, String> {
     main_only(&window)?;
@@ -1785,9 +1785,9 @@ pub(crate) async fn clear_next_call(
 
 /// What is chosen for the next call, each row as its source reads now.
 #[tauri::command]
-pub(crate) async fn list_next_call(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
+pub(crate) async fn list_next_call<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    app: tauri::AppHandle<R>,
 ) -> Result<NextCallListing, String> {
     main_only(&window)?;
     blocking(&app, Store::list_next_call)
@@ -5782,6 +5782,10 @@ mod stop_path_privacy_tests {
 #[cfg(test)]
 #[path = "deletion_retention_tests.rs"]
 mod deletion_retention_tests;
+
+#[cfg(test)]
+#[path = "next_call_command_tests.rs"]
+mod next_call_command_tests;
 
 #[cfg(test)]
 #[path = "recovery_commitments_tests.rs"]
