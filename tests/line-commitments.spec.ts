@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import {
+  COMMITMENT_EXISTS_MESSAGE,
   LINE_COMMITMENT_TWIN_MESSAGE,
   type KeptMeeting,
 } from '../src/lib/meetingHistory';
@@ -168,6 +169,7 @@ const changeLine = (
 test('the page and Rust say the same thing about lines with the same time and words', () => {
   const rust = readFileSync('src-tauri/src/meeting_history.rs', 'utf8');
   expect(rust).toContain(`"${LINE_COMMITMENT_TWIN_MESSAGE}"`);
+  expect(rust).toContain(`"${COMMITMENT_EXISTS_MESSAGE}"`);
 });
 
 for (const width of [390, 1320]) {
@@ -329,15 +331,43 @@ test('one intent makes one commitment: a double click, a held Enter, a slow writ
   await expect(form(page)).toHaveCount(1);
   await expect(who(page)).toBeFocused();
   expect(await sent(page, 'keep_line_commitment')).toBe(0);
+  // Pressed again with something typed: the form is the same one.
+  await who(page).fill('Pri');
+  await due(page).focus();
+  await action(page, '0:04').click();
+  await expect(who(page)).toBeFocused();
+  await expect(who(page)).toHaveValue('Pri');
 
-  // A double click on Keep commitment: the form goes with the first, and the
-  // second lands where the next row's controls now are.
+  // A double click on Keep commitment whose second click comes after the
+  // write: the form has gone, and the next row's line is under the pointer.
+  // It is not opened.
   await who(page).fill('Priya');
-  await save(page).dblclick();
+  const press = await save(page).boundingBox();
+  const at = [press!.x + press!.width / 2, press!.y + press!.height / 2];
+  await page.mouse.click(at[0], at[1]);
   await expect(said(page)).toContainText('Kept as a commitment for Priya.');
   await expect(form(page)).toHaveCount(0);
+  const under = await page.evaluate(([x, y]) => {
+    const line = document
+      .elementFromPoint(x, y)
+      ?.closest('button.saved-mark-line');
+    return Number(
+      line?.closest<HTMLElement>('[data-mark-index]')?.dataset.markIndex ?? -1,
+    );
+  }, at);
+  expect(under).toBeGreaterThan(AT.deposit);
+  await page.mouse.click(at[0], at[1]);
+  await page.waitForTimeout(200);
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings' }),
+  ).toBeVisible();
+  await expect(transcriptLine(page, under)).not.toBeFocused();
   await expect(section(page).getByRole('listitem')).toHaveCount(3);
   expect(await stored(page)).toHaveLength(1);
+  // Once a double click is over, the same place is pressed and it opens.
+  await page.waitForTimeout(SETTLED_MS);
+  await page.mouse.click(at[0], at[1]);
+  await expect(transcriptLine(page, under)).toBeFocused();
 
   // A slow write: more presses, and another row's action, do nothing.
   await action(page, '12:04').click();
@@ -366,10 +396,34 @@ test('one intent makes one commitment: a double click, a held Enter, a slow writ
   await page.keyboard.down('Enter');
   await expect(said(page)).toContainText('Kept as a commitment for Robin.');
   await page.keyboard.down('Enter');
+  await expect(rowAt(page, AT.shed).locator('.saved-mark-line')).toBeFocused();
+  await expect(transcriptLine(page, AT.shed)).not.toBeFocused();
+  // Still held when a fresh press would be taken as meant: a repeat is not.
+  await page.waitForTimeout(SETTLED_MS);
+  await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
+  await page.waitForTimeout(200);
   await expect(rowAt(page, AT.shed).locator('.saved-mark-line')).toBeFocused();
   await expect(transcriptLine(page, AT.shed)).not.toBeFocused();
   expect(await stored(page)).toHaveLength(3);
+
+  // Enter let go and pressed again at once: too soon to have been meant for
+  // the line that took focus.
+  await undo(page).click();
+  await expect(action(page, '21:32')).toBeFocused();
+  await page.waitForTimeout(SETTLED_MS);
+  await action(page, '21:32').click();
+  await who(page).fill('Robin');
+  await page.keyboard.press('Enter');
+  await expect(said(page)).toContainText('Kept as a commitment for Robin.');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  await expect(rowAt(page, AT.shed).locator('.saved-mark-line')).toBeFocused();
+  await expect(transcriptLine(page, AT.shed)).not.toBeFocused();
+  // Once that time is over the same key opens the line.
+  await page.waitForTimeout(SETTLED_MS);
+  await page.keyboard.press('Enter');
+  await expect(transcriptLine(page, AT.shed)).toBeFocused();
 
   // A second form closes the first.
   await undo(page).click();
@@ -393,16 +447,15 @@ test('a read that began before a commitment was kept does not take its tag away'
 }) => {
   await open(page);
   await expect(action(page, '0:04')).toBeVisible();
-  // Saved history changes elsewhere, and the read it starts is slow.
+  // The page reads the meeting again for a reason of its own (a mark it
+  // could not remove, since a line was changed without a word to it), and
+  // the read of the commitments that follows is slow.
+  await changeLine(page, 1, { text: 'Fictional remark, reworded.' }, true);
   await page.evaluate(() => window.historyTest.holdNextCommitments());
-  await page.evaluate(
-    (title) =>
-      window.historyTest.insertLine(title, 0, {
-        atMs: 1_000,
-        text: 'Fictional welcome.',
-      }),
-    OTHER,
-  );
+  await section(page)
+    .getByRole('button', { name: 'Remove mark at 21:32' })
+    .click();
+  await expect(section(page).getByRole('alert')).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.historyTest.commitmentsHeld()))
     .toBe(true);
@@ -430,7 +483,7 @@ test('a line that changed since the page was read is not kept, and the page show
   await who(page).fill('Priya');
   await save(page).click();
   await expect(section(page).getByRole('alert')).toHaveText(
-    'That line changed since this page was read, so nothing was kept. The page now shows the meeting as it is saved.',
+    'That line changed since this page was read, so nothing was kept and what you typed is gone. The page now shows the meeting as it is saved.',
   );
   await expect(form(page)).toHaveCount(0);
   await expect(section(page).getByRole('heading')).toBeFocused();
@@ -509,7 +562,7 @@ test('lines with the same time and words share one commitment, and the refusal s
   await who(page).fill('Sasha');
   await save(page).click();
   await expect(form(page).getByRole('alert')).toHaveText(
-    `${LINE_COMMITMENT_TWIN_MESSAGE} It is for Priya, in Meetings → Commitments.`,
+    `${LINE_COMMITMENT_TWIN_MESSAGE} It is for Priya, under Open in Meetings → Commitments.`,
   );
   await expect(who(page)).toBeFocused();
   expect(await stored(page)).toHaveLength(1);
@@ -527,13 +580,13 @@ test('lines with the same time and words share one commitment, and the refusal s
   await again(page);
   await expect(lost(page)).toHaveCount(1);
   await expect(lost(page)).toContainText(
-    'A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown. It is left out of Commitments.',
+    'A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown. It is left out of Commitments. Removing it cannot be undone.',
   );
   await first.click();
   await who(page).fill('Sasha');
   await save(page).click();
   await expect(form(page).getByRole('alert')).toHaveText(
-    `${LINE_COMMITMENT_TWIN_MESSAGE} It is one of the commitments below whose line is no longer found.`,
+    `${LINE_COMMITMENT_TWIN_MESSAGE} It is the commitment below whose line is no longer found.`,
   );
   await lost(page)
     .getByRole('button', { name: 'Remove commitment for Priya' })
@@ -654,7 +707,24 @@ for (const [name, change] of [
     await expect(page.getByText(DEPOSIT, { exact: true })).toBeHidden();
     await expect(page.getByText(METER, { exact: true })).toBeHidden();
     await expect(page.getByText('Refund the deposit')).toBeVisible();
+    // Not hidden only: the words are in no name or description either.
+    const bringMeter = page
+      .locator('.commitment-card', { hasText: 'Sasha' })
+      .getByRole('checkbox', { name: 'Bring to next call' });
+    await expect(bringMeter).toHaveAccessibleDescription('');
+    await expect(
+      page
+        .locator('.commitment-card', { hasText: 'Refund the deposit' })
+        .getByRole('checkbox', { name: 'Bring to next call' }),
+    ).toHaveAccessibleDescription('Refund the deposit');
+    expect(await page.locator('.commitments-view').innerHTML()).not.toContain(
+      'Larch Lane',
+    );
+    expect(await page.locator('.commitments-view').innerHTML()).not.toContain(
+      'water meter',
+    );
     await page.evaluate(() => window.historyTest.releaseCommitments());
+    await expect(bringMeter).toHaveAccessibleDescription(METER);
     // It has left Commitments and the count; the other is as it was.
     await expect(page.locator('.commitment-card')).toHaveCount(1);
     await expect(page.getByText(METER, { exact: true })).toBeVisible();
@@ -667,7 +737,7 @@ for (const [name, change] of [
     await page.getByRole('tab', { name: 'All meetings' }).click();
     await openMeeting(page);
     await expect(lost(page)).toHaveText(
-      /^A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown\. It is left out of Commitments\.Your wording: Refund the deposit · Due the 14thRemove commitment$/,
+      /^A commitment for Priya was made from a line that is no longer in this transcript as you marked it, so its words are not shown\. It is left out of Commitments\. Removing it cannot be undone\.Your wording: Refund the deposit · Due the 14thRemove commitment$/,
     );
     await expect(section(page)).not.toContainText(
       'I will refund the Larch Lane deposit',
@@ -745,6 +815,239 @@ test('when the commitments cannot be read the marks stay and no action is offere
   await expect(action(page, '0:04')).toBeVisible();
 });
 
+test('in Commitments a read that fails after a line changed leaves none of its words, seen or described', async ({
+  page,
+}) => {
+  await open(page);
+  await keep(page, '0:04', 'Priya');
+  await toCommitments(page);
+  const kept = page.locator('.commitment-card', { hasText: 'Priya' });
+  const bringIt = kept.getByRole('checkbox', { name: 'Bring to next call' });
+  await expect(bringIt).toHaveAccessibleDescription(DEPOSIT);
+  await page.evaluate(() => window.historyTest.failCommitments(true));
+  await changeLine(page, AT.deposit, { text: CHANGED });
+  await expect(page.getByText('Commitments could not be read.')).toBeVisible();
+  await expect(kept).toContainText(
+    'Not shown until the list has been read again.',
+  );
+  await expect(bringIt).toHaveAccessibleDescription('');
+  expect(await page.locator('.commitments-view').innerHTML()).not.toContain(
+    'Larch Lane',
+  );
+  // The next read that answers takes it out of the list.
+  await page.evaluate(() => window.historyTest.failCommitments(false));
+  await page.evaluate(
+    (title) =>
+      window.historyTest.insertLine(title, 0, {
+        atMs: 1_000,
+        text: 'Fictional welcome.',
+      }),
+    OTHER,
+  );
+  await expect(page.locator('.commitment-card')).toHaveCount(0);
+});
+
+test('a line that changes while its meeting is open shows no tag and no action until both reads answer', async ({
+  page,
+}) => {
+  await open(page);
+  await keep(page, '0:04', 'Priya');
+  await keep(page, '12:04', 'Sasha');
+  const tags = section(page).locator('.saved-mark-kept');
+  const actions = section(page).getByRole('button', {
+    name: /^Keep as commitment/,
+  });
+  await expect(tags).toHaveCount(2);
+  // The line changes elsewhere, and both reads are slow.
+  await page.evaluate(() => {
+    window.historyTest.holdNextOpen();
+    window.historyTest.holdNextCommitments();
+  });
+  await changeLine(page, AT.deposit, { text: CHANGED });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.openHeld()))
+    .toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.commitmentsHeld()))
+    .toBe(true);
+  // No row says it is a commitment, and none offers to become one.
+  await expect(tags).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  await expect(section(page)).not.toContainText('Commitment ·');
+  await expect(lost(page)).toHaveCount(0);
+  // The commitments alone are not enough: the lines are not read yet.
+  await page.evaluate(() => window.historyTest.releaseCommitments());
+  await page.waitForTimeout(300);
+  await expect(tags).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseOpen());
+  // Both answered: the line as it is saved, with its action; the commitment
+  // from its old words among those whose line is not found; the other as
+  // it was.
+  await expect(rowAt(page, AT.deposit)).toContainText(CHANGED);
+  await expect(action(page, '0:04')).toBeVisible();
+  await expect(lost(page)).toHaveCount(1);
+  await expect(lost(page)).toContainText('A commitment for Priya');
+  await expect(rowAt(page, AT.meter)).toContainText(
+    'Commitment · Sasha · Open',
+  );
+  await expect(tags).toHaveCount(1);
+  await expect(section(page)).not.toContainText('Larch Lane');
+
+  // The meeting cannot be read again: nothing here can be checked.
+  await page.evaluate(() => window.historyTest.failNext('Fictional failure.'));
+  await changeLine(page, AT.meter, { text: `${CHANGED} Again.` });
+  await expect(section(page)).toContainText(
+    'Commitments made from these lines could not be read, so none can be kept here now.',
+  );
+  await expect(tags).toHaveCount(0);
+  await expect(actions).toHaveCount(0);
+});
+
+test('an open form goes when its line changes, and says that what was typed is gone', async ({
+  page,
+}) => {
+  await open(page);
+  await action(page, '0:04').click();
+  await who(page).fill('Priya');
+  await changeLine(page, AT.deposit, { text: CHANGED });
+  await expect(section(page).getByRole('alert')).toHaveText(
+    'That line changed while you were typing, so its form was closed and what you typed is gone. The page now shows the meeting as it is saved.',
+  );
+  await expect(form(page)).toHaveCount(0);
+  await expect(section(page).getByRole('heading')).toBeFocused();
+  await expect(rowAt(page, AT.deposit)).toContainText(CHANGED);
+  // A form on a line that did not change stays, with what was typed.
+  await action(page, '12:04').click();
+  await who(page).fill('Sasha');
+  await changeLine(page, AT.deposit, { text: `${CHANGED} Again.` });
+  await expect(rowAt(page, AT.deposit)).toContainText('Again.');
+  await expect(who(page)).toHaveValue('Sasha');
+  await expect(section(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('when only this page reads the meeting again, a tag and a form do not move to the changed words', async ({
+  page,
+}) => {
+  await open(page);
+  await keep(page, '0:04', 'Priya');
+  await action(page, '21:32').click();
+  await who(page).fill('Robin');
+  // Two lines change with nothing said to the page. A mark it then tries to
+  // remove is refused, and the meeting is read again for that alone. The
+  // commitments are read after it, slowly.
+  await changeLine(page, AT.deposit, { text: CHANGED }, true);
+  await changeLine(page, AT.shed, { text: `${CHANGED} Too.` }, true);
+  await page.evaluate(() => window.historyTest.holdNextCommitments());
+  await section(page)
+    .getByRole('button', { name: 'Remove mark at 12:04' })
+    .click();
+  await expect(rowAt(page, AT.deposit)).toContainText(CHANGED);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.commitmentsHeld()))
+    .toBe(true);
+  // The commitment was made from other words: no tag beside these.
+  await expect(rowAt(page, AT.deposit)).not.toContainText('Commitment ·');
+  // And what was typed for other words is not offered for these.
+  await expect(form(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseCommitments());
+  await expect(lost(page)).toHaveCount(1);
+  await expect(rowAt(page, AT.deposit)).not.toContainText('Commitment ·');
+});
+
+test('the refusals for a second commitment say which, where and what cannot be undone', async ({
+  page,
+}) => {
+  await open(page, [
+    ...TWINS,
+    { atMs: 20_000, text: SHED, marked: true },
+    { atMs: 30_000, text: 'Fictional line about the gate.', marked: true },
+  ]);
+  const first = section(page)
+    .getByRole('button', { name: 'Keep as commitment: line at 0:04' })
+    .first();
+  await first.click();
+  await who(page).fill('Priya');
+  await save(page).click();
+  await expect(rowAt(page, 0)).toContainText('Commitment · Priya · Open');
+  await page.waitForTimeout(SETTLED_MS);
+  // Closed: the message says under which filter it is listed.
+  await toCommitments(page);
+  await card(page, DEPOSIT)
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
+  await expect(page.getByText('No open commitments')).toBeVisible();
+  await page.getByRole('tab', { name: 'All meetings' }).click();
+  await openMeeting(page);
+  await page.waitForTimeout(SETTLED_MS);
+  await action(page, '0:04').click();
+  await who(page).fill('Sasha');
+  await save(page).click();
+  await expect(form(page).getByRole('alert')).toHaveText(
+    `${LINE_COMMITMENT_TWIN_MESSAGE} It is for Priya, under Closed in Meetings → Commitments.`,
+  );
+  await page.keyboard.press('Escape');
+
+  // Two whose lines are no longer found: it cannot say which is in the way.
+  await keep(page, '0:20', 'Robin');
+  await page.evaluate(
+    (title) =>
+      window.historyTest.insertLine(title, 0, {
+        atMs: 1_000,
+        text: 'Fictional welcome.',
+      }),
+    TITLE,
+  );
+  await expect(lost(page)).toHaveCount(1);
+  await changeLine(page, 4, { text: CHANGED });
+  await expect(lost(page)).toHaveCount(2);
+  await first.click();
+  await who(page).fill('Sasha');
+  await save(page).click();
+  await expect(form(page).getByRole('alert')).toHaveText(
+    `${LINE_COMMITMENT_TWIN_MESSAGE} It is one of the 2 commitments below whose line is no longer found. TalkQTE cannot tell which.`,
+  );
+  await expect(lost(page).first()).toContainText(
+    'Removing it cannot be undone.',
+  );
+  await page.keyboard.press('Escape');
+
+  // The same line kept elsewhere, and the list cannot be read to say for
+  // whom: the page's own words, with none about notes.
+  await page.evaluate(
+    ([title, index]) =>
+      window.historyTest.keepLineElsewhere(
+        title as string,
+        index as number,
+        'Sasha',
+      ),
+    [TITLE, 5] as const,
+  );
+  await action(page, '0:30').click();
+  await who(page).fill('Robin');
+  await page.evaluate(() => window.historyTest.failCommitments(true));
+  await save(page).click();
+  await expect(form(page).getByRole('alert')).toHaveText(
+    'This line already has a commitment. Open the meeting again to see it.',
+  );
+  await expect(section(page)).not.toContainText('action item');
+});
+
+test('a meeting with no marks says when its commitments could not be read', async ({
+  page,
+}) => {
+  await open(page, [{ atMs: 2_000, text: 'Fictional line with no mark.' }]);
+  await expect(
+    page.getByRole('button', { name: 'Back to meetings' }),
+  ).toBeVisible();
+  await expect(section(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.failCommitments(true));
+  await again(page);
+  await expect(section(page)).toContainText(
+    'Commitments made from this meeting’s marked lines could not be read, so none is shown here now.',
+  );
+});
+
 const checklist = (page: Page) =>
   page.getByRole('region', { name: 'Loose ends' });
 
@@ -807,6 +1110,65 @@ for (const width of [390, 1320]) {
       'A commitment left this list. Its line changed, so its words are no longer shown. It is in its meeting, where it can be removed.',
     );
     await expect(page.locator('body')).not.toContainText(METER);
+  });
+}
+
+for (const how of ['Update saved meeting', 'Save & return home'] as const) {
+  test(`after Stop, ${how} tells the page that saved history changed without the page's help`, async ({
+    page,
+  }) => {
+    await open(page);
+    await keep(page, '12:04', 'Priya');
+    await bring(page, METER);
+    await startLive(page);
+    await page.evaluate(() =>
+      window.liveTest.publish({
+        transcript: [
+          { id: 'w-0', atMs: 61_000, speaker: 'You', text: 'Fictional hello.' },
+        ],
+        elapsedMs: 70_000,
+      }),
+    );
+    await page
+      .getByRole('button', { name: 'Stop live session', exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: /^End (and save|meeting)$/ })
+      .click();
+    const unticked = page.getByRole('region', { name: 'Not ticked' });
+    await expect(unticked.getByText(METER, { exact: true })).toBeVisible();
+
+    // The line changes with nothing said, as part of what the update is
+    // about to write. Only the update's own signal can tell the page.
+    await changeLine(page, AT.meter, { echo: true }, true);
+    await page
+      .getByRole('textbox', { name: 'Meeting notes' })
+      .fill('Fictional note added after Stop.');
+    const update = page.getByRole('button', { name: 'Update saved meeting' });
+    await expect(update).toBeVisible();
+    await expect(unticked.getByText(METER, { exact: true })).toBeVisible();
+    if (how === 'Update saved meeting') await update.click();
+    else {
+      // Returning home fails after the save was written: the page stays,
+      // and it must still learn that the saved meeting changed.
+      await page.evaluate(() =>
+        window.preparedTest.refuse('Fictional refusal to return home.'),
+      );
+      await page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('button', { name: 'Notebook', exact: true })
+        .click();
+      await page
+        .locator('#return-home-confirm')
+        .getByRole('button', { name: how })
+        .click();
+    }
+    await expect(unticked.getByRole('status')).toContainText(
+      'A commitment left this list. Its line changed, so its words are no longer shown.',
+    );
+    await expect(unticked.locator('.wrap-up-unticked')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(METER);
+    expect(await sent(page, 'update_kept_session_meeting')).toBe(1);
   });
 }
 

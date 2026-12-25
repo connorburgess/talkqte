@@ -815,6 +815,12 @@ export function keepLineCommitment(
 export const LINE_COMMITMENT_TWIN_MESSAGE =
   'This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line.';
 
+/** Rust's exact words when the line already has a commitment. They were
+ * written for an item confirmed from notes; the page says its own. The same
+ * test checks them against the Rust source. */
+export const COMMITMENT_EXISTS_MESSAGE =
+  'That action item is already confirmed for this revision of the meeting notes.';
+
 /** Whether a commitment was made from a marked line, not from notes. */
 export const fromMarkedLine = ({ id }: Pick<CommitmentRecord, 'id'>) =>
   id.notesRevision === 0;

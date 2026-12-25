@@ -390,9 +390,17 @@ export function CommitmentsView({
             const tSources = transcriptSources(record.sources);
             const marked = fromMarkedLine(record);
             const quoteLabel = marked ? 'Marked line' : 'Quoted from notes';
-            // Held back while the list is read again; see `readFor`.
-            const quoteClass =
-              marked && readFor !== refreshKey ? ' is-unread' : '';
+            // Held back while the list is read again; see `readFor`. The
+            // words are not in the page at all meanwhile: hiding them would
+            // leave them to whatever names or describes a control by them.
+            const held = marked && readFor !== refreshKey;
+            const quoted = held ? (
+              <span className="commitment-held">
+                {error ? 'Not shown until the list has been read again.' : ''}
+              </span>
+            ) : (
+              record.quotedText
+            );
 
             return (
               <li key={key}>
@@ -427,7 +435,11 @@ export function CommitmentsView({
                           type="checkbox"
                           checked={call.chosen.has(key)}
                           disabled={busy}
-                          aria-describedby={`${id}-wording-${record.id.actionId}`}
+                          aria-describedby={
+                            held && !record.correction.text
+                              ? undefined
+                              : `${id}-wording-${record.id.actionId}`
+                          }
                           onChange={() => call.onToggle(record)}
                         />
                         {call.live
@@ -454,9 +466,7 @@ export function CommitmentsView({
                         <span className="commitment-quote-label">
                           {quoteLabel}
                         </span>
-                        <p className={`commitment-quote-text${quoteClass}`}>
-                          {record.quotedText}
-                        </p>
+                        <p className="commitment-quote-text">{quoted}</p>
                       </div>
                     </>
                   ) : (
@@ -466,9 +476,9 @@ export function CommitmentsView({
                       </span>
                       <p
                         id={`${id}-wording-${record.id.actionId}`}
-                        className={`commitment-primary-text${quoteClass}`}
+                        className="commitment-primary-text"
                       >
-                        {record.quotedText}
+                        {quoted}
                       </p>
                     </div>
                   )}

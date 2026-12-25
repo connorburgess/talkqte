@@ -1153,6 +1153,8 @@ export function command(
       sessionKept!.notes = current().notes;
       sessionKept!.focus = [...current().focus];
       sessionKept!.topics = topicText(current());
+      // As Rust does once the update is written.
+      void emit('meeting-history:changed');
       return summary(meeting);
     }
     case 'kept_meetings': {

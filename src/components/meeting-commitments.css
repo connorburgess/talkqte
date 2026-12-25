@@ -475,10 +475,13 @@
   }
 }
 
-/* A marked line's words, held back while the list is read again. Hidden, not
- * removed, so the card keeps its height. */
-.commitment-card .is-unread {
-  visibility: hidden;
+/* In place of a marked line's words while the list is read again. It keeps
+ * one line's height, so the card does not close up around nothing. */
+.commitment-held {
+  display: block;
+  min-height: 1.5em;
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .commitment-field-error {

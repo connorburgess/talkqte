@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import {
+  COMMITMENT_EXISTS_MESSAGE,
   failure,
   fromMarkedLine,
   keepLineCommitment,
@@ -32,8 +33,13 @@ import './saved-marks.css';
 /** As long as lib/secondPress.ts ignores a second click in the same place. */
 const SETTLE_MS = 500;
 
+/** How long focus is put back where it was after a read took it away. */
+const REFOCUS_MS = 2_000;
+
+const FORM_LINE_CHANGED =
+  'That line changed while you were typing, so its form was closed and what you typed is gone. The page now shows the meeting as it is saved.';
 const LINE_CHANGED =
-  'That line changed since this page was read, so nothing was kept. The page now shows the meeting as it is saved.';
+  'That line changed since this page was read, so nothing was kept and what you typed is gone. The page now shows the meeting as it is saved.';
 
 /** The line a commitment was made from, when it is this line of the page. */
 const lineOf = (record: CommitmentRecord, transcript: KeptLine[]) => {
@@ -115,9 +121,9 @@ export function SavedMarks({
   const [writing, setWriting] = useState(false);
   // Set before the page renders again, so one press starts one write.
   const writes = useRef(false);
-  // A commitment does not raise the revision either. Every read is numbered,
-  // and a write moves the number on when it starts and when it ends, so a
-  // read that began before the write ended is never shown.
+  // A commitment does not raise the revision either. Every read is numbered
+  // and only the newest is shown. Each write ends by reading again, so a
+  // read that began before the write ended is never shown after it.
   const reads = useRef(0);
   const here = useRef(true);
   const focusNext = useRef<string | null>(null);
@@ -150,19 +156,64 @@ export function SavedMarks({
   }, [meeting.id]);
   useEffect(() => {
     void read();
-  }, [read, revision, refreshKey]);
+  }, [read, revision]);
+
+  // Saved history changed somewhere: a line of this meeting may no longer be
+  // as this page shows it. The meeting and its commitments are both read
+  // again, and until both have answered no row says it is a commitment and
+  // none offers to become one, so a commitment is never shown beside words
+  // its line no longer has.
+  const [readFor, setReadFor] = useState(refreshKey);
+  const asked = useRef(refreshKey);
+  const again = useRef(reread);
+  again.current = reread;
+  const typing = useRef<Form | null>(null);
+  useEffect(() => {
+    if (asked.current === refreshKey) return;
+    asked.current = refreshKey;
+    void Promise.all([again.current(), read()]).then(([fresh]) => {
+      if (!here.current || asked.current !== refreshKey) return;
+      // Without the meeting nothing here can be checked against its lines.
+      if (!fresh) setKept('failed');
+      // A form whose line is not as it was goes, and what was typed with
+      // it. That is said, not left to be noticed.
+      const typed = typing.current;
+      const line = typed && fresh?.transcript[typed.index];
+      if (
+        typed &&
+        fresh &&
+        !(
+          line?.marked &&
+          !line.echo &&
+          line.atMs === typed.line.atMs &&
+          line.text === typed.line.text
+        )
+      ) {
+        // Focus was in the form, which is no longer there.
+        if (section.current?.querySelector('form:focus-within'))
+          focusNext.current = 'h2';
+        setForm(null);
+        setRefused({ message: FORM_LINE_CHANGED });
+      }
+      setReadFor(refreshKey);
+    });
+  }, [read, refreshKey]);
+  const held = readFor !== refreshKey;
 
   const changes = changed.revision === revision ? changed.marks : undefined;
   const marks = transcript.flatMap((line, index) =>
     !line.echo && (changes?.get(index) ?? line.marked) ? [{ line, index }] : [],
   );
-  const records = Array.isArray(kept) ? kept : [];
+  const all = Array.isArray(kept) ? kept : [];
+  // Held: no line is said to be a commitment. The rows for lines no longer
+  // found say nothing about a line on this page, so they stay.
+  const records = held ? [] : all;
   const keptAt = new Map<number, CommitmentRecord>();
   for (const record of records) {
     const index = lineOf(record, transcript);
     if (index !== undefined) keptAt.set(index, record);
   }
-  const notFound = records.filter((record) => record.needsReconfirmation);
+  const notFound = all.filter((record) => record.needsReconfirmation);
 
   // The line is known by its place, so Undo ends if the transcript changes.
   const removed = said?.kind === 'unmarked' ? said : null;
@@ -174,18 +225,22 @@ export function SavedMarks({
     now.text === removed.line.text
       ? removed
       : null;
-  // Undo of a commitment ends once it is no longer as it was kept.
+  // Undo of a commitment ends once its line is no longer as it was kept. It
+  // cannot be corrected or closed meanwhile: that is done in Commitments,
+  // and leaving the meeting for it ends this section.
+  // The sentence holds none of the line's words, so it stays while the
+  // meeting is read again and is not announced a second time.
   const keptNow =
     said?.kind === 'kept'
-      ? records.find(
+      ? all.find(
           (record) =>
             record.id.actionId === said.record.id.actionId &&
-            record.updatedAtMs === said.record.updatedAtMs &&
             lineOf(record, transcript) !== undefined,
         )
       : undefined;
   // The form belongs to one line, and goes when that line is not there.
   const formLine = form && transcript[form.index];
+  typing.current = form;
   const open =
     form &&
     formLine?.atMs === form.line.atMs &&
@@ -195,11 +250,25 @@ export function SavedMarks({
       ? form
       : null;
 
+  // Where focus was last put. A tag or an action is taken away while the
+  // meeting is read again and comes back when it has answered; if focus was
+  // on it, it returns there, unless the person has moved on meanwhile.
+  const wanted = useRef<{ target: string; until: number } | null>(null);
   useLayoutEffect(() => {
-    const target = focusNext.current;
+    const lost =
+      !document.activeElement || document.activeElement === document.body;
+    const back =
+      lost && wanted.current && performance.now() < wanted.current.until
+        ? wanted.current.target
+        : null;
+    const target = focusNext.current ?? back;
     if (!target) return;
-    focusNext.current = null;
-    section.current?.querySelector<HTMLElement>(target)?.focus();
+    const next = section.current?.querySelector<HTMLElement>(target);
+    if (focusNext.current) {
+      focusNext.current = null;
+      wanted.current = { target, until: performance.now() + REFOCUS_MS };
+    }
+    next?.focus();
   });
 
   const row = (index: number) => `[data-mark-index="${index}"]`;
@@ -252,7 +321,6 @@ export function SavedMarks({
     if (!idle()) return;
     writes.current = true;
     setWriting(true);
-    reads.current += 1;
     try {
       await run();
     } finally {
@@ -298,7 +366,6 @@ export function SavedMarks({
           text: line.text,
           correction,
         });
-        reads.current += 1;
         if (!here.current) return;
         setKept((last) => [
           ...(Array.isArray(last) ? last : []).filter(
@@ -315,7 +382,6 @@ export function SavedMarks({
         settled(press);
         void read();
       } catch (problem) {
-        reads.current += 1;
         const message = failure(problem, 'The commitment could not be kept.');
         // Read again, so that what is said and the next try are against
         // what is saved now.
@@ -346,7 +412,11 @@ export function SavedMarks({
           focusNext.current = `${row(index)} .saved-mark-line`;
           return;
         }
-        let error = message;
+        // Rust's sentence for this is about an item confirmed from notes.
+        let error =
+          message === COMMITMENT_EXISTS_MESSAGE
+            ? 'This line already has a commitment. Open the meeting again to see it.'
+            : message;
         if (message === LINE_COMMITMENT_TWIN_MESSAGE && list) {
           // The one in the way is on the other line, or is one whose line
           // is no longer found. Say where it can be removed.
@@ -358,11 +428,16 @@ export function SavedMarks({
               source.text === line.text
             );
           });
+          const lost = list.filter((item) => item.needsReconfirmation).length;
           if (twin)
-            error += ` It is for ${twin.correction.owner}, in Meetings → Commitments.`;
-          else if (list.some((item) => item.needsReconfirmation))
+            error += ` It is for ${twin.correction.owner}, under ${
+              twin.status === 'open' ? 'Open' : 'Closed'
+            } in Meetings → Commitments.`;
+          else if (lost === 1)
             error +=
-              ' It is one of the commitments below whose line is no longer found.';
+              ' It is the commitment below whose line is no longer found.';
+          else if (lost > 1)
+            error += ` It is one of the ${lost} commitments below whose line is no longer found. TalkQTE cannot tell which.`;
         }
         setForm({ ...open, missing: false, error });
         focusNext.current = `${row(index)} input`;
@@ -379,7 +454,6 @@ export function SavedMarks({
     write(async () => {
       try {
         await removeMeetingCommitment(record.id, record.meetingRevision);
-        reads.current += 1;
         if (!here.current) return;
         setKept((last) =>
           Array.isArray(last)
@@ -395,7 +469,6 @@ export function SavedMarks({
         settled(press);
         void read();
       } catch (problem) {
-        reads.current += 1;
         await read();
         if (!here.current) return;
         setRefused({
@@ -405,7 +478,9 @@ export function SavedMarks({
     });
 
   const says = undo || keptNow || said?.kind === 'text';
-  if (!marks.length && !notFound.length && !says && !refused) return null;
+  const unreadable = kept === 'failed' && !held;
+  if (!marks.length && !notFound.length && !says && !refused && !unreadable)
+    return null;
   const anyPlays = marks.some(({ line }) => canPlay(line.atMs));
   const off = busy || writing;
   const alert = refused && (
@@ -416,6 +491,10 @@ export function SavedMarks({
   return (
     <section
       ref={section}
+      // Focus moved by the person, not taken away: nothing is put back.
+      onBlur={(event) => {
+        if (event.relatedTarget) wanted.current = null;
+      }}
       className="history-section saved-marks"
       aria-labelledby={`${id}-heading`}
     >
@@ -468,10 +547,11 @@ export function SavedMarks({
           {said.text}
         </p>
       )}
-      {kept === 'failed' && marks.length > 0 && (
+      {unreadable && (
         <p className="history-help">
-          Commitments made from these lines could not be read, so none can be
-          kept here now.
+          {marks.length > 0
+            ? 'Commitments made from these lines could not be read, so none can be kept here now.'
+            : 'Commitments made from this meeting’s marked lines could not be read, so none is shown here now.'}
         </p>
       )}
       {(refused?.index === undefined ||
@@ -528,7 +608,8 @@ export function SavedMarks({
                         {` · ${record.status === 'open' ? 'Open' : 'Closed'}`}
                       </span>
                     ) : (
-                      Array.isArray(kept) && (
+                      Array.isArray(kept) &&
+                      !held && (
                         <button
                           type="button"
                           className="text-button saved-mark-keep"
@@ -664,7 +745,8 @@ export function SavedMarks({
                   <p>
                     A commitment for {owner} was made from a line that is no
                     longer in this transcript as you marked it, so its words are
-                    not shown. It is left out of Commitments.
+                    not shown. It is left out of Commitments. Removing it cannot
+                    be undone.
                   </p>
                   {(due || text) && (
                     <p className="history-help">

@@ -4431,8 +4431,8 @@ function Notebook() {
     setEndedUpdateBusy(true);
     setEndedUpdateError('');
     try {
+      // Rust says that saved history changed; see `meeting-history:changed`.
       await updateKeptSessionMeeting();
-      setHistoryRevision((r) => r + 1);
       setConfirmReturnHome(false);
       setNotice('Saved meeting updated.');
     } catch (problem) {
