@@ -124,7 +124,6 @@ import {
   failure,
   SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
   updateKeptSessionMeeting,
-  verifyMeetingSeriesSources,
 } from './lib/meetingHistory';
 import { SessionLooseEndsChecklist } from './components/SessionLooseEndsChecklist';
 import { useSessionCommitments } from './lib/sessionCommitments';
@@ -133,11 +132,13 @@ import {
   type ReadingPosition,
 } from './components/LiveReadingPosition';
 import {
-  removeChecklistForSeries,
+  checkSeriesQuestions,
+  questionDeparture,
   removeChecklistItem,
   toggleChecklistChecked,
   toggleChecklistSelection,
   uniqueChecklistProvenances,
+  type QuestionDeparture,
   type SessionLooseEndInput,
   type SessionLooseEndItem,
 } from './lib/sessionLooseEnds';
@@ -2673,11 +2674,11 @@ function Notebook() {
   const [looseEndsBoundSession, setLooseEndsBoundSession] = useState<
     string | null
   >(null);
-  const [looseEndsInvalidationNotice, setLooseEndsInvalidationNotice] =
-    useState('');
+  // Kept apart, so neither kind's departure hides the other's.
+  const [looseEndsNotice, setLooseEndsNotice] = useState('');
+  const [commitmentsNotice, setCommitmentsNotice] = useState('');
   const looseEndsRef = useRef(looseEnds);
   looseEndsRef.current = looseEnds;
-  const looseEndsVerifyGenRef = useRef(0);
   const looseEndsTargetLabel =
     state?.live && (state.status === 'running' || state.status === 'paused')
       ? 'this live session'
@@ -2715,42 +2716,29 @@ function Notebook() {
     }
   }, [state?.live, state?.status, state?.session, looseEndsBoundSession]);
 
-  useEffect(() => {
-    const current = looseEndsRef.current;
-    if (current.length === 0) return;
-    const provenances = uniqueChecklistProvenances(current);
-    const gen = ++looseEndsVerifyGenRef.current;
-    void (async () => {
-      for (const provenance of provenances) {
-        try {
-          await verifyMeetingSeriesSources(provenance);
-        } catch (problem) {
-          if (gen !== looseEndsVerifyGenRef.current) return;
-          // One check covers every selection from this series. Ticks keep
-          // the original provenance, but reopening a series reads a fresh one.
-          const stillSelected = looseEndsRef.current.some(
-            (item) =>
-              item.seriesId === provenance.seriesId &&
-              current.some((old) => old.provenance === item.provenance),
-          );
-          if (!stillSelected) continue;
-          const message = failure(
-            problem,
-            SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
-          );
-          setLooseEnds([]);
-          setLooseEndsBoundSession(null);
-          if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
-            setLooseEndsInvalidationNotice(message);
-          }
-          return;
-        }
-      }
-    })();
-  }, [historyRevision]);
+  const updateLooseEnds = (
+    change: (now: SessionLooseEndItem[]) => SessionLooseEndItem[],
+  ) =>
+    setLooseEnds((prev) => {
+      const next = change(prev);
+      if (next.length === 0) setLooseEndsBoundSession(null);
+      return next;
+    });
+  const dropLooseEnds = (
+    reason: QuestionDeparture,
+    leaves: (item: SessionLooseEndItem) => boolean,
+  ) => {
+    const gone = looseEndsRef.current.filter(leaves);
+    if (gone.length === 0) return;
+    updateLooseEnds((now) => now.filter((item) => !leaves(item)));
+    setLooseEndsNotice(questionDeparture(gone.map(() => reason)));
+  };
 
   const handleToggleLooseEndSelection = (input: SessionLooseEndInput) => {
-    setLooseEndsInvalidationNotice('');
+    // Choosing again answers a deletion; other news waits to be read.
+    setLooseEndsNotice((now) =>
+      now === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE ? '' : now,
+    );
     setLooseEnds((prev) => {
       const next = toggleChecklistSelection(prev, input);
       if (
@@ -3317,12 +3305,64 @@ function Notebook() {
     view === 'notebook' &&
     (onboardingMode === 'manual' ||
       (onboardingMode === 'auto' && !state?.live && !preparing && !finishing));
+  const looseEndsShown = view === 'notebook' && !showOnboarding;
   const commitments = useSessionCommitments({
     state,
     historyRevision,
-    shown: view === 'notebook' && !showOnboarding,
-    onNotice: setLooseEndsInvalidationNotice,
+    shown: looseEndsShown,
+    onNotice: setCommitmentsNotice,
   });
+  // The open questions are checked when the commitments are: whenever saved
+  // history changes, the checklist opens or a session starts. Rust does not
+  // announce every edit, so the last two matter.
+  const looseEndsPlace = looseEndsShown
+    ? `shown:${state?.live && (state.status === 'running' || state.status === 'paused') ? state.session : ''}`
+    : null;
+  const [looseEndsCheckedFor, setLooseEndsCheckedFor] = useState<string | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    if (looseEndsPlace === null) setLooseEndsCheckedFor(null);
+  }, [looseEndsPlace]);
+  useEffect(() => {
+    if (looseEndsRef.current.length === 0) return;
+    let current = true;
+    void Promise.all(
+      uniqueChecklistProvenances(looseEndsRef.current).map(
+        async (provenance) =>
+          [
+            provenance.seriesId,
+            await checkSeriesQuestions(provenance),
+          ] as const,
+      ),
+    ).then((answers) => {
+      if (!current) return;
+      const checks = new Map(answers);
+      const settle = (item: SessionLooseEndItem) =>
+        checks.get(item.seriesId)?.(item) ?? item;
+      const gone = looseEndsRef.current
+        .map(settle)
+        .filter((answer) => typeof answer === 'string');
+      updateLooseEnds((now) => {
+        const kept = new Map<string, SessionLooseEndItem>();
+        for (const answer of now.map(settle)) {
+          if (typeof answer === 'string') continue;
+          // The same line picked before and after the change is one question.
+          const checked = answer.checked || !!kept.get(answer.key)?.checked;
+          kept.set(answer.key, { ...answer, checked });
+        }
+        return [...kept.values()];
+      });
+      if (gone.length) setLooseEndsNotice(questionDeparture(gone));
+      setLooseEndsCheckedFor(looseEndsPlace);
+    });
+    return () => {
+      current = false;
+    };
+  }, [historyRevision, looseEndsPlace]);
+  const looseEndsReady =
+    looseEnds.length === 0 ||
+    (looseEndsPlace !== null && looseEndsCheckedFor === looseEndsPlace);
   const commitmentKeys = useMemo(
     () => new Set(commitments.items.map((item) => item.key)),
     [commitments.items],
@@ -6422,7 +6462,7 @@ function Notebook() {
                 <SessionLooseEndsChecklist
                   items={looseEnds}
                   commitments={commitments.items}
-                  checking={!commitments.ready}
+                  checking={!commitments.ready || !looseEndsReady}
                   focusTarget={looseEndsFocus}
                   onFocusSettled={settleLooseEndsFocus}
                   onToggleCommitment={commitments.tick}
@@ -6434,23 +6474,24 @@ function Notebook() {
                     })
                   }
                   targetLabel={looseEndsTargetLabel}
-                  invalidationNotice={looseEndsInvalidationNotice}
+                  invalidationNotice={[looseEndsNotice, commitmentsNotice]
+                    .filter(Boolean)
+                    .join(' ')}
                   onToggleChecked={(key) =>
                     setLooseEnds((prev) => toggleChecklistChecked(prev, key))
                   }
                   onRemoveItem={(key) =>
-                    setLooseEnds((prev) => {
-                      const next = removeChecklistItem(prev, key);
-                      if (next.length === 0) setLooseEndsBoundSession(null);
-                      return next;
-                    })
+                    updateLooseEnds((now) => removeChecklistItem(now, key))
                   }
                   onClearAll={() => {
                     commitments.clear();
                     setLooseEnds([]);
                     setLooseEndsBoundSession(null);
                   }}
-                  onDismissNotice={() => setLooseEndsInvalidationNotice('')}
+                  onDismissNotice={() => {
+                    setLooseEndsNotice('');
+                    setCommitmentsNotice('');
+                  }}
                 />
               </aside>
               <div className="meeting-prep-group">
@@ -6838,19 +6879,12 @@ function Notebook() {
                   setUnsavedTexts((shown) =>
                     shown.filter(({ meeting }) => meeting !== id),
                   );
-                  if (
-                    looseEndsRef.current.some(
-                      (item) =>
-                        item.citation.meetingId === id ||
-                        item.provenance.sources.some((s) => s.id === id),
-                    )
-                  ) {
-                    setLooseEnds([]);
-                    setLooseEndsBoundSession(null);
-                    setLooseEndsInvalidationNotice(
-                      SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
-                    );
-                  }
+                  dropLooseEnds(
+                    'deleted',
+                    (item) =>
+                      item.citation.meetingId === id ||
+                      item.provenance.sources.some((s) => s.id === id),
+                  );
                 }}
                 onChangedAfterLeaving={() =>
                   setHistoryRevision((count) => count + 1)
@@ -6859,18 +6893,12 @@ function Notebook() {
                 deletionWaits={deletionWaits}
                 checklistKeys={looseEndsKeys}
                 onToggleChecklistItem={handleToggleLooseEndSelection}
-                onSeriesDissolved={(seriesId) => {
-                  setLooseEnds((prev) => {
-                    const next = removeChecklistForSeries(prev, seriesId);
-                    if (next.length === 0) setLooseEndsBoundSession(null);
-                    return next;
-                  });
-                }}
-                onSeriesInvalidated={(_seriesId, message) => {
-                  setLooseEnds([]);
-                  setLooseEndsBoundSession(null);
-                  setLooseEndsInvalidationNotice(message);
-                }}
+                onSeriesDissolved={(seriesId) =>
+                  dropLooseEnds('series', (item) => item.seriesId === seriesId)
+                }
+                onSeriesInvalidated={(seriesId) =>
+                  dropLooseEnds('deleted', (item) => item.seriesId === seriesId)
+                }
                 checklistTargetLabel={looseEndsTargetLabel}
                 checklistCount={looseEnds.length + commitments.items.length}
                 onGoToNotebook={() => openLooseEnds()}
