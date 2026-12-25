@@ -10,6 +10,9 @@ export interface ReadingStats {
   elements: number;
   texts: number;
   millis: number;
+  /** Requests to Chrome that failed or timed out; their answers are
+   * missing from the reading. */
+  failed: number;
   complete: boolean;
 }
 
@@ -32,7 +35,10 @@ const REFUSALS = [
   'permissionNeeded',
   'chromeNotRunning',
   'noWindow',
+  'noPage',
+  'noPageAddress',
   'notMeet',
+  'noTimeLimit',
   'unavailable',
   'cancelled',
 ] as const;
@@ -70,13 +76,15 @@ const stats = (value: unknown) =>
     elements: count,
     texts: count,
     millis: count,
+    failed: count,
     complete: (v) => typeof v === 'boolean',
   });
 
-/** A role is the one string shown from a result, so only a plain
- * identifier passes, as in Rust (`clean_role`). */
+/** A role is the one string shown from a result, so only an identifier
+ * with the system's `AX` prefix passes, or the stand-in for anything else,
+ * as in Rust (`clean_role`): a page cannot put a word of its own here. */
 const role = (value: unknown) =>
-  typeof value === 'string' && /^[A-Za-z0-9]{1,40}$/.test(value);
+  typeof value === 'string' && /^(?:AX[A-Za-z0-9]{1,38}|other)$/.test(value);
 
 export function isMeetNamesOutcome(value: unknown): value is MeetNamesOutcome {
   const outcome = (value as { outcome?: unknown } | null)?.outcome;

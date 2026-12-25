@@ -31,11 +31,25 @@ const REFUSED: Record<Exclude<MeetNamesRefusal, 'permissionNeeded'>, string> = {
     'Google Chrome is not running, so nothing was read. Join the Meet call in Chrome, then check again.',
   noWindow:
     'Chrome has no window to read. Open the Meet call in a Chrome window, then check again.',
+  noPage:
+    'Chrome’s front window gave TalkQTE no web page to look at, so nothing was read. Bring the Meet tab to the front and check once more. If this repeats, Chrome is not showing its pages to other apps.',
+  noPageAddress:
+    'Chrome gave no address for the page in its front window, so TalkQTE could not tell whether it is Google Meet and did not read its text.',
   notMeet:
-    'Chrome’s front window is not showing a Google Meet call, so its text was not read. Bring the Meet tab to the front in Chrome, then check again.',
+    'The page in Chrome’s front window is not on Google Meet (meet.google.com), so its text was not read. Bring the Meet tab to the front in Chrome, then check again.',
+  noTimeLimit:
+    'macOS would not set a time limit on TalkQTE’s requests to Chrome, so nothing was read.',
   unavailable: 'This check is in the macOS app only.',
   cancelled: 'Check stopped. Nothing was kept.',
 };
+
+const PERMISSION_HEADING =
+  'This check needs the macOS Accessibility permission';
+const ASKED =
+  'macOS was asked. Turn on TalkQTE in System Settings → Privacy & Security → Accessibility, then press Check again. If macOS showed nothing, open that page yourself.';
+const ALLOWED = 'Allowed. Press Check again.';
+const STILL_NO_ACCESS =
+  'macOS still reports no access. If TalkQTE is already turned on in System Settings → Privacy & Security → Accessibility, quit TalkQTE, open it again, and check again.';
 
 const PHASE: Record<MeetNamesPhase, string> = {
   first: 'Reading 1 of 2. Keep one person talking.',
@@ -49,22 +63,36 @@ const plural = (value: number, one: string, many: string) =>
 const seconds = (millis: number) => `${(millis / 1000).toFixed(2)} s`;
 
 function reading(stats: ReadingStats): string {
-  return `${seconds(stats.millis)} (${plural(stats.elements, 'element', 'elements')}, ${number(stats.texts)} with text${stats.complete ? '' : '; stopped at its limit before the end'})`;
+  const gap =
+    stats.failed > 0
+      ? `; ${plural(stats.failed, 'request', 'requests')} to Chrome failed or timed out, so part of the page is missing`
+      : stats.complete
+        ? ''
+        : '; stopped at its limit before the end';
+  return `${seconds(stats.millis)} (${plural(stats.elements, 'element', 'elements')}, ${number(stats.texts)} with text${gap})`;
 }
 
-function nameLine({ name }: MeetNamesFindings): string {
+const partial = ({ first, second }: MeetNamesFindings) =>
+  !first.complete || !second.complete;
+
+function nameLine(found: MeetNamesFindings): string {
+  const { name } = found;
   if (name.first === 0 && name.second === 0)
-    return 'Not found in either reading.';
+    return `Not found in either reading.${partial(found) ? ' A reading was cut short, so the name may have been missed.' : ''} The page before you join counts as Google Meet too, so check from inside the call.`;
   const where = name.roles
     .map(({ role, count }) => `${role} × ${number(count)}`)
     .join(', ');
   return `Found ${plural(name.first, 'time', 'times')} in the first reading and ${plural(name.second, 'time', 'times')} in the second: ${number(name.alone)} as an element’s whole text, ${number(name.withOtherWords)} with other words. In ${where}.`;
 }
 
-function changeLine({ changes }: MeetNamesFindings): string {
+function changeLine(found: MeetNamesFindings): string {
+  const { changes } = found;
+  const caution = partial(found)
+    ? ' A reading was cut short, so text that seems to have appeared or gone away may only have been missed.'
+    : '';
   if (changes.appeared === 0 && changes.disappeared === 0)
-    return 'Nothing changed between the two readings.';
-  return `${plural(changes.appeared, 'piece', 'pieces')} of text appeared and ${number(changes.disappeared)} went away; ${number(changes.withName)} of them ${changes.withName === 1 ? 'includes' : 'include'} the name.`;
+    return `Nothing changed between the two readings.${caution}`;
+  return `${plural(changes.appeared, 'piece', 'pieces')} of text appeared and ${number(changes.disappeared)} went away; ${number(changes.withName)} of them ${changes.withName === 1 ? 'includes' : 'include'} the name.${caution}`;
 }
 
 function guessLine({ guess }: MeetNamesFindings): string {
@@ -86,6 +114,8 @@ export function MeetNamesCheck() {
   const [access, setAccess] = useState<MeetNamesAccess | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
+  // macOS was asked for access at some point since Settings opened.
+  const [askedBefore, setAskedBefore] = useState(false);
   const running = useRef(false);
 
   // A check still running when Settings goes away is stopped.
@@ -99,6 +129,9 @@ export function MeetNamesCheck() {
   if (!meetNamesCheckAvailable || platform?.os !== 'macos') return null;
 
   async function run() {
+    // One check at a time. Enter in the name field reaches here while a
+    // check runs; starting again would lose track of the running one.
+    if (running.current) return;
     const wanted = name.trim();
     setOutcome(null);
     setAccess(null);
@@ -127,7 +160,9 @@ export function MeetNamesCheck() {
     setAsking(true);
     setError('');
     try {
-      setAccess(await requestMeetNamesAccess());
+      const reply = await requestMeetNamesAccess();
+      setAccess(reply);
+      if (reply === 'asked') setAskedBefore(true);
     } catch (reason) {
       setError(message(reason));
     } finally {
@@ -138,6 +173,25 @@ export function MeetNamesCheck() {
   const found = outcome?.outcome === 'read' ? outcome : null;
   const refusal =
     outcome && outcome.outcome !== 'read' ? outcome.outcome : null;
+  const guess = found ? guessLine(found) : '';
+
+  // What a screen reader is told. One element that is always there and
+  // whose text changes, so each step, refusal and result is announced.
+  // Errors are announced by their own alert.
+  let announcement = '';
+  if (busy) announcement = phase ? PHASE[phase] : 'Starting…';
+  else if (refusal === 'permissionNeeded')
+    announcement =
+      access === 'asked'
+        ? ASKED
+        : access === 'granted'
+          ? ALLOWED
+          : access === 'unavailable'
+            ? REFUSED.unavailable
+            : `${PERMISSION_HEADING}. Nothing was read.${askedBefore ? ` ${STILL_NO_ACCESS}` : ''} The details and a button to ask macOS follow.`;
+  else if (refusal) announcement = REFUSED[refusal];
+  else if (found)
+    announcement = `Check finished. Name: ${nameLine(found)} Changes: ${changeLine(found)} Time: first reading ${reading(found.first)}, second ${reading(found.second)}. TalkQTE’s untested guess at Meet’s layout: ${guess}`;
 
   return (
     <section className="setting" aria-labelledby="meet-names-check-heading">
@@ -148,14 +202,18 @@ export function MeetNamesCheck() {
         <p id="meet-names-check-help">
           A one-time check for a planned feature: naming speakers from the names
           Google Meet shows. During a Meet call in Chrome, type a name shown in
-          the call and press Check. TalkQTE reads the text of Chrome’s front
-          window twice, {MEET_NAMES_PAUSE_SECONDS} seconds apart, and tells you
-          only whether that name was there, whether anything changed, and how
-          long it took. Nothing is read unless you press Check, and nothing is
-          saved, sent or logged. Not available during a live session.
+          the call and press Check. TalkQTE reads the text of the Meet page in
+          Chrome’s front window twice, {MEET_NAMES_PAUSE_SECONDS} seconds apart,
+          and tells you only whether that name was there, whether anything
+          changed, and how long it took. Nothing is read unless you press Check,
+          and nothing is saved, sent or logged. Not available during a live
+          session.
+        </p>
+        <p className="visually-hidden" role="status" data-meet-names-status>
+          {announcement}
         </p>
         {busy && (
-          <p className="small muted" role="status">
+          <p className="small muted" data-meet-names-step>
             {phase ? PHASE[phase] : 'Starting…'}
           </p>
         )}
@@ -165,9 +223,7 @@ export function MeetNamesCheck() {
           </p>
         )}
         {refusal && refusal !== 'permissionNeeded' && (
-          <p role="status" data-meet-names-outcome={refusal}>
-            {REFUSED[refusal]}
-          </p>
+          <p data-meet-names-outcome={refusal}>{REFUSED[refusal]}</p>
         )}
         {refusal === 'permissionNeeded' && (
           <div
@@ -176,22 +232,24 @@ export function MeetNamesCheck() {
             aria-labelledby="meet-names-permission-heading"
             data-meet-names-outcome="permissionNeeded"
           >
-            <h4 id="meet-names-permission-heading">
-              This check needs the macOS Accessibility permission
-            </h4>
+            <h4 id="meet-names-permission-heading">{PERMISSION_HEADING}</h4>
             <p>
               Nothing was read. With this permission, macOS lets TalkQTE read
               what other apps show in their windows. TalkQTE uses it only when
-              you press Check, only on Chrome’s front window, and only when that
-              window shows a Google Meet call. What it reads stays on this Mac
-              and is not saved, sent or logged.
+              you press Check and only on Chrome’s front window. It reads the
+              page’s text only when that window shows Google Meet
+              (meet.google.com). What it reads stays on this Mac and is not
+              saved, sent or logged.
             </p>
             <p>
               macOS words its request as letting TalkQTE “control this
-              computer”. TalkQTE only reads: it never clicks, types or changes
-              anything in another app. You can turn the permission off again in
-              System Settings → Privacy &amp; Security → Accessibility.
+              computer”. TalkQTE only reads: it never clicks or types in another
+              app. Reading does make Chrome prepare this information, which can
+              make Chrome use more memory and run slower for a while. You can
+              turn the permission off again in System Settings → Privacy &amp;
+              Security → Accessibility.
             </p>
+            {askedBefore && access === null && <p>{STILL_NO_ACCESS}</p>}
             <button
               type="button"
               className="secondary-button"
@@ -200,19 +258,9 @@ export function MeetNamesCheck() {
             >
               Ask macOS for access
             </button>
-            {access === 'asked' && (
-              <p role="status">
-                macOS was asked. Turn on TalkQTE in System Settings → Privacy
-                &amp; Security → Accessibility, then press Check again. If macOS
-                showed nothing, open that page yourself.
-              </p>
-            )}
-            {access === 'granted' && (
-              <p role="status">Allowed. Press Check again.</p>
-            )}
-            {access === 'unavailable' && (
-              <p role="status">{REFUSED.unavailable}</p>
-            )}
+            {access === 'asked' && <p>{ASKED}</p>}
+            {access === 'granted' && <p>{ALLOWED}</p>}
+            {access === 'unavailable' && <p>{REFUSED.unavailable}</p>}
           </div>
         )}
         {found && (
@@ -230,7 +278,7 @@ export function MeetNamesCheck() {
               </li>
               <li>
                 <strong>TalkQTE’s untested guess at Meet’s layout:</strong>{' '}
-                {guessLine(found)}
+                {guess}
               </li>
             </ul>
             <p className="small muted">

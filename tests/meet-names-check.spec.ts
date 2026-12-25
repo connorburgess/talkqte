@@ -36,6 +36,8 @@ async function open(page: Page, config: MeetNamesConfig = {}, query = '') {
 const section = (page: Page) =>
   page.getByRole('region', { name: 'Check what Google Meet shows' });
 const calls = (page: Page) => page.evaluate(() => window.meetNamesTest.calls());
+/** The one element a screen reader is told through. */
+const status = (page: Page) => section(page).getByRole('status');
 
 async function check(page: Page, name = 'Ada Park') {
   const meet = section(page);
@@ -53,6 +55,9 @@ test('the check does nothing until Check is pressed', async ({ page }) => {
   await expect(meet.getByLabel('A name shown in the call')).toHaveValue('');
   await expect(meet.getByRole('list')).toHaveCount(0);
   await expect(meet.getByRole('button')).toHaveText(['Check']);
+  // The element that announces is there before anything happens, empty.
+  await expect(status(page)).toHaveCount(1);
+  await expect(status(page)).toHaveText('');
   // Opening Settings, and this section, asked the native side nothing.
   expect(await calls(page)).toEqual([]);
   const result = await new AxeBuilder({ page })
@@ -77,6 +82,11 @@ test('one press reads twice and shows the name, the changes and the time as numb
   await expect(section(page)).toContainText(
     'These four lines are all the check kept. They hold no text from the window.',
   );
+  // The same element that was there from the start now holds the result.
+  await expect(status(page)).toHaveCount(1);
+  await expect(status(page)).toHaveText(
+    'Check finished. Name: Found 3 times in the first reading and 2 times in the second: 4 as an element’s whole text, 1 with other words. In AXGroup × 2, AXStaticText × 2, AXImage × 1. Changes: 2 pieces of text appeared and 5 went away; 1 of them includes the name. Time: first reading 0.42 s (1,204 elements, 310 with text), second 0.38 s (1,198 elements, 307 with text). TalkQTE’s untested guess at Meet’s layout: It recognised 2 participant tiles, with 1 marked as speaking in the first reading and 0 in the second.',
+  );
   expect(await calls(page)).toEqual([
     { cmd: 'meet_names_check', args: { name: 'Ada Park' } },
   ]);
@@ -97,11 +107,27 @@ test('a call that exposes nothing says so, and says when a reading hit its limit
       .getByRole('list', { name: 'Meet names check' })
       .getByRole('listitem'),
   ).toHaveText([
-    'Name: Not found in either reading.',
-    'Changes: Nothing changed between the two readings.',
+    'Name: Not found in either reading. A reading was cut short, so the name may have been missed. The page before you join counts as Google Meet too, so check from inside the call.',
+    'Changes: Nothing changed between the two readings. A reading was cut short, so text that seems to have appeared or gone away may only have been missed.',
     'Time: first reading 4.00 s (6,000 elements, 12 with text; stopped at its limit before the end), second 0.04 s (41 elements, 12 with text).',
     'TalkQTE’s untested guess at Meet’s layout: It recognised no participant tiles.',
   ]);
+});
+
+test('requests to Chrome that failed are counted, and the changes are not taken at face value', async ({
+  page,
+}) => {
+  await open(page, { mode: 'gaps' });
+  await check(page);
+  const lines = section(page)
+    .getByRole('list', { name: 'Meet names check' })
+    .getByRole('listitem');
+  await expect(lines.nth(1)).toHaveText(
+    'Changes: 2 pieces of text appeared and 5 went away; 1 of them includes the name. A reading was cut short, so text that seems to have appeared or gone away may only have been missed.',
+  );
+  await expect(lines.nth(2)).toHaveText(
+    'Time: first reading 0.42 s (1,204 elements, 310 with text), second 0.38 s (1,198 elements, 290 with text; 3 requests to Chrome failed or timed out, so part of the page is missing).',
+  );
 });
 
 test('without the permission nothing is read, the wording is shown, and macOS is asked only on its own button', async ({
@@ -114,10 +140,15 @@ test('without the permission nothing is read, the wording is shown, and macOS is
     name: 'This check needs the macOS Accessibility permission',
   });
   await expect(permission).toContainText(
-    'Nothing was read. With this permission, macOS lets TalkQTE read what other apps show in their windows. TalkQTE uses it only when you press Check, only on Chrome’s front window, and only when that window shows a Google Meet call. What it reads stays on this Mac and is not saved, sent or logged.',
+    'Nothing was read. With this permission, macOS lets TalkQTE read what other apps show in their windows. TalkQTE uses it only when you press Check and only on Chrome’s front window. It reads the page’s text only when that window shows Google Meet (meet.google.com). What it reads stays on this Mac and is not saved, sent or logged.',
   );
   await expect(permission).toContainText(
-    'macOS words its request as letting TalkQTE “control this computer”. TalkQTE only reads: it never clicks, types or changes anything in another app. You can turn the permission off again in System Settings → Privacy & Security → Accessibility.',
+    'macOS words its request as letting TalkQTE “control this computer”. TalkQTE only reads: it never clicks or types in another app. Reading does make Chrome prepare this information, which can make Chrome use more memory and run slower for a while. You can turn the permission off again in System Settings → Privacy & Security → Accessibility.',
+  );
+  await expect(permission).not.toContainText('changes anything');
+  await expect(permission).not.toContainText('still reports no access');
+  await expect(status(page)).toHaveText(
+    'This check needs the macOS Accessibility permission. Nothing was read. The details and a button to ask macOS follow.',
   );
   await expect(meet.getByRole('list')).toHaveCount(0);
   // The check itself did not ask macOS.
@@ -136,6 +167,9 @@ test('without the permission nothing is read, the wording is shown, and macOS is
   await expect(permission).toContainText(
     'macOS was asked. Turn on TalkQTE in System Settings → Privacy & Security → Accessibility, then press Check again.',
   );
+  await expect(status(page)).toHaveText(
+    'macOS was asked. Turn on TalkQTE in System Settings → Privacy & Security → Accessibility, then press Check again. If macOS showed nothing, open that page yourself.',
+  );
   expect((await calls(page)).map((call) => call.cmd)).toEqual([
     'meet_names_check',
     'meet_names_request_access',
@@ -145,6 +179,11 @@ test('without the permission nothing is read, the wording is shown, and macOS is
   await meet.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(permission).toBeVisible();
   await expect(meet.getByRole('list')).toHaveCount(0);
+  // macOS only sees the permission in a newly opened app sometimes.
+  const hint =
+    'macOS still reports no access. If TalkQTE is already turned on in System Settings → Privacy & Security → Accessibility, quit TalkQTE, open it again, and check again.';
+  await expect(permission).toContainText(hint);
+  await expect(status(page)).toContainText(hint);
 
   // Turned on in System Settings: the next press reads.
   await page.evaluate(() => window.meetNamesTest.allow());
@@ -158,7 +197,19 @@ test('without the permission nothing is read, the wording is shown, and macOS is
 for (const [mode, text] of [
   [
     'notMeet',
-    'Chrome’s front window is not showing a Google Meet call, so its text was not read. Bring the Meet tab to the front in Chrome, then check again.',
+    'The page in Chrome’s front window is not on Google Meet (meet.google.com), so its text was not read. Bring the Meet tab to the front in Chrome, then check again.',
+  ],
+  [
+    'noPage',
+    'Chrome’s front window gave TalkQTE no web page to look at, so nothing was read. Bring the Meet tab to the front and check once more. If this repeats, Chrome is not showing its pages to other apps.',
+  ],
+  [
+    'noPageAddress',
+    'Chrome gave no address for the page in its front window, so TalkQTE could not tell whether it is Google Meet and did not read its text.',
+  ],
+  [
+    'noTimeLimit',
+    'macOS would not set a time limit on TalkQTE’s requests to Chrome, so nothing was read.',
   ],
   [
     'noChrome',
@@ -172,7 +223,10 @@ for (const [mode, text] of [
   test(`${mode}: the check refuses and says what to do`, async ({ page }) => {
     await open(page, { mode });
     await check(page);
-    await expect(section(page).getByRole('status')).toHaveText(text);
+    await expect(section(page).locator('[data-meet-names-outcome]')).toHaveText(
+      text,
+    );
+    await expect(status(page)).toHaveText(text);
     await expect(section(page).getByRole('list')).toHaveCount(0);
   });
 }
@@ -192,12 +246,16 @@ test('a check says which step it is on and can be stopped', async ({
   await open(page, { mode: 'hold' });
   await check(page);
   const meet = section(page);
-  await expect(meet.getByRole('status')).toHaveText(
+  await expect(status(page)).toHaveText(
+    'Now change who is talking. Reading again in 8 seconds.',
+  );
+  await expect(meet.locator('[data-meet-names-step]')).toHaveText(
     'Now change who is talking. Reading again in 8 seconds.',
   );
   await expect(meet.getByLabel('A name shown in the call')).not.toBeEditable();
   await meet.getByRole('button', { name: 'Stop check' }).click();
-  await expect(meet.getByRole('status')).toHaveText(
+  await expect(status(page)).toHaveText('Check stopped. Nothing was kept.');
+  await expect(meet.locator('[data-meet-names-outcome]')).toHaveText(
     'Check stopped. Nothing was kept.',
   );
   expect((await calls(page)).map((call) => call.cmd)).toEqual([
@@ -209,12 +267,34 @@ test('a check says which step it is on and can be stopped', async ({
   ).toBeVisible();
 });
 
+test('Enter in the name field during a check starts no second check and loses track of nothing', async ({
+  page,
+}) => {
+  await open(page, { mode: 'hold' });
+  await check(page);
+  const meet = section(page);
+  await expect(status(page)).toContainText('Now change who is talking.');
+  const field = meet.getByLabel('A name shown in the call');
+  await field.press('Enter');
+  await field.press('Enter');
+  // Still one check, still running, still stoppable, and no error shown.
+  await expect(meet.getByRole('button', { name: 'Stop check' })).toBeVisible();
+  await expect(status(page)).toContainText('Now change who is talking.');
+  await expect(meet.getByRole('alert')).toHaveCount(0);
+  expect(await calls(page)).toEqual([
+    { cmd: 'meet_names_check', args: { name: 'Ada Park' } },
+  ]);
+  // Leaving Settings still stops it.
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect
+    .poll(async () => (await calls(page)).map((call) => call.cmd))
+    .toEqual(['meet_names_check', 'cancel_meet_names_check']);
+});
+
 test('leaving Settings stops a running check', async ({ page }) => {
   await open(page, { mode: 'hold' });
   await check(page);
-  await expect(section(page).getByRole('status')).toContainText(
-    'Now change who is talking.',
-  );
+  await expect(status(page)).toContainText('Now change who is talking.');
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   await expect
     .poll(async () => (await calls(page)).map((call) => call.cmd))
@@ -242,6 +322,18 @@ test('a reply carrying text from the window is refused, not shown', async ({
   );
   await expect(section(page).getByRole('list')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(MARKER);
+});
+
+test('a role that is not a system identifier is refused, not shown', async ({
+  page,
+}) => {
+  await open(page, { mode: 'role' });
+  await check(page);
+  await expect(section(page).getByRole('alert')).toHaveText(
+    'The check could not finish. Try again.',
+  );
+  await expect(section(page).getByRole('list')).toHaveCount(0);
+  await expect(section(page)).not.toContainText('Salary');
 });
 
 test('a reading stores nothing in the page and sends no request', async ({
@@ -274,17 +366,22 @@ test('a reading stores nothing in the page and sends no request', async ({
   expect(JSON.stringify(after)).not.toContain('Ada Park');
 });
 
-test('Windows: the check is not offered', async ({ page }) => {
-  await open(page, {}, '?platform=windows');
-  await expect(
-    page.getByRole('region', {
-      name: 'Keep a local audio recording of each session',
-    }),
-  ).toBeVisible();
-  await expect(section(page)).toHaveCount(0);
-  await expect(page.locator('body')).not.toContainText('Google Meet shows');
-  expect(await calls(page)).toEqual([]);
-});
+for (const [system, query] of [
+  ['Windows', '?platform=windows'],
+  ['Linux', '?platform=linux'],
+] as const) {
+  test(`${system}: the check is not offered`, async ({ page }) => {
+    await open(page, {}, query);
+    await expect(
+      page.getByRole('region', {
+        name: 'Keep a local audio recording of each session',
+      }),
+    ).toBeVisible();
+    await expect(section(page)).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Google Meet shows');
+    expect(await calls(page)).toEqual([]);
+  });
+}
 
 test('at 390px the check fits without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

@@ -12,6 +12,11 @@ export interface MeetNamesConfig {
     | 'quiet'
     | 'permission'
     | 'notMeet'
+    | 'noPage'
+    | 'noPageAddress'
+    | 'noTimeLimit'
+    | 'gaps'
+    | 'role'
     | 'noChrome'
     | 'noWindow'
     | 'session'
@@ -28,12 +33,19 @@ const config: MeetNamesConfig =
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let stop: (() => void) | null = null;
 let allowed = false;
+let inFlight = false;
 
 /** Counts and role identifiers, as Rust reports a reading. */
 const READ = {
   outcome: 'read',
-  first: { elements: 1204, texts: 310, millis: 420, complete: true },
-  second: { elements: 1198, texts: 307, millis: 380, complete: true },
+  first: { elements: 1204, texts: 310, millis: 420, failed: 0, complete: true },
+  second: {
+    elements: 1198,
+    texts: 307,
+    millis: 380,
+    failed: 0,
+    complete: true,
+  },
   name: {
     first: 3,
     second: 2,
@@ -51,8 +63,14 @@ const READ = {
 
 const QUIET = {
   outcome: 'read',
-  first: { elements: 6000, texts: 12, millis: 4000, complete: false },
-  second: { elements: 41, texts: 12, millis: 35, complete: true },
+  first: {
+    elements: 6000,
+    texts: 12,
+    millis: 4000,
+    failed: 0,
+    complete: false,
+  },
+  second: { elements: 41, texts: 12, millis: 35, failed: 0, complete: true },
   name: { first: 0, second: 0, alone: 0, withOtherWords: 0, roles: [] },
   changes: { appeared: 0, disappeared: 0, withName: 0 },
   guess: { tiles: 0, speakingFirst: 0, speakingSecond: 0 },
@@ -65,6 +83,12 @@ async function check() {
       break;
     case 'notMeet':
       return { outcome: 'notMeet' };
+    case 'noPage':
+      return { outcome: 'noPage' };
+    case 'noPageAddress':
+      return { outcome: 'noPageAddress' };
+    case 'noTimeLimit':
+      return { outcome: 'noTimeLimit' };
     case 'noChrome':
       return { outcome: 'chromeNotRunning' };
     case 'noWindow':
@@ -84,6 +108,18 @@ async function check() {
   if (config.mode === 'leak')
     // A reply Rust never makes: text from the window beside the counts.
     return { ...READ, text: 'Fictional-Marker-Kestrel said in chat' };
+  if (config.mode === 'gaps')
+    // Three requests to Chrome timed out in the second reading.
+    return {
+      ...READ,
+      second: { ...READ.second, texts: 290, failed: 3, complete: false },
+    };
+  if (config.mode === 'role')
+    // A reply Rust never makes: a role that is a word a page chose.
+    return {
+      ...READ,
+      name: { ...READ.name, roles: [{ role: 'Salary', count: 5 }] },
+    };
   return config.mode === 'quiet' ? QUIET : READ;
 }
 
@@ -106,7 +142,14 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
   calls.push({ cmd, args: structuredClone(args) });
   switch (cmd) {
     case 'meet_names_check':
-      return check();
+      // As Rust: one check at a time.
+      if (inFlight) throw 'A check is already running.';
+      inFlight = true;
+      try {
+        return await check();
+      } finally {
+        inFlight = false;
+      }
     case 'meet_names_request_access':
       allowed = config.access === 'granted';
       return config.access ?? 'asked';
