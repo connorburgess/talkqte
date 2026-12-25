@@ -64,7 +64,15 @@ pub(crate) async fn direct_calendar_connect(
     let op = h.begin_connect(provider).map_err(message)?;
     changed(&app, &h)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let before = h.series_account_tags();
         let r = h.connect(op, |url| open::that(url).map_err(|_| Error::Network), now);
+        if let Some(store) = app.try_state::<crate::meeting_history::Store>() {
+            crate::calendar_series_commands::account_connected(
+                &store,
+                &before,
+                &h.series_account_tags(),
+            );
+        }
         let status = changed(&app, &h)?;
         r.map_err(message)?;
         Ok(status)
@@ -225,6 +233,12 @@ pub(crate) fn series_account_tags(app: &tauri::AppHandle) -> Vec<String> {
         .and_then(|state| state.0.clone().ok())
         .map(|h| h.series_account_tags())
         .unwrap_or_default()
+}
+/// The same, or none when the calendar host could not be loaded: then which
+/// accounts are connected is not known.
+pub(crate) fn loaded_series_account_tags(app: &tauri::AppHandle) -> Option<Vec<String>> {
+    let h = app.try_state::<Controller>()?.0.clone().ok()?;
+    Some(h.series_account_tags())
 }
 /// Applies **Suggest a series for repeating meetings** to the sync.
 pub(crate) fn set_series_hints(app: &tauri::AppHandle, on: bool) {

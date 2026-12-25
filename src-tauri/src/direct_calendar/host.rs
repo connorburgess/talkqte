@@ -799,6 +799,18 @@ impl Host {
             recurring,
         ))
     }
+    /// For a test: the account as a disconnect leaves it, but with its event
+    /// copies still held, as if they had not been cleared.
+    #[cfg(test)]
+    pub(super) fn disable_keeping_copies_for_test(&self, account_id: &str) {
+        let mut s = self.state.lock().unwrap();
+        let a = s
+            .accounts
+            .iter_mut()
+            .find(|a| a.saved.id == account_id)
+            .unwrap();
+        a.saved.disabled = true;
+    }
     /// The account tags of the Google accounts connected now. An account whose
     /// disconnect has begun is left out at once, even if a write then failed.
     /// Empty while the setting is off.

@@ -11,7 +11,7 @@
 //! The page receives saved-meeting IDs, dates and a series name only.
 use crate::{
     direct_calendar::SeriesFingerprint,
-    meeting_history::{CalendarSeriesOffer, MeetingRef, Series, Store},
+    meeting_history::{CalendarSeriesOffer, Error, MeetingRef, Series, Store},
     settings::Store as SettingsStore,
     AppState,
 };
@@ -136,6 +136,52 @@ pub(crate) fn view(
     View { offer, joined }
 }
 
+/// One press of **Link meetings** or **Add to series**. Refused while a
+/// session is starting, running or finishing: nothing is asked or answered
+/// during a call.
+pub(crate) fn accept(
+    store: &Store,
+    live: bool,
+    meeting_id: &str,
+    members: &[MeetingRef],
+    series_id: Option<&str>,
+    connected: &[String],
+) -> Result<Series, Error> {
+    if live {
+        return Err(Error::CalendarSeriesStale);
+    }
+    store.accept_calendar_series(meeting_id, members, series_id, connected)
+}
+
+/// One press of **Not a series**, refused during a call as a yes is.
+pub(crate) fn decline(store: &Store, live: bool, meeting_id: &str) -> Result<(), Error> {
+    if live {
+        return Err(Error::CalendarSeriesStale);
+    }
+    store.decline_calendar_series(meeting_id)
+}
+
+/// The launch clean-up: removes records of accounts no longer connected (all
+/// of them while the setting is off). `connected` is none when the calendar
+/// could not be loaded at all, as with an unreadable `accounts.json` or one
+/// from a newer build: then nothing is known about the accounts, so every
+/// answer stays. No offer is made meanwhile, since none is connected.
+pub(crate) fn clean_at_launch(store: &Store, connected: Option<&[String]>) {
+    if let Some(connected) = connected {
+        let _ = store.retain_calendar_series_accounts(connected);
+    }
+}
+
+/// An account was connected: one that was not connected before starts from
+/// nothing. Its records were removed when it was disconnected; if that write
+/// failed they are still in the file, and are removed now, before the
+/// account can count for an offer again.
+pub(crate) fn account_connected(store: &Store, before: &[String], after: &[String]) {
+    for tag in after.iter().filter(|tag| !before.contains(tag)) {
+        let _ = store.remove_calendar_series_account(tag);
+    }
+}
+
 fn live(app: &tauri::AppHandle) -> bool {
     app.state::<AppState>()
         .0
@@ -184,13 +230,16 @@ pub(crate) async fn accept_calendar_series(
 ) -> Result<Series, String> {
     main_only(&window)?;
     let connected = crate::direct_calendar_commands::series_account_tags(&app);
-    if live(&app) {
-        return Err(crate::meeting_history::Error::CalendarSeriesStale
-            .message()
-            .into());
-    }
+    let live = live(&app);
     let series = blocking(&app, move |store, _| {
-        store.accept_calendar_series(&meeting_id, &members, series_id.as_deref(), &connected)
+        accept(
+            store,
+            live,
+            &meeting_id,
+            &members,
+            series_id.as_deref(),
+            &connected,
+        )
     })
     .await?
     .map_err(|error| error.message().to_string())?;
@@ -206,11 +255,10 @@ pub(crate) async fn decline_calendar_series(
     meeting_id: String,
 ) -> Result<(), String> {
     main_only(&window)?;
-    blocking(&app, move |store, _| {
-        store.decline_calendar_series(&meeting_id)
-    })
-    .await?
-    .map_err(|error| error.message().to_string())?;
+    let live = live(&app);
+    blocking(&app, move |store, _| decline(store, live, &meeting_id))
+        .await?
+        .map_err(|error| error.message().to_string())?;
     let _ = app.emit_to("main", "meeting-history:changed", ());
     Ok(())
 }
@@ -243,9 +291,9 @@ pub(crate) fn forget(app: &tauri::AppHandle, account_id: Option<&str>) {
 /// them while the setting is off).
 pub(crate) fn at_launch(app: &tauri::AppHandle) {
     crate::direct_calendar_commands::set_series_hints(app, setting_on(app));
-    let connected = crate::direct_calendar_commands::series_account_tags(app);
+    let connected = crate::direct_calendar_commands::loaded_series_account_tags(app);
     if let Some(store) = app.try_state::<Store>() {
-        let _ = store.retain_calendar_series_accounts(&connected);
+        clean_at_launch(&store, connected.as_deref());
     }
 }
 

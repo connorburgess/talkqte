@@ -1,7 +1,9 @@
 //! All content is fictional; every store is a temporary folder.
 
 use super::*;
-use crate::calendar_series_commands::{record_saved, view, Joined};
+use crate::calendar_series_commands::{
+    accept, account_connected, clean_at_launch, decline, record_saved, view, Joined,
+};
 use crate::direct_calendar::Provider;
 use crate::meeting_history::{
     tests::{content, Folder},
@@ -876,4 +878,181 @@ fn the_fingerprint_reaches_only_the_list_of_meetings() {
             .replace(plan.event(), "")
             .replace(plan.account(), ""),
     );
+}
+
+#[test]
+fn neither_answer_is_taken_while_a_session_is_live() {
+    let plan = event("evt-plan");
+    let weeks = Weeks::new("calendar-live-answers");
+    weeks.save("Thursday planning", 1, Some(&plan));
+    let second = weeks.save("Thursday planning", 2, Some(&plan));
+    let offer = weeks.offer(&second).unwrap();
+    let before = weeks.index();
+
+    // A row left open in Meetings when a call starts: neither press counts.
+    assert_eq!(
+        decline(&weeks.store, true, &second),
+        Err(Error::CalendarSeriesStale)
+    );
+    assert_eq!(
+        accept(&weeks.store, true, &second, &offer.members, None, &tags()),
+        Err(Error::CalendarSeriesStale)
+    );
+    assert_eq!(weeks.index(), before, "nothing was written during the call");
+    assert_eq!(weeks.offer(&second), Some(offer));
+
+    // After the call the same press is taken.
+    decline(&weeks.store, false, &second).unwrap();
+    assert_eq!(weeks.records()[0]["declined"], json!(true));
+}
+
+#[test]
+fn a_launch_that_cannot_load_the_calendar_keeps_every_answer() {
+    let plan = event("evt-plan");
+    let other = event("evt-other");
+    let weeks = Weeks::new("calendar-launch-no-host");
+    weeks.save("Thursday planning", 1, Some(&plan));
+    let second = weeks.save("Thursday planning", 2, Some(&plan));
+    weeks.store.decline_calendar_series(&second).unwrap();
+    weeks.save("Supplier review", 3, Some(&other));
+    let before = weeks.index();
+
+    // `accounts.json` unreadable or from a newer build: which accounts are
+    // connected is not known, so the no and the count both stay.
+    let reopened = weeks.folder.store();
+    clean_at_launch(&reopened, None);
+    assert_eq!(weeks.index(), before);
+    // Nothing is offered meanwhile: no account counts as connected.
+    assert!(reopened
+        .calendar_series_offer(&second, false, &[])
+        .unwrap()
+        .is_none());
+
+    // The calendar loaded and the account is still connected: they stay.
+    clean_at_launch(&reopened, Some(&tags()));
+    assert_eq!(weeks.index(), before);
+    // The calendar loaded and the account is gone: they go.
+    clean_at_launch(&reopened, Some(&[]));
+    assert!(!weeks.index().contains("calendarSeries"));
+}
+
+#[test]
+fn an_account_connected_again_starts_from_nothing() {
+    let plan = event("evt-plan");
+    let elsewhere = event_in("google-acct-second", "evt-plan");
+    let weeks = Weeks::new("calendar-reconnect");
+    weeks.save("Thursday planning", 1, Some(&plan));
+    let second = weeks.save("Thursday planning", 2, Some(&plan));
+    let kept = weeks.save("Supplier review", 3, None);
+    let both = vec![tags()[0].clone(), elsewhere.account().to_owned()];
+    record_saved(
+        &weeks.store,
+        &weeks.joined,
+        Some(elsewhere.clone()),
+        &both,
+        &kept,
+    );
+    assert_eq!(weeks.records().as_array().unwrap().len(), 2);
+
+    // The disconnect's write failed, so the records are still in the file.
+    weeks.store.fail_next_index_commit_for_test();
+    assert!(weeks
+        .store
+        .remove_calendar_series_account(plan.account())
+        .is_err());
+    let only_other = vec![elsewhere.account().to_owned()];
+    assert!(weeks
+        .store
+        .calendar_series_offer(&second, false, &only_other)
+        .unwrap()
+        .is_none());
+
+    // The same account is connected again before TalkQTE is quit. Its
+    // records go before it can count for an offer; the other account's stay.
+    account_connected(&weeks.store, &only_other, &both);
+    let left = weeks.records();
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["account"], json!(elsewhere.account()));
+    assert!(weeks
+        .store
+        .calendar_series_offer(&second, false, &both)
+        .unwrap()
+        .is_none());
+
+    // A sign-in renewed for an account that stayed connected removes nothing.
+    let before = weeks.index();
+    account_connected(&weeks.store, &both, &both);
+    assert_eq!(weeks.index(), before);
+}
+
+#[test]
+fn a_linked_series_the_file_no_longer_holds_whole_removes_its_record() {
+    let plan = event("evt-plan");
+    let weeks = Weeks::new("calendar-series-dropped-on-read");
+    let first = weeks.save("Thursday planning", 1, Some(&plan));
+    let second = weeks.save("Thursday planning", 2, Some(&plan));
+    weeks.accept(&second).unwrap();
+    assert!(weeks.records()[0]["seriesId"].is_string());
+
+    // As after an interrupted deletion of its meetings: the file still names
+    // the series, with members the list of meetings no longer holds. The
+    // read drops the series, and its record with it, not as a no.
+    let mut index: Value = serde_json::from_str(&weeks.index()).unwrap();
+    index["series"][0]["meetingIds"] = json!(["c".repeat(32), "d".repeat(32)]);
+    fs::write(
+        weeks.index_path(),
+        serde_json::to_vec_pretty(&index).unwrap(),
+    )
+    .unwrap();
+    let weeks = Weeks {
+        store: weeks.folder.store(),
+        joined: Joined::default(),
+        folder: weeks.folder,
+    };
+    assert!(weeks.series().is_empty());
+    // So two later occurrences can bring the question back once.
+    let third = weeks.save("Thursday planning", 3, Some(&plan));
+    assert_eq!(weeks.records()[0]["meetingIds"], json!([third]));
+    let fourth = weeks.save("Thursday planning", 4, Some(&plan));
+    assert_eq!(ids(&weeks.offer(&fourth).unwrap()), [&third, &fourth]);
+    let _ = (first, second);
+}
+
+#[test]
+fn a_press_names_the_series_the_offer_showed_or_is_refused() {
+    let plan = event("evt-plan");
+    let weeks = Weeks::new("calendar-press-other-series");
+    let first = weeks.save("Thursday planning", 1, Some(&plan));
+    let second = weeks.save("Thursday planning", 2, Some(&plan));
+    let extra = weeks.save("Roadmap review", 3, None);
+    let other = weeks.save("Supplier review", 4, None);
+    let shown = weeks
+        .store
+        .create_series(
+            "Planning sync",
+            &[weeks.revision(&first), weeks.revision(&extra)],
+        )
+        .unwrap();
+    let elsewhere = weeks
+        .store
+        .create_series(
+            "Suppliers",
+            &[weeks.revision(&extra), weeks.revision(&other)],
+        )
+        .unwrap();
+    let offer = weeks.offer(&second).unwrap();
+    assert_eq!(offer.series_id.as_deref(), Some(shown.id.as_str()));
+    let before = weeks.index();
+
+    // A press that names another series, or none, is not what was shown.
+    for asked in [Some(elsewhere.id.as_str()), None] {
+        assert_eq!(
+            weeks
+                .store
+                .accept_calendar_series(&second, &offer.members, asked, &tags()),
+            Err(Error::CalendarSeriesStale)
+        );
+    }
+    assert_eq!(weeks.index(), before);
+    assert_eq!(weeks.press(&second, &offer).unwrap().id, shown.id);
 }
