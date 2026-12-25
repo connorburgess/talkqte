@@ -16,6 +16,8 @@ struct Script {
     used_fresh: Mutex<Vec<bool>>,
     responses: Mutex<VecDeque<(u16, Value)>>,
     urls: Mutex<Vec<String>>,
+    /// Runs as an event list request is answered, while its sync is under way.
+    during_events: Mutex<Option<Box<dyn Fn() + Send>>>,
     forms: Mutex<Vec<Vec<(String, String)>>>,
     posts: Mutex<Vec<String>>,
 }
@@ -32,6 +34,11 @@ impl Transport for Arc<Script> {
         let api = oauth::allowed_api(p, url)?;
         self.used_fresh.lock().unwrap().push(key == "fresh");
         self.urls.lock().unwrap().push(url.into());
+        if url.contains("/events?") {
+            if let Some(during) = self.during_events.lock().unwrap().take() {
+                during();
+            }
+        }
         let (status, body) = self
             .responses
             .lock()
@@ -2309,4 +2316,221 @@ fn microsoft_cached_access_401_does_not_enter_the_google_retry() {
     assert!(script.posts.lock().unwrap().is_empty());
     assert_eq!(script.urls.lock().unwrap().len(), 1);
     assert_eq!(store.values.lock().unwrap()[&id], "fictional-refresh");
+}
+
+/// A fictional repeating event's ID, searched for wherever it must not be.
+const REPEATING: &str = "evt-plan-fictional-repeating";
+fn occurrence(id: &str, title: &str, hour: u8, repeating: Option<&str>) -> Value {
+    let mut event = json!({"id":id,"summary":title,
+        "start":{"dateTime":format!("2026-11-30T{hour:02}:00:00Z")},
+        "end":{"dateTime":format!("2026-11-30T{hour:02}:30:00Z")}});
+    if let Some(repeating) = repeating {
+        event["recurringEventId"] = json!(repeating);
+    }
+    event
+}
+fn planning_week() -> Value {
+    json!({"items":[
+        occurrence("occ-1", "Thursday planning", 9, Some(REPEATING)),
+        // Moved to another time on its own: Google keeps the repeating ID.
+        occurrence("occ-2-moved", "Thursday planning", 16, Some(REPEATING)),
+        // A different repeating event with the same title.
+        occurrence("other-1", "Thursday planning", 11, Some("evt-other-fictional")),
+        occurrence("one-off", "Supplier review", 13, None),
+        occurrence("odd", "Thursday planning", 14, Some("evt\u{7}control")),
+    ],"nextSyncToken":"first"})
+}
+
+#[test]
+fn the_repeating_event_is_one_more_field_in_the_same_request_only_while_the_setting_is_on() {
+    let s = scripted(vec![
+        (200, google_calendars()),
+        (200, planning_week()),
+        (200, google_calendars()),
+        (200, planning_week()),
+    ]);
+    let (h, _, _) = fixture(s.clone());
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    let fingerprint =
+        |event: &str| h.series_fingerprint(Provider::Google, &id, "fictional-calendar", event);
+
+    // Off: the field is not asked for, and one a provider sent anyway is not kept.
+    h.sync(&id, PREPARE_AT).unwrap();
+    {
+        let urls = s.urls.lock().unwrap();
+        assert_eq!(urls.len(), 2);
+        assert!(urls.iter().all(|url| !url.contains("recurringEventId")));
+    }
+    assert!(fingerprint("occ-1").is_none());
+    assert!(h.series_account_tags().is_empty());
+
+    // On: no request is made by the switch. The next ordinary sync is a full
+    // one (the cursor went) and names the field in the same list request.
+    h.set_series_hints(true).unwrap();
+    assert_eq!(s.urls.lock().unwrap().len(), 2);
+    assert!(fingerprint("occ-1").is_none());
+    h.sync(&id, PREPARE_AT + 300_000).unwrap();
+    {
+        let urls = s.urls.lock().unwrap();
+        assert_eq!(
+            urls.len(),
+            4,
+            "the calendar list and one event list, as before"
+        );
+        assert!(urls[3].contains("recurringEventId"));
+        assert!(!urls[3].contains("syncToken"));
+        assert!(
+            urls[3].contains("/events?"),
+            "the list request, not one per event"
+        );
+    }
+    assert!(fingerprint("occ-1").is_some());
+
+    // The page's copy of the events never holds the repeating event's ID.
+    let status = serde_json::to_string(&h.status().unwrap()).unwrap();
+    assert!(!status.contains(REPEATING) && !status.contains("recurring"));
+
+    // Off again: every held ID goes at once, with no request.
+    h.set_series_hints(false).unwrap();
+    assert!(fingerprint("occ-1").is_none());
+    assert_eq!(s.urls.lock().unwrap().len(), 4);
+    // They are gone, not hidden: on again, with no sync yet, there is still
+    // nothing to make a fingerprint from.
+    h.set_series_hints(true).unwrap();
+    assert!(fingerprint("occ-1").is_none());
+    assert_eq!(s.urls.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn a_sync_under_way_when_the_setting_changes_keeps_no_event_id_and_no_cursor() {
+    // Turned on while a sync asked without the field: its events hold no ID,
+    // so the cursor it returned must not stand, or the IDs would never come.
+    let s = scripted(vec![
+        (200, google_calendars()),
+        (200, planning_week()),
+        (200, google_calendars()),
+        (200, planning_week()),
+    ]);
+    let (h, _, _) = fixture(s.clone());
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    let host = h.clone();
+    *s.during_events.lock().unwrap() = Some(Box::new(move || host.set_series_hints(true).unwrap()));
+    h.sync(&id, PREPARE_AT).unwrap();
+    assert!(!s.urls.lock().unwrap()[1].contains("recurringEventId"));
+    assert!(h
+        .series_fingerprint(Provider::Google, &id, "fictional-calendar", "occ-1")
+        .is_none());
+    h.sync(&id, PREPARE_AT + 300_000).unwrap();
+    {
+        let urls = s.urls.lock().unwrap();
+        assert!(urls[3].contains("recurringEventId"));
+        assert!(
+            !urls[3].contains("syncToken"),
+            "a full read, not a change list"
+        );
+    }
+    assert!(h
+        .series_fingerprint(Provider::Google, &id, "fictional-calendar", "occ-1")
+        .is_some());
+
+    // Turned off while a sync asked with the field: the IDs it read are not
+    // kept, so turning it on again finds none until the next sync.
+    let s = scripted(vec![(200, google_calendars()), (200, planning_week())]);
+    let (h, _, _) = fixture(s.clone());
+    h.set_series_hints(true).unwrap();
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    let host = h.clone();
+    *s.during_events.lock().unwrap() =
+        Some(Box::new(move || host.set_series_hints(false).unwrap()));
+    h.sync(&id, PREPARE_AT).unwrap();
+    assert!(s.urls.lock().unwrap()[1].contains("recurringEventId"));
+    h.set_series_hints(true).unwrap();
+    assert!(h
+        .series_fingerprint(Provider::Google, &id, "fictional-calendar", "occ-1")
+        .is_none());
+}
+
+#[test]
+fn only_occurrences_of_one_repeating_event_share_a_fingerprint_never_a_repeated_title() {
+    let s = scripted(vec![
+        (200, google_calendars()),
+        (200, planning_week()),
+        (200, google_calendars()),
+        (200, planning_week()),
+    ]);
+    let (h, _, disk) = fixture(s);
+    h.set_series_hints(true).unwrap();
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    h.sync(&id, PREPARE_AT).unwrap();
+    let fingerprint = |account: &str, event: &str| {
+        h.series_fingerprint(Provider::Google, account, "fictional-calendar", event)
+    };
+
+    let first = fingerprint(&id, "occ-1").expect("an occurrence of a repeating event");
+    // A moved occurrence counts with the others.
+    assert_eq!(fingerprint(&id, "occ-2-moved").as_ref(), Some(&first));
+    // Same title, same calendar, another repeating event: never the same.
+    let other = fingerprint(&id, "other-1").unwrap();
+    assert_ne!(other, first);
+    assert_eq!(other.account(), first.account());
+    // A one-off event, an ID that is not a plain one, an unknown event, Outlook.
+    assert!(fingerprint(&id, "one-off").is_none());
+    assert!(fingerprint(&id, "odd").is_none());
+    assert!(fingerprint(&id, "missing").is_none());
+    assert!(h
+        .series_fingerprint(Provider::Microsoft, &id, "fictional-calendar", "occ-1")
+        .is_none());
+
+    // Two shortened hashes that hold no ID, and print as nothing.
+    let hex = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(hex(first.event(), 32) && hex(first.account(), 16));
+    assert_eq!(first.account(), SeriesFingerprint::account_tag(&id));
+    assert_eq!(format!("{first:?}"), "SeriesFingerprint(..)");
+    // The title is no part of it: the same IDs under any title give it again.
+    assert_eq!(
+        SeriesFingerprint::of(Provider::Google, &id, "fictional-calendar", REPEATING),
+        first
+    );
+
+    // The same event through a second account is a different fingerprint.
+    let op = h.begin_connect(Provider::Google).unwrap();
+    h.finish_connect(
+        &op,
+        "fictional-second-subject",
+        "fictional.other@northwind.example".into(),
+        vec![calendar()],
+        tokens(PREPARE_AT),
+    )
+    .unwrap();
+    h.cancel_connect().unwrap();
+    let second = h.status().unwrap().accounts.last().unwrap().id.clone();
+    h.select(&second, &["fictional-calendar".into()]).unwrap();
+    h.sync(&second, PREPARE_AT).unwrap();
+    let through_second = fingerprint(&second, "occ-1").unwrap();
+    // The event hash is what records are matched on: it alone must differ.
+    assert_ne!(through_second.event(), first.event());
+    assert_ne!(through_second.account(), first.account());
+    // The same repeating event ID on another calendar of the same account is
+    // a different event hash too, under the same account tag.
+    let on_second_calendar = SeriesFingerprint::of(
+        Provider::Google,
+        &id,
+        "fictional-second-calendar",
+        REPEATING,
+    );
+    assert_ne!(on_second_calendar.event(), first.event());
+    assert_eq!(on_second_calendar.account(), first.account());
+    assert_eq!(h.series_account_tags().len(), 2);
+
+    // An account being disconnected gives no fingerprint, even from event
+    // copies it still held.
+    h.disable_keeping_copies_for_test(&second);
+    assert!(fingerprint(&second, "occ-1").is_none());
+    assert!(h.series_account_tags() == vec![first.account().to_owned()]);
+
+    // Disconnect whose write fails: that account's events and tag are gone at once.
+    disk.fail.store(true, Ordering::SeqCst);
+    assert!(h.disconnect(&id).is_err());
+    assert!(fingerprint(&id, "occ-1").is_none());
+    assert!(h.series_account_tags().is_empty());
 }

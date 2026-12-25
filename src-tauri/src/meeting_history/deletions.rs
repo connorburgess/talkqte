@@ -169,11 +169,12 @@ impl Deleted {
                         .meetings
                         .iter()
                         .any(|entry| record.contains(&entry.id));
-                    let series_changed =
-                        series::prune_meetings_from_series(&mut index.series, |id| {
-                            record.contains(id)
-                        });
-                    if had_deleted_meeting || series_changed {
+                    let (series_changed, calendar_changed) = super::calendar_series::prune_meetings(
+                        &mut index.series,
+                        &mut index.calendar_series,
+                        |id| record.contains(id),
+                    );
+                    if had_deleted_meeting || series_changed || calendar_changed {
                         index.meetings.retain(|entry| !record.contains(&entry.id));
                         index.order.retain(|id| !record.contains(id));
                         if index.series.is_empty() {

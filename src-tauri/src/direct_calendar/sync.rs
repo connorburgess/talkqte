@@ -188,6 +188,22 @@ pub fn events(
     prior: Option<&Copy>,
     cancel: &Cancel,
 ) -> Result<Copy, Error> {
+    events_with(t, p, identity, key, window, prior, cancel, false)
+}
+/// `events`, and with `repeating` also which repeating event each Google
+/// occurrence belongs to: one more field in the same list request, never
+/// another request. Outlook is hidden and is never asked for it.
+#[allow(clippy::too_many_arguments)]
+pub fn events_with(
+    t: &dyn Transport,
+    p: Provider,
+    identity: (&str, &str),
+    key: &str,
+    window: &Window,
+    prior: Option<&Copy>,
+    cancel: &Cancel,
+    repeating: bool,
+) -> Result<Copy, Error> {
     let (account, calendar) = identity;
     let same = prior.filter(|old| old.window.start == window.start && old.window.end == window.end);
     let cursor = if p == Provider::Google {
@@ -218,7 +234,11 @@ pub fn events(
                 ("showDeleted", "true"),
                 (
                     "fields",
-                    "items(id,status,summary,start,end,hangoutLink),nextPageToken,nextSyncToken",
+                    if repeating {
+                        "items(id,status,summary,start,end,hangoutLink,recurringEventId),nextPageToken,nextSyncToken"
+                    } else {
+                        "items(id,status,summary,start,end,hangoutLink),nextPageToken,nextSyncToken"
+                    },
                 ),
             ]);
             if let Some(c) = cursor {
@@ -358,6 +378,13 @@ pub fn events(
                     .and_then(Value::as_str),
             }
             .and_then(meeting_url);
+            // Absent on a one-off event. A value that is not a plain bounded
+            // ID reads as none, so the event is treated as one that does not
+            // repeat; it never fails the sync.
+            let recurring_event_id = (repeating && p == Provider::Google)
+                .then(|| row.get("recurringEventId").and_then(Value::as_str))
+                .flatten()
+                .and_then(|id| text(id, 1024).ok());
             events.insert(
                 id.clone(),
                 Event {
@@ -369,6 +396,7 @@ pub fn events(
                     start,
                     end,
                     meeting_url: url,
+                    recurring_event_id,
                 },
             );
             if events.len() > MAX_EVENTS {

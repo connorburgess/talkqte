@@ -1,3 +1,4 @@
+import { CalendarSeriesOffer } from './CalendarSeriesOffer';
 import {
   Fragment,
   useEffect,
@@ -208,6 +209,8 @@ export function MeetingHistory({
       lineNumber?: number;
       transcriptLineIndex?: number;
     };
+    /** Opens this series' Since last time instead of the meeting. */
+    series?: string;
   } | null;
   /** A live session is open, so Delete meeting waits for Stop. */
   deletionWaits?: boolean;
@@ -758,6 +761,11 @@ export function MeetingHistory({
   useEffect(() => {
     if (!openRequest || openRequest.seq <= handledOpenSeq.current) return;
     handledOpenSeq.current = openRequest.seq;
+    if (openRequest.series) {
+      clearSelected();
+      setActiveSeriesId(openRequest.series);
+      return;
+    }
     void openMeeting(openRequest.id, openRequest.target);
   }, [openRequest]);
 
@@ -1643,6 +1651,21 @@ export function MeetingHistory({
               ))}
             </div>
           )}
+          <CalendarSeriesOffer
+            meetingId={selected.id}
+            afterStop={false}
+            live={deletionWaits}
+            refreshKey={[
+              refreshKey ?? 0,
+              selected.revision,
+              ...seriesList.map(
+                (series) => `${series.id}:${series.meetingIds.length}`,
+              ),
+            ].join()}
+            seriesButton={false}
+            onOpenSeries={setActiveSeriesId}
+            onChanged={() => void loadList()}
+          />
         </header>
 
         {pickerOpen && (

@@ -18,6 +18,10 @@ import {
   type DirectCalendarProvider,
   type DirectCalendarStatus,
 } from '../lib/directCalendar';
+import {
+  readSuggestCalendarSeries,
+  setSuggestCalendarSeries,
+} from '../lib/calendarSeries';
 import './direct-calendar.css';
 
 function formatSyncTime(epochMs: number | null): string {
@@ -87,6 +91,57 @@ function SpeakerSidesSetting() {
         domains stay on {thisDevice(platform)} and only suggest Teammate or
         External for a speaker whose name matches an attendee. Nothing is
         applied until you choose it. Turning this off clears them.
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** The off switch for offering a series when saved meetings came from the
+ * same repeating Google Calendar event. Off also removes every fingerprint.
+ * Hidden where the build has no such setting. */
+function SeriesSuggestionSetting() {
+  const platform = usePlatform();
+  const id = useId();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    void readSuggestCalendarSeries().then((value) => {
+      if (live) setEnabled(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (enabled === null) return null;
+  return (
+    <div className="dc-speaker-sides">
+      <label className="processing-option">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={busy}
+          aria-describedby={`${id}-help`}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setBusy(true);
+            setError('');
+            setSuggestCalendarSeries(next)
+              .then(setEnabled)
+              .catch(() => setError('The setting was not changed.'))
+              .finally(() => setBusy(false));
+          }}
+        />
+        <span>Suggest a series for repeating meetings</span>
+      </label>
+      <p className="dc-boundary-note" id={`${id}-help`}>
+        When you save a meeting prepared from a repeating Google Calendar event,
+        TalkQTE can offer to link it with earlier meetings from that same event.
+        It keeps a fingerprint of the event on {thisDevice(platform)}, not its
+        ID or title, and links nothing until you choose. Turning this off
+        removes the fingerprints.
       </p>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -214,12 +269,17 @@ export function DirectCalendarSettings({
             upcoming titles, times, and recognized meeting links across a{' '}
             {status.limits.windowDays}-day window—never descriptions. Attendee
             names and domains are read only for a meeting you prepare, to
-            suggest speaker sides. Connecting a calendar never starts audio
-            capture or shares calendar data with AI cue models.
+            suggest speaker sides. For events that repeat, TalkQTE also reads
+            which repeating event each belongs to, only to offer linking your
+            saved meetings. Connecting a calendar never starts audio capture or
+            shares calendar data with AI cue models.
           </p>
         )}
         {status.accounts.some((account) => account.provider === 'google') && (
-          <SpeakerSidesSetting />
+          <>
+            <SpeakerSidesSetting />
+            <SeriesSuggestionSetting />
+          </>
         )}
       </div>
 
@@ -554,7 +614,7 @@ export function DirectCalendarSettings({
                       </p>
                       <p>
                         {account.provider === 'google'
-                          ? 'Removes TalkQTE’s stored OAuth credentials and cached agenda events for this account and attempts to revoke TalkQTE’s Google grant. Your remote Google Calendar data is not modified.'
+                          ? 'Removes TalkQTE’s stored OAuth credentials and cached agenda events for this account and attempts to revoke TalkQTE’s Google grant. Your remote Google Calendar data is not modified. It also removes the fingerprints used to suggest a series; meetings you already linked stay linked.'
                           : 'Removes TalkQTE’s stored OAuth credentials and cached agenda events from this device. Your remote Microsoft Outlook data is not modified; remove app consent separately in your Microsoft account settings.'}
                       </p>
                       <div className="dc-account-actions">

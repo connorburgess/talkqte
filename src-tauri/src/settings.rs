@@ -134,6 +134,11 @@ pub struct Settings {
     /// are on the person's side. On unless turned off; off reads nothing and
     /// clears what is held.
     pub speaker_sides_from_attendees: bool,
+    /// For repeating Google Calendar events, read which repeating event each
+    /// belongs to and keep a fingerprint of it with the saved meetings, to
+    /// offer linking them as a series. On unless turned off; off stops the
+    /// read and removes every fingerprint.
+    pub suggest_calendar_series: bool,
     /// "Mentioned you" cues: a line said to the person by name, at most
     /// once every three minutes. Experimental and off unless turned on.
     /// Saved as `mentionCuesOn`; the earlier `mentionCues` key is ignored,
@@ -207,6 +212,7 @@ impl Default for Settings {
             auto_prior_context: true,
             meet_speaker_names: false,
             speaker_sides_from_attendees: true,
+            suggest_calendar_series: true,
             mention_cues: false,
             time_check: true,
             record_audio: false,
@@ -356,6 +362,11 @@ pub fn parse(bytes: &[u8]) -> Settings {
             "speakerSidesFromAttendees",
             defaults.speaker_sides_from_attendees,
         ),
+        suggest_calendar_series: field(
+            &object,
+            "suggestCalendarSeries",
+            defaults.suggest_calendar_series,
+        ),
         mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
         time_check: field(&object, "timeCheckOn", defaults.time_check),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
@@ -401,6 +412,7 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "autoPriorContext": settings.auto_prior_context,
         "meetSpeakerNames": settings.meet_speaker_names,
         "speakerSidesFromAttendees": settings.speaker_sides_from_attendees,
+        "suggestCalendarSeries": settings.suggest_calendar_series,
     });
     let mut bytes = serde_json::to_vec_pretty(&value).expect("settings serialize");
     bytes.push(b'\n');
@@ -719,6 +731,7 @@ mod tests {
             auto_prior_context: false,
             meet_speaker_names: true,
             speaker_sides_from_attendees: false,
+            suggest_calendar_series: false,
             mention_cues: true,
             time_check: false,
             record_audio: true,
@@ -820,6 +833,7 @@ mod tests {
                 "recordAudio",
                 "sensitivity",
                 "speakerSidesFromAttendees",
+                "suggestCalendarSeries",
                 "timeCheckOn",
                 "transcriptionLanguage",
                 "transcriptionProvider",
@@ -1322,6 +1336,18 @@ mod tests {
             parse(br#"{"version": 1, "speakerSidesFromAttendees": "no"}"#)
                 .speaker_sides_from_attendees
         );
+    }
+
+    #[test]
+    fn suggest_calendar_series_defaults_on_and_parses_safely() {
+        assert!(Settings::default().suggest_calendar_series);
+        assert!(parse(br#"{"version": 1}"#).suggest_calendar_series);
+        let off = Settings {
+            suggest_calendar_series: false,
+            ..Settings::default()
+        };
+        assert!(!parse(&render(&off)).suggest_calendar_series);
+        assert!(parse(br#"{"version": 1, "suggestCalendarSeries": "no"}"#).suggest_calendar_series);
     }
 
     #[test]

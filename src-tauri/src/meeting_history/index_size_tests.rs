@@ -69,6 +69,20 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
         series: (0..MAX_SERIES)
             .map(|n| paired_series(n, MAX_SERIES_CHANGES / MAX_SERIES))
             .collect(),
+        // Every repeating calendar event remembered, each still collecting
+        // the most meetings: the largest a record gets.
+        calendar_series: (0..MAX_CALENDAR_SERIES)
+            .map(|n| {
+                serde_json::from_value(serde_json::json!({
+                    "event": hex(6, n),
+                    "account": &hex(7, n)[..16],
+                    "meetingIds": (0..MAX_CALENDAR_SERIES_MEETINGS)
+                        .map(|member| hex(1, n + member))
+                        .collect::<Vec<_>>(),
+                }))
+                .unwrap()
+            })
+            .collect(),
         needs_series_repair: false,
     };
     // Every name is one the app accepts, at its full length.
@@ -84,6 +98,8 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
     assert!(read.meetings == largest.meetings);
     assert!(read.folders == largest.folders);
     assert!(read.series == largest.series && !read.needs_series_repair);
+    assert_eq!(read.calendar_series.len(), MAX_CALENDAR_SERIES);
+    assert!(read.calendar_series == largest.calendar_series);
 }
 
 /// One saved meeting in a full list of more than 1 MiB, the earlier limit.

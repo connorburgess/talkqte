@@ -64,7 +64,15 @@ pub(crate) async fn direct_calendar_connect(
     let op = h.begin_connect(provider).map_err(message)?;
     changed(&app, &h)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let before = h.series_account_tags();
         let r = h.connect(op, |url| open::that(url).map_err(|_| Error::Network), now);
+        if let Some(store) = app.try_state::<crate::meeting_history::Store>() {
+            crate::calendar_series_commands::account_connected(
+                &store,
+                &before,
+                &h.series_account_tags(),
+            );
+        }
         let status = changed(&app, &h)?;
         r.map_err(message)?;
         Ok(status)
@@ -124,6 +132,7 @@ pub(crate) async fn direct_calendar_sync(
     .map_err(|_| message(Error::Network))?
 }
 /// Runs account disconnect on `host`, clearing in-memory attendee data
+/// (and, in the app, that account's repeating-event fingerprints)
 /// immediately when local access is retired (before remote grant revocation
 /// waits on the network) and again after `disconnect_notifying` returns so
 /// early storage/credential-store failures still leave no attendees behind.
@@ -167,7 +176,12 @@ pub(crate) async fn direct_calendar_disconnect(
             |status| {
                 let _ = app.emit_to("main", "direct-calendar:changed", status);
             },
-            || crate::clear_attendee_data(&app),
+            || {
+                crate::clear_attendee_data(&app);
+                // The account's repeating-event fingerprints go with it, at
+                // the same two moments and whatever the disconnect returns.
+                crate::calendar_series_commands::forget(&app, Some(&account_id));
+            },
         )
     })
     .await
@@ -200,6 +214,40 @@ pub(crate) fn prepared_attendees(
     let h = app.try_state::<Controller>()?.0.clone().ok()?;
     let (own, list) = h.attendees(&account, &calendar, &event, now()).ok()?;
     Some(crate::speaker_name_suggestions::attendees::Roster::classify(own.as_deref(), list))
+}
+/// The fingerprint of the repeating event the meeting being prepared is an
+/// occurrence of: only a Google event already in a connected account's synced
+/// copy, while the setting is on. Reads memory; makes no request.
+pub(crate) fn prepared_series(
+    app: &tauri::AppHandle,
+    occurrence_key: &str,
+) -> Option<crate::direct_calendar::SeriesFingerprint> {
+    let (provider, account, calendar, event) = direct_event_ref(occurrence_key)?;
+    let h = app.try_state::<Controller>()?.0.clone().ok()?;
+    h.series_fingerprint(provider, &account, &calendar, &event)
+}
+/// Account tags of the Google accounts connected now; none while the setting
+/// is off or no calendar host exists (a lab run).
+pub(crate) fn series_account_tags(app: &tauri::AppHandle) -> Vec<String> {
+    app.try_state::<Controller>()
+        .and_then(|state| state.0.clone().ok())
+        .map(|h| h.series_account_tags())
+        .unwrap_or_default()
+}
+/// The same, or none when the calendar host could not be loaded: then which
+/// accounts are connected is not known.
+pub(crate) fn loaded_series_account_tags(app: &tauri::AppHandle) -> Option<Vec<String>> {
+    let h = app.try_state::<Controller>()?.0.clone().ok()?;
+    Some(h.series_account_tags())
+}
+/// Applies **Suggest a series for repeating meetings** to the sync.
+pub(crate) fn set_series_hints(app: &tauri::AppHandle, on: bool) {
+    if let Some(h) = app
+        .try_state::<Controller>()
+        .and_then(|state| state.0.clone().ok())
+    {
+        let _ = h.set_series_hints(on);
+    }
 }
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -305,6 +353,7 @@ mod tests {
             start: at("2026-12-01T10:00:00Z"),
             end: at("2026-12-01T10:30:00Z"),
             meeting_url: url.map(Into::into),
+            recurring_event_id: None,
         }
     }
 

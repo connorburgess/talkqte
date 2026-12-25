@@ -175,6 +175,71 @@ pub struct Event {
     pub start: EventTime,
     pub end: EventTime,
     pub meeting_url: Option<String>,
+    /// For an occurrence of a repeating Google event, the ID of that
+    /// repeating event. Memory only: it is never sent to the page, written
+    /// to disk or logged, and only its fingerprint leaves this module.
+    #[serde(skip)]
+    pub recurring_event_id: Option<String>,
+}
+/// Which repeating calendar event a saved meeting came from, as two hashes:
+/// the first 128 bits of a SHA-256 over the provider, account, calendar and
+/// repeating event IDs, and the first 64 bits of a SHA-256 of the account ID,
+/// kept only so one account's records can be removed. Neither can be turned
+/// back into an ID, and no title or other calendar text goes into them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SeriesFingerprint {
+    event: String,
+    account: String,
+}
+impl SeriesFingerprint {
+    pub fn of(provider: Provider, account_id: &str, calendar_id: &str, recurring_id: &str) -> Self {
+        Self {
+            event: hash(
+                &[
+                    "talkqte-calendar-series-event-v1",
+                    &provider.name().to_lowercase(),
+                    account_id,
+                    calendar_id,
+                    recurring_id,
+                ],
+                16,
+            ),
+            account: Self::account_tag(account_id),
+        }
+    }
+    /// The tag every fingerprint of this account carries.
+    pub fn account_tag(account_id: &str) -> String {
+        hash(&["talkqte-calendar-series-account-v1", account_id], 8)
+    }
+    /// 32 hex characters.
+    pub fn event(&self) -> &str {
+        &self.event
+    }
+    /// 16 hex characters.
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+}
+/// Never prints the hashes, so a fingerprint cannot reach a log or a panic
+/// message through `{:?}`.
+impl std::fmt::Debug for SeriesFingerprint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SeriesFingerprint(..)")
+    }
+}
+/// The first `bytes` bytes, in hex, of a SHA-256 over length-prefixed parts.
+fn hash(parts: &[&str], bytes: usize) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update(part.len().to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    hash.finalize()
+        .iter()
+        .take(bytes)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 /// IDs are opaque and bounded; display text cannot smuggle control characters.
 pub(crate) fn text(value: &str, max: usize) -> Result<String, Error> {

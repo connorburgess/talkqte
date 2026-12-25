@@ -202,6 +202,12 @@ pub(crate) async fn reset_settings(
         crate::companion::reset_drag(&app);
         crate::publish(&app, &mut runtime);
     }
+    // The series suggestion returns to on; the records are not settings and
+    // stay.
+    crate::direct_calendar_commands::set_series_hints(
+        &app,
+        crate::calendar_series_commands::setting_on(&app),
+    );
     crate::calendar_agenda_commands::emit_current(&app);
     crate::refresh_auto_prior_context(&app).await;
     crate::companion::refresh(&app);
