@@ -3806,6 +3806,7 @@ fn run_application() {
             meeting_history_commands::add_series_change,
             meeting_history_commands::remove_series_change,
             meeting_history_commands::confirm_meeting_commitment,
+            meeting_history_commands::keep_line_commitment,
             meeting_history_commands::update_meeting_commitment,
             meeting_history_commands::remove_meeting_commitment,
             meeting_history_commands::list_meeting_commitments,

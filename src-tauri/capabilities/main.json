@@ -82,6 +82,7 @@
     "allow-add-series-change",
     "allow-remove-series-change",
     "allow-confirm-meeting-commitment",
+    "allow-keep-line-commitment",
     "allow-update-meeting-commitment",
     "allow-remove-meeting-commitment",
     "allow-list-meeting-commitments",

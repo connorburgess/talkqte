@@ -153,8 +153,12 @@ meetings/                 mode 700
                           its id, title, revision, start, length, sources,
                           whether it has meeting notes, and optional folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
-                          optional folder, `notesRevision`, and optional
-                          confirmed commitments)
+                          optional folder, `notesRevision`, optional
+                          confirmed commitments, and optional
+                          `lineCommitments`: commitments made from marked
+                          lines, each as the line's time, place and a
+                          fingerprint of its words with what the person
+                          typed; never the line's words)
   <id>/.first-save        mode 600, only while a first save is unfinished
   <id>/.keep-intent       the same, for a Keep of a queued recovery copy
   <id>/audio-missing.json mode 600, only if recorded audio was lost:
@@ -651,9 +655,10 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `remove_series_change`           | Removes one pair                                                                                                                      |
 | `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                   |
 | `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                   |
-| `update_meeting_commitment`      | Updates a confirmed commitment's separate correction or open/closed status (refusing stale `notesRevision`)                           |
-| `remove_meeting_commitment`      | Removes one confirmed commitment from its source `meeting.json`                                                                       |
-| `list_meeting_commitments`       | Lists surviving confirmed commitments newest-first across kept meetings with exact-match person filter options                        |
+| `keep_line_commitment`           | Keeps a marked line as a [commitment](#commitments-from-a-marked-line) for the person named. No page calls it yet                     |
+| `update_meeting_commitment`      | Updates a commitment's correction or open/closed status (refusing stale `notesRevision`, or a marked line no longer found)            |
+| `remove_meeting_commitment`      | Removes one commitment, of either kind, from its source `meeting.json`                                                                |
+| `list_meeting_commitments`       | Lists surviving commitments of both kinds newest-first across kept meetings with exact-match person filter options                    |
 
 ## Evidence
 
@@ -824,6 +829,22 @@ Newly kept meetings retain fixed-size, content-free [cue outcome counts](cue-out
 - **Bring to a call.** An open commitment can be ticked **Bring to this call** or **Bring to next call**. It joins the in-memory [**Loose ends** checklist](loose-ends.md#bring-a-confirmed-commitment) for one session. Ticking it there changes nothing in the saved meeting.
 - **Resumed calls and recovery copies.** The saved meeting is the only holder of its commitments. A session resumed from it takes no copy (`merge` in `src-tauri/src/engine/history.rs`), so `recovery.json` holds no commitment's ID, quote, owner, due date, wording or status. It does hold the meeting notes, and so the note line a commitment was confirmed from. Stop, a later update of the saved meeting, and **Keep** of a recovery into the same meeting leave the saved list exactly as it is, including changes made in Meetings during the call. A recovery kept as a separate meeting has no commitments, so none appears twice in **Commitments**. That also holds when the saved meeting's file can't be read: the recovery brings back its transcript and notes, not its commitments. Builds from #886 up to this change copied the resumed meeting's commitments into the recovery copy, and a recovery kept there as a separate meeting repeated each one as a second open commitment with the same `actionId` under the new meeting. A file such a build left in `recovery.json` or `meetings/undecided` still holds them until it is answered, its meeting is deleted or, for `recovery.json`, a later copy replaces it. This build reads the file without them, whichever answer follows.
 - **Deletion, exclusions, and remaining gates.** Single **Delete** and **Delete all meetings** remove the source meeting's commitments, corrections, closed history, and person-filter entries along with its directory while keeping independent confirmations from other meetings intact, preserving live-session delete refusal and deletion tombstones/epoch guards. Confirmed commitments are excluded from Markdown exports, Prior context, provider cue/notes requests, and lab runs. Older version-1 meetings without `notesRevision` or `commitments` read cleanly with empty commitments. Automated evidence covers offline fictional Rust tests and Chromium/WebKit Playwright suites (`tests/commitments.spec.ts`); native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open.
+
+### Commitments from a marked line
+
+Rust only so far: no page calls `keep_line_commitment`, so nothing can make one and nothing on screen changes. A mark alone never makes one.
+
+`src-tauri/src/meeting_history/line_commitments.rs` keeps a commitment the person makes from a marked line of a saved meeting, with no notes and no provider request. It needs who it is for; when it is due and the person's own wording are optional, with the limits of a correction above.
+
+- **Stored apart, and without the line's words.** They are in the meeting's `meeting.json` as the optional `lineCommitments` list and never in `commitments`, where an entry without a note line makes the whole meeting unreadable, in this build and in every build since #886. An entry holds a random ID, the line's time (`atMs`), its place when made (`line`, a hint), a fingerprint of its words (`words`, the first 128 bits of their SHA-256, as for pairs), what the person typed (`correction`), `status`, `madeAtMs` and `updatedAtMs`. The format version is unchanged and there is no new file.
+- **The fingerprint can outlive the line.** When an update leaves the line out, its words are gone from the file but the entry and its fingerprint stay, so that the line is found again if it comes back. They go when the commitment is removed or the meeting deleted. The fingerprint is a shortened SHA-256 hash without a salt, so someone who can read the unencrypted file could check a guess at a short line, as for a pair.
+- **Found again on every read.** The line is the one at the stored place if it has that time and those words and is not a likely echo; otherwise the only such line in the transcript. If there is none, or two and neither is at the stored place, the line is not found and no nearby line is taken for it. A found line gives the record its words as they are now, as its only source. One that is not found gives no source and no words, is left out of the Commitments list, the open count and the checklists, can be removed and cannot be changed. If the line comes back with the same time and words, it is found again.
+- **The same commands.** `update_meeting_commitment`, `remove_meeting_commitment` and `list_meeting_commitments` take both kinds. One from a line has `notesRevision` 0 in its ID, which no commitment from notes can have. Its `closedAtMs` is the time of its last change while it is closed. Changing or removing one is refused when the meeting's revision is not the one sent. Keeping one sends no revision: what could have changed is the line, and its place, time, exact words and mark are checked under the store's lock.
+- **Like a mark, not like an edit.** Keeping, correcting, closing and removing one write only that meeting's file. The meeting's revision and `index.json` stay as they were, so a saved Ask answer or a reviewed draft made from that revision stays usable.
+- **Where it lives.** The list belongs to the saved meeting and not to a session's content, so **Update saved meeting** and a resumed part leave it in place, and the running session and the recovery copy never hold it. A recovery kept as a separate meeting has none. It goes with the meeting on **Delete** and **Delete all meetings**. Both kinds count towards the 200 of one meeting. A line has at most one, and so do all lines of a meeting that share a time and words: a second is refused while the first is there, found or not, because the first would find the other line once its own is gone. The refusal says so, and the first can be removed in its meeting.
+- **Reading is forgiving.** A `lineCommitments` value that is not a list reads as none, and an entry that is damaged or repeats an ID is left out alone. Neither makes the meeting unreadable. Reading also keeps at most 200 entries. What was left out is not written back, so the next write of that meeting drops it for good. A file without the field gains none when it is written back.
+- **Where it does not go.** Exports, Prior context, search, Ask, a question about selected lines and notes requests build their input from other fields and are the same with and without one. The command is the notebook's alone and absent from `cue.json`. What `open_kept_meeting` returns holds the stored form nowhere.
+- **Evidence and gaps.** Fictional Rust tests in `line_commitments_tests.rs` and `engine/history.rs` cover each point above, including three calls with four commitments from marks, one corrected and one closed, read by a fresh store. No older build was run against a file with the field, and nothing was tried in the installed app.
 
 ### Saved notes draft reconciliation
 
