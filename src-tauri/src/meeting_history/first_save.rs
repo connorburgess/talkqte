@@ -326,6 +326,13 @@ fn modified(path: &Path) -> Option<std::time::SystemTime> {
 }
 
 impl Store {
+    /// Whether the system still knows a process with this ID: the question
+    /// that decides if what it left is touched at launch.
+    #[cfg(test)]
+    pub(crate) fn knows_process_for_test(process: u32) -> bool {
+        exists(process)
+    }
+
     /// Before anything of the meeting is written.
     pub(super) fn mark_first_save(
         root: &Path,

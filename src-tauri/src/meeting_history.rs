@@ -1526,6 +1526,16 @@ struct PreparedWrite {
 impl PreparedWrite {
     fn new(path: &Path, bytes: &[u8]) -> std::io::Result<Self> {
         Self::with_writer(path, |file| {
+            #[cfg(test)]
+            let bytes = if path.ends_with(RECOVERY) {
+                // Late enough that the first part holds the words.
+                let (first, rest) = bytes.split_at(bytes.len().saturating_sub(20));
+                file.write_all(first)?;
+                recovery_guard::interrupt("partway through the recovery copy");
+                rest
+            } else {
+                bytes
+            };
             file.write_all(bytes)?;
             file.sync_all()
         })
