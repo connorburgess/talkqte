@@ -57,15 +57,24 @@ lab runs report explicit `unavailable`.
 `meet_names.rs` owns reading another app's accessibility tree: a `Node` trait an
 adapter implements, a walk bounded in elements, depth, children, characters, bytes
 and time that stops when cancelled, and a probe that finds a window's web page by
-role and reads only its address. `meet_names_macos.rs` is the only adapter
-(`AXUIElement`, read-only, with a per-request timeout); other platforms report
-unavailable. Every guess about Google Meet's own layout is in
+role and reads only its address; a reading then starts at that page, not the
+window. `meet_names_macos.rs` is the only adapter (`AXUIElement`, read-only); other
+platforms report unavailable. Before its first request the adapter asks for a
+quarter-second limit on every accessibility request the process makes, on the
+system-wide element as `AXUIElement.h` describes, and reads nothing if that is
+refused; nothing else in the app makes such requests. The limit's effect has not
+been measured. The walk looks at its time limit and its cancel flag only between
+elements, so a Chrome that has stopped answering can hold a reading, and the worker
+it runs on, past a live start's cancel for as long as one request takes. The
+session does not wait for it. Requests that fail or time out are counted and
+reported, and a reading with any is not called complete. Every guess about Google Meet's own layout is in
 `meet_names/assumed.rs`. `meet_names/check.rs` runs the one-press check in Settings
 and returns counts and role identifiers, never window text;
 `meet_names/intervals.rs` turns successive readings into the speaking intervals
 `speaker_name_suggestions/call_app.rs` takes. Three main-only commands in
 `meet_names_commands.rs` run it: none works in a lab run or while a live session is
-starting, running or finishing, a live start cancels a running check, and only its
+starting, running or finishing, a live start cancels a running check, as do the
+notebook closing or hiding and the app quitting (`stop_local_checks`), and only its
 own command asks macOS for the Accessibility permission. Nothing reads a call
 during a session. See
 [what is built and what is assumed](speaker-names-and-shared-screen-context.md#what-is-built-and-what-is-assumed).
