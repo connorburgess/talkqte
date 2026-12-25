@@ -176,7 +176,7 @@ pub(super) fn resolve_changes(
 
 /// The refusal of a copy of the app that no longer matches the deletion record
 /// is worded for deleting meetings, which nobody is doing here.
-fn copy_stale(error: Error) -> Error {
+pub(super) fn copy_stale(error: Error) -> Error {
     match error {
         Error::PendingRecovery => Error::ChangeCopyStale,
         other => other,

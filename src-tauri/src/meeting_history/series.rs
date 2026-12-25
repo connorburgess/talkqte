@@ -10,10 +10,11 @@ use super::series_changes::{
     drop_unlinked_changes, resolve_changes, sanitize_changes, SeriesChange, StoredSeries,
 };
 use super::{
-    chars, has_bidi_override, has_controls, new_id, read_meeting, valid_id, Availability, Deleted,
-    Error, Found, Meeting, Store,
+    chars, has_bidi_override, has_controls, new_id, read_meeting, valid_id, Availability,
+    CommitmentRecord, Deleted, Error, Found, Meeting, SeriesChosen, Store,
 };
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -158,6 +159,13 @@ pub struct SeriesLooseEnds {
     /// Entries the person paired. Nothing here says that anything changed.
     #[serde(default)]
     pub changes: Vec<SeriesChange>,
+    /// The open commitments of the linked meetings, as the Commitments view
+    /// lists them: newest meeting first. Only these meetings are read.
+    #[serde(default)]
+    pub commitments: Vec<CommitmentRecord>,
+    /// Which of the rows above are chosen for the next call.
+    #[serde(default)]
+    pub chosen: SeriesChosen,
 }
 
 /// Normalizes and validates a series display name.
@@ -496,6 +504,12 @@ impl Store {
         if series_changed {
             needs_repair = true;
         }
+        // What was ticked under a link this took away goes in the same
+        // write, and nothing else: a choice of a missing meeting that was
+        // ticked outside any series stays, so that it is counted and told.
+        // Alone this asks for no write: a choice must not be able to make
+        // linked meetings unavailable.
+        super::next_call::prune(&mut index.next_call, &index.series, |_| true);
 
         if needs_repair {
             if let Err(err) = self.ensure_current_deletion_epoch(root) {
@@ -690,6 +704,9 @@ impl Store {
         } else {
             Some(series.links.clone())
         };
+        // What was ticked under this link goes in the same write. A
+        // commitment ticked outside any series stays chosen.
+        super::next_call::prune(&mut index.next_call, &index.series, |_| true);
         Self::write_index_data(&root, &index)?;
         Ok(result)
     }
@@ -715,11 +732,12 @@ impl Store {
 
         // Phase 1: Capture deletion counter, membership, and readable meetings
         // under the shared history mutation lock.
-        let (series, changes, provenance, loaded_meetings) = {
+        let (series, changes, choices, provenance, loaded_meetings) = {
             let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
             let root = self.root.clone().ok_or(Error::Off)?;
             let index = self.reconcile_series_locked(&root)?;
             let deletion_counter = self.deletion_counter.load(Ordering::Acquire);
+            let choices = index.next_call;
             let StoredSeries {
                 links: series,
                 changes,
@@ -761,10 +779,35 @@ impl Store {
                 deletion_counter,
                 sources,
             };
-            (series, changes, provenance, loaded)
+            (series, changes, choices, provenance, loaded)
         };
 
         // Phase 2: Pure extraction outside the lock (zero provider calls).
+        // The commitments come from these meetings and no others: there is
+        // no filter over every commitment that could be got wrong.
+        let notes_revisions: HashMap<String, u64> = loaded_meetings
+            .iter()
+            .map(|(_, meeting)| {
+                (
+                    meeting.id.clone(),
+                    meeting.content.effective_notes_revision(),
+                )
+            })
+            .collect();
+        let mut commitments: Vec<CommitmentRecord> = loaded_meetings
+            .iter()
+            .flat_map(|(_, meeting)| meeting.open_commitment_records())
+            .collect();
+        commitments.sort_by(|a, b| {
+            let key = |record: &CommitmentRecord| {
+                (
+                    Reverse(record.meeting_started_at_ms),
+                    Reverse(record.confirmed_at_ms),
+                    record.id.action_id.clone(),
+                )
+            };
+            key(a).cmp(&key(b))
+        });
         let mut entries_with_order: Vec<(usize, SeriesMeetingEntry)> = loaded_meetings
             .into_iter()
             .map(|(selection_index, meeting)| {
@@ -781,6 +824,14 @@ impl Store {
             .map(|(_, entry)| entry)
             .collect();
         let changes = resolve_changes(changes, &meetings);
+        // The rows are built; only now is it asked which of them are chosen.
+        let chosen = super::next_call::chosen(
+            &choices,
+            &series.id,
+            &meetings,
+            &notes_revisions,
+            &commitments,
+        );
 
         between_read_and_verify(&provenance);
 
@@ -795,6 +846,8 @@ impl Store {
             provenance,
             meetings,
             changes,
+            commitments,
+            chosen,
         })
     }
 

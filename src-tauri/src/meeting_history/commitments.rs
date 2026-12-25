@@ -436,7 +436,25 @@ impl Meeting {
     }
 }
 
-fn project_record(meeting: &Meeting, commitment: &ConfirmedCommitment) -> CommitmentRecord {
+impl Meeting {
+    /// The commitments the Commitments view lists as open, as records: open,
+    /// and their source still matches.
+    pub(super) fn open_commitment_records(&self) -> Vec<CommitmentRecord> {
+        let from_notes = self.content.commitments.iter();
+        from_notes
+            .map(|item| project_record(self, item))
+            .chain(self.line_commitment_records())
+            .filter(|record| {
+                record.status == CommitmentStatus::Open && !record.needs_reconfirmation
+            })
+            .collect()
+    }
+}
+
+pub(super) fn project_record(
+    meeting: &Meeting,
+    commitment: &ConfirmedCommitment,
+) -> CommitmentRecord {
     CommitmentRecord {
         id: CommitmentId {
             meeting_id: meeting.id.clone(),

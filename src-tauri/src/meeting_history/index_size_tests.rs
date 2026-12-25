@@ -59,7 +59,7 @@ fn paired_series(n: usize, pairs: usize) -> StoredSeries {
 fn the_largest_list_the_limits_allow_can_be_read_back() {
     let folder = Folder::new("largest-list");
     let store = folder.store();
-    let largest = IndexData {
+    let mut largest = IndexData {
         meetings: (0..MAX_MEETINGS)
             .map(|n| entry(hex(1, n), MAX_MEETINGS))
             .collect(),
@@ -83,6 +83,19 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
                 .unwrap()
             })
             .collect(),
+        // Every choice for the next call, with the longest values.
+        next_call: (0..MAX_NEXT_CALL)
+            .map(|n| {
+                serde_json::from_value(serde_json::json!({
+                    "kind": "question",
+                    "seriesId": hex(3, n),
+                    "meetingId": hex(1, n),
+                    "notesRevision": u64::MAX,
+                    "lineNumber": usize::MAX,
+                }))
+                .unwrap()
+            })
+            .collect(),
         needs_series_repair: false,
     };
     // Every name is one the app accepts, at its full length.
@@ -100,6 +113,14 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
     assert!(read.series == largest.series && !read.needs_series_repair);
     assert_eq!(read.calendar_series.len(), MAX_CALENDAR_SERIES);
     assert!(read.calendar_series == largest.calendar_series);
+    assert_eq!(read.next_call.len(), MAX_NEXT_CALL);
+    assert!(read.next_call == largest.next_call);
+    // What the fullest list of choices adds to the file, with the longest
+    // values a choice can hold.
+    largest.next_call.clear();
+    Store::write_index_data(&folder.root(), &largest).unwrap();
+    let added = size - fs::metadata(folder.root().join(INDEX)).unwrap().len();
+    assert!(added <= 12 * 1024, "fifty choices add {added} bytes");
 }
 
 /// One saved meeting in a full list of more than 1 MiB, the earlier limit.

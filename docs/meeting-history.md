@@ -155,7 +155,9 @@ meetings/                 mode 700
                           with the IDs of the saved meetings that came from
                           each, or the series they were linked as, or that
                           the person said no; never an event ID or title),
-                          and per meeting
+                          an optional `nextCall` list (what is chosen for
+                          the next call, as IDs and numbers; never words,
+                          titles or fingerprints), and per meeting
                           its id, title, revision, start, length, sources,
                           whether it has meeting notes, and optional folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
@@ -656,9 +658,12 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `create_meeting_series`          | Creates a named explicit series from two or more verified kept meetings                                                               |
 | `add_meetings_to_series`         | Appends verified kept meetings to an existing explicit series                                                                         |
 | `unlink_meeting_from_series`     | Removes one meeting from a series (dissolving the series below two members without changing the meeting)                              |
-| `read_meeting_series_loose_ends` | Extracts newest-first Decisions, Open at this meeting, and Action items from surviving linked meetings' effective kept notes          |
+| `read_meeting_series_loose_ends` | Extracts newest-first Decisions, Open at this meeting, and Action items from surviving linked meetings' effective kept notes, with those meetings' open commitments and which of these rows are [chosen for the next call](#choices-for-the-next-call) |
 | `add_series_change`              | Keeps two cited entries from two linked meetings as a [pair](loose-ends.md#pair-two-entries), if both lines still hold those words    |
 | `remove_series_change`           | Removes one pair                                                                                                                      |
+| `set_next_call_choice`           | Ticks or unticks one open question or commitment [for the next call](#choices-for-the-next-call); a tick is checked against the meeting as it is now. No page calls it yet |
+| `clear_next_call`                | Empties that list, or with `goneOnly` removes only the choices that lead to no row and counts them by reason. No page calls it yet     |
+| `list_next_call`                 | Each stored choice as its source reads now, or a count by reason of those that lead to no row. Writes nothing. No page calls it yet    |
 | `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                   |
 | `calendar_series_state`          | The [offer to link](loose-ends.md#a-series-suggested-by-the-calendar) a saved meeting, or the series it joined; none in a session     |
 | `accept_calendar_series`         | Links the offered meetings, or adds them to the series that holds some, in one index write; refuses if any changed                    |
@@ -681,7 +686,9 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
   its words, and the limits on excerpts. `meeting_history/marks_tests.rs` covers
   saved marks: odd values, removal, races with other edits and equal lines.
   `meeting_history/series_tests.rs` and `series_changes_tests.rs` cover linked
-  meetings and pairs, `calendar_series_tests.rs` the
+  meetings and pairs, `next_call_tests.rs` and `next_call_command_tests.rs` the
+  [choices for the next call](#choices-for-the-next-call),
+  `calendar_series_tests.rs` the
   [series suggested by the calendar](loose-ends.md#a-series-suggested-by-the-calendar),
   and `index_size_tests.rs` the size of the list and of the
   deletion record. `meeting_history_upgrade_tests.rs` reads files from earlier
@@ -896,3 +903,54 @@ write check remains authoritative. Fictional browser regressions cover dirty
 and failed drafts, edit/rename response ordering, and held full-record reads
 across navigation and deletion. Native filesystem recovery and webview focus
 remain manual acceptance gaps.
+
+## Choices for the next call
+
+Rust can keep what the person ticked to bring to their next call (`src-tauri/src/meeting_history/next_call.rs`). **No page stores a choice yet.** The [**Loose ends** checklist](loose-ends.md#bring-a-confirmed-commitment) still holds its rows in memory and loses them when TalkQTE quits. This section covers storage and commands only.
+
+- **Stored.** An optional `nextCall` list at the top of `meetings/index.json`, absent when empty, so a history with nothing chosen is written byte for byte as before. It holds at most 50 choices, which add at most 11,720 bytes to the file (under 12 KB) when every ID and number is as long as it can be. `version` and `seriesVersion` are unchanged, so [an older build drops the list](release-path.md#going-back-to-an-older-build).
+  - **An open question** is its series ID, its meeting ID, the revision of that meeting's kept notes (`notesRevision`) and the line number. That revision rises whenever the kept notes change, so the three name one line.
+  - **A commitment** is the identity Rust already gave it: meeting ID, `notesRevision` (0 for one made from a marked line) and action ID. It also holds the series ID when it was ticked on a series page.
+  - **Nothing else.** No words, title, name, fingerprint or time.
+- **A choice never makes a row.** Every read builds the rows from what the meetings hold now and then looks for the rows that are chosen. A choice whose source changed matches nothing, so no old words can be shown, and a question never ticks another question that now sits on its line. A series read builds its rows from its own linked meetings only.
+- **Ticking** (`set_next_call_choice`). Rust checks under the history lock, against the meeting's file as it is:
+  - **A question:** the meeting is linked in that series, its revision is the one the page read, and that line is an open question. The meeting's current `notesRevision` is stored.
+  - **A commitment:** it is open and its source still matches, the rule **Commitments** lists by. A named series must hold its meeting.
+  - **Stored once.** Ticking what is ticked adds nothing. A commitment is one choice whichever page ticked it.
+  - **Refusals.** A row that is not there as the page read it: "That changed since this page was read." A 51st choice: "The list for your next call is full. Untick something first." A failed write leaves the list as it was: "That could not be saved. Try again." A copy of the app that no longer matches the deletion record changes nothing and says to quit it and open TalkQTE again.
+  - **Unticking** is never refused because something changed, and unticking what is not stored is not an error.
+- **Before a tick, an untick or a clear writes.** The Keep of a queued recovery copy as its own meeting is finished after a crash only while `index.json` has the bytes it had when the Keep began. So each of these commands first finishes any such Keep, under the same hold of the history lock, as the reads that offer recoveries do.
+  - **Cost.** One read of `meetings/undecided`, plus each copy waiting there. With nothing waiting, which is the usual case, it reads one folder.
+  - **If it cannot be finished** (the deletion record does not permit it, the list of meetings is full, its files changed), the command is not refused: the choice is written, and that Keep stays unfinished as it would after a rename. Nothing of it is lost on disk.
+  - **A page that clears at Stop must keep this:** the clear is its own command after the session has ended, never inside the save path, and neither waits for or depends on the other.
+- **No meeting changes.** A tick, an untick and a clear write `index.json` only. No meeting file and no meeting revision changes, so a saved Ask answer or an open draft is not affected.
+- **Reading** (`list_next_call`, and `chosen` in `read_meeting_series_loose_ends`). `list_next_call` returns the rows in the order they were ticked, each with the words, title and series name read now. The series read returns the linked meetings' open commitments and which of its rows are chosen. A question shows as chosen only on the series page it was ticked on. A commitment shows as chosen wherever it is listed.
+- **What leads to no row.** Such a choice stays stored and is counted by reason, without saying which or what it said, until `clear_next_call` with `goneOnly` removes it. The command returns the counts of what it removed, so a page can say it once. One reason is kept: `goneOnly` leaves an `unavailable` choice whose meeting file is still there, because that meeting may read again after an update of TalkQTE or a passing read error. It is counted on every read until the meeting reads again, its file is gone, or the full clear ends it.
+
+  | Reason | When |
+  | --- | --- |
+  | `notesChanged` | The kept notes behind a question changed anywhere, or a commitment from notes needs confirming again. Undoing the edit does not bring it back. |
+  | `lineChanged` | The line a commitment was made from changed, became a likely echo or went. |
+  | `closed` | The commitment was closed. |
+  | `removed` | The commitment was removed from its meeting. |
+  | `unavailable` | The meeting's file could not be read: it is missing, damaged, or saved by a newer build. |
+
+- **What goes with its source.** These are removed and not counted. Renaming, moving and archiving a meeting change nothing.
+
+  | Event | What happens to the choices |
+  | --- | --- |
+  | **Delete** a meeting | Its choices leave the list in the index prepared before the folder is removed. A deletion that leaves a series with one meeting dissolves it, and the choices ticked under that series go too. |
+  | A deletion interrupted before the index was replaced | The old index still names them. Every read leaves out a choice whose meeting is in the deletion record, and the next launch rewrites the index without them. |
+  | **Unlink from series** | The questions ticked for that meeting on that series' page go in the unlink's own write, with commitments ticked there. A commitment ticked outside any series stays chosen. Linking again brings nothing back. |
+  | A series dissolved | Every choice ticked under it goes in that write. |
+  | A meeting file missing at launch | The repair that drops it from its series drops what was ticked under that series in the same write, and nothing else. A commitment of that meeting ticked outside any series, and any choice of a missing meeting that is in no series, stays and is counted as `unavailable` until `goneOnly` removes it. |
+  | **Delete all meetings** | The list goes with the folder. |
+
+- **Damaged.** A `nextCall` value that is not a list reads as nothing chosen. An entry that is damaged, repeats another or comes after the 50th drops itself alone, as does one that names a meeting that is not listed or a series that does not hold it. None of this makes Meetings unreadable, stops the cleanup at launch, or asks for a repair write. What was left out is gone at the next write of the index.
+- **Where it does not go.** The running session never reads the index, so providers, cues and the live list cannot receive a choice. Exports, Prior context, Ask, a question about selected lines, notes requests and the recovery copy are built from a meeting's own content, which a choice does not touch. The three commands refuse any window but the notebook and are absent from `cue.json`. What the series commands return about a series holds no stored choice.
+- **Limits.**
+  - **Which call.** Nothing connects a choice to a call. A page that uses the list decides when to empty it.
+  - **Stricter than pairs.** Any edit of a meeting's notes drops that meeting's question choices, also when the question's own line did not change.
+  - **Two series.** A question in a meeting linked in two series can be ticked once on each page and is then two choices.
+  - **After a failed clear** the choices are still stored.
+- **Evidence and gaps.** Fictional Rust tests in `next_call_tests.rs` cover each point above with two similarly named series of three meetings each, read by a fresh store on the same folder. Nothing was run in an installed app, and no older build was run against a file with the field.

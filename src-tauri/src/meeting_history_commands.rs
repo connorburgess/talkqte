@@ -8,8 +8,9 @@ use crate::{
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
         CommitmentsListing, ConfirmCommitmentInput, Content, Error, KeepLineCommitmentInput, LetGo,
-        Listing, LooseEndCitation, Meeting, MeetingRef, Recovery, Series, SeriesListing,
-        SeriesLooseEnds, SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
+        Listing, LooseEndCitation, Meeting, MeetingRef, NextCallChoice, NextCallCleared,
+        NextCallListing, Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance,
+        Store, Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -18,7 +19,7 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
-fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
+fn main_only<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
     (window.label() == "main")
         .then_some(())
         .ok_or_else(|| "Only the notebook can use kept meetings.".into())
@@ -468,8 +469,8 @@ fn mark_unsaveable(store: &Store, snapshot: &mut crate::engine::CueSnapshot) {
 }
 
 /// Runs `work` with the store on a blocking thread.
-async fn blocking<T: Send + 'static>(
-    app: &tauri::AppHandle,
+async fn blocking<R: tauri::Runtime, T: Send + 'static>(
+    app: &tauri::AppHandle<R>,
     work: impl FnOnce(&Store) -> T + Send + 'static,
 ) -> Result<T, String> {
     let app = app.clone();
@@ -1743,6 +1744,55 @@ pub(crate) async fn remove_series_change(
     .map_err(message)?;
     let _ = app.emit_to("main", "meeting-history:changed", ());
     Ok(())
+}
+
+/// Ticks or unticks one row for the next call. The payload names the row by
+/// IDs and numbers and never carries its words.
+#[tauri::command]
+pub(crate) async fn set_next_call_choice<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    app: tauri::AppHandle<R>,
+    choice: NextCallChoice,
+    on: bool,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let changed = blocking(&app, move |store| store.set_next_call_choice(&choice, on))
+        .await?
+        .map_err(message)?;
+    if changed {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(())
+}
+
+/// Empties what is chosen for the next call, or with `goneOnly` removes only
+/// the choices that lead to no row.
+#[tauri::command]
+pub(crate) async fn clear_next_call<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    app: tauri::AppHandle<R>,
+    gone_only: bool,
+) -> Result<NextCallCleared, String> {
+    main_only(&window)?;
+    let cleared = blocking(&app, move |store| store.clear_next_call(gone_only))
+        .await?
+        .map_err(message)?;
+    if cleared.removed > 0 {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(cleared)
+}
+
+/// What is chosen for the next call, each row as its source reads now.
+#[tauri::command]
+pub(crate) async fn list_next_call<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    app: tauri::AppHandle<R>,
+) -> Result<NextCallListing, String> {
+    main_only(&window)?;
+    blocking(&app, Store::list_next_call)
+        .await?
+        .map_err(message)
 }
 
 #[tauri::command]
@@ -5732,6 +5782,10 @@ mod stop_path_privacy_tests {
 #[cfg(test)]
 #[path = "deletion_retention_tests.rs"]
 mod deletion_retention_tests;
+
+#[cfg(test)]
+#[path = "next_call_command_tests.rs"]
+mod next_call_command_tests;
 
 #[cfg(test)]
 #[path = "recovery_commitments_tests.rs"]

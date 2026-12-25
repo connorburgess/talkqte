@@ -1916,6 +1916,9 @@ export function command(
         },
         meetings: entries.map((e) => e.entry),
         changes: [],
+        // No page reads these yet, and this stand-in stores no choice.
+        commitments: [],
+        chosen: { questions: [], commitments: [] },
       };
       const place = (id: string) =>
         result.meetings.findIndex(({ meetingId }) => meetingId === id);

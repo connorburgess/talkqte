@@ -207,6 +207,10 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
         "allow-edit-kept-meeting-notes",
         "allow-set-kept-line-mark",
         "allow-keep-line-commitment",
+        // What is chosen for the next call is kept and read by the notebook.
+        "allow-set-next-call-choice",
+        "allow-clear-next-call",
+        "allow-list-next-call",
         "allow-saved-notes-plan",
         "allow-write-saved-notes",
         "allow-cancel-saved-notes",

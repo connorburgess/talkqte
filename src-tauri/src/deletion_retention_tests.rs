@@ -1926,6 +1926,88 @@ fn queued_crash(data: &DataFolder) -> (Store, Recovery, Recovery) {
     (disk, first, newer)
 }
 
+/// A write of what is chosen for the next call changes the index. The Keep
+/// of a queued recovery that was interrupted before its index write is
+/// finished at launch only while the index has the bytes it had, so each of
+/// these writes finishes it first.
+#[test]
+fn a_write_of_next_call_choices_first_finishes_an_interrupted_keep_of_a_queued_recovery() {
+    use crate::meeting_history::{
+        CommitmentSourceRef, CommitmentStatus, ConfirmCommitmentInput, NextCallChoice,
+        UpdateCommitmentInput,
+    };
+    const TENTS: &str = "Mira books the harbour tents.";
+    for case in ["tick", "untick", "clear", "clear what has no row"] {
+        let data = DataFolder::new("next-call-keep");
+        let (store, old, newer) = queued_crash(&data);
+        store.decide_copy(&old, false).unwrap();
+        let queued = store.next_offer().unwrap();
+        assert_eq!(queued.recording, newer.recording);
+        assert!(store.queued(&queued));
+        let recordings = Mutex::new(recording_lifecycle::State::default());
+        let (engine, _) = ended_session(&store, &recordings, "harbour-fair", false);
+        let mut content = engine.keepable_meeting(false).unwrap();
+        content.meeting_notes = Some(format!("## Action items\n- {TENTS}\n"));
+        let kept = store.keep("Harbour Fair planning", content).unwrap();
+        let record = store
+            .confirm_commitment(ConfirmCommitmentInput {
+                meeting_id: kept.id.clone(),
+                meeting_revision: kept.revision,
+                notes_revision: 1,
+                sources: vec![CommitmentSourceRef::Note {
+                    line_number: 2,
+                    section_heading: "Action items".into(),
+                    line_text: format!("- {TENTS}"),
+                }],
+                quoted_text: TENTS.into(),
+                correction: Default::default(),
+            })
+            .unwrap();
+        let choice = NextCallChoice::Commitment {
+            id: record.id.clone(),
+            series_id: None,
+        };
+        if case != "tick" {
+            assert_eq!(store.set_next_call_choice(&choice, true), Ok(true));
+        }
+        if case == "clear what has no row" {
+            store
+                .update_commitment(UpdateCommitmentInput {
+                    id: record.id.clone(),
+                    meeting_revision: record.meeting_revision,
+                    correction: None,
+                    status: Some(CommitmentStatus::Closed),
+                })
+                .unwrap();
+        }
+        // The Keep puts the meeting's file in place and the app stops
+        // before the list names it.
+        store.interrupt_linked_for_test("before standalone index commit");
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            store.decide_copy(&queued, true)
+        }));
+        assert!(interrupted.is_err(), "{case}");
+        drop(store);
+
+        // The next launch writes the choices before anything looks at
+        // recoveries.
+        let disk = Store::open(Some(data.meetings()), false);
+        let changed = match case {
+            "tick" => disk.set_next_call_choice(&choice, true).unwrap(),
+            "untick" => disk.set_next_call_choice(&choice, false).unwrap(),
+            "clear" => disk.clear_next_call(false).unwrap().removed == 1,
+            _ => disk.clear_next_call(true).unwrap().removed == 1,
+        };
+        assert!(changed, "{case}");
+        let list = disk.list(None);
+        assert_eq!((list.meetings.len(), list.unreadable), (2, 0), "{case}");
+        assert_eq!(
+            disk.list_next_call().unwrap().rows.len(),
+            usize::from(case == "tick")
+        );
+    }
+}
+
 #[test]
 fn second_crash_survives_both_decisions_autosave_and_launch_cleanup() {
     for keep in [false, true] {
