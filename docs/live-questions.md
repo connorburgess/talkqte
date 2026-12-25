@@ -18,9 +18,26 @@ The complete serialized provider request must fit **512 KiB**, including transcr
 
 Speaker names/roles, imported context, saved notes, cues and other meetings are excluded. In a saved meeting, lines still marked as likely echoes are left out too, as cues and the live list leave them out during the meeting; a line kept with **It was me** is included, and citations keep the saved line positions. If every saved line is marked as an echo, **Send** stays disabled. Only transcript line IDs are valid citations. A citation establishes that a line was supplied, not that a model's claim is true. Answers are labeled model output, formatted in short blank-line-separated paragraphs and brief bullet lists rendered as plain text (`<p>` and `<ul><li>`), and can be wrong. A substantive answer must cite at least one supplied line ID. Rust checks each cited ID against the frozen scope exactly (surrounding spaces, brackets or quotes aside); a near-miss ID is never remapped to a similar line. Unknown IDs are removed, a repeated ID or an echo copy of a line already cited (same words) counts once, and at most six sources are shown, in transcript order; the answer says in plain words what was removed. If no cited line remains, the answer is withheld with the reason and, where meeting notes can be written (an ended session or a saved meeting), a **Write meeting notes** action for a whole-meeting summary. An insufficient-evidence answer shows no sources. Broad questions such as “what happened in this meeting” are answered as a short overview citing a few representative lines. Answers over 2,400 characters are shortened at a sentence and say so; the provider output limit remains 1,200 tokens, including any provider-accounted reasoning. A failed check is not retried automatically.
 
-## Only the lines you select (backend only)
+## Only the lines you select
 
-Nothing in the app offers this yet. Rust has two commands for it, `selected_lines_scope` and `ask_selected_lines`, and no window has permission to call them until the screens exist.
+Two teams discuss different budgets in one call. You want to know what the second one settled on, without the first team’s numbers in the answer.
+
+1. Choose **Select lines** in the transcript, during a call or in a saved meeting. The transcript becomes a plain list. The notes, cues and call carry on. During a call the button is hidden while you search the transcript.
+2. Choose the first line, then the last. **Review** checks them on this Mac and sends nothing.
+3. Read the lines in the box. They are the words Rust holds, and exactly what it will send. The text under **Send** names the provider, the model and the most it could cost.
+4. Type a question and choose **Send**. A source button under the answer marks its line in the box.
+
+**Back to transcript** or Escape returns you to where you were and drops the questions, answers and selection. So does opening another tab, page or meeting.
+
+**By keyboard.** The list is one Tab stop. Up, Down, Home and End move. Space chooses the first line, then the last. Shift with Up or Down extends. Enter reviews.
+
+**During a call.** New lines join the end of the list without moving your selection, place or focus. A line that lands inside your selection clears it, and the page asks you to choose again. If the call ends while you wait, the page stops waiting, keeps your question and warns that it may be billed.
+
+**After Send.** Each review is good for one question. The page then reviews the same lines again by itself, which sends nothing. If they changed, it says so and waits for you. It never sends a question again by itself. While one kind of question is still out, the other can’t be sent. Ordinary Ask says why and is ready again when it ends.
+
+Checked with fictional meetings and authored replies in Chromium and WebKit. No provider has answered a real question about selected lines, and VoiceOver and the installed app are unchecked.
+
+The rest of this section describes the two Rust commands, `selected_lines_scope` and `ask_selected_lines`. Only the notebook window may call them.
 
 **What a request holds.** The question, the fixed instructions, and the time and text of each selected line. The lines are numbered L1, L2 and so on. Their own IDs stay on this Mac, because a live ID tells which side of the call spoke and roughly how many lines came before. Rust turns the numbers cited in an answer back into the lines. The times still show when in the meeting the lines were said. The request holds no other line, earlier question or answer, note, title, Focus or prior context, and no speaker names at all. The page names the session or the saved meeting’s revision, and the line IDs. Rust reads the words itself. These are separate commands because `question_scope` without a selection means the whole transcript. Here, leaving out the lines is an error.
 
