@@ -816,6 +816,33 @@ test('a cancelled question can be edited, and is sent again only by hand', async
   await expect(status(page)).toContainText('may still be billed');
 });
 
+for (const first of ['failed', 'was cancelled'])
+  test(`a refused Send keeps the warning about a question that ${first}`, async ({
+    page,
+  }) => {
+    await live(page);
+    await review(page);
+    if (first === 'failed') {
+      await page.evaluate((text) => window.selectedTest.fail(text), BILLED);
+      await ask(page);
+    } else {
+      await page.evaluate(() => window.selectedTest.hold());
+      await ask(page);
+      await button(page, 'Cancel answer').click();
+    }
+    await expect(panel(page)).toContainText('billed');
+    await expect(send(page)).toBeEnabled();
+    await page.evaluate(() =>
+      window.selectedTest.fail('Wait a moment before another question.'),
+    );
+    await settled(page);
+    await send(page).click();
+    await expect(panel(page)).toContainText(
+      'Wait a moment before another question. Nothing was sent.',
+    );
+    await expect(panel(page)).toContainText('billed');
+  });
+
 const many = (count: number, from = 0): Segment[] =>
   Array.from({ length: count }, (_, i) => ({
     id: `m${from + i}`,

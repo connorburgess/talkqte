@@ -301,6 +301,7 @@ export function SelectedLinesAsk({
     setTicket(null);
     setBusy(true);
     setProblem(null);
+    const kept = earlier;
     setEarlier(null);
     setSaid('');
     try {
@@ -313,6 +314,8 @@ export function SelectedLinesAsk({
     } catch (error) {
       if (mine !== turn.current) return;
       const text = qa.saysIfSent(error);
+      // This one never left, so the earlier warning still holds.
+      if (!qa.mayBeBilled(text)) setEarlier(kept);
       if (text.startsWith(qa.SELECTION_EXPIRED))
         setProblem({
           text: 'This review had expired. Nothing was sent. The same lines are being checked again. Press Send when it is ready.',
