@@ -2205,3 +2205,82 @@ fn long_haiku_notes_are_estimated_and_settled_at_the_long_prompt_rates() {
         assert_eq!(charged, Some(spent), "{tokens}");
     }
 }
+
+/// This test's own provider and notes choice.
+fn choose(provider: CueProvider, notes: Option<&str>) {
+    TEST_PREFERENCES.with(|chosen| {
+        *chosen.borrow_mut() = Some(llm_provider::Preferences {
+            cue_provider: provider,
+            notes_model_override: notes.map(Into::into),
+            ..Default::default()
+        })
+    });
+}
+
+#[test]
+fn a_notes_request_waits_until_a_retired_model_is_answered() {
+    let mut engine = Engine::live();
+    ended_session(&mut engine);
+    engine.end();
+    choose(CueProvider::OpenAi, Some("gpt-4.1"));
+    let plan = engine.meeting_notes_plan_view(false).unwrap();
+    assert_eq!(plan.model, "gpt-6-luna");
+    assert!(plan.model_notice.unwrap().contains("gpt-4.1"));
+    assert_eq!(
+        engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap_err(),
+        Refusal::ModelRetired
+    );
+    assert_eq!(engine.state.meeting_notes, Phase::None);
+
+    // Keeping the replacement answers it, and the same plan can be sent.
+    choose(CueProvider::OpenAi, Some("gpt-6-luna"));
+    let kept = engine.meeting_notes_plan_view(false).unwrap();
+    assert_eq!(kept.model_notice, None);
+    assert_eq!(kept.fingerprint, plan.fingerprint);
+    let prepared = engine
+        .begin_meeting_notes(false, &kept.fingerprint)
+        .unwrap();
+    assert_eq!(prepared.target().id, "gpt-6-luna");
+}
+
+#[test]
+fn a_model_price_or_meeting_other_than_the_one_shown_is_not_sent() {
+    let mut engine = Engine::live();
+    let session = ended_session(&mut engine);
+    engine.end();
+    choose(CueProvider::OpenAi, None);
+    let shown = engine.meeting_notes_plan_view(false).unwrap();
+    choose(CueProvider::OpenAi, Some("gpt-6.3-astra"));
+    assert_eq!(
+        engine
+            .begin_meeting_notes(false, &shown.fingerprint)
+            .unwrap_err(),
+        Refusal::Changed
+    );
+    assert_eq!(engine.state.meeting_notes, Phase::None);
+
+    // The same request at another price is another request.
+    choose(CueProvider::OpenAi, None);
+    let mut prepared = engine
+        .begin_meeting_notes(false, &shown.fingerprint)
+        .unwrap();
+    let before = prepared.fingerprint();
+    prepared.target.price = Some([3.0, 3.0, 3.0, 12.0].into());
+    assert_ne!(prepared.fingerprint(), before);
+
+    // So are the same words in another meeting.
+    let mut other = Engine::live();
+    ended_session(&mut other);
+    other.end();
+    let again = ended_session(&mut other);
+    other.end();
+    assert_ne!(session, again);
+    assert_eq!(
+        other
+            .begin_meeting_notes(false, &shown.fingerprint)
+            .unwrap_err(),
+        Refusal::Changed
+    );
+}

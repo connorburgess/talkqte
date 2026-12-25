@@ -10660,7 +10660,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     class="panel-muted"
                     style="margin-top: 6px; font-size: 12px"
                   >
-                    Model for meeting notes shows the same note. A model no
+                    After Keep, “Cue model set to gpt-6-luna.” shows here and
+                    the menu above has the focus. Model for meeting notes shows
+                    the same note, and Keep keeps the model it names. A model no
                     longer offered that still works reads “gemini-2.5-flash-lite
                     (your earlier choice)”.
                   </p>
@@ -11341,7 +11343,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
               <div class="panel-card-tag mono-label">
                 <span>16 · Meeting notes &amp; Notes model setting</span
                 ><span
-                  >Idle, Writing, Draft, Kept, Failed, Retry review,
+                  >Idle, Retired model, Writing, Draft, Kept, Failed, Retry review,
                   Discarded</span
                 >
               </div>
@@ -11365,9 +11367,39 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     >
                   </div>
                   <p class="panel-muted">
-                    The initial action obtains a matching Rust plan and sends.
-                    It does not open a confirmation dialog.
+                    Uses claude-opus-5-5. Likely $0.07, at most $0.34
+                    (estimates).
                   </p>
+                  <p class="panel-muted">
+                    One press sends what this line describes. If that changed,
+                    nothing is sent and the new line is shown. Other states of
+                    the line: “Reading the model and cost…” · “Uses
+                    fictional-tuned-1. Cost unknown: TalkQTE has no price for
+                    this model.” · “The model and cost could not be read, so
+                    nothing can be sent yet.” with the reason.
+                  </p>
+                  <div class="sk-row" style="margin-top: 14px">
+                    <div class="sk-row-head">
+                      <strong class="panel-h3"
+                        >1b. The chosen model was retired</strong
+                      >
+                      <span class="sk-chip">Nothing sent yet</span>
+                    </div>
+                    <p class="panel-muted">
+                      You chose gpt-4.1 for meeting notes. OpenAI's shutdown
+                      date for it is 14 January 2027, so TalkQTE now uses
+                      gpt-6-luna: $0.10 per million input tokens and $0.50 per
+                      million output tokens. Nothing is sent until you keep it,
+                      or choose another in Settings.
+                    </p>
+                    <div class="sk-actions">
+                      <span class="sk-btn">Keep gpt-6-luna</span>
+                    </div>
+                    <p class="panel-muted">
+                      Generate notes stays off until this is answered. The same
+                      note is in the review of a saved meeting's regeneration.
+                    </p>
+                  </div>
                   <div class="sk-row" style="margin-top: 14px">
                     <div class="sk-row-head">
                       <strong class="panel-h3">2. Writing in progress</strong>

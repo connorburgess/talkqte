@@ -1,19 +1,22 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   cancelMeetingNotes,
   discardMeetingNotes,
   dollars,
   keepMeetingNotes,
+  likelyDollars,
   meetingNotesPlan,
   meetingNotesResult,
+  mostDollars,
+  notesCostLine,
   planChanged,
   writeMeetingNotes,
   type CheckItem,
-  type MeetingNotesDraft,
   type MeetingNotesPlan,
   type MeetingNotesResult,
 } from '../lib/meetingNotes';
 import type { Snapshot } from '../lib/types';
+import { NotesModelNotice } from './NotesModelNotice';
 import { ActionFollowUp, type FollowUp } from './ActionFollowUp';
 import './meeting-notes.css';
 
@@ -30,8 +33,15 @@ function message(error: unknown, fallback: string) {
   return fallback;
 }
 
+/** What the next press would send: only a read plan can be sent. */
+type FirstPlan =
+  | { state: 'reading' }
+  | { state: 'ready'; round: number; plan: MeetingNotesPlan }
+  | { state: 'unread'; round: number; why: string };
+
 /** After a live session with a transcript has ended: the person may generate
- * meeting notes in one click using their configured cue & notes provider key.
+ * meeting notes in one click using their configured cue & notes provider key,
+ * with the model and its estimated cost already on screen.
  * Checked notes are editable and join the export when kept. */
 export function MeetingNotes({
   snapshot,
@@ -138,6 +148,71 @@ export function MeetingNotes({
     };
   }, [phase, snapshot.session]);
 
+  // The model and cost beside Generate notes, read again whenever what would
+  // be sent changes. Rust sends only what the line on screen describes.
+  const [first, setFirst] = useState<FirstPlan>({ state: 'reading' });
+  const [reading, setReading] = useState(0);
+  const offered = phase === 'none' && ended;
+  const input = useMemo(
+    () =>
+      offered
+        ? JSON.stringify([
+            snapshot.transcript,
+            snapshot.speakerNames,
+            snapshot.speakerMerges,
+          ])
+        : '',
+    [
+      offered,
+      snapshot.transcript,
+      snapshot.speakerNames,
+      snapshot.speakerMerges,
+    ],
+  );
+  const sentNotes = includeNotes ? snapshot.notes : null;
+  useEffect(() => {
+    if (!offered) return;
+    let live = true;
+    setFirst({ state: 'reading' });
+    // A short wait, so typing in the included notes asks once.
+    const timer = setTimeout(
+      () =>
+        meetingNotesPlan(sentNotes !== null).then(
+          (plan) => live && setFirst({ state: 'ready', round: reading, plan }),
+          (failure) =>
+            live &&
+            setFirst({
+              state: 'unread',
+              round: reading,
+              why: message(failure, 'Nothing was sent.'),
+            }),
+        ),
+      sentNotes === null ? 0 : 200,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [offered, input, sentNotes, snapshot.session, reading]);
+  const isReading = first.state === 'reading' || first.round !== reading;
+  const plan = !isReading && first.state === 'ready' ? first.plan : null;
+  const notice = plan?.modelNotice;
+
+  // Focus waits until the plan is read: the button is disabled before that.
+  const focusOffer = useRef(false);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusOffer.current || busy || phase === 'writing') return;
+    if (offered && isReading) return;
+    focusOffer.current = false;
+    (notice ? keepButton : writeButton).current?.focus();
+  }, [isReading, notice, offered, busy, phase]);
+
+  const readAgain = () => {
+    focusOffer.current = true;
+    setReading((n) => n + 1);
+  };
+
   // Triggered when the person clicks Write notes from the floating dock.
   useEffect(() => {
     if (!openPlanTrigger || openPlanTrigger <= handledTrigger.current) return;
@@ -145,7 +220,7 @@ export function MeetingNotes({
     handledTrigger.current = openPlanTrigger;
     sectionRef.current?.scrollIntoView({ block: 'center' });
     if (phase === 'none') {
-      requestAnimationFrame(() => writeButton.current?.focus());
+      readAgain();
     } else if (phase === 'draft') {
       resultHeading.current?.focus();
     }
@@ -159,36 +234,31 @@ export function MeetingNotes({
   });
 
   const generate = async () => {
+    // Without a plan on screen a press only reads it again.
+    if (!plan) return readAgain();
+    if (notice) return;
     setBusy(true);
     setError('');
-    const notes = includeNotes;
     const sessionId = snapshot.session;
     try {
-      const plan = await meetingNotesPlan(notes);
-      if (!current(sessionId)) return;
-      let draft: MeetingNotesDraft;
-      try {
-        draft = await writeMeetingNotes(notes, plan.fingerprint);
-      } catch (failure) {
-        const failureText = message(failure, 'No notes were written.');
-        if (failureText.startsWith(planChanged)) {
-          const refreshed = await meetingNotesPlan(notes);
-          if (!current(sessionId)) return;
-          draft = await writeMeetingNotes(notes, refreshed.fingerprint);
-        } else {
-          throw failure;
-        }
-      }
+      const draft = await writeMeetingNotes(includeNotes, plan.fingerprint);
       if (!current(sessionId)) return;
       setResult({ draft, spentMicroUsd: draft.spentMicroUsd });
       setText(draft.markdown);
       focusResult.current = true;
     } catch (failure) {
       if (!current(sessionId)) return;
-      setError(message(failure, 'No notes were written.'));
-      requestAnimationFrame(() =>
-        (writeButton.current ?? failureMessage.current)?.focus(),
+      const why = message(failure, 'No notes were written.');
+      setError(
+        why.startsWith(planChanged)
+          ? 'The model, its price or the meeting changed since the line below Generate notes was shown. Nothing was sent. Check the new line, then press Generate notes again.'
+          : why,
       );
+      // While notes can still be generated, show what a new press would send.
+      readAgain();
+      requestAnimationFrame(() => {
+        if (!writeButton.current) failureMessage.current?.focus();
+      });
     } finally {
       if (current(sessionId)) setBusy(false);
     }
@@ -290,7 +360,7 @@ export function MeetingNotes({
   const resultCustom = result?.customModel ?? result?.draft?.customModel;
   const cost =
     result?.spentMicroUsd !== undefined && result?.spentMicroUsd !== null
-      ? ` Latest request estimated cost: about ${dollars(result.spentMicroUsd)}.`
+      ? ` Latest request estimated cost: ${result.spentMicroUsd < 5_000 ? '' : 'about '}${likelyDollars(result.spentMicroUsd)}.`
       : resultCustom
         ? ` Estimated cost unavailable for custom model; check ${providerConsole(resultProvider)}.`
         : '';
@@ -337,7 +407,8 @@ export function MeetingNotes({
             <button
               ref={writeButton}
               className="primary-button"
-              disabled={busy}
+              disabled={busy || isReading || !!notice}
+              aria-describedby={`${id}-cost${notice ? ` ${id}-retired` : ''}`}
               onClick={() => void generate()}
             >
               Generate notes
@@ -352,7 +423,24 @@ export function MeetingNotes({
               />
               <label htmlFor={`${id}-include`}>Include my notes</label>
             </div>
+            <p id={`${id}-cost`} className="meeting-notes-cost" role="status">
+              {isReading
+                ? 'Reading the model and cost…'
+                : first.state === 'ready'
+                  ? notesCostLine(first.plan)
+                  : `The model and cost could not be read, so nothing can be sent yet. ${first.why}`}
+            </p>
           </div>
+          {plan && notice && (
+            <NotesModelNotice
+              id={`${id}-retired`}
+              notice={notice}
+              model={plan.model}
+              disabled={busy}
+              buttonRef={keepButton}
+              onKept={readAgain}
+            />
+          )}
         </>
       )}
 
@@ -590,8 +678,8 @@ export function MeetingNotes({
                 <div>
                   <dt>This retry</dt>
                   <dd>
-                    Likely {dollars(retryPlan.likelyMicroUsd ?? 0)}, at most{' '}
-                    {dollars(retryPlan.worstMicroUsd ?? 0)} estimated
+                    Likely {likelyDollars(retryPlan.likelyMicroUsd ?? 0)}, at
+                    most {mostDollars(retryPlan.worstMicroUsd ?? 0)} estimated
                   </dd>
                 </div>
                 <div>

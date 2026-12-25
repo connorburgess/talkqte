@@ -93,24 +93,35 @@ let liveList =
   typeof location === 'undefined' ||
   new URLSearchParams(location.search).get('liveList') !== 'off';
 
-/** Retired and no-longer-offered models, as Rust treats a saved choice. */
-const RETIRED = ['gpt-5-mini', 'gpt-4.1', 'gemini-2.5-flash', 'gemini-2.5-pro'];
+/** Retired models with the one notes use instead, and no-longer-offered ones,
+ * as Rust treats a saved choice. */
+const RETIRED: Record<string, string> = {
+  'gpt-5-mini': 'gpt-6-luna',
+  'gpt-5': 'gpt-6.2-sol',
+  'gpt-4.1-mini': 'gpt-6-luna',
+  'gpt-4.1': 'gpt-6-luna',
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-helium',
+};
 const KEPT = ['gemini-2.5-flash-lite'];
 const notice = (saved: string | null, used: string) =>
-  saved && RETIRED.includes(saved)
+  saved && saved in RETIRED
     ? `You chose ${saved}. It was retired, so TalkQTE now uses ${used}.`
     : undefined;
 
 export function currentPreferences(): ProviderPreferences {
   const inUse = (saved: string | null) =>
-    saved && !RETIRED.includes(saved) ? saved : null;
+    saved && !(saved in RETIRED) ? saved : null;
   const effectiveCueModel =
     inUse(cueModelOverride) ?? defaultCueModel(cueProvider);
   const fallbackNotes =
     cueProvider === 'anthropic'
       ? anthropicNotesModel
       : defaultNotesModel(cueProvider);
-  const effectiveNotesModel = inUse(notesModelOverride) ?? fallbackNotes;
+  const effectiveNotesModel =
+    inUse(notesModelOverride) ??
+    (notesModelOverride && RETIRED[notesModelOverride]) ??
+    fallbackNotes;
   const isCuratedCue =
     KEPT.includes(effectiveCueModel) ||
     CURATED_CUE_MODELS[cueProvider].includes(effectiveCueModel);
@@ -491,7 +502,11 @@ export const providerKeysTest = {
     liveList = on;
   },
   /** The choices already in settings.json when the app started. */
-  setSavedModels(provider: CueProvider, cue: string, notes: string) {
+  setSavedModels(
+    provider: CueProvider,
+    cue: string | null,
+    notes: string | null,
+  ) {
     cueProvider = provider;
     cueModelOverride = cue;
     notesModelOverride = notes;

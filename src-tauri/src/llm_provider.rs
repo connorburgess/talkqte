@@ -316,6 +316,11 @@ pub struct RetiredModel {
     pub provider: CueProvider,
     /// What the provider did, as a sentence without its full stop.
     pub reason: &'static str,
+    /// The offered model nearest to it in price, which meeting notes use
+    /// instead. One notes request can cost cents, so a choice of a cheap
+    /// model never moves to a dear default. Cues, the live list and Ask use
+    /// their default, already the cheapest offered.
+    pub nearest: &'static str,
 }
 
 /// From <https://developers.openai.com/api/docs/deprecations> and
@@ -325,31 +330,37 @@ pub const RETIRED_MODELS: [RetiredModel; 6] = [
         id: "gpt-5-mini",
         provider: CueProvider::OpenAi,
         reason: "OpenAI shut it down on 11 December 2026",
+        nearest: "gpt-6-luna",
     },
     RetiredModel {
         id: "gpt-5",
         provider: CueProvider::OpenAi,
         reason: "OpenAI shut it down on 11 December 2026",
+        nearest: "gpt-6.2-sol",
     },
     RetiredModel {
         id: "gpt-4.1-mini",
         provider: CueProvider::OpenAi,
         reason: "OpenAI's shutdown date for it is 14 January 2027",
+        nearest: "gpt-6-luna",
     },
     RetiredModel {
         id: "gpt-4.1",
         provider: CueProvider::OpenAi,
         reason: "OpenAI's shutdown date for it is 14 January 2027",
+        nearest: "gpt-6-luna",
     },
     RetiredModel {
         id: "gemini-2.5-flash",
         provider: CueProvider::Gemini,
         reason: "Google has retired it and answers with a different model",
+        nearest: "gemini-3.5-flash-lite",
     },
     RetiredModel {
         id: "gemini-2.5-pro",
         provider: CueProvider::Gemini,
         reason: "Google has retired it and answers with a different model",
+        nearest: "gemini-helium",
     },
 ];
 
@@ -572,11 +583,18 @@ impl Preferences {
     }
 
     pub fn resolved_notes_model(&self) -> ResolvedModel {
-        let fallback = if self.cue_provider == CueProvider::Anthropic {
-            curated_model(CueProvider::Anthropic, self.notes_model)
-                .unwrap_or_else(|| default_notes_model(CueProvider::Anthropic))
-        } else {
-            default_notes_model(self.cue_provider)
+        let nearest = self
+            .notes_model_override
+            .as_deref()
+            .and_then(|id| retired_model(self.cue_provider, id.trim()))
+            .and_then(|retired| curated_model(self.cue_provider, retired.nearest));
+        let fallback = match nearest {
+            Some(nearest) => nearest,
+            None if self.cue_provider == CueProvider::Anthropic => {
+                curated_model(CueProvider::Anthropic, self.notes_model)
+                    .unwrap_or_else(|| default_notes_model(CueProvider::Anthropic))
+            }
+            None => default_notes_model(self.cue_provider),
         };
         ResolvedModel::resolve(
             self.cue_provider,
@@ -601,6 +619,16 @@ impl Preferences {
         ))
     }
 
+    /// Set while the saved meeting-notes model is a retired one. No notes
+    /// request is sent until the person has chosen.
+    pub fn notes_model_notice(&self) -> Option<String> {
+        self.retired_notice(
+            self.notes_model_override.as_deref(),
+            &self.resolved_notes_model(),
+            "meeting notes",
+        )
+    }
+
     pub fn snapshot(&self) -> ProviderPreferences {
         let cue = self.resolved_cue_model();
         let notes = self.resolved_notes_model();
@@ -609,11 +637,7 @@ impl Preferences {
             &cue,
             "cues, the live list and Ask",
         );
-        let notes_model_notice = self.retired_notice(
-            self.notes_model_override.as_deref(),
-            &notes,
-            "meeting notes",
-        );
+        let notes_model_notice = self.notes_model_notice();
         ProviderPreferences {
             cue_provider: self.cue_provider,
             cue_model_override: self.cue_model_override.clone(),
@@ -1849,37 +1873,51 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_retired_model_gives_the_default_and_says_so_with_its_price() {
+    fn a_saved_retired_model_gives_a_current_one_and_says_so_with_its_price() {
         for (provider, cue, notes, cue_notice, notes_notice) in [
             (
                 CueProvider::OpenAi,
                 "gpt-5-mini",
                 "gpt-4.1",
                 "You chose gpt-5-mini for cues, the live list and Ask. OpenAI shut it down on 11 December 2026, so TalkQTE now uses gpt-6-luna: $0.10 per million input tokens and $0.50 per million output tokens.",
-                "You chose gpt-4.1 for meeting notes. OpenAI's shutdown date for it is 14 January 2027, so TalkQTE now uses gpt-6.2-sol: $2.00 per million input tokens and $10.00 per million output tokens.",
+                "You chose gpt-4.1 for meeting notes. OpenAI's shutdown date for it is 14 January 2027, so TalkQTE now uses gpt-6-luna: $0.10 per million input tokens and $0.50 per million output tokens.",
             ),
             (
                 CueProvider::Gemini,
                 "gemini-2.5-pro",
                 "gemini-2.5-flash",
                 "You chose gemini-2.5-pro for cues, the live list and Ask. Google has retired it and answers with a different model, so TalkQTE now uses gemini-3.5-flash-lite: $0.30 per million input tokens and $2.50 per million output tokens.",
-                "You chose gemini-2.5-flash for meeting notes. Google has retired it and answers with a different model, so TalkQTE now uses gemini-helium: $1.50 per million input tokens and $7.50 per million output tokens.",
+                "You chose gemini-2.5-flash for meeting notes. Google has retired it and answers with a different model, so TalkQTE now uses gemini-3.5-flash-lite: $0.30 per million input tokens and $2.50 per million output tokens.",
             ),
         ] {
             let prefs = saved(provider, cue, notes);
             let shown = prefs.snapshot();
             assert_eq!(shown.effective_cue_model, default_cue_model(provider).id);
-            assert_eq!(shown.effective_notes_model, default_notes_model(provider).id);
             assert!(!shown.effective_cue_custom && !shown.effective_notes_custom);
             assert_eq!(shown.cue_model_notice.as_deref(), Some(cue_notice));
             assert_eq!(shown.notes_model_notice.as_deref(), Some(notes_notice));
             // The saved choice itself is kept as it was.
             assert_eq!(shown.cue_model_override.as_deref(), Some(cue));
         }
-        for retired in RETIRED_MODELS {
-            let used = saved(retired.provider, retired.id, retired.id).resolved_cue_model();
-            assert_eq!(used.id, default_cue_model(retired.provider).id);
+        // Notes move to the nearest price; everything else to the default.
+        for (id, notes) in [
+            ("gpt-5-mini", "gpt-6-luna"),
+            ("gpt-5", "gpt-6.2-sol"),
+            ("gpt-4.1-mini", "gpt-6-luna"),
+            ("gpt-4.1", "gpt-6-luna"),
+            ("gemini-2.5-flash", "gemini-3.5-flash-lite"),
+            ("gemini-2.5-pro", "gemini-helium"),
+        ] {
+            let retired = RETIRED_MODELS.iter().find(|m| m.id == id).unwrap();
+            let prefs = saved(retired.provider, id, id);
+            assert_eq!(prefs.resolved_notes_model().id, notes, "{id}");
+            assert!(prefs.notes_model_notice().unwrap().contains(notes), "{id}");
+            assert_eq!(
+                prefs.resolved_cue_model().id,
+                default_cue_model(retired.provider).id
+            );
         }
+        assert_eq!(RETIRED_MODELS.len(), 6);
     }
 
     #[test]

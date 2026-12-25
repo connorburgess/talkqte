@@ -148,7 +148,37 @@ pub fn set_notes_model(id: &str) -> Result<&'static str, String> {
 
 /// Active resolved model (provider, model ID, optional pricing) from settings.
 pub fn active_target() -> ResolvedModel {
-    llm_provider::resolved_notes_model()
+    preferences().resolved_notes_model()
+}
+
+/// Set while the chosen notes model is a retired one and the person has not
+/// said whether to use the model that replaces it.
+pub fn model_notice() -> Option<String> {
+    preferences().notes_model_notice()
+}
+
+/// Refuses a notes request while [`model_notice`] is unanswered: the person
+/// chose another model, at another price.
+pub fn check_model_answered() -> Result<(), Refusal> {
+    match model_notice() {
+        Some(_) => Err(Refusal::ModelRetired),
+        None => Ok(()),
+    }
+}
+
+fn preferences() -> llm_provider::Preferences {
+    #[cfg(test)]
+    if let Some(chosen) = TEST_PREFERENCES.with(|chosen| chosen.borrow().clone()) {
+        return chosen;
+    }
+    llm_provider::preferences()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// One test's own choices, so tests running beside it keep the defaults.
+    pub(crate) static TEST_PREFERENCES: std::cell::RefCell<Option<llm_provider::Preferences>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// One line the reply may cite: a transcript line (`L…`) or a line of the
@@ -189,6 +219,8 @@ pub enum Refusal {
     KeyUnreadable,
     /// What would be sent differs from the plan the person confirmed.
     Changed,
+    /// The chosen model was retired and its replacement not yet accepted.
+    ModelRetired,
     /// The person chose Stop waiting before anything was sent.
     Cancelled,
 }
@@ -208,6 +240,7 @@ impl Refusal {
             Self::KeyRejected => "keyRejected",
             Self::KeyUnreadable => "keyUnreadable",
             Self::Changed => "changed",
+            Self::ModelRetired => "modelRetired",
             Self::Cancelled => "cancelled",
         }
     }
@@ -235,7 +268,8 @@ impl Refusal {
             (Self::KeyUnreadable, CueProvider::Anthropic) => concat!("Your Anthropic key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
             (Self::KeyUnreadable, CueProvider::OpenAi) => concat!("Your OpenAI key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
             (Self::KeyUnreadable, CueProvider::Gemini) => concat!("Your Gemini key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
-            (Self::Changed, _) => "What would be sent has changed since you looked (the transcript, your notes or the notes setting). Review it again. Nothing was sent.",
+            (Self::Changed, _) => "What would be sent has changed since you looked (the transcript, your notes, or the notes model or its price). Review it again. Nothing was sent.",
+            (Self::ModelRetired, _) => "The meeting notes model you chose was retired. Keep the model that replaces it, or choose another in Settings. Nothing was sent.",
             (Self::Cancelled, _) => "Stopped before anything was sent. Nothing was sent.",
         }
     }
@@ -419,6 +453,9 @@ pub struct PlanView {
     pub spend_cap_micro_usd: Option<u64>,
     pub destination: &'static str,
     pub fingerprint: String,
+    /// See [`model_notice`]: shown with its answer before anything is sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_notice: Option<String>,
 }
 
 /// The confirmation's facts. Content-free apart from counts.
@@ -712,10 +749,15 @@ impl Prepared {
         Some((tokens * input + MAX_TOKENS as f64 * output).ceil() as u64)
     }
 
-    /// A digest of the provider, model, prompt, schema and input.
+    /// A digest of the provider, model, its price, prompt, schema and input.
     pub fn fingerprint(&self) -> String {
         use sha2::{Digest, Sha256};
-        let payload = format!("{}:{}", self.target.provider.id(), self.body());
+        let payload = format!(
+            "{}:{:?}:{}",
+            self.target.provider.id(),
+            self.target.price,
+            self.body()
+        );
         let digest = Sha256::digest(payload.as_bytes());
         digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
@@ -767,6 +809,7 @@ impl Prepared {
             spend_cap_micro_usd: (!self.target.custom).then_some(SPEND_CAP_MICRO_USD),
             destination: self.target.provider.notes_destination(),
             fingerprint: self.fingerprint(),
+            model_notice: model_notice(),
         }
     }
 

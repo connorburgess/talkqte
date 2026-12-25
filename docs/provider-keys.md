@@ -79,10 +79,23 @@ Sources: Anthropic
 
 ### If you chose a model that was retired
 
-`gpt-5`, `gpt-5-mini`, `gpt-4.1`, `gpt-4.1-mini`, `gemini-2.5-flash` and
-`gemini-2.5-pro` are no longer offered. If one is saved as your choice, the app
-uses the provider's default instead. Settings says so beside the model, with the
-reason and the new price, until you press **Keep …** or choose another. Your
+These are no longer offered. If one is saved as your choice, the app uses
+another model instead: for cues, the live list and Ask, the provider's default,
+which is its cheapest; for meeting notes, the offered model nearest in price.
+
+| Saved choice       | Cues, live list, Ask    | Meeting notes           |
+| ------------------ | ----------------------- | ----------------------- |
+| `gpt-5`            | `gpt-6-luna`            | `gpt-6.2-sol`           |
+| `gpt-5-mini`       | `gpt-6-luna`            | `gpt-6-luna`            |
+| `gpt-4.1`          | `gpt-6-luna`            | `gpt-6-luna`            |
+| `gpt-4.1-mini`     | `gpt-6-luna`            | `gpt-6-luna`            |
+| `gemini-2.5-pro`   | `gemini-3.5-flash-lite` | `gemini-helium`         |
+| `gemini-2.5-flash` | `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` |
+
+Settings says so beside the model, with the reason and the new price, until you
+press **Keep …**, which keeps the model named, or choose another. For meeting
+notes the same note is beside **Generate notes** and in the review of a saved
+meeting's regeneration, and no notes request is sent until you answer it. Your
 saved choice stays in `settings.json` until then, so an older build still reads
 the file. Typing one of these IDs as a custom model is refused with the reason.
 
@@ -99,7 +112,11 @@ Each reply names the model that wrote it. If that isn't the chosen model or a
 dated version of it, the reply isn't used: the app would be showing the wrong
 price, and you didn't choose that model. The message says the provider answered
 with a different model and that the request may be billed. If a provider says a
-model doesn't exist, the message asks you to choose another one.
+model doesn't exist, the message asks you to choose another one. For meeting
+notes that is for your next request: the one you sent is used up.
+
+A saved meeting records either stop as “could not be reached”, because older
+builds can't read the newer reasons. The open session shows the exact one.
 
 ## Storage
 

@@ -25,6 +25,9 @@ export interface MeetingNotesPlan {
   cueSpentMicroUsd?: number;
   /** Names exactly what would be sent; the request must match it. */
   fingerprint: string;
+  /** Set while the chosen model is a retired one: what it was, what is used
+   * instead and its price. Rust sends nothing until it is answered. */
+  modelNotice?: string;
   retry?: boolean;
   priorReservedMicroUsd?: number;
 }
@@ -198,3 +201,18 @@ export function setMeetingNotesModel(model: string): Promise<string> {
 
 export const dollars = (microUsd: number) =>
   `$${(microUsd / 1_000_000).toFixed(2)}`;
+
+/** An estimate too small to round to a cent says so instead of $0.00. */
+export const likelyDollars = (microUsd: number) =>
+  microUsd > 0 && microUsd < 5_000 ? 'under $0.01' : dollars(microUsd);
+
+/** The highest cost, rounded up so the figure is never below it. */
+export const mostDollars = (microUsd: number) =>
+  dollars(Math.ceil(microUsd / 10_000) * 10_000);
+
+/** The model and cost shown beside Generate notes, before anything is sent. */
+export function notesCostLine(plan: MeetingNotesPlan): string {
+  return plan.likelyMicroUsd == null || plan.worstMicroUsd == null
+    ? `Uses ${plan.model}. Cost unknown: TalkQTE has no price for this model.`
+    : `Uses ${plan.model}. Likely ${likelyDollars(plan.likelyMicroUsd)}, at most ${mostDollars(plan.worstMicroUsd)} (estimates).`;
+}
