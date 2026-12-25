@@ -131,7 +131,9 @@ const AUTO_CONTEXT_STOP_WORDS: &[&str] = &[
     "yesterday",
     "your",
 ];
-const MAX_INDEX_BYTES: u64 = 1024 * 1024;
+/// The list, on read and on write (`render_index`). Every limit on what it
+/// holds at once comes to about 45 MiB, nearly all of it recording IDs.
+const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_MEETING_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_FOLDER_CHARS: usize = 80;
@@ -1549,6 +1551,19 @@ fn render<T: Serialize>(value: &T) -> Vec<u8> {
     bytes
 }
 
+#[cfg(test)]
+thread_local! { static INDEX_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(MAX_INDEX_BYTES) }; }
+
+/// The list as it is stored, or `None` if no reader would take it: it must
+/// then not be written.
+fn render_index(index: &IndexFile) -> Option<Vec<u8>> {
+    let limit = MAX_INDEX_BYTES;
+    #[cfg(test)]
+    let limit = limit.min(INDEX_LIMIT.get());
+    let bytes = render(index);
+    (bytes.len() as u64 <= limit).then_some(bytes)
+}
+
 /// Whether this launch is a lab run. Uses the settings file's guard so both
 /// follow the exact same launch settings. Debug builds only; a release build
 /// has no lab runs.
@@ -1981,18 +1996,26 @@ impl Store {
         }
     }
 
+    /// A list too large to be read back is refused like any other failed write.
     fn prepare_index_data(root: &Path, data: &IndexData) -> Result<PreparedWrite, Error> {
-        PreparedWrite::new(
-            &Self::index_path(root),
-            &render(&IndexFile {
-                version: VERSION,
-                meetings: data.meetings.clone(),
-                order: data.meetings.iter().map(|entry| entry.id.clone()).collect(),
-                folders: data.folders.clone(),
-                series_version: (!data.series.is_empty()).then_some(SERIES_VERSION),
-                series: data.series.clone(),
-            }),
-        )
+        Self::prepare_index_if_it_fits(root, data)?.ok_or(Error::Write)
+    }
+
+    /// `None` when the list is too large to be read back.
+    fn prepare_index_if_it_fits(
+        root: &Path,
+        data: &IndexData,
+    ) -> Result<Option<PreparedWrite>, Error> {
+        render_index(&IndexFile {
+            version: VERSION,
+            meetings: data.meetings.clone(),
+            order: data.meetings.iter().map(|entry| entry.id.clone()).collect(),
+            folders: data.folders.clone(),
+            series_version: (!data.series.is_empty()).then_some(SERIES_VERSION),
+            series: data.series.clone(),
+        })
+        .map(|bytes| PreparedWrite::new(&Self::index_path(root), &bytes))
+        .transpose()
         .map_err(|_| Error::Write)
     }
 
@@ -3082,7 +3105,9 @@ impl Store {
             .iter()
             .map(|entry| entry.id.as_str())
             .collect();
-        let prepared = Self::prepare_index_data(&root, &index_data)?;
+        // Size never blocks a deletion: the list then stays as it is, as after
+        // a failed rename below.
+        let prepared = Self::prepare_index_if_it_fits(&root, &index_data)?;
         let mut ids: Vec<String> =
             if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
                 meeting
@@ -3136,7 +3161,7 @@ impl Store {
         first_save::drop_deleted(&root, &deleted, &index_data.meetings);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
-        let _ = prepared.commit();
+        let _ = prepared.map(PreparedWrite::commit);
         Ok(())
     }
 
@@ -3526,3 +3551,7 @@ mod upgrade_tests;
 #[cfg(test)]
 #[path = "meeting_history/search_tests.rs"]
 mod search_tests;
+
+#[cfg(test)]
+#[path = "meeting_history/index_size_tests.rs"]
+mod index_size_tests;

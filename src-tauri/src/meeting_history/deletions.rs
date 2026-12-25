@@ -23,6 +23,12 @@ pub(super) enum DeletionState {
     Stale,
 }
 
+/// The record has no size limit, on read or on write: size must never block a
+/// deletion, and a record that was written must be readable.
+fn read_record(path: &Path) -> Result<Vec<u8>, Error> {
+    read_bounded(path, u64::MAX - 1).ok_or(Error::Unreadable)
+}
+
 fn directory(root: &Path) -> Result<PathBuf, Error> {
     let mut name = root.file_name().ok_or(Error::Write)?.to_os_string();
     name.push(".deletions");
@@ -65,7 +71,7 @@ impl Deleted {
             }
             return Ok(Self::default());
         }
-        let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Error::Unreadable)?;
+        let bytes = read_record(&path)?;
         let record: Self = serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?;
         if !record.ids.keys().all(|id| valid_id(id))
             || !record.epoch.as_deref().is_none_or(valid_id)
@@ -173,7 +179,11 @@ impl Deleted {
                         if index.series.is_empty() {
                             index.series_version = None;
                         }
-                        write_atomic(&path, &render(&index)).map_err(|_| Error::Write)?;
+                        // One too large stays: readers leave out what the
+                        // record names, and it keeps what is still listed.
+                        if let Some(bytes) = render_index(&index) {
+                            write_atomic(&path, &bytes).map_err(|_| Error::Write)?;
+                        }
                     }
                 }
             }
@@ -256,7 +266,7 @@ impl Deleted {
         let pending = dir.join("pending.json");
         if moved.try_exists().map_err(|_| Error::Write)? {
             // Never remove a sibling folder without our valid transaction.
-            let bytes = read_bounded(&pending, MAX_INDEX_BYTES).ok_or(Error::Unreadable)?;
+            let bytes = read_record(&pending)?;
             Self::read(root)?;
             PreparedWrite::new(&dir.join("ids.json"), &bytes)
                 .and_then(PreparedWrite::commit)
@@ -301,9 +311,6 @@ impl Deleted {
             record.ids.insert(id, time);
         }
         let bytes = serde_json::to_vec(&record).map_err(|_| Error::Write)?;
-        if bytes.len() as u64 > MAX_INDEX_BYTES {
-            return Err(Error::Full);
-        }
         let pending = dir.join("pending.json");
         let target = if exists {
             pending.clone()

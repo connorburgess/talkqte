@@ -529,13 +529,29 @@ separate checks.
 - **Folder changes.** Optional names (up to 80 characters, 200 folders) and assignments live in the local index. Older version-1 files without folders remain readable. The atomic index is the assignment commit point: if a rename or deletion stops between file writes, listing, searching, opening, and later updates use the last committed assignment. Folder names never enter provider context or exports. Deleting a folder unfiles its meetings and preserves their archive state.
 - **Bounded and checked on read.** At most 1,000 meetings (a further keep
   asks the person to delete one; nothing is dropped on its own), an index of
-  1 MiB, a meeting file of 16 MiB, 50,000 transcript lines of 8,000
+  64 MiB, a meeting file of 16 MiB, 50,000 transcript lines of 8,000
   characters, notes of 20,000 characters, 1,000 cues, kept meeting notes of
   40,000 characters, titles of 200 characters, and no control characters
   other than line breaks and tabs. Labels appear only with both sources, and
   an application name only with an application source. A meeting file that
   fails any check, belongs to another id or states no version is not shown,
   is counted as "could not be read", and is never rewritten.
+- **The list's size.** Everything the limits allow at once, 1,000 meetings of
+  1,000 recording IDs each included, takes about 45 MiB, so the list never
+  reaches 64 MiB unless its file was changed outside TalkQTE. The size is
+  checked before each write as well as on read. A list that is too large is
+  refused like a write to a full disk: the old one stays, and a meeting being
+  saved for the first time waits as a recovery copy. Deleting a meeting goes
+  ahead without a new list, and the deletion record hides the meeting. That
+  record has no size limit, so its size never blocks a deletion.
+- **A list over 1 MiB in an older build.** Builds from before this limit wrote
+  such a list but refuse to read it. They show no saved meetings and say that
+  one could not be read, cannot save new ones, and hide recoveries until a
+  build with the new limit opens. They leave the list and the meetings as they
+  are, but **Delete all meetings** still deletes everything. An older build
+  takes a deletion record over 1 MiB for a damaged one: with no recovery
+  waiting, its next launch sets that record aside and starts an empty one, so
+  it no longer blocks late copies of the meetings deleted before.
 - **Versions.** Both files carry `"version": 1`. A file from a newer version
   is never overwritten. With a newer index, no meeting is shown or changed and
   [no new one is saved](#keeping-a-meeting). A newer meeting file is not shown
