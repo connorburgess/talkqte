@@ -308,7 +308,7 @@ impl ListEvaluator for Network {
         deadline: Instant,
         cancelled: &AtomicBool,
     ) -> Result<String, Failure> {
-        use crate::anthropic_api::{NoReply, Transport as _};
+        use crate::anthropic_api::Transport as _;
         let is_cancelled = || cancelled.load(Ordering::Acquire) || Instant::now() >= deadline;
         let body = body(&self.model, input).to_string();
         if body.len() > MAX_REQUEST_BYTES {
@@ -358,6 +358,23 @@ impl ListEvaluator for Network {
             .map_err(unsent),
         };
         drop(key);
+        self.settle(reply, worst, deadline, cancelled)
+    }
+}
+
+impl Network {
+    /// What one posted request came to, and its charge.
+    fn settle(
+        &mut self,
+        reply: Result<crate::anthropic_api::Reply, crate::anthropic_api::NoReply>,
+        worst: u64,
+        deadline: Instant,
+        cancelled: &AtomicBool,
+    ) -> Result<String, Failure> {
+        use crate::anthropic_api::NoReply;
+        let is_cancelled = || cancelled.load(Ordering::Acquire) || Instant::now() >= deadline;
+        let provider = self.model.provider;
+        let model_id = self.model.id.clone();
         let reply = match reply {
             Ok(reply) => reply,
             Err(no_reply) => {
@@ -558,6 +575,86 @@ mod tests {
         assert_eq!(reply, Some(Ok("closing".into())));
         assert!(!worker.busy());
         assert!(worker.poll().is_none());
+    }
+
+    /// The reply of `model` to a list request, with its usage.
+    fn list_reply(provider: CueProvider, model: &str) -> String {
+        let events = match provider {
+            CueProvider::Anthropic => vec![
+                json!({"type": "message_start", "message": {"model": model, "usage": {"input_tokens": 900, "output_tokens": 1}}}),
+                json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "{}"}}),
+                json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 20}}),
+                json!({"type": "message_stop"}),
+            ],
+            CueProvider::OpenAi => vec![
+                json!({"type": "response.output_text.delta", "delta": "{}"}),
+                json!({"type": "response.completed", "response": {"model": model, "status": "completed", "usage": {"input_tokens": 900, "output_tokens": 20}}}),
+            ],
+            CueProvider::Gemini => vec![json!({
+                "modelVersion": model,
+                "candidates": [{"content": {"parts": [{"text": "{}"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 20}
+            })],
+        };
+        events.iter().map(|e| format!("data: {e}\n\n")).collect()
+    }
+
+    #[test]
+    fn a_missing_or_wrong_model_is_named_counts_the_worst_case_and_stops_the_list() {
+        use crate::live_list::{Failure as ListFailure, LiveList, StopReason};
+        const WORST: u64 = 7_654_321;
+        for provider in CueProvider::ALL {
+            let used = crate::llm_provider::default_cue_model(provider);
+            let missing = match provider {
+                CueProvider::Anthropic => None,
+                CueProvider::OpenAi => Some(r#"{"error":{"code":"model_not_found"}}"#),
+                CueProvider::Gemini => Some(r#"{"error":{"code":404,"status":"NOT_FOUND"}}"#),
+            };
+            let other = crate::llm_provider::default_notes_model(provider).id;
+            let settle = |status: u16, body: String| {
+                let tracker = Arc::new(crate::llm_provider::CueUsageTracker::new(
+                    provider, used.id, false,
+                ));
+                let mut network = Network::new(
+                    ResolvedModel::from_curated(used),
+                    Box::new(|| panic!("the reply is already here")),
+                    Box::new(|| panic!("the key is fine")),
+                    Some(tracker.clone()),
+                );
+                let result = network.settle(
+                    Ok(crate::anthropic_api::Reply {
+                        status,
+                        body: Box::new(std::io::Cursor::new(body.into_bytes())),
+                    }),
+                    WORST,
+                    Instant::now() + DEADLINE,
+                    &AtomicBool::new(false),
+                );
+                (result, tracker.snapshot().spent_micro_usd)
+            };
+
+            let (answer, spent) = settle(200, list_reply(provider, used.id));
+            assert_eq!(answer, Ok("{}".into()), "{provider:?}");
+            assert!(spent.unwrap() < 1_000, "{provider:?}: {spent:?}");
+
+            let mut failures = vec![(
+                settle(200, list_reply(provider, other)),
+                StopReason::OtherModel,
+            )];
+            if let Some(missing) = missing {
+                failures.push((settle(404, missing.into()), StopReason::ModelUnavailable));
+                let (answer, _) = settle(404, "{}".into());
+                assert_eq!(answer, Err(Failure::Unreachable), "{provider:?}");
+            }
+            for ((answer, spent), reason) in failures {
+                assert_eq!(spent, Some(WORST), "{provider:?} {reason:?}");
+                let mut list = LiveList::new(0);
+                assert!(list.due(600_000));
+                list.fail(ListFailure::of(answer.unwrap_err()));
+                assert_eq!(list.stop_reason(), Some(reason), "{provider:?}");
+                assert!(!list.due(600_000), "{provider:?}: no second request");
+            }
+        }
     }
 
     #[test]

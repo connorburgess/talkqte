@@ -373,8 +373,8 @@ impl Failure {
             Self::Unavailable => {
                 format!("The reply did not come back in the expected way. {after}")
             }
-            Self::ModelUnavailable => format!("{name} says the chosen model is shut down or not available to your account. Choose another meeting notes model in Settings. {after}"),
-            Self::OtherModel => format!("{name} answered with a different model than the one you confirmed, so its reply is not shown. The request may be billed. Choose another meeting notes model in Settings. {after}"),
+            Self::ModelUnavailable => format!("{name} says the chosen model is shut down or not available to your account. Before your next notes request, choose another meeting notes model in Settings. {after}"),
+            Self::OtherModel => format!("{name} answered with a different model than the one you confirmed, so its reply is not shown. The request may be billed. Before your next notes request, choose another meeting notes model in Settings. {after}"),
             Self::Invalid(invalid) => format!(
                 "None of the notes that came back passed the checks ({}), so none are shown. {after}",
                 invalid.reason()

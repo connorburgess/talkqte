@@ -569,7 +569,7 @@ impl Engine {
         Content {
             recording_ids: vec![self.recording_id.clone()],
             transcript_cut: Some(self.meeting_cut),
-            cue_outcomes: Some(self.cue_outcomes()),
+            cue_outcomes: Some(self.cue_outcomes().for_saving()),
             cue_outcome_history: Some(self.cue_evidence_snapshot()),
             started_at_ms: self.started_at_ms,
             duration_ms: self.state.elapsed_ms,

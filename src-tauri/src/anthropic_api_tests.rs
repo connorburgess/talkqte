@@ -497,7 +497,7 @@ fn request_scoped_non_decisions_continue_and_terminal_failures_stop() {
         (
             Ok((200, sse("claude-opus-5-5", "{}", "end_turn"))),
             Failure::OtherModel,
-            165,
+            worst,
         ),
         (
             Ok((

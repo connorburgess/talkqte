@@ -352,7 +352,7 @@ fn every_failure_is_shown_as_failed_and_nothing_is_retried() {
         (
             Ok((200, sse("claude-haiku-5-5", &reply, "end_turn"))),
             Failure::OtherModel,
-            Some(28_000),
+            None,
             false,
         ),
         (
@@ -2155,6 +2155,12 @@ fn notes_from_another_model_or_a_shut_down_one_say_which_and_that_it_may_be_bill
         assert_eq!(written(404, "{}", Outcome::Protocol), Failure::Unreachable);
         let other = written(200, "", Outcome::ConfigurationMismatch);
         assert_eq!(other, Failure::OtherModel);
+        // This meeting's request is used up, so the advice is for the next.
+        for failure in [Failure::ModelUnavailable, Failure::OtherModel] {
+            let said = failure.message_for(provider);
+            let advice = "Before your next notes request, choose another meeting notes model";
+            assert!(said.contains(advice), "{said}");
+        }
         let said = other.message_for(provider);
         assert!(said.contains("a different model"), "{said}");
         assert!(said.contains("may be billed"), "{said}");

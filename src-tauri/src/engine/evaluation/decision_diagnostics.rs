@@ -342,6 +342,25 @@ mod tests {
         assert!(!text.contains("fictional-private"));
     }
     #[test]
+    fn a_model_kept_for_earlier_choices_is_named_and_a_retired_one_is_not() {
+        for (model, named) in [
+            ("gemini-2.5-flash-lite", "gemini-2.5-flash-lite"),
+            ("gemini-2.5-flash", "customRedacted"),
+        ] {
+            let config = ProcessorConfiguration::new(
+                "gemini-api".into(),
+                1,
+                model.into(),
+                ProcessingLocation::OnDevice,
+                "fictional-policy".into(),
+                ProcessorDisclosure::new("Fictional".into(), "Fictional approved data.".into())
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(Identity::of(&config).model, named);
+        }
+    }
+    #[test]
     fn frozen_request_input_does_not_follow_current_context_changes() {
         use crate::cue_evaluator::{ExistingCue, Provenance, Source};
         let mut request = Request::new(

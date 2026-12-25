@@ -829,8 +829,14 @@ pub(crate) fn read_bounded_stream_for_id(
     });
     let has_input =
         usage.input.is_some() || usage.cache_write.is_some() || usage.cache_read.is_some();
-    let complete =
-        stopped && has_input && usage.output.is_some() && outcome != Outcome::OutputLimit;
+    // Another model's usage says nothing about this model's price.
+    let complete = stopped
+        && has_input
+        && usage.output.is_some()
+        && !matches!(
+            outcome,
+            Outcome::OutputLimit | Outcome::ConfigurationMismatch
+        );
     (outcome, usage, complete)
 }
 
