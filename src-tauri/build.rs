@@ -120,6 +120,8 @@ fn main() {
             "ask_question",
             "cancel_question",
             "question_history",
+            "selected_lines_scope",
+            "ask_selected_lines",
             "open_meeting_panel",
             "meeting_notes_plan",
             "write_meeting_notes",
