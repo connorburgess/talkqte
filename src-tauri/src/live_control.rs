@@ -860,6 +860,7 @@ mod tests {
                 key: "fictional-key".into(),
                 start_epoch_s: start,
                 end_epoch_s: end,
+                series: None,
             }),
             ..Runtime::default()
         };

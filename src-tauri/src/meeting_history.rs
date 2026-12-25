@@ -1244,6 +1244,10 @@ pub enum Error {
     ChangesFull,
     ChangeCopyStale,
     ChangeWrite,
+    /// The meetings or series behind a calendar series offer changed.
+    CalendarSeriesStale,
+    /// The series the offer would add to has no room for them.
+    CalendarSeriesRoom,
     SourceUnverifiedAfterDeletion,
     CommitmentField,
     CommitmentSource,
@@ -1297,6 +1301,8 @@ impl Error {
             Error::ChangesFull => "You can keep up to 200 pairs. Remove one to add another.",
             Error::ChangeCopyStale => "This copy of TalkQTE no longer matches your saved meetings. Quit it and open TalkQTE again. Nothing was changed.",
             Error::ChangeWrite => "Your pairs could not be saved. Nothing was changed.",
+            Error::CalendarSeriesStale => "These meetings changed since this was shown. Open the meeting again.",
+            Error::CalendarSeriesRoom => "That series has no room for these meetings, so nothing was linked.",
             Error::SourceUnverifiedAfterDeletion => series::SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
             Error::CommitmentField => "Check the commitment owner, date, and wording: up to 80 characters for owner or date and 1,000 characters for wording, without control characters.",
             Error::CommitmentSource => "That action does not match a cited action item in the kept meeting notes.",
@@ -1410,6 +1416,16 @@ struct IndexFile {
     series_version: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     series: Vec<StoredSeries>,
+    /// Which saved meetings came from the same repeating calendar event.
+    /// Absent when there are none, so a history without them is written as
+    /// before. Read leniently and unversioned: a damaged or unknown entry
+    /// drops itself and can never make the list unreadable or "newer".
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "calendar_series::lenient"
+    )]
+    calendar_series: Vec<StoredCalendarSeries>,
 }
 
 #[derive(Default)]
@@ -1417,6 +1433,7 @@ pub(super) struct IndexData {
     pub(super) meetings: Vec<Summary>,
     pub(super) folders: Vec<String>,
     pub(super) series: Vec<StoredSeries>,
+    pub(super) calendar_series: Vec<StoredCalendarSeries>,
     pub(super) needs_series_repair: bool,
 }
 
@@ -1787,9 +1804,12 @@ mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
+mod calendar_series;
 mod search;
 mod series;
 mod series_changes;
+use calendar_series::StoredCalendarSeries;
+pub use calendar_series::{CalendarSeriesOffer, MAX_CALENDAR_SERIES, MAX_CALENDAR_SERIES_MEETINGS};
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
     CommitmentStatus, CommitmentsListing, ConfirmCommitmentInput, ConfirmedCommitment,
@@ -2072,12 +2092,25 @@ impl Store {
             .collect();
         let live_ids: std::collections::HashSet<&str> =
             meetings.iter().map(|entry| entry.id.as_str()).collect();
+        let stated_series: std::collections::HashSet<String> = index
+            .series
+            .iter()
+            .map(|series| series.links.id.clone())
+            .collect();
         let (series, needs_series_repair) =
             series::sanitize_series_list(index.series, &live_ids, &deleted);
+        let calendar_series = calendar_series::sanitize(
+            index.calendar_series,
+            &live_ids,
+            &deleted,
+            &stated_series,
+            &series,
+        );
         Ok(IndexData {
             meetings,
             folders,
             series,
+            calendar_series,
             needs_series_repair,
         })
     }
@@ -2118,6 +2151,7 @@ impl Store {
             folders: data.folders.clone(),
             series_version: (!data.series.is_empty()).then_some(SERIES_VERSION),
             series: data.series.clone(),
+            calendar_series: data.calendar_series.clone(),
         })
         .map(|bytes| PreparedWrite::new(&Self::index_path(root), &bytes))
         .transpose()
@@ -3237,7 +3271,11 @@ impl Store {
         };
         self.read_deleted(&root)?;
         let removed = index_data.meetings.remove(position);
-        series::prune_meeting_from_series(&mut index_data.series, id);
+        calendar_series::prune_meetings(
+            &mut index_data.series,
+            &mut index_data.calendar_series,
+            |candidate| candidate == id,
+        );
         let sibling_ids: std::collections::HashSet<&str> = index_data
             .meetings
             .iter()

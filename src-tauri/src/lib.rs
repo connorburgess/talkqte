@@ -32,6 +32,7 @@ mod calendar_agenda_commands;
 #[cfg(target_os = "macos")]
 mod calendar_agenda_macos;
 mod calendar_commands;
+mod calendar_series_commands;
 pub mod call_prompt;
 mod call_prompt_commands;
 pub mod camera_check;
@@ -896,8 +897,32 @@ impl Runtime {
             key,
             start_epoch_s,
             end_epoch_s,
+            series: None,
         });
         Ok(working_copy(&self.engine))
+    }
+
+    /// Notes which repeating calendar event the meeting being prepared is an
+    /// occurrence of, if it is still the one prepared. Memory only.
+    fn set_prepared_series(&mut self, key: &str, series: direct_calendar::SeriesFingerprint) {
+        if let Some(selected) = self.prepared.as_mut().filter(|s| s.key == key) {
+            selected.series = Some(series);
+        }
+    }
+
+    /// Drops the prepared meeting's repeating-event fingerprint: every one
+    /// (`None`: the setting was turned off, or every meeting was deleted) or
+    /// the one carrying this account tag (that account was disconnected).
+    pub(crate) fn forget_prepared_series(&mut self, account_tag: Option<&str>) {
+        if let Some(selected) = self.prepared.as_mut() {
+            if selected
+                .series
+                .as_ref()
+                .is_some_and(|series| account_tag.is_none_or(|tag| series.account() == tag))
+            {
+                selected.series = None;
+            }
+        }
     }
 
     /// Drops every attendee read from a calendar: the prepared meeting's,
@@ -947,7 +972,12 @@ impl Runtime {
         if let Ok(Some(entry)) = store.get(&selected.key, prepared_meetings::now_s()) {
             self.engine.text_stored(None, entry.notes, entry.focus);
         }
-        store.started(self.engine.history_session(), selected.key);
+        // A continuation updates the meeting it resumes: it is not another
+        // saved occurrence, so it carries no fingerprint.
+        let series = selected
+            .series
+            .filter(|_| self.engine.resumed_kept().is_none());
+        store.started_from(self.engine.history_session(), selected.key, series);
     }
 
     /// The notebook is ready with no meeting selected, and the person's own
@@ -1034,6 +1064,7 @@ async fn select_prepared_meeting(
         .and_then(|store| store.get(&key, prepared_meetings::now_s()).ok().flatten())
         .unwrap_or_default();
     let allow_interview = !settings::lab_run() && !cfg!(feature = "claude-cli");
+    let series = direct_calendar_commands::prepared_series(&app, &occurrence_key);
     let copy = {
         let mut runtime = state.0.lock().map_err(|_| "The session is unavailable.")?;
         runtime.sync();
@@ -1044,6 +1075,12 @@ async fn select_prepared_meeting(
             saved,
             allow_interview,
         )?;
+        // Which repeating event this is, from the synced copy in memory: no
+        // request is made. Read before the session lock is taken, so the
+        // calendar's lock is never held inside it.
+        if let Some(series) = series {
+            runtime.set_prepared_series(&key, series);
+        }
         publish(&app, &mut runtime);
         copy
     };
@@ -1103,6 +1140,18 @@ pub(crate) fn clear_attendee_data(app: &tauri::AppHandle) {
     };
     runtime.clear_attendee_data();
     publish(app, &mut runtime);
+}
+
+/// Drops the repeating-event fingerprint held for a prepared meeting and for
+/// a started session: every one, or those of one account tag. The setting
+/// turned off, a calendar disconnected, every meeting deleted.
+pub(crate) fn forget_calendar_series(app: &tauri::AppHandle, account_tag: Option<&str>) {
+    if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
+        runtime.forget_prepared_series(account_tag);
+    }
+    if let Some(store) = app.try_state::<prepared_meetings::Store>() {
+        store.forget_series(account_tag);
+    }
 }
 
 /// Unselect, Ad-hoc session or Clear: the free working copy comes back,
@@ -3750,6 +3799,11 @@ fn run_application() {
             speaker_name_commands::respond_speaker_name,
             settings_commands::speaker_sides_from_attendees,
             settings_commands::set_speaker_sides_from_attendees,
+            calendar_series_commands::suggest_calendar_series,
+            calendar_series_commands::set_suggest_calendar_series,
+            calendar_series_commands::calendar_series_state,
+            calendar_series_commands::accept_calendar_series,
+            calendar_series_commands::decline_calendar_series,
             meeting_qa_commands::question_scope,
             meeting_qa_commands::ask_question,
             meeting_qa_commands::cancel_question,
@@ -3911,6 +3965,11 @@ fn run_application() {
             ));
             app.manage(meeting_qa::SavedQuestions::default());
             direct_calendar_commands::manage(app);
+            // A series suggested by the calendar: the saved setting reaches
+            // the sync, and records of accounts no longer connected go,
+            // before anything is shown.
+            app.manage(calendar_series_commands::Joined::default());
+            calendar_series_commands::at_launch(app.handle());
             fireflies_commands::manage(app);
             // Pre-select relevant recent kept meetings (notes only) when
             // enabled; lab runs skip this completely.
@@ -6627,6 +6686,165 @@ mod prepared_meeting_lifecycle_tests {
         ] {
             assert!(!state.contains(absent), "the snapshot holds `{absent}`");
         }
+    }
+
+    /// The repeating-event fingerprint rides from selecting the prepared
+    /// meeting to its save in memory only: `prepared-meetings.json` never
+    /// holds it, another meeting or a continuation never inherits it, it is
+    /// handed over once, and a new process (a crash before the save, then a
+    /// recovery) has none.
+    #[test]
+    fn a_repeating_events_fingerprint_is_held_in_memory_from_select_to_save_and_never_written() {
+        use crate::direct_calendar::{Provider, SeriesFingerprint};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "talkqte-prepared-series-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("prepared-meetings.json");
+        let store = prepared_meetings::Store::open(Some(file.clone()));
+        let now = 1_796_000_000;
+        let plan = SeriesFingerprint::of(
+            Provider::Google,
+            "acct-fictional",
+            "primary",
+            "evt-plan-fictional-repeating",
+        );
+        let select =
+            |runtime: &mut Runtime, occurrence: &str, series: Option<&SeriesFingerprint>| {
+                let key = prepared_meetings::key(occurrence, now);
+                runtime
+                    .apply_selected_prepared(
+                        key.clone(),
+                        (now, now + 3_600),
+                        "Thursday planning".into(),
+                        prepared_meetings::Entry::default(),
+                        true,
+                    )
+                    .unwrap();
+                if let Some(series) = series {
+                    runtime.set_prepared_series(&key, series.clone());
+                }
+                key
+            };
+        let start = |runtime: &mut Runtime| {
+            let ticket = runtime.begin_live_start().unwrap();
+            runtime.install_live_start(&ticket).unwrap();
+            runtime.prepared_started(Some(&store));
+            let session = runtime.engine.history_session();
+            let _ = runtime.take_live_for_stop();
+            runtime.engine.end();
+            session
+        };
+
+        let mut runtime = Runtime::default();
+        let key = select(&mut runtime, "occ-1", Some(&plan));
+        // Notes saved for the meeting: the file holds them and no fingerprint.
+        runtime
+            .engine
+            .update_notes("Fictional agenda.".into())
+            .unwrap();
+        let (snap_key, snap_entry) = runtime.prepared_entry_snapshot().unwrap();
+        store.put(&snap_key, snap_entry, now).unwrap();
+        // A late answer for a meeting that is no longer the one prepared is dropped.
+        runtime.set_prepared_series("some-other-key", plan.clone());
+        assert_eq!(runtime.prepared.as_ref().unwrap().key, key);
+
+        let session = start(&mut runtime);
+        let on_disk = std::fs::read_to_string(&file).unwrap();
+        assert!(on_disk.contains("Fictional agenda."));
+        for secret in [plan.event(), plan.account(), "evt-plan-fictional-repeating"] {
+            assert!(!on_disk.contains(secret));
+        }
+        // A crash before the save leaves nothing: the next launch reads the
+        // same file and holds no fingerprint for a recovered meeting.
+        let relaunched = prepared_meetings::Store::open(Some(file.clone()));
+        assert_eq!(relaunched.take_series(session), None);
+        // Only that session's save receives it, and only once.
+        assert_eq!(store.take_series(session + 1), None);
+        assert_eq!(store.take_series(session), Some(plan.clone()));
+        assert_eq!(store.take_series(session), None);
+
+        // A continuation updates the meeting it resumes. It is not another
+        // saved occurrence, so its session carries nothing.
+        let mut runtime = Runtime::default();
+        select(&mut runtime, "occ-1", Some(&plan));
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime.install_live_start(&ticket).unwrap();
+        runtime
+            .engine
+            .state
+            .transcript
+            .push(crate::engine::Segment {
+                end_ms: None,
+                id: "t-first".into(),
+                at_ms: 1_000,
+                speaker: "Speaker".into(),
+                speaker_id: None,
+                text: "Fictional: the venue is booked.".into(),
+            });
+        runtime.engine.state.elapsed_ms = 30_000;
+        let saved = runtime.engine.meeting_so_far(false).unwrap();
+        let _ = runtime.take_live_for_stop();
+        runtime.engine.end();
+        let resumed = runtime
+            .engine
+            .resume_point(Some(("a".repeat(32), saved)), false)
+            .unwrap();
+        let mut runtime = Runtime::default();
+        select(&mut runtime, "occ-1", Some(&plan));
+        let ticket = runtime.begin_live_start().unwrap();
+        runtime.install_live_start(&ticket).unwrap();
+        runtime.engine.continue_meeting(resumed);
+        assert!(runtime.engine.resumed_kept().is_some());
+        runtime.prepared_started(Some(&store));
+        assert_eq!(store.take_series(runtime.engine.history_session()), None);
+
+        // Selecting another meeting replaces it: a one-off event carries none.
+        let mut runtime = Runtime::default();
+        select(&mut runtime, "occ-1", Some(&plan));
+        select(&mut runtime, "one-off", None);
+        let session = start(&mut runtime);
+        assert_eq!(store.take_series(session), None);
+
+        // The setting turned off, or that account disconnected, before Start
+        // and after it. Another account's disconnect leaves it.
+        let tag = plan.account().to_owned();
+        for forget in [None, Some(tag.as_str())] {
+            let mut runtime = Runtime::default();
+            select(&mut runtime, "occ-1", Some(&plan));
+            runtime.forget_prepared_series(Some("0123456789abcdef"));
+            assert!(runtime.prepared.as_ref().unwrap().series.is_some());
+            runtime.forget_prepared_series(forget);
+            let session = start(&mut runtime);
+            assert_eq!(store.take_series(session), None);
+
+            let mut runtime = Runtime::default();
+            select(&mut runtime, "occ-1", Some(&plan));
+            let session = start(&mut runtime);
+            store.forget_series(Some("0123456789abcdef"));
+            store.forget_series(forget);
+            assert_eq!(store.take_series(session), None);
+        }
+
+        // Delete all meetings and Reset settings clear the preparation.
+        let mut runtime = Runtime::default();
+        select(&mut runtime, "occ-1", Some(&plan));
+        let session = start(&mut runtime);
+        store.clear().unwrap();
+        assert_eq!(store.take_series(session), None);
+
+        // A crash between Start and the save: the next process holds nothing,
+        // so a meeting kept from the recovery copy is never counted.
+        let mut runtime = Runtime::default();
+        select(&mut runtime, "occ-1", Some(&plan));
+        let session = start(&mut runtime);
+        let after_crash = prepared_meetings::Store::open(Some(file.clone()));
+        assert_eq!(after_crash.take_series(session), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

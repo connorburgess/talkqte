@@ -73,6 +73,10 @@ pub struct Selected {
     /// The meeting's scheduled start, for the agenda time check.
     pub start_epoch_s: i64,
     pub end_epoch_s: i64,
+    /// Which repeating calendar event this meeting is an occurrence of, if
+    /// any. Memory only, from selecting the meeting to its save: this file
+    /// never holds it, so a crash or quit before the save leaves nothing.
+    pub series: Option<crate::direct_calendar::SeriesFingerprint>,
 }
 
 /// Which of a set of meetings have notes, focus, or a non-default session type.
@@ -96,6 +100,8 @@ struct Inner {
     /// History session of a live session started from a prepared meeting,
     /// with that meeting's key.
     started: Option<(u64, String)>,
+    /// That session's repeating-event fingerprint. Never written.
+    started_series: Option<(u64, crate::direct_calendar::SeriesFingerprint)>,
 }
 
 /// The stored key for one occurrence of a meeting.
@@ -186,8 +192,47 @@ impl Store {
 
     /// A live session started from this meeting's preparation.
     pub fn started(&self, session: u64, key: String) {
+        self.started_from(session, key, None);
+    }
+
+    /// `started`, with the fingerprint of the repeating calendar event the
+    /// meeting is an occurrence of, when it is one.
+    pub fn started_from(
+        &self,
+        session: u64,
+        key: String,
+        series: Option<crate::direct_calendar::SeriesFingerprint>,
+    ) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.started = Some((session, key));
+            inner.started_series = series.map(|series| (session, series));
+        }
+    }
+
+    /// The repeating-event fingerprint of the prepared meeting `session`
+    /// started from, handed over once, when its saved meeting is written.
+    pub fn take_series(&self, session: u64) -> Option<crate::direct_calendar::SeriesFingerprint> {
+        let mut inner = self.inner.lock().ok()?;
+        match &inner.started_series {
+            Some((started, _)) if *started == session => {
+                inner.started_series.take().map(|(_, series)| series)
+            }
+            _ => None,
+        }
+    }
+
+    /// Drops the started session's fingerprint: every one (`None`: the
+    /// setting was turned off) or the one carrying this account tag (that
+    /// account was disconnected).
+    pub fn forget_series(&self, account_tag: Option<&str>) {
+        if let Ok(mut inner) = self.inner.lock() {
+            if inner
+                .started_series
+                .as_ref()
+                .is_some_and(|(_, series)| account_tag.is_none_or(|tag| series.account() == tag))
+            {
+                inner.started_series = None;
+            }
         }
     }
 
@@ -250,6 +295,7 @@ impl Store {
         inner.file = File::default();
         inner.loaded = true;
         inner.started = None;
+        inner.started_series = None;
         if let Some(path) = &self.path {
             match fs::remove_file(path) {
                 Ok(()) => {}

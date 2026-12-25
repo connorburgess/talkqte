@@ -1512,6 +1512,11 @@ pub(crate) async fn delete_all_kept_meetings(
         )
     })
     .await??;
+    // The list went with the folder; so does what memory held for it.
+    crate::forget_calendar_series(&app, None);
+    if let Some(joined) = app.try_state::<crate::calendar_series_commands::Joined>() {
+        joined.clear();
+    }
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         if let Some(cue_changed) = runtime.forget_all_kept_meetings() {
             crate::emit_context(&app, &mut runtime, cue_changed);
@@ -1805,9 +1810,18 @@ fn drop_prepared_after_keep(app: &tauri::AppHandle, session: u64) {
             .kept
             .as_ref()
             .filter(|kept| kept.session == session)
-            .map(|kept| (kept.content.notes.clone(), kept.content.focus.clone()))
+            .map(|kept| {
+                (
+                    kept.id.clone(),
+                    kept.content.notes.clone(),
+                    kept.content.focus.clone(),
+                )
+            })
     });
-    if let Some((notes, focus)) = saved {
+    if let Some((id, notes, focus)) = saved {
+        // First, while the started session still holds it: which repeating
+        // calendar event this meeting came from, if any.
+        crate::calendar_series_commands::session_kept(app, session, &id);
         crate::prepared_session_kept(app, session, &notes, &focus);
     }
 }

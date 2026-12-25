@@ -172,12 +172,6 @@ pub fn valid_series_name(name: &str) -> Result<String, Error> {
     Ok(normalized)
 }
 
-/// Prunes a single meeting ID from all series and dissolves any series dropping
-/// below two members. Returns true if any series changed.
-pub(super) fn prune_meeting_from_series(series: &mut Vec<StoredSeries>, meeting_id: &str) -> bool {
-    prune_meetings_from_series(series, |id| id == meeting_id)
-}
-
 /// Prunes matching meeting IDs from all series and dissolves any series
 /// dropping below two members. Returns true if any series changed.
 pub(super) fn prune_meetings_from_series(
@@ -492,9 +486,14 @@ impl Store {
         };
 
         let mut needs_repair = index.needs_series_repair;
-        if prune_meetings_from_series(&mut index.series, |id| {
-            !Self::meeting_path(root, id).exists()
-        }) {
+        // A record of a repeating calendar event is pruned with the series,
+        // but never asks for the repair write on its own.
+        let (series_changed, _) = super::calendar_series::prune_meetings(
+            &mut index.series,
+            &mut index.calendar_series,
+            |id| !Self::meeting_path(root, id).exists(),
+        );
+        if series_changed {
             needs_repair = true;
         }
 
@@ -684,6 +683,9 @@ impl Store {
         drop_unlinked_changes(series);
         let result = if series.links.meeting_ids.len() < 2 {
             index.series.remove(position);
+            // Taken apart by the person: a series the calendar suggested is
+            // not rebuilt and is not asked about again.
+            super::calendar_series::decline_for_series(&mut index.calendar_series, series_id);
             None
         } else {
             Some(series.links.clone())

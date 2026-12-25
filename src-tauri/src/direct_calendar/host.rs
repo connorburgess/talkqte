@@ -5,7 +5,8 @@ use super::{
     oauth::{self, BrowserFlow, Registration, Transport},
     sync::{self, Copy},
     tokens::{Store, Tokens},
-    Calendar, Cancel, Error, Event, Provider, MAX_ACCOUNTS, MAX_CALENDARS, MAX_SELECTED,
+    Calendar, Cancel, Error, Event, Provider, SeriesFingerprint, MAX_ACCOUNTS, MAX_CALENDARS,
+    MAX_SELECTED,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,7 +15,10 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -181,6 +185,10 @@ pub struct Host {
     disk: Box<dyn Persistence>,
     transport: Box<dyn Transport>,
     registrations: Vec<Registration>,
+    /// **Suggest a series for repeating meetings**. Off until the saved
+    /// setting is applied at launch; while off the sync does not ask which
+    /// repeating event an occurrence belongs to and no copy holds it.
+    series_hints: AtomicBool,
 }
 #[derive(Clone)]
 pub struct Connection {
@@ -335,6 +343,7 @@ impl Host {
             disk,
             transport,
             registrations,
+            series_hints: AtomicBool::new(false),
         }))
     }
     pub fn system(root: &Path) -> Result<Arc<Self>, Error> {
@@ -738,8 +747,79 @@ impl Host {
         Ok(fresh)
     }
 
+    /// Applies **Suggest a series for repeating meetings**. Every copy drops
+    /// its sync cursor, so the next ordinary sync is a full one made with the
+    /// same field list throughout; no request is made here. Off also drops
+    /// every repeating event ID the copies hold.
+    pub fn set_series_hints(&self, on: bool) -> Result<(), Error> {
+        let mut s = self.state.lock().map_err(|_| Error::Storage)?;
+        if self.series_hints.swap(on, Ordering::SeqCst) == on {
+            return Ok(());
+        }
+        for copy in s.accounts.iter_mut().flat_map(|a| a.copies.values_mut()) {
+            copy.cursor = None;
+            if !on {
+                for event in copy.events.values_mut() {
+                    event.recurring_event_id = None;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// The fingerprint of the repeating event this synced occurrence belongs
+    /// to: none for a one-off event, an event that is not in a connected
+    /// Google account's copy, or while the setting is off. Reads memory only.
+    pub fn series_fingerprint(
+        &self,
+        provider: Provider,
+        account_id: &str,
+        calendar_id: &str,
+        event_id: &str,
+    ) -> Option<SeriesFingerprint> {
+        if provider != Provider::Google || !self.series_hints.load(Ordering::SeqCst) {
+            return None;
+        }
+        let s = self.state.lock().ok()?;
+        let recurring = s
+            .accounts
+            .iter()
+            .find(|a| {
+                a.saved.id == account_id && a.saved.provider == provider && !a.saved.disabled
+            })?
+            .copies
+            .get(calendar_id)?
+            .events
+            .get(event_id)?
+            .recurring_event_id
+            .as_deref()?;
+        Some(SeriesFingerprint::of(
+            provider,
+            account_id,
+            calendar_id,
+            recurring,
+        ))
+    }
+    /// The account tags of the Google accounts connected now. An account whose
+    /// disconnect has begun is left out at once, even if a write then failed.
+    /// Empty while the setting is off.
+    pub fn series_account_tags(&self) -> Vec<String> {
+        if !self.series_hints.load(Ordering::SeqCst) {
+            return Vec::new();
+        }
+        self.state
+            .lock()
+            .map(|s| {
+                s.accounts
+                    .iter()
+                    .filter(|a| a.saved.provider == Provider::Google && !a.saved.disabled)
+                    .map(|a| SeriesFingerprint::account_tag(&a.saved.id))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
     fn perform_sync(&self, op: &Operation, now: u64) -> Result<(), Error> {
         let transport = oauth::Bounded::new(self.transport.as_ref(), &op.cancel);
+        let repeating = self.series_hints.load(Ordering::SeqCst);
         let (p, access, old_calendars, prior) = {
             let mut s = self.state.lock().map_err(|_| Error::Storage)?;
             let a = current(&mut s, op)?;
@@ -788,7 +868,7 @@ impl Host {
         let window = sync::Window::at(now)?;
         let mut copies = BTreeMap::new();
         for c in calendars.iter().filter(|c| c.selected) {
-            let copy = match sync::events(
+            let copy = match sync::events_with(
                 reads,
                 p,
                 (&op.account, &c.id),
@@ -796,8 +876,9 @@ impl Host {
                 &window,
                 prior.get(&c.id),
                 &op.cancel,
+                repeating,
             ) {
-                Err(Error::ExpiredCursor) => sync::events(
+                Err(Error::ExpiredCursor) => sync::events_with(
                     reads,
                     p,
                     (&op.account, &c.id),
@@ -805,6 +886,7 @@ impl Host {
                     &window,
                     None,
                     &op.cancel,
+                    repeating,
                 ),
                 r => r,
             }?;
@@ -817,6 +899,17 @@ impl Host {
         let a = current(&mut s, op)?;
         a.saved.calendars = calendars;
         self.disk.save(&disk_of(&s))?;
+        // The setting changed while this sync was out: what it read was asked
+        // for under the old choice, so it keeps no repeating event ID and no
+        // cursor, and the next sync is a full one.
+        if self.series_hints.load(Ordering::SeqCst) != repeating {
+            for copy in copies.values_mut() {
+                copy.cursor = None;
+                for event in copy.events.values_mut() {
+                    event.recurring_event_id = None;
+                }
+            }
+        }
         let a = current(&mut s, op)?;
         a.copies = copies;
         a.last_synced = Some(now);
