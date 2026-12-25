@@ -469,7 +469,7 @@ pub fn prepare(
     let target = ResolvedModel {
         provider: CueProvider::Anthropic,
         id: model.id.to_string(),
-        price: Some(model.price.into()),
+        price: Some(model.price),
         thinking: None,
         least_effort: None,
         custom: false,

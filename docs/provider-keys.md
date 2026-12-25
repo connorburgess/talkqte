@@ -37,7 +37,7 @@ one.
 
 ## Models and prices
 
-The OpenAI and Gemini lists were checked against the providers' own pages on
+All prices were checked against the providers' own pages on
 **26 December 2026**. **No real OpenAI or Gemini request has confirmed these
 models yet**: the requests are built from the documentation and checked offline.
 
@@ -45,6 +45,9 @@ US dollars per million tokens, standard rates:
 
 | Model                   | Used by default for  | Input | Cache write | Cached input | Output |
 | ----------------------- | -------------------- | ----: | ----------: | -----------: | -----: |
+| `claude-haiku-5-5`      | Cues, live list, Ask |  0.10 |       0.125 |         0.01 |   0.50 |
+| `claude-sonnet-5-5`     |                      |  2.00 |        2.50 |         0.10 |  10.00 |
+| `claude-opus-5-5`       | Meeting notes        |  4.00 |        5.00 |         0.20 |  20.00 |
 | `gpt-6-luna`            | Cues, live list, Ask |  0.10 |       0.125 |         0.01 |   0.50 |
 | `gpt-6.2-sol`           | Meeting notes        |  2.00 |        2.50 |         0.10 |  10.00 |
 | `gpt-6.3-astra`         |                      |  8.00 |       10.00 |         0.40 |  40.00 |
@@ -52,9 +55,14 @@ US dollars per million tokens, standard rates:
 | `gemini-helium`         | Meeting notes        |  1.50 |       1.875 |        0.075 |   7.50 |
 | `gemini-4-carbon`       |                      |  4.00 |        5.00 |         0.20 |  20.00 |
 
-- **Long prompts.** OpenAI prices a whole request with more than 272,000 input
-  tokens at twice the input and cache rates and 1.5 times the output rate. The
-  estimates do the same. The Gemini models have no such tier.
+- **Long prompts.** Some models charge more for the whole request once its
+  prompt is long, and the estimates do the same:
+  - Claude Haiku 5.5 over 100,000 input tokens, counting cache reads and
+    writes: $0.50 input, $0.625 cache write, $0.05 cached input and $2.50
+    output.
+  - The OpenAI models over 272,000 input tokens: twice the input and cache
+    rates and 1.5 times the output rate.
+  - Claude Opus 5.5, Claude Sonnet 5.5 and the Gemini models have no such tier.
 - **Cache writes.** Google starts charging the write rate for Helium and Carbon
   on 12 January 2027. The app already counts all their uncached input at it,
   because Gemini doesn't report what was written. Until then the estimate is a
@@ -62,7 +70,9 @@ US dollars per million tokens, standard rates:
 - **Free tier.** Google offers none for `gemini-4-carbon`.
 - **Regional processing.** OpenAI adds 10% for it; the estimates don't.
 
-Sources: OpenAI [pricing](https://developers.openai.com/api/docs/pricing) and
+Sources: Anthropic
+[pricing](https://platform.claude.com/docs/en/about-claude/pricing); OpenAI
+[pricing](https://developers.openai.com/api/docs/pricing) and
 [deprecations](https://developers.openai.com/api/docs/deprecations); Google
 [pricing](https://aistudio.google.com/docs/pricing) and
 [deprecations](https://aistudio.google.com/docs/deprecations).

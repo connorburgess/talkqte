@@ -2160,3 +2160,42 @@ fn notes_from_another_model_or_a_shut_down_one_say_which_and_that_it_may_be_bill
         assert!(said.contains("may be billed"), "{said}");
     }
 }
+
+#[test]
+fn long_haiku_notes_are_estimated_and_settled_at_the_long_prompt_rates() {
+    let haiku = || crate::anthropic_api::model("claude-haiku-5-5").unwrap();
+    let lines = vec![Segment {
+        end_ms: None,
+        id: "transcript:line-1".into(),
+        at_ms: 1_000,
+        speaker: String::new(),
+        speaker_id: None,
+        text: "a".repeat(130_000),
+    }];
+    let long = prepare(haiku(), &lines, None).unwrap();
+    let bytes = long.body().to_string().len() as u64;
+    assert!(bytes > 130_000, "{bytes}");
+    // One token per byte at $0.50, and the output limit at $2.50.
+    assert_eq!(
+        long.worst_micro_usd(),
+        ((bytes + 1_500) as f64 * 0.5 + MAX_TOKENS as f64 * 2.5).ceil() as u64
+    );
+    // The likely figure expects about a quarter of those tokens, which is
+    // under the threshold.
+    assert_eq!(
+        long.likely_micro_usd(),
+        ((bytes.div_ceil(4) + 1_500) as f64 * 0.1 + LIKELY_OUTPUT_TOKENS * 0.5).ceil() as u64
+    );
+
+    let case = &fixture()["cases"][0];
+    let prepared = prepare(haiku(), &segments(&case["transcript"]), None).unwrap();
+    for (tokens, spent) in [(100_000, 10_500), (100_001, 52_501)] {
+        let reply = sse("claude-haiku-5-5", &case["reply"].to_string(), "end_turn").replace(
+            "\"input_tokens\":2000",
+            &format!("\"input_tokens\":{tokens}"),
+        );
+        let (result, charged, _) = run(&mut Scripted::answer(Ok((200, reply))), &prepared);
+        assert!(result.is_ok());
+        assert_eq!(charged, Some(spent), "{tokens}");
+    }
+}

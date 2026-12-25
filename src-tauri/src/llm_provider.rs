@@ -184,6 +184,12 @@ pub struct CuratedModel {
     pub price: Price,
 }
 
+/// Checked on 26 December 2026 against
+/// <https://platform.claude.com/docs/en/about-claude/pricing> (standard rates
+/// and the 5-minute cache write). Only Haiku 5.5 charges more for a long
+/// prompt: over 100,000 input tokens, cache reads and writes included, the
+/// whole request pays its higher rates. The other two have one price at any
+/// length.
 pub const ANTHROPIC_MODELS: [CuratedModel; 3] = [
     CuratedModel {
         id: "claude-opus-5-5",
@@ -204,7 +210,13 @@ pub const ANTHROPIC_MODELS: [CuratedModel; 3] = [
         provider: CueProvider::Anthropic,
         thinking: None,
         least_effort: None,
-        price: Price::flat([0.1, 0.125, 0.01, 0.5]),
+        price: Price {
+            rates: [0.1, 0.125, 0.01, 0.5],
+            long: Some(LongPrompt {
+                over: 100_000,
+                rates: [0.5, 0.625, 0.05, 2.5],
+            }),
+        },
     },
 ];
 
