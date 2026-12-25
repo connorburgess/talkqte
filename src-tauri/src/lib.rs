@@ -3803,6 +3803,8 @@ fn run_application() {
             meeting_history_commands::unlink_meeting_from_series,
             meeting_history_commands::read_meeting_series_loose_ends,
             meeting_history_commands::verify_meeting_series_sources,
+            meeting_history_commands::add_series_change,
+            meeting_history_commands::remove_series_change,
             meeting_history_commands::confirm_meeting_commitment,
             meeting_history_commands::update_meeting_commitment,
             meeting_history_commands::remove_meeting_commitment,

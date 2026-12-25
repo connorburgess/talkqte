@@ -33,6 +33,28 @@ fn entry(id: String, recordings: usize) -> Summary {
     }
 }
 
+/// A series at its limits, holding `pairs` pairs with the longest values.
+fn paired_series(n: usize, pairs: usize) -> StoredSeries {
+    let side = |member| {
+        serde_json::json!({
+            "meetingId": hex(1, member),
+            "section": "openQuestions",
+            "lineNumber": usize::MAX,
+            "words": hex(4, member),
+        })
+    };
+    let changes: Vec<_> = (0..pairs)
+        .map(|pair| serde_json::json!({ "id": hex(5, n * pairs + pair), "sides": [side(0), side(1)] }))
+        .collect();
+    serde_json::from_value(serde_json::json!({
+        "id": hex(3, n),
+        "name": wide(n, MAX_SERIES_NAME_CHARS),
+        "meetingIds": (0..MAX_SERIES_MEMBERS).map(|n| hex(1, n)).collect::<Vec<_>>(),
+        "changes": changes,
+    }))
+    .unwrap()
+}
+
 #[test]
 fn the_largest_list_the_limits_allow_can_be_read_back() {
     let folder = Folder::new("largest-list");
@@ -45,18 +67,16 @@ fn the_largest_list_the_limits_allow_can_be_read_back() {
             .map(|n| wide(n, MAX_FOLDER_CHARS))
             .collect(),
         series: (0..MAX_SERIES)
-            .map(|n| Series {
-                id: hex(3, n),
-                name: wide(n, MAX_SERIES_NAME_CHARS),
-                meeting_ids: (0..MAX_SERIES_MEMBERS).map(|n| hex(1, n)).collect(),
-            })
+            .map(|n| paired_series(n, MAX_SERIES_CHANGES / MAX_SERIES))
             .collect(),
         needs_series_repair: false,
     };
     // Every name is one the app accepts, at its full length.
     assert!(valid_title(&largest.meetings[0].title).is_ok());
     assert!(valid_folder_name(&largest.folders[199]).is_ok());
-    assert!(valid_series_name(&largest.series[199].name).is_ok());
+    assert!(valid_series_name(&largest.series[199].links.name).is_ok());
+    let pairs: usize = largest.series.iter().map(|s| s.changes.len()).sum();
+    assert_eq!(pairs, MAX_SERIES_CHANGES);
     Store::write_index_data(&folder.root(), &largest).unwrap();
     let size = fs::metadata(folder.root().join(INDEX)).unwrap().len();
     let read = store.read_index_data(&folder.root());

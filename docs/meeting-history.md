@@ -146,7 +146,9 @@ permissions:
 meetings/                 mode 700
   index.json              mode 600: version, optional folder list, optional
                           explicit meeting series list (`seriesVersion: 1`;
-                          IDs and names only, never excerpts), and per meeting
+                          IDs and names, and optional `changes`: the pairs
+                          the person made, as pointers and fingerprints;
+                          never excerpts), and per meeting
                           its id, title, revision, start, length, sources,
                           whether it has meeting notes, and optional folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
@@ -649,6 +651,8 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `add_meetings_to_series`         | Appends verified kept meetings to an existing explicit series                                                                         |
 | `unlink_meeting_from_series`     | Removes one meeting from a series (dissolving the series below two members without changing the meeting)                              |
 | `read_meeting_series_loose_ends` | Extracts newest-first Decisions, Open at this meeting, and Action items from surviving linked meetings' effective kept notes          |
+| `add_series_change`              | Keeps two cited entries from two linked meetings as a [pair](loose-ends.md#pair-two-entries), if both lines still hold those words    |
+| `remove_series_change`           | Removes one pair                                                                                                                      |
 | `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                   |
 | `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                   |
 | `update_meeting_commitment`      | Updates a confirmed commitment's separate correction or open/closed status (refusing stale `notesRevision`)                           |

@@ -1,14 +1,27 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
 import { ArrowLeft, FileText, Unlink } from 'lucide-react';
 import {
+  addSeriesChange,
   failure,
   meetingDate,
+  PAIRED_ENTRY_CHANGED_MESSAGE,
   readMeetingSeriesLooseEnds,
+  removeSeriesChange,
   SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
   unlinkMeetingFromSeries,
   verifyMeetingSeriesSources,
+  type LooseEndCitation,
   type LooseEndItem,
   type LooseEndSection,
+  type SeriesChange,
   type SeriesLooseEnds,
   type SeriesMeetingEntry,
 } from '../lib/meetingHistory';
@@ -16,6 +29,8 @@ import {
   looseEndItemKey,
   type SessionLooseEndInput,
 } from '../lib/sessionLooseEnds';
+import { useBodyEscape } from '../lib/useBodyEscape';
+import { PairingBar, SeriesPairs } from './SeriesPairs';
 import './meeting-series.css';
 
 const SECTION_ORDER: { key: LooseEndSection; heading: string }[] = [
@@ -28,6 +43,58 @@ export interface NoteJumpTarget {
   meetingId: string;
   revision: number;
   lineNumber?: number;
+}
+
+function sameEntry(a: LooseEndCitation, b: LooseEndCitation) {
+  return (
+    a.meetingId === b.meetingId &&
+    a.section === b.section &&
+    a.lineNumber === b.lineNumber &&
+    a.lineText === b.lineText
+  );
+}
+
+/** A pair needs an entry from each of two meetings. */
+function pairable({ meetings }: SeriesLooseEnds) {
+  return meetings.filter(({ items }) => items.length > 0).length >= 2;
+}
+
+/** What the person is doing with pairs. It can hold words from the notes, so
+ * it goes whenever the page drops what it read. */
+interface Pairing {
+  choosing: { first?: LooseEndItem } | null;
+  removed: { sides?: [LooseEndCitation, LooseEndCitation] } | null;
+  refused: string;
+}
+
+/** How long after a pair action moves the page a second click is ignored, and
+ * how far from the first it can land and still be the same double click. */
+const SETTLE_MS = 500;
+const SAME_SPOT_PX = 24;
+
+const NOT_PAIRING: Pairing = { choosing: null, removed: null, refused: '' };
+
+/** What still holds after another read of the series. */
+function pairingAfter(pairing: Pairing, fresh: SeriesLooseEnds): Pairing {
+  const linked = new Set(fresh.meetings.map(({ meetingId }) => meetingId));
+  const { choosing, removed } = pairing;
+  const first = choosing?.first?.citation;
+  const next = {
+    ...pairing,
+    removed: removed?.sides?.every((side) => linked.has(side.meetingId))
+      ? removed
+      : removed && {},
+  };
+  if (
+    choosing &&
+    (!pairable(fresh) ||
+      (first &&
+        !fresh.meetings.some(({ items }) =>
+          items.some(({ citation }) => sameEntry(citation, first)),
+        )))
+  )
+    return { ...next, choosing: null, refused: PAIRED_ENTRY_CHANGED_MESSAGE };
+  return next;
 }
 
 export function MeetingSeriesView({
@@ -62,6 +129,17 @@ export function MeetingSeriesView({
   const [error, setError] = useState('');
   const [invalidatedMessage, setInvalidatedMessage] = useState('');
   const [notice, setNotice] = useState('');
+  const [pairing, setPairing] = useState(NOT_PAIRING);
+  const [pairStatus, setPairStatus] = useState('');
+  const page = useRef<HTMLDivElement>(null);
+  /** Where focus goes once a render shows it, whichever read brings it. */
+  const focusNext = useRef<string | null>(null);
+  /** The last press, where it was (no place for a key) and what it did. */
+  const press = useRef<{ at: [number, number] | null; paired: boolean }>({
+    at: null,
+    paired: false,
+  });
+  const settledAt = useRef(0);
   const readGenRef = useRef(0);
   const dataRef = useRef<SeriesLooseEnds | null>(null);
   dataRef.current = data;
@@ -70,6 +148,76 @@ export function MeetingSeriesView({
   const backButton = useRef<HTMLButtonElement>(null);
   const errorBox = useRef<HTMLParagraphElement>(null);
   const firstMountRef = useRef(true);
+
+  useLayoutEffect(() => {
+    if (!focusNext.current) return;
+    const target = page.current?.querySelector<HTMLElement>(focusNext.current);
+    if (!target) return;
+    focusNext.current = null;
+    target.focus();
+  });
+
+  useLayoutEffect(() => {
+    // Whatever a pair action changes, now or when its read arrives, can put
+    // another button under the pointer.
+    if (press.current.paired) settledAt.current = performance.now() + SETTLE_MS;
+    // A refusal can leave nothing to pair, so no button to return to.
+    if (
+      pairing.refused &&
+      document.activeElement === document.body &&
+      !page.current?.querySelector('.series-pair-start')
+    ) {
+      focusNext.current = null;
+      page.current?.querySelector<HTMLElement>('.series-pair-refused')?.focus();
+    }
+  }, [data, pairing]);
+
+  /** Drops the second click of a double click, whatever is under it now. A
+   * press elsewhere is meant, so it always counts. */
+  const dropSecondPress = (event: MouseEvent) => {
+    const { at } = press.current;
+    // A key press reports no click count.
+    const here: [number, number] | null = event.detail
+      ? [event.clientX, event.clientY]
+      : null;
+    const same =
+      at && here
+        ? Math.hypot(at[0] - here[0], at[1] - here[1]) <= SAME_SPOT_PX
+        : at === here;
+    if (same && performance.now() < settledAt.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (!busy) {
+      press.current = { at: here, paired: false };
+      settledAt.current = 0;
+    }
+  };
+
+  const accept = useCallback((fresh: SeriesLooseEnds) => {
+    setData(fresh);
+    setLoading(false);
+    setPairing((now) => pairingAfter(now, fresh));
+  }, []);
+
+  /** Drops everything read, and every word held from it. */
+  const discard = useCallback(
+    (message: string) => {
+      setData(null);
+      setLoading(false);
+      setNotice('');
+      setPairing(NOT_PAIRING);
+      setPairStatus('');
+      focusNext.current = null;
+      if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
+        setInvalidatedMessage(message);
+        onSeriesInvalidatedRef.current(seriesId, message);
+      } else {
+        setError(message);
+      }
+      requestAnimationFrame(() => errorBox.current?.focus());
+    },
+    [seriesId],
+  );
 
   const loadSeries = useCallback(
     async (focusBack: boolean) => {
@@ -80,27 +228,31 @@ export function MeetingSeriesView({
       try {
         const result = await readMeetingSeriesLooseEnds(seriesId);
         if (gen !== readGenRef.current) return;
-        setData(result);
+        accept(result);
         if (focusBack) {
           requestAnimationFrame(() => backButton.current?.focus());
         }
       } catch (problem) {
         if (gen !== readGenRef.current) return;
-        const message = failure(problem, 'That series could not be opened.');
-        setData(null);
-        if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
-          setInvalidatedMessage(message);
-          onSeriesInvalidatedRef.current(seriesId, message);
-        } else {
-          setError(message);
-        }
-        requestAnimationFrame(() => errorBox.current?.focus());
-      } finally {
-        if (gen === readGenRef.current) setLoading(false);
+        discard(failure(problem, 'That series could not be opened.'));
       }
     },
-    [seriesId],
+    [seriesId, accept, discard],
   );
+
+  /** Reads again without taking the page away. False when it was dropped. */
+  const refresh = async () => {
+    const gen = ++readGenRef.current;
+    try {
+      const fresh = await readMeetingSeriesLooseEnds(seriesId);
+      if (gen === readGenRef.current) accept(fresh);
+      return true;
+    } catch (problem) {
+      if (gen !== readGenRef.current) return true;
+      discard(failure(problem, 'That series could not be opened.'));
+      return false;
+    }
+  };
 
   // Initial load when seriesId changes.
   useEffect(() => {
@@ -126,25 +278,13 @@ export function MeetingSeriesView({
         if (gen !== readGenRef.current) return;
         const fresh = await readMeetingSeriesLooseEnds(seriesId);
         if (gen !== readGenRef.current) return;
-        setData(fresh);
+        accept(fresh);
       } catch (problem) {
         if (gen !== readGenRef.current) return;
-        const message = failure(
-          problem,
-          SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
-        );
-        setData(null);
-        setNotice('');
-        if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
-          setInvalidatedMessage(message);
-          onSeriesInvalidatedRef.current(seriesId, message);
-        } else {
-          setError(message);
-        }
-        requestAnimationFrame(() => errorBox.current?.focus());
+        discard(failure(problem, SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE));
       }
     })();
-  }, [refreshKey, seriesId]);
+  }, [refreshKey, seriesId, accept, discard]);
 
   const verifyBeforeAction = async (): Promise<boolean> => {
     const current = dataRef.current;
@@ -153,19 +293,7 @@ export function MeetingSeriesView({
       await verifyMeetingSeriesSources(current.provenance);
       return true;
     } catch (problem) {
-      const message = failure(
-        problem,
-        SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
-      );
-      setData(null);
-      setNotice('');
-      if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
-        setInvalidatedMessage(message);
-        onSeriesInvalidated(seriesId, message);
-      } else {
-        setError(message);
-      }
-      requestAnimationFrame(() => errorBox.current?.focus());
+      discard(failure(problem, SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE));
       return false;
     }
   };
@@ -208,11 +336,121 @@ export function MeetingSeriesView({
     });
   };
 
+  const startPairing = () => {
+    if (busy) return;
+    press.current.paired = true;
+    focusNext.current = '.series-pairing-prompt';
+    setPairStatus('');
+    setPairing((now) => ({ ...now, choosing: {}, refused: '' }));
+  };
+
+  /** Escape is not a click, so what is pressed after it counts at once. */
+  const cancelPairing = (clicked = false) => {
+    if (busy || !pairing.choosing) return false;
+    press.current.paired = clicked;
+    settledAt.current = 0;
+    focusNext.current = '.series-pair-start';
+    setPairStatus('');
+    setPairing((now) => ({ ...now, choosing: null }));
+    return true;
+  };
+
+  /** Keeps a pair, then shows it or says why it was refused. */
+  const keepPair = async (sides: [LooseEndCitation, LooseEndCitation]) => {
+    if (busy) return;
+    const undoes = ({ removed }: Pairing) =>
+      !!removed?.sides?.every((was) =>
+        sides.some((side) => sameEntry(side, was)),
+      );
+    press.current.paired = true;
+    setBusy(true);
+    setPairStatus('');
+    setPairing((now) => ({ ...now, refused: '' }));
+    try {
+      const added = await addSeriesChange(seriesId, sides);
+      focusNext.current = `[data-pair="${added}"]`;
+      if (!(await refresh())) return;
+      setPairing((now) => ({
+        ...now,
+        choosing: null,
+        removed: undoes(now) ? null : now.removed,
+      }));
+      setPairStatus('Paired.');
+    } catch (problem) {
+      const refused = failure(problem, 'Those entries could not be paired.');
+      if (!(await refresh())) return;
+      focusNext.current = '.series-pair-start';
+      setPairing((now) => ({
+        choosing: null,
+        removed:
+          refused === PAIRED_ENTRY_CHANGED_MESSAGE && undoes(now)
+            ? null
+            : now.removed,
+        refused,
+      }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseEntry = (item: LooseEndItem) => {
+    if (busy) return;
+    const first = pairing.choosing?.first;
+    if (!first || sameEntry(first.citation, item.citation)) {
+      press.current.paired = true;
+      setPairing((now) => ({
+        ...now,
+        choosing: first ? {} : { first: item },
+      }));
+      setPairStatus(
+        first
+          ? 'Cleared. Choose an entry from one meeting.'
+          : 'Chosen. Now choose an entry from another meeting.',
+      );
+      return;
+    }
+    void keepPair([first.citation, item.citation]);
+  };
+
+  const removePair = async (change: SeriesChange) => {
+    if (busy) return;
+    press.current.paired = true;
+    setBusy(true);
+    setPairStatus('');
+    const [earlier, later] = change.sides;
+    try {
+      await removeSeriesChange(seriesId, change.id);
+      // Only words that can still be checked can be paired again.
+      const sides: Pairing['removed'] =
+        earlier.item && later.item
+          ? { sides: [earlier.item.citation, later.item.citation] }
+          : {};
+      focusNext.current = sides.sides
+        ? '.series-pair-undo'
+        : '.series-pair-removed';
+      setPairing({ choosing: null, removed: sides, refused: '' });
+      await refresh();
+    } catch (problem) {
+      const refused = failure(problem, 'That pair could not be removed.');
+      setPairing((now) => ({ ...now, refused }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useBodyEscape(!!pairing.choosing, () => cancelPairing());
+
   const handleUnlink = async (entry: SeriesMeetingEntry) => {
     if (busy) return;
     setBusy(true);
     setError('');
     setNotice('');
+    setPairing(NOT_PAIRING);
+    setPairStatus('');
+    const pairs = dataRef.current?.changes ?? [];
+    const lost = pairs.filter(({ sides }) =>
+      sides.some(({ meetingId }) => meetingId === entry.meetingId),
+    ).length;
     try {
       const surviving = await unlinkMeetingFromSeries(
         seriesId,
@@ -221,29 +459,52 @@ export function MeetingSeriesView({
       if (surviving === null) {
         onSeriesDissolved(
           seriesId,
-          'Series dissolved after unlinking. The meeting was not changed.',
+          `Series dissolved after unlinking.${
+            pairs.length === 1
+              ? ' Its pair was removed.'
+              : pairs.length
+                ? ' Its pairs were removed.'
+                : ''
+          } The meeting was not changed.`,
         );
         return;
       }
-      setNotice('Unlinked from series. The meeting was not changed.');
+      setNotice(
+        `Unlinked from series.${
+          lost === 1
+            ? ' 1 pair that used it was removed.'
+            : lost
+              ? ` ${lost} pairs that used it were removed.`
+              : ''
+        } The meeting was not changed.`,
+      );
       await loadSeries(false);
     } catch (problem) {
       const message = failure(problem, 'That meeting could not be unlinked.');
       if (message === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE) {
-        setData(null);
-        setInvalidatedMessage(message);
-        onSeriesInvalidated(seriesId, message);
+        discard(message);
       } else {
         setError(message);
+        requestAnimationFrame(() => errorBox.current?.focus());
       }
-      requestAnimationFrame(() => errorBox.current?.focus());
     } finally {
       setBusy(false);
     }
   };
 
+  const { choosing } = pairing;
+  const first = choosing?.first;
+
   return (
-    <div className="history series-view">
+    <div
+      ref={page}
+      className="history series-view"
+      onClickCapture={dropSecondPress}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (cancelPairing()) event.preventDefault();
+      }}
+    >
       <div className="history-detail-bar">
         <button
           ref={backButton}
@@ -266,8 +527,11 @@ export function MeetingSeriesView({
         )}
       </div>
 
-      <p className="visually-hidden" role="status">
+      <p className={notice ? 'history-help' : 'visually-hidden'} role="status">
         {notice}
+      </p>
+      <p className="visually-hidden" role="status">
+        {pairStatus}
       </p>
 
       {invalidatedMessage ? (
@@ -319,7 +583,36 @@ export function MeetingSeriesView({
             </p>
           </header>
 
-          <div className="series-meetings">
+          {choosing ? (
+            <PairingBar
+              first={first}
+              firstMeeting={
+                data.meetings.find(
+                  ({ meetingId }) => meetingId === first?.citation.meetingId,
+                )?.title
+              }
+              busy={busy}
+              onCancel={() => cancelPairing(true)}
+            />
+          ) : (
+            <SeriesPairs
+              changes={data.changes}
+              meetings={data.meetings}
+              canPair={pairable(data)}
+              busy={busy}
+              removed={pairing.removed && { undoable: !!pairing.removed.sides }}
+              refused={pairing.refused}
+              onStart={startPairing}
+              onRemove={(change) => void removePair(change)}
+              onUndo={() => {
+                const sides = pairing.removed?.sides;
+                if (sides) void keepPair(sides);
+              }}
+              onOpen={(entry, line) => void handleOpenNoteLine(entry, line)}
+            />
+          )}
+
+          <div className={`series-meetings${choosing ? ' is-pairing' : ''}`}>
             {data.meetings.map((entry) => {
               const grouped = SECTION_ORDER.map((sec) => ({
                 ...sec,
@@ -381,8 +674,22 @@ export function MeetingSeriesView({
                           const isOpenQuestion =
                             item.section === 'openQuestions';
                           const selected = checklistKeys.has(itemKey);
+                          const chosen =
+                            !!first && sameEntry(first.citation, item.citation);
+                          const choice = !choosing
+                            ? null
+                            : !first
+                              ? 'Choose'
+                              : chosen
+                                ? 'Chosen'
+                                : first.citation.meetingId === entry.meetingId
+                                  ? null
+                                  : 'Pair with this';
                           return (
-                            <li key={itemKey} className="series-item-row">
+                            <li
+                              key={itemKey}
+                              className={`series-item-row${chosen ? ' is-chosen' : ''}`}
+                            >
                               <div className="series-item-main">
                                 {isOpenQuestion && (
                                   <label className="series-item-pick">
@@ -419,6 +726,19 @@ export function MeetingSeriesView({
                                 >
                                   Saved note · line {item.citation.lineNumber}
                                 </button>
+                                {choice && (
+                                  <button
+                                    type="button"
+                                    className="secondary-button series-item-choose"
+                                    aria-disabled={busy}
+                                    aria-label={`${choice}: ${item.text}${
+                                      chosen ? ' Press again to clear.' : ''
+                                    }`}
+                                    onClick={() => chooseEntry(item)}
+                                  >
+                                    {choice}
+                                  </button>
+                                )}
                               </div>
                             </li>
                           );

@@ -165,6 +165,8 @@ fn main() {
             "unlink_meeting_from_series",
             "read_meeting_series_loose_ends",
             "verify_meeting_series_sources",
+            "add_series_change",
+            "remove_series_change",
             "confirm_meeting_commitment",
             "update_meeting_commitment",
             "remove_meeting_commitment",
