@@ -140,6 +140,7 @@ import {
 } from './lib/meetingHistory';
 import { SessionLooseEndsChecklist } from './components/SessionLooseEndsChecklist';
 import { WrapUp } from './components/WrapUp';
+import { CalendarSeriesOffer } from './components/CalendarSeriesOffer';
 import { useSavedMarks, useUntickedChecklist } from './lib/wrapUp';
 import { useSessionCommitments } from './lib/sessionCommitments';
 import {
@@ -2551,6 +2552,8 @@ function Notebook() {
       transcriptLineIndex?: number;
     };
     looseEnd?: string;
+    /** Opens this series' Since last time instead of the meeting. */
+    series?: string;
   } | null>(null);
   const openKeptMeeting = (
     id: string,
@@ -2567,6 +2570,16 @@ function Notebook() {
     setOpenMeetingRequest((prev) => ({
       id,
       ...from,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    setView('meetings');
+  };
+  /** Opens a series' Since last time in Meetings. */
+  const openSeries = (id: string, series: string) => {
+    setMeetingsTab('saved');
+    setOpenMeetingRequest((prev) => ({
+      id,
+      series,
       seq: (prev?.seq ?? 0) + 1,
     }));
     setView('meetings');
@@ -6614,6 +6627,18 @@ function Notebook() {
                     list={state.liveList}
                     elapsedMs={state.elapsedMs}
                     onCitation={showCitation}
+                  />
+                )}
+                {isEnded && (
+                  <CalendarSeriesOffer
+                    meetingId={sessionHistory?.kept?.id}
+                    afterStop
+                    refreshKey={historyRevision}
+                    seriesButton
+                    onOpenSeries={(series) =>
+                      openSeries(sessionHistory!.kept!.id, series)
+                    }
+                    onChanged={() => setHistoryRevision((count) => count + 1)}
                   />
                 )}
                 {isEnded && (

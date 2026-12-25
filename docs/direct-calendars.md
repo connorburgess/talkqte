@@ -41,6 +41,16 @@ The one exception is a Google event a session is prepared from: with **Suggest
 speaker sides from attendees** on, that event's attendee names and email domains
 are read into memory to suggest speaker sides
 ([calendar attendees for speaker sides](calendar-attendee-sides.md)).
+With **Suggest a series for repeating meetings** on, the Google event list
+request also asks for `recurringEventId`: one more name in its `fields`
+list, under the same scope. It is kept in memory with the event copies, never
+written or shown, and used only to make the fingerprint described under
+[a series suggested by the calendar](loose-ends.md#a-series-suggested-by-the-calendar).
+Changing the setting drops the incremental cursors, so the next ordinary sync
+reads the window in full; it makes no request of its own. Disconnect removes
+that account's fingerprints from `meetings/index.json` and from memory, and
+leaves linked series in place. What Google returns in that field has not been
+checked with a real account.
 
 Google uses openid/email for authenticated account identity plus
 calendar.calendarlist.readonly + calendar.events.readonly, with offline

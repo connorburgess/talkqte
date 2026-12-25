@@ -102,7 +102,7 @@ Before a weekly planning call, choose **Link meetings** and select two or more k
 
 **Why open it?** See why the venue changed without rereading two transcripts. No pairing is required. Optionally link two entries to mark a change and show both sources. Never infer a change or resolution. Label an old question “Open at last meeting” until someone updates it.
 
-**First version** · 5 days · Local. A named series works without a calendar. With separate permission, a recurring event identifier could suggest the series before a call. A repeated title alone never links meetings.
+**First version** · 5 days · Local. A named series works without a calendar. A repeating calendar event can now suggest the series after a call, with no added permission ([proposal 18](#18-a-series-suggested-by-the-calendar)). A repeated title alone never links meetings.
 
 **Proof and stop** · Give someone two similar fictional series and five changes to find. Continue only if they find at least four faster than by opening the records separately and every cited line opens the correct source. Stop on any mix-up between series.
 
@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Only item 12 is accepted and built; the others in the round are undecided.
+Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12 and 18 are accepted and built; the others in the round are undecided.
 
 ### 12. Wrap-up page
 
@@ -165,3 +165,15 @@ Stop a supplier call. The ended session shows the lines you marked, the checklis
 **Proof and stop** · Fictional session: two marks, one of two rows ticked. The page shows exactly those; a window that closes before it opens shows no checklist. Stop if any checklist text reaches a saved file or a request.
 
 **Delete** · Leaving the page drops the rows. Marks go with the meeting.
+
+### 18. A series suggested by the calendar
+
+Stop the second weekly planning call you prepared from the calendar. The ended session asks once: "Part of Thursday planning?" Press **Link meetings** and the two saved meetings become a series; later ones join when they are saved.
+
+**Why open it?** Since last time works only for meetings someone remembered to link. The calendar already knows which meetings repeat.
+
+**First version built** · Approved on 25 December 2026. Local. Google Calendar only: one more field in the list request the sync already makes, no new scope or prompt. A fingerprint of the repeating event is kept with the saved meetings' IDs in `meetings/index.json`, never the event ID or title. **Not a series** is remembered. **Settings → Capture & prompts → Suggest a series for repeating meetings** is on by default; off removes every fingerprint. See [A series suggested by the calendar](loose-ends.md#a-series-suggested-by-the-calendar). Covered by fictional Rust, Chromium and WebKit tests; no real calendar account, installed app or VoiceOver yet.
+
+**Proof and stop** · Two fictional repeating events with the same title never link; a one-off event leaves the list of meetings byte for byte unchanged; the first occurrence shows nothing. Stop if a repeated title could ever link, if a new scope is needed, or if an event identifier would be stored unhashed.
+
+**Delete** · A deleted meeting leaves its record. **Delete all meetings**, the setting turned off, and disconnecting the account remove the fingerprints. Series already linked stay as ordinary series.

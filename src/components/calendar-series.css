@@ -1,0 +1,80 @@
+/* A series suggested by the calendar (Direction C): one bordered row on the
+   ended session and under a saved meeting's header. Shared tokens and
+   buttons, a full one-pixel border, no accent colour. */
+.calendar-series-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-16);
+  min-width: 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--paper);
+}
+
+.calendar-series-words {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.calendar-series-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Names the row for assistive technology once the question is answered. */
+.calendar-series-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.calendar-series-text {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.calendar-series-result {
+  margin-top: 0;
+  color: var(--ink);
+}
+
+.calendar-series-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* A long series name wraps inside its button; nothing scrolls sideways. */
+.calendar-series-actions .secondary-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+/* On the ended session it sits in the Focus column above the marks. */
+.companion .calendar-series-offer {
+  margin-top: var(--space-24);
+}
+
+@media (pointer: coarse), (max-width: 520px) {
+  .calendar-series-actions .primary-button,
+  .calendar-series-actions .secondary-button {
+    min-height: 44px;
+  }
+}

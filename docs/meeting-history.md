@@ -149,7 +149,12 @@ meetings/                 mode 700
                           explicit meeting series list (`seriesVersion: 1`;
                           IDs and names, and optional `changes`: the pairs
                           the person made, as pointers and fingerprints;
-                          never excerpts), and per meeting
+                          never excerpts), an optional `calendarSeries`
+                          list (fingerprints of repeating calendar events
+                          with the IDs of the saved meetings that came from
+                          each, or the series they were linked as, or that
+                          the person said no; never an event ID or title),
+                          and per meeting
                           its id, title, revision, start, length, sources,
                           whether it has meeting notes, and optional folder
   <id>/meeting.json       mode 600: version and the whole meeting (including
@@ -654,6 +659,11 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `add_series_change`              | Keeps two cited entries from two linked meetings as a [pair](loose-ends.md#pair-two-entries), if both lines still hold those words    |
 | `remove_series_change`           | Removes one pair                                                                                                                      |
 | `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                   |
+| `calendar_series_state`          | The [offer to link](loose-ends.md#a-series-suggested-by-the-calendar) a saved meeting, or the series it joined; none in a session     |
+| `accept_calendar_series`         | Links the offered meetings, or adds them to the series that holds some, in one index write; refuses if any changed                    |
+| `decline_calendar_series`        | Remembers **Not a series** for that event and drops its meeting IDs                                                                   |
+| `suggest_calendar_series`        | Whether **Suggest a series for repeating meetings** is on                                                                             |
+| `set_suggest_calendar_series`    | Changes it; off also removes every record and every fingerprint held in memory                                                        |
 | `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                   |
 | `keep_line_commitment`           | Keeps a marked line as a [commitment](#commitments-from-a-marked-line) for the person named. No page calls it yet                     |
 | `update_meeting_commitment`      | Updates a commitment's correction or open/closed status (refusing stale `notesRevision`, or a marked line no longer found)            |
@@ -670,7 +680,9 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
   its words, and the limits on excerpts. `meeting_history/marks_tests.rs` covers
   saved marks: odd values, removal, races with other edits and equal lines.
   `meeting_history/series_tests.rs` and `series_changes_tests.rs` cover linked
-  meetings and pairs, and `index_size_tests.rs` the size of the list and of the
+  meetings and pairs, `calendar_series_tests.rs` the
+  [series suggested by the calendar](loose-ends.md#a-series-suggested-by-the-calendar),
+  and `index_size_tests.rs` the size of the list and of the
   deletion record. `meeting_history_upgrade_tests.rs` reads files from earlier
   builds.
 - **Rust, recovery and deletion:** `waiting_offers_tests.rs` covers which ways of

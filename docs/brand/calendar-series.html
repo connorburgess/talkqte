@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A series suggested by the calendar · built states</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/direct-calendar.css" />
+    <link rel="stylesheet" href="../../src/components/calendar-series.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 1000px;
+        margin: auto;
+      }
+      .states {
+        display: grid;
+        gap: var(--space-32);
+        align-items: start;
+      }
+      article {
+        display: grid;
+        gap: var(--space-8);
+        min-width: 0;
+      }
+      article.is-narrow {
+        max-width: 358px;
+      }
+      /* As a 390 px window does it: the buttons are 44 px high. */
+      article.is-narrow .calendar-series-actions button {
+        min-height: 44px;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>A series suggested by the calendar · built states</h1>
+      <p>
+        Fictional content. Shared Direction C tokens, the shared buttons and the
+        app’s own component styles. Static specimens: the app supplies the
+        interactions. One bordered row with a full one-pixel neutral border and
+        no accent colour. It sits in the ended session’s Focus column above the
+        marks, and under a saved meeting’s header in Meetings. Nothing appears
+        before or during a call, for a one-off event, a first occurrence, Apple
+        Calendar, an ad hoc session, or with no Google account connected: those
+        show no row. The installed app and VoiceOver remain unverified.
+      </p>
+      <div class="states">
+        <article>
+          <h2 class="specimen-name">Offer, new series · 1320</h2>
+          <p>
+            On the ended session for the second and third saved occurrence, and
+            under a saved meeting’s header until answered. It takes no focus
+            when it appears.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-title">Part of Thursday planning?</p>
+              <p class="calendar-series-text">
+                This meeting and the one on 7 January came from the same
+                repeating calendar event. Link them to see what was left open
+                last time. Later meetings from this event join when they are
+                saved.
+              </p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              ></p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="primary-button">
+                Link meetings
+              </button>
+              <button type="button" class="secondary-button">
+                Not a series
+              </button>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Offer, new series · 390</h2>
+          <p>
+            On the ended session for the second and third saved occurrence, and
+            under a saved meeting’s header until answered. It takes no focus
+            when it appears.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-title">Part of Thursday planning?</p>
+              <p class="calendar-series-text">
+                This meeting and the one on 7 January came from the same
+                repeating calendar event. Link them to see what was left open
+                last time. Later meetings from this event join when they are
+                saved.
+              </p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              ></p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="primary-button">
+                Link meetings
+              </button>
+              <button type="button" class="secondary-button">
+                Not a series
+              </button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Offer, add to a series · 1320</h2>
+          <p>
+            Some of the event’s meetings are already in one series. One press
+            adds the others and removes nothing.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-title">Part of Planning sync?</p>
+              <p class="calendar-series-text">
+                This meeting came from the same repeating calendar event as 2
+                meetings in your series Planning sync. Add it, and later ones
+                when they are saved.
+              </p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              ></p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="primary-button">
+                Add to series
+              </button>
+              <button type="button" class="secondary-button">
+                Not a series
+              </button>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Offer, add to a series · 390</h2>
+          <p>
+            Some of the event’s meetings are already in one series. One press
+            adds the others and removes nothing.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-title">Part of Planning sync?</p>
+              <p class="calendar-series-text">
+                This meeting came from the same repeating calendar event as 2
+                meetings in your series Planning sync. Add it, and later ones
+                when they are saved.
+              </p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              ></p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="primary-button">
+                Add to series
+              </button>
+              <button type="button" class="secondary-button">
+                Not a series
+              </button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Accepted, on the ended session · 1320</h2>
+          <p>
+            Focus moves to the button. For 500 ms a second press in the same
+            place does nothing.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Linked as Thursday planning.
+              </p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="secondary-button">
+                Since last time: Thursday planning
+              </button>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Accepted, on the ended session · 390</h2>
+          <p>
+            Focus moves to the button. For 500 ms a second press in the same
+            place does nothing.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Linked as Thursday planning.
+              </p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="secondary-button">
+                Since last time: Thursday planning
+              </button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Accepted, on a saved meeting · 1320</h2>
+          <p>
+            The header above already shows the Since last time button, so the
+            row is only the sentence.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Linked as Thursday planning.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Accepted, on a saved meeting · 390</h2>
+          <p>
+            The header above already shows the Since last time button, so the
+            row is only the sentence.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Linked as Thursday planning.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Declined · 1320</h2>
+          <p>
+            Focus moves to the sentence. The event is not asked about again.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Not linked. TalkQTE won’t ask again for this calendar event. You
+                can still use Link meetings.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Declined · 390</h2>
+          <p>
+            Focus moves to the sentence. The event is not asked about again.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Not linked. TalkQTE won’t ask again for this calendar event. You
+                can still use Link meetings.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Joined by an earlier yes · 1320</h2>
+          <p>On the ended session, when a later occurrence is saved.</p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Added to Thursday planning.
+              </p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="secondary-button">
+                Since last time: Thursday planning
+              </button>
+              <button type="button" class="secondary-button">
+                Remove from series
+              </button>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Joined by an earlier yes · 390</h2>
+          <p>On the ended session, when a later occurrence is saved.</p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Added to Thursday planning.
+              </p>
+            </div>
+            <div class="calendar-series-actions">
+              <button type="button" class="secondary-button">
+                Since last time: Thursday planning
+              </button>
+              <button type="button" class="secondary-button">
+                Remove from series
+              </button>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Removed from the series · 1320</h2>
+          <p>
+            After Remove from series. The meeting stays out; later ones still
+            join.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Removed from Thursday planning.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Removed from the series · 390</h2>
+          <p>
+            After Remove from series. The meeting stays out; later ones still
+            join.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                Removed from Thursday planning.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Refused, something changed · 1320</h2>
+          <p>
+            A meeting was changed or deleted after the offer was shown. Nothing
+            was linked.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                These meetings changed since this was shown. Open the meeting
+                again.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">Refused, something changed · 390</h2>
+          <p>
+            A meeting was changed or deleted after the offer was shown. Nothing
+            was linked.
+          </p>
+          <div class="calendar-series-offer" role="group">
+            <div class="calendar-series-words">
+              <p class="calendar-series-heading">Repeating calendar event</p>
+              <p
+                role="status"
+                class="calendar-series-text calendar-series-result"
+              >
+                These meetings changed since this was shown. Open the meeting
+                again.
+              </p>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Settings · Capture &amp; prompts</h2>
+          <p>
+            Shown only with a Google account, under Suggest speaker sides from
+            attendees. On by default. Off removes every fingerprint.
+          </p>
+          <div class="dc-speaker-sides">
+            <label class="processing-option">
+              <input type="checkbox" checked />
+              <span>Suggest a series for repeating meetings</span>
+            </label>
+            <p class="dc-boundary-note">
+              When you save a meeting prepared from a repeating Google Calendar
+              event, TalkQTE can offer to link it with earlier meetings from
+              that same event. It keeps a fingerprint of the event on this Mac,
+              not its ID or title, and links nothing until you choose. Turning
+              this off removes the fingerprints.
+            </p>
+          </div>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
