@@ -661,7 +661,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `verify_meeting_series_sources`  | Checks deletion-counter provenance for open series views and session-only **Loose ends** checklists                                   |
 | `calendar_series_state`          | The [offer to link](loose-ends.md#a-series-suggested-by-the-calendar) a saved meeting, or the series it joined; none in a session     |
 | `accept_calendar_series`         | Links the offered meetings, or adds them to the series that holds some, in one index write; refuses if any changed                    |
-| `decline_calendar_series`        | Remembers **Not a series** for that event and drops its meeting IDs                                                                   |
+| `decline_calendar_series`        | Remembers **Not a series** for that event and drops its meeting IDs; refused during a session, as a yes is                            |
 | `suggest_calendar_series`        | Whether **Suggest a series for repeating meetings** is on                                                                             |
 | `set_suggest_calendar_series`    | Changes it; off also removes every record and every fingerprint held in memory                                                        |
 | `confirm_meeting_commitment`     | Confirms a cited action item inside its source `meeting.json` with immutable quote and optional separate correction                   |

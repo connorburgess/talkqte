@@ -13,7 +13,8 @@ import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-microphone';
 
 const SERIES = 'Thursday planning';
-const EARLIER = new Date(2027, 0, 7, 10, 0).getTime();
+// Before any day these tests run on, so the call a test saves is the newest.
+const EARLIER = new Date(2026, 0, 8, 10, 0).getTime();
 
 const saved = (
   title: string,
@@ -102,6 +103,11 @@ async function callAndStop(page: Page, occurrence = true) {
       window.calendarSeriesTest.nextSaveIsAnOccurrence(),
     );
   await startLive(page);
+  await speakAndStop(page);
+}
+
+/** One fictional line, then the person's own Stop. */
+async function speakAndStop(page: Page) {
   await page.evaluate(() =>
     window.liveTest.publish({
       transcript: [
@@ -183,7 +189,8 @@ for (const width of [390, 1320]) {
       (ms) =>
         new Date(ms).toLocaleDateString(undefined, {
           day: 'numeric',
-          month: 'long',
+          month: 'short',
+          year: 'numeric',
         }),
       EARLIER,
     );
@@ -440,7 +447,7 @@ test('no row for a first occurrence, a session that was not from the event, a lo
   await expect(row(page)).toBeVisible();
 });
 
-test('nothing is offered in Meetings while a session is live', async ({
+test('nothing is offered or asked in Meetings while a session is live', async ({
   page,
 }) => {
   await open(page);
@@ -450,11 +457,111 @@ test('nothing is offered in Meetings while a session is live', async ({
     .poll(() => page.evaluate(() => window.liveTest.session().status))
     .toBe('running');
   await openSaved(page, new RegExp(`^${SERIES}`));
-  await expect
-    .poll(async () => (await sent(page, 'calendar_series_state')).length)
-    .toBeGreaterThan(0);
+  await expect(
+    page.getByRole('button', { name: 'Link meetings', exact: true }),
+  ).toBeVisible();
   await expect(row(page)).toHaveCount(0);
-  expect(await sent(page, 'accept_calendar_series')).toHaveLength(0);
+  // The page does not even ask during a call.
+  expect(await sent(page, 'calendar_series_state')).toHaveLength(0);
+});
+
+test('a row already open when a session starts goes, and neither answer is taken during the call', async ({
+  page,
+}) => {
+  await open(page);
+  const [newest] = await earlier(page, 2);
+  // The other order: the saved occurrence is open first, with its row.
+  await openSaved(page, new RegExp(`^${SERIES}`));
+  await expect(
+    row(page).getByRole('button', { name: 'Not a series' }),
+  ).toBeVisible();
+
+  await startLive(page);
+  await expect
+    .poll(() => page.evaluate(() => window.liveTest.session().status))
+    .toBe('running');
+  await expect(row(page)).toHaveCount(0);
+  // Meetings itself is still there; only the row went.
+  await expect(
+    page.getByRole('button', { name: 'Link meetings', exact: true }),
+  ).toBeVisible();
+  const asked = (await sent(page, 'calendar_series_state')).length;
+
+  // The native side refuses both answers during a call, as the stand-in
+  // does here; nothing is recorded.
+  const refused = await page.evaluate(async (meetingId) => {
+    const { invoke } = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (cmd: string, args: unknown) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const outcome = async (cmd: string, args: unknown) =>
+      invoke(cmd, args).then(
+        () => 'taken',
+        (problem) => String(problem),
+      );
+    return [
+      await outcome('decline_calendar_series', { meetingId }),
+      await outcome('accept_calendar_series', {
+        meetingId,
+        members: [],
+        seriesId: null,
+      }),
+    ];
+  }, newest);
+  expect(refused).toEqual([
+    'These meetings changed since this was shown. Open the meeting again.',
+    'These meetings changed since this was shown. Open the meeting again.',
+  ]);
+  expect(await page.evaluate(() => window.calendarSeriesTest.state())).toEqual(
+    expect.objectContaining({ declined: false, linked: false }),
+  );
+  // Nothing more was read for the row while the call ran.
+  expect(await sent(page, 'calendar_series_state')).toHaveLength(asked);
+
+  // After the call the row is back and takes an answer.
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await speakAndStop(page);
+  await openSaved(page, new RegExp(`^${SERIES}`));
+  await row(page).getByRole('button', { name: 'Not a series' }).click();
+  await expect(result(page)).toContainText('Not linked.');
+  expect(await sent(page, 'decline_calendar_series')).toHaveLength(2);
+});
+
+test('the ended session asks for the second and third occurrence only; Meetings still asks', async ({
+  page,
+}) => {
+  await open(page);
+  // Two earlier meetings of the event: this call is the third.
+  await earlier(page, 2);
+  await callAndStop(page);
+  await expect(
+    page.getByRole('group', { name: `Part of ${SERIES}?` }),
+  ).toContainText('This meeting and 2 others came from');
+
+  // A fourth: nothing after Stop, and the row waits on the saved meeting.
+  await page
+    .getByRole('button', { name: 'Start live session', exact: true })
+    .first()
+    .waitFor();
+  await callAndStop(page);
+  await expect
+    .poll(
+      async () =>
+        new Set(
+          (await sent(page, 'calendar_series_state'))
+            .filter((call) => call.args.afterStop === true)
+            .map((call) => call.args.meetingId),
+        ).size,
+    )
+    .toBe(2);
+  await expect(row(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open in Meetings' }).click();
+  await expect(
+    page.getByRole('group', { name: `Part of ${SERIES}?` }),
+  ).toContainText('This meeting and 3 others came from');
 });
 
 async function openCalendarSettings(page: Page) {

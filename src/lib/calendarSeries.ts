@@ -78,10 +78,12 @@ export function setSuggestCalendarSeries(enabled: boolean) {
   return invoke<boolean>('set_suggest_calendar_series', { enabled });
 }
 
+/** As the meeting's header beside it writes its date: short month, year. */
 const day = (startedAtMs: number) =>
   new Date(startedAtMs).toLocaleDateString(undefined, {
     day: 'numeric',
-    month: 'long',
+    month: 'short',
+    year: 'numeric',
   });
 
 const meetings = (count: number) =>

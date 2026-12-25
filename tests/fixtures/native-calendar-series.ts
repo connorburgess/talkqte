@@ -27,6 +27,8 @@ declare global {
       /** The meetings changed after the offer was shown. */
       refuseNext: () => void;
       failNextWrite: () => void;
+      /** Whether the stand-in counts a session as live now. */
+      live: () => boolean;
       enabled: () => boolean;
       state: () => { meetingIds: string[]; declined: boolean; linked: boolean };
       calls: () => Call[];
@@ -54,6 +56,21 @@ const internals = (
 ).__TAURI_INTERNALS__;
 const previous = internals.invoke.bind(internals);
 
+/** As Rust's `live_session_open`: starting, running, paused or finishing. */
+let starting = 0;
+let finishing = 0;
+function live() {
+  const session = window.liveTest.session();
+  return (
+    starting > 0 ||
+    finishing > 0 ||
+    (!!session.live &&
+      (session.status === 'running' || session.status === 'paused'))
+  );
+}
+const DURING_A_CALL =
+  'These meetings changed since this was shown. Open the meeting again.';
+
 const forget = () => {
   meetingIds = [];
   declined = false;
@@ -66,7 +83,7 @@ async function view(
   meetingId: string,
   afterStop: boolean,
 ): Promise<CalendarSeriesView | null> {
-  if (!enabled || window.liveTest.session().status === 'running') return null;
+  if (!enabled || live()) return null;
   if (afterStop && joined?.meetingId === meetingId)
     return { joined: joined.series };
   if (declined || linked || !meetingIds.includes(meetingId)) return null;
@@ -74,6 +91,19 @@ async function view(
     .meetings()
     .filter((meeting) => meetingIds.includes(meeting.id));
   if (saved.length < 2) return null;
+  // The ended session asks for the second and the third occurrence only, and
+  // only about the meeting it just saved.
+  if (
+    afterStop &&
+    (saved.length > 3 ||
+      saved.some(
+        (meeting) =>
+          meeting.id !== meetingId &&
+          meeting.startedAtMs >
+            saved.find((item) => item.id === meetingId)!.startedAtMs,
+      ))
+  )
+    return null;
   const listing = (await previous('list_meeting_series')) as {
     series?: MeetingSeries[];
   } | null;
@@ -139,6 +169,7 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
       return view(args.meetingId as string, args.afterStop === true);
     case 'accept_calendar_series': {
       calls.push({ cmd, args: structuredClone(args) });
+      if (live()) throw DURING_A_CALL;
       if (refuseNext) {
         refuseNext = false;
         throw 'These meetings changed since this was shown. Open the meeting again.';
@@ -163,6 +194,7 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
     }
     case 'decline_calendar_series':
       calls.push({ cmd, args: structuredClone(args) });
+      if (live()) throw DURING_A_CALL;
       declined = true;
       meetingIds = [];
       return null;
@@ -179,6 +211,22 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
       // Turning it off removes every record.
       if (!enabled) forget();
       return enabled;
+    case 'start_live_session': {
+      starting += 1;
+      try {
+        return await previous(cmd, args);
+      } finally {
+        starting -= 1;
+      }
+    }
+    case 'stop_live_session': {
+      finishing += 1;
+      try {
+        return await previous(cmd, args);
+      } finally {
+        finishing -= 1;
+      }
+    }
     case 'unlink_meeting_from_series': {
       const result = await previous(cmd, args);
       if (joined?.meetingId === args.meetingId) joined = null;
@@ -208,6 +256,7 @@ window.calendarSeriesTest = {
   failNextWrite: () => {
     failNextWrite = true;
   },
+  live,
   enabled: () => enabled,
   state: () => ({ meetingIds: [...meetingIds], declined, linked: !!linked }),
   calls: () => structuredClone(calls),

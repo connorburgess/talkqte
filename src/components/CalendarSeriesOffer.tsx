@@ -31,6 +31,7 @@ type Outcome =
 export function CalendarSeriesOffer({
   meetingId,
   afterStop,
+  live = false,
   refreshKey,
   seriesButton,
   onOpenSeries,
@@ -40,8 +41,12 @@ export function CalendarSeriesOffer({
   meetingId: string | undefined;
   /** The ended session, which asks for the second and third occurrence. */
   afterStop: boolean;
-  /** Read again whenever saved history changes. */
-  refreshKey: number;
+  /** A session is starting, running, paused or finishing. Nothing is shown
+   * or asked then, also for a row that was open when the call began; Rust
+   * refuses both answers too. */
+  live?: boolean;
+  /** Read again whenever this changes: saved history, or the series. */
+  refreshKey: number | string;
   /** Whether a result offers **Since last time** itself. Meetings shows that
    * button in the meeting's header already. */
   seriesButton: boolean;
@@ -63,9 +68,9 @@ export function CalendarSeriesOffer({
   useEffect(() => {
     setOutcome(null);
     setView({});
-  }, [meetingId]);
+  }, [meetingId, live]);
   useEffect(() => {
-    if (!meetingId) return;
+    if (!meetingId || live) return;
     let current = true;
     void readCalendarSeries(meetingId, afterStop).then((next) => {
       if (current) setView(next);
@@ -73,14 +78,32 @@ export function CalendarSeriesOffer({
     return () => {
       current = false;
     };
-  }, [meetingId, afterStop, refreshKey]);
+  }, [meetingId, afterStop, live, refreshKey]);
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
     (open.current ?? result.current)?.focus();
   }, [outcome]);
 
-  if (!meetingId) return null;
+  const sentence = outcome
+    ? outcome.kind === 'linked'
+      ? `Linked as ${outcome.series.name}.`
+      : outcome.kind === 'declined'
+        ? 'Not linked. TalkQTE won’t ask again for this calendar event. You can still use Link meetings.'
+        : outcome.kind === 'removed'
+          ? `Removed from ${outcome.name}.`
+          : outcome.message
+    : view.joined
+      ? `Added to ${view.joined.name}.`
+      : '';
+
+  // The words reach the status region one step after it exists, also when
+  // the row arrives already holding them ("Added to …"), so that they are a
+  // change to announce.
+  const [said, setSaid] = useState('');
+  useEffect(() => setSaid(sentence), [sentence]);
+
+  if (!meetingId || live) return null;
   const { offer, joined } = view;
   if (!outcome && !offer && !joined) return null;
 
@@ -115,18 +138,6 @@ export function CalendarSeriesOffer({
   };
   const series =
     outcome?.kind === 'linked' ? outcome.series : !outcome ? joined : undefined;
-  const sentence = outcome
-    ? outcome.kind === 'linked'
-      ? `Linked as ${outcome.series.name}.`
-      : outcome.kind === 'declined'
-        ? 'Not linked. TalkQTE won’t ask again for this calendar event. You can still use Link meetings.'
-        : outcome.kind === 'removed'
-          ? `Removed from ${outcome.name}.`
-          : outcome.message
-    : joined
-      ? `Added to ${joined.name}.`
-      : '';
-
   return (
     <div
       className="calendar-series-offer"
@@ -153,7 +164,7 @@ export function CalendarSeriesOffer({
           tabIndex={-1}
           className="calendar-series-text calendar-series-result"
         >
-          {sentence}
+          {said}
         </p>
       </div>
       {!outcome && offer && (

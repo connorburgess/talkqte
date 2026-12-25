@@ -1654,9 +1654,14 @@ export function MeetingHistory({
           <CalendarSeriesOffer
             meetingId={selected.id}
             afterStop={false}
-            refreshKey={
-              (refreshKey ?? 0) + seriesList.length + memberSeries.length
-            }
+            live={deletionWaits}
+            refreshKey={[
+              refreshKey ?? 0,
+              selected.revision,
+              ...seriesList.map(
+                (series) => `${series.id}:${series.meetingIds.length}`,
+              ),
+            ].join()}
             seriesButton={false}
             onOpenSeries={setActiveSeriesId}
             onChanged={() => void loadList()}
