@@ -120,6 +120,12 @@ During wrap-up, review an action beside its quote, correct who promised what and
 
 **First version built** (PR #886, PR #889; Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
 
+### From a search result to the exact line
+
+Someone remembers that a deposit was mentioned, but not in which call. Search **Meetings**, see the line in each match and open the meeting there.
+
+**First version built** (approved 25 December 2026; fictional Rust and Chromium/WebKit tests only). Results come from the existing word search, on this Mac, with nothing new stored. A result that no longer matches its meeting is refused rather than opened elsewhere. VoiceOver, the installed app and use with real meetings remain open. See [kept meetings](meeting-history.md).
+
 ### 11. Meeting memory · research only
 
 **Not going ahead as designed.** The [offline result](meeting-memory-rules.md#result--stop) showed 11 wrong references in 25 displays and 26 missed opportunities out of 40.

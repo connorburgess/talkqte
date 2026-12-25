@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>From a search result to the exact line · built states</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-series.css" />
+    <link
+      rel="stylesheet"
+      href="../../src/components/saved-meeting-notes.css"
+    />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 1000px;
+        margin: auto;
+      }
+      article.history {
+        display: grid;
+        gap: var(--space-12);
+        min-width: 0;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      h2 {
+        font-size: 18px;
+      }
+      .specimen-title {
+        padding: 2px var(--space-8);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>From a search result to the exact line · built states</h1>
+      <p>
+        Fictional content. Shared Direction C tokens and actual component
+        styles. Static specimens: the app supplies the interactions. VoiceOver
+        in the installed app remains unverified.
+      </p>
+      <article class="history">
+        <h2>One line has every word</h2>
+        <p>
+          Search: brass ladder. One line per place; “+1 more line” counts the
+          others there. Hover, focus and disabled use the app styles.
+        </p>
+        <ul class="history-list">
+          <li class="history-row">
+            <button type="button" class="history-item">
+              <span class="history-item-title">Fictional orchard planning</span
+              ><span class="history-meta"
+                ><span>Fri, May 15, 2026, 14:00</span><span>15 min</span
+                ><span>Microphone and system audio</span></span
+              >
+            </button>
+            <div class="history-hits">
+              <ul aria-label="Found in Fictional orchard planning">
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Transcript</span><time>5:00</time><span>Priya</span
+                      ><span>+1 more line</span></span
+                    ><span class="history-hit-text"
+                      >The <mark class="transcript-search-match">brass</mark>
+                      <mark class="transcript-search-match">ladder</mark> is
+                      behind the shed.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Your notes</span></span
+                    ><span class="history-hit-text"
+                      >Who owns the
+                      <mark class="transcript-search-match">brass</mark>
+                      <mark class="transcript-search-match">ladder</mark>?</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </li>
+        </ul>
+      </article>
+      <article class="history">
+        <h2>No single line has every word</h2>
+        <p>
+          Search: gloves brass ladder friday. Closest first, each with how many
+          words it holds.
+        </p>
+        <ul class="history-list">
+          <li class="history-row">
+            <button type="button" class="history-item">
+              <span class="history-item-title">Fictional orchard planning</span
+              ><span class="history-meta"
+                ><span>Fri, May 15, 2026, 14:00</span><span>15 min</span
+                ><span>Microphone and system audio</span></span
+              >
+            </button>
+            <div class="history-hits">
+              <p class="history-hits-partial">
+                No single line has all 4 words. Closest line in each place:
+              </p>
+              <ul aria-label="Found in Fictional orchard planning">
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Transcript</span><time>5:10</time><span>You</span
+                      ><span>3 of 4 words</span></span
+                    ><span class="history-hit-text"
+                      >I will fetch the
+                      <mark class="transcript-search-match">brass</mark>
+                      <mark class="transcript-search-match">ladder</mark> on
+                      <mark class="transcript-search-match">Friday</mark>.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Your notes</span><span>1 of 4 words</span></span
+                    ><span class="history-hit-text"
+                      >Bring
+                      <mark class="transcript-search-match">gloves</mark>.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Cue</span><time>5:12</time
+                      ><span>1 of 4 words</span></span
+                    ><span class="history-hit-text"
+                      >Which
+                      <mark class="transcript-search-match">Friday</mark> works
+                      for the scaffold?</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </li>
+        </ul>
+      </article>
+      <article class="history">
+        <h2>Only a likely echo has the words</h2>
+        <p>
+          Search: wheelbarrow. Offered because no spoken line holds the word.
+        </p>
+        <ul class="history-list">
+          <li class="history-row">
+            <button type="button" class="history-item">
+              <span class="history-item-title">Fictional orchard planning</span
+              ><span class="history-meta"
+                ><span>Fri, May 15, 2026, 14:00</span><span>15 min</span
+                ><span>Microphone and system audio</span></span
+              >
+            </button>
+            <div class="history-hits">
+              <ul aria-label="Found in Fictional orchard planning">
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Transcript</span><time>5:03</time><span>You</span
+                      ><span class="history-tag">Likely echo</span></span
+                    ><span class="history-hit-text"
+                      >The brass ladder and the
+                      <mark class="transcript-search-match">wheelbarrow</mark>
+                      are behind the shed.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </li>
+        </ul>
+      </article>
+      <article class="history">
+        <h2>Title, folder, speaker name and meeting notes</h2>
+        <p>A speaker name opens that person’s first line.</p>
+        <ul class="history-list">
+          <li class="history-row">
+            <button type="button" class="history-item">
+              <span class="history-item-title">Fictional orchard planning</span
+              ><span class="history-meta"
+                ><span>Fri, May 15, 2026, 14:00</span><span>15 min</span
+                ><span>Microphone and system audio</span></span
+              >
+            </button>
+            <div class="history-hits">
+              <ul aria-label="Found in Fictional orchard planning">
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Meeting notes</span></span
+                    ><span class="history-hit-text"
+                      >Paint the
+                      <mark class="transcript-search-match">trellis</mark>
+                      green.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"><span>Title</span></span
+                    ><span class="history-hit-text"
+                      >Fictional
+                      <mark class="transcript-search-match">orchard</mark>
+                      planning</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"><span>Folder</span></span
+                    ><span class="history-hit-text"
+                      ><mark class="transcript-search-match"
+                        >Harvest</mark
+                      ></span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="history-hit">
+                    <span class="history-hit-place"
+                      ><span>Speaker name</span></span
+                    ><span class="history-hit-text"
+                      ><mark class="transcript-search-match">Priya</mark></span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </li>
+        </ul>
+      </article>
+      <article class="history">
+        <h2>More than 200 matching meetings</h2>
+        <p>
+          Said once above the list. Meetings without excerpts still open from
+          their title.
+        </p>
+        <p class="history-help">
+          Excerpts are shown for the first 200 matching meetings. Add a word to
+          narrow the search.
+        </p>
+      </article>
+      <article class="history">
+        <h2>No match</h2>
+        <p>Unchanged.</p>
+        <div class="history-empty">
+          <p>No meetings match “zeppelin”.</p>
+          <button type="button" class="secondary-button">Clear search</button>
+        </div>
+      </article>
+      <article class="history">
+        <h2>Changed, deleted or unreadable since the search</h2>
+        <p>
+          Nothing opens and the results refresh. Focus goes to the meeting, or
+          to the search field if it is gone.
+        </p>
+        <p role="alert">
+          “Fictional orchard planning” changed after this search, so it was not
+          opened. These results are up to date.
+        </p>
+        <p role="alert">That meeting is no longer kept.</p>
+        <p role="alert">That meeting could not be read.</p>
+      </article>
+      <article class="history">
+        <h2>Opened line · transcript and echo</h2>
+        <p>
+          Focused and outlined all round. Back to results returns to the same
+          result. During a live call this is the same; Delete still waits for
+          Stop.
+        </p>
+        <div class="history-actions">
+          <button type="button" class="secondary-button">
+            Back to results
+          </button>
+        </div>
+        <section class="history-section">
+          <div class="transcript">
+            <article class="transcript-segment">
+              <div class="transcript-segment-head">
+                <strong>Priya</strong><time>5:00</time>
+              </div>
+              <div class="transcript-turn-body">
+                <p class="transcript-paragraph">
+                  <span class="transcript-line is-cited"
+                    >The brass ladder is behind the shed.</span
+                  >
+                </p>
+              </div>
+            </article>
+            <article class="transcript-segment is-echo">
+              <div class="transcript-segment-head">
+                <strong>You</strong
+                ><span class="transcript-echo-label">Likely echo</span
+                ><time>5:03</time>
+              </div>
+              <p class="transcript-line is-cited">
+                The brass ladder and the wheelbarrow are behind the shed.
+              </p>
+            </article>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2>Opened line · notes, meeting notes, cue and title</h2>
+        <p>A folder result focuses the Folder control instead.</p>
+        <h3 class="is-found-line specimen-title">Fictional orchard planning</h3>
+        <section class="history-section">
+          <h3>Your notes</h3>
+          <pre class="history-text">Bring gloves.
+<span class="is-found-line">Ask about the padlock.</span>
+Pack twine.</pre>
+        </section>
+        <section class="history-section">
+          <h3>Meeting notes</h3>
+          <div class="notes-markdown history-text">
+            <ul>
+              <li class="is-cited-note-line">Paint the trellis green.</li>
+              <li>Order seed trays.</li>
+            </ul>
+          </div>
+        </section>
+        <section class="history-section">
+          <h3>Cues shown (1)</h3>
+          <ul class="history-cues">
+            <li class="history-cue-item is-found-line">
+              <div class="history-cue-head">
+                <span>You could ask</span><time>5:12</time>
+              </div>
+              <p class="history-cue-question">
+                Which Friday works for the scaffold?
+              </p>
+            </li>
+          </ul>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>

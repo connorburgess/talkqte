@@ -1301,6 +1301,13 @@ pub struct Listing {
     /// meeting whatever the search: this read already has each one, and a
     /// second read of them all would keep the next search waiting.
     pub open_commitments: usize,
+    /// The searched words, lowercase and each once.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub search_words: Vec<String>,
+    /// Where the first matching meetings hold those words. Beside the
+    /// summaries, never in them: the index stores summaries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<search::FoundIn>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1665,6 +1672,7 @@ mod recording_lock;
 mod recovery_guard;
 mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
+mod search;
 mod series;
 pub use commitments::{
     CommitmentCorrection, CommitmentFilter, CommitmentId, CommitmentRecord, CommitmentSourceRef,
@@ -2059,6 +2067,8 @@ impl Store {
                 folders: vec![],
                 unreadable: 0,
                 open_commitments: 0,
+                search_words: vec![],
+                found: vec![],
             };
         };
         let index_data = match self.read_index_data(&root) {
@@ -2076,18 +2086,21 @@ impl Store {
                     folders: vec![],
                     unreadable: usize::from(availability != Availability::Newer),
                     open_commitments: 0,
+                    search_words: vec![],
+                    found: vec![],
                 };
             }
         };
         let (entries, folders) = (index_data.meetings, index_data.folders);
-        let words: Vec<String> = query
-            .map(|query| query.chars().take(MAX_QUERY_CHARS).collect::<String>())
-            .unwrap_or_default()
-            .to_lowercase()
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
+        let words = search::words_of(
+            &query
+                .unwrap_or_default()
+                .chars()
+                .take(MAX_QUERY_CHARS)
+                .collect::<String>(),
+        );
         let mut meetings = Vec::new();
+        let mut found = Vec::new();
         let mut open_commitments = 0;
         let mut unreadable =
             Self::unresolved_count(&root, &entries) + first_save::waiting_count(&root, &entries);
@@ -2099,6 +2112,9 @@ impl Store {
                     meeting.folder = entry.folder;
                     open_commitments += meeting.open_commitments();
                     if words.is_empty() || meeting.matches(&words) {
+                        if !words.is_empty() && found.len() < search::MAX_PLACED_MEETINGS {
+                            found.push(meeting.found_in(&words));
+                        }
                         meetings.push(meeting.summary());
                     }
                 }
@@ -2111,6 +2127,8 @@ impl Store {
             folders,
             unreadable,
             open_commitments,
+            search_words: words,
+            found,
         }
     }
 
@@ -3504,3 +3522,7 @@ mod tests;
 #[cfg(test)]
 #[path = "meeting_history_upgrade_tests.rs"]
 mod upgrade_tests;
+
+#[cfg(test)]
+#[path = "meeting_history/search_tests.rs"]
+mod search_tests;

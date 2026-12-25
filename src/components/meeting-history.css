@@ -495,6 +495,83 @@
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
+/* Where a search found its words: one quiet row per place, under the meeting. */
+.history-hits {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.history-hits ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+/* A narrow row is a column, where a full basis would start another one. */
+@media (max-width: 520px) {
+  .history-hits {
+    flex: none;
+  }
+}
+.history-hits-partial {
+  margin: 0;
+  padding: 0 var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.history-hit {
+  width: 100%;
+  min-height: var(--control-h);
+  display: grid;
+  gap: 2px;
+  padding: 6px var(--space-12);
+  text-align: left;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+}
+.history-hit:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border);
+}
+.history-hit-place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.history-hit-text {
+  max-width: 100ch;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* The line a search result opened: outlined all round, like a cited line. */
+.history .is-found-line {
+  background: var(--cue-asked-surface);
+  border: 1.5px solid var(--accent-ink);
+  border-radius: var(--radius-control);
+}
+.history .is-found-line:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.history-detail-head h1.is-found-line,
+.history-text .is-found-line {
+  padding: 2px var(--space-8);
+}
+.history-text .is-found-line {
+  display: inline-block;
+  max-width: 100%;
+  margin: 2px 0;
+}
 .history-meta {
   display: flex;
   flex-wrap: wrap;

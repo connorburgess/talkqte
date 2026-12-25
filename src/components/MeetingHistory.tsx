@@ -59,7 +59,9 @@ import {
   type KeptMeeting,
   type KeptSummary,
   type MeetingSeries,
+  type SearchHit,
 } from '../lib/meetingHistory';
+import { MeetingSearchHits, searchHitKey } from './MeetingSearchHits';
 import { MeetingSeriesPicker } from './MeetingSeriesPicker';
 import { MeetingSeriesView, type NoteJumpTarget } from './MeetingSeriesView';
 import { MeetingCommitmentsPanel } from './MeetingCommitmentsPanel';
@@ -121,6 +123,37 @@ function sourceDescription(meeting: KeptMeeting) {
     return `Application (${meeting.application})`;
   }
   return sourceNames[meeting.sources];
+}
+
+/** The element of an opened meeting that shows the line a search found. */
+function searchLineElement(meeting: KeptMeeting, hit: SearchHit) {
+  const { line } = hit;
+  const summary = '.saved-meeting-notes:not(.saved-notes-regeneration)';
+  switch (hit.place) {
+    case 'transcript':
+    case 'speaker':
+      return line === undefined
+        ? document.getElementById('saved-meeting-title')
+        : document.getElementById(
+            `saved-transcript-${meeting.id}-${meeting.revision}-saved-line-${line}`,
+          );
+    case 'meetingNotes':
+      return (
+        document.querySelector<HTMLElement>(
+          `${summary} [data-note-line="${(line ?? 0) + 1}"]`,
+        ) ??
+        // A first heading that repeats the section's own is shown once, there.
+        document.querySelector<HTMLElement>(`${summary} h2`)
+      );
+    case 'notes':
+      return document.getElementById('saved-own-note-line');
+    case 'cue':
+      return document.getElementById(`saved-cue-${line}`);
+    case 'folder':
+      return document.getElementById('saved-meeting-folder');
+    case 'title':
+      return document.getElementById('saved-meeting-title');
+  }
 }
 
 const NO_AUDIO: UnplayedAudio = { lost: [], waiting: [] };
@@ -203,6 +236,18 @@ export function MeetingHistory({
     lineNumber: number;
     seq: number;
   } | null>(null);
+  // The line a search result opened, shown while this revision is on screen.
+  const [searchLine, setSearchLine] = useState<{
+    meetingId: string;
+    revision: number;
+    hit: SearchHit;
+  } | null>(null);
+  const pendingSearchLine = useRef(false);
+  const [backToResults, setBackToResults] = useState(false);
+  // Where the list was when a meeting opened from it, for Back.
+  const listReturn = useRef<{ top: number; hit?: string } | null>(null);
+  const pendingReturn = useRef<{ top: number; hit?: string } | null>(null);
+  const hitButtons = useRef(new Map<string, HTMLButtonElement>());
   const linkButton = useRef<HTMLButtonElement>(null);
   const [afterKeep, setAfterKeep] = useState<AfterSessionKeep>('auto');
   const [selected, setSelected] = useState<KeptMeeting | null>(null);
@@ -361,7 +406,22 @@ export function MeetingHistory({
     pendingBackFocus.current = false;
     backButton.current?.focus();
   }, [selected]);
+  useLayoutEffect(() => {
+    if (!selected || !searchLine || !pendingSearchLine.current) return;
+    pendingSearchLine.current = false;
+    const target = searchLineElement(selected, searchLine.hit);
+    target?.scrollIntoView({ block: 'center' });
+    (target ?? backButton.current)?.focus({ preventScroll: true });
+  }, [selected, searchLine]);
+  // The audio player loads above the transcript and would push the line away.
+  useLayoutEffect(() => {
+    if (!selected || !searchLine) return;
+    const target = searchLineElement(selected, searchLine.hit);
+    if (target && target === document.activeElement)
+      target.scrollIntoView({ block: 'center' });
+  }, [audioParts, unplayedAudio]);
 
+  /** False when the list could not be read, and says so. */
   const loadResults = async (search: string) => {
     const request = ++listRequest.current;
     setLoading(true);
@@ -372,7 +432,7 @@ export function MeetingHistory({
         historyStatus().catch(() => null),
         listMeetingSeries().catch(() => null),
       ]);
-      if (request !== listRequest.current) return;
+      if (request !== listRequest.current) return true;
       setListing(next);
       if (seriesListing && seriesListing.availability === 'on') {
         setSeriesList(seriesListing.series);
@@ -385,9 +445,11 @@ export function MeetingHistory({
         setActiveSeriesId(null);
         setPickerOpen(false);
       }
+      return true;
     } catch (problem) {
-      if (request !== listRequest.current) return;
+      if (request !== listRequest.current) return true;
       setError(failure(problem, 'Meetings could not be read.'));
+      return false;
     } finally {
       if (request === listRequest.current) setLoading(false);
     }
@@ -400,7 +462,7 @@ export function MeetingHistory({
   const loadList = async () => {
     if (!mounted.current) {
       onChangedAfterLeaving?.();
-      return;
+      return true;
     }
     return loadResults(currentQuery.current);
   };
@@ -462,7 +524,20 @@ export function MeetingHistory({
   useEffect(() => {
     if (selected || !pendingListFocus.current) return;
     const target = pendingListFocus.current;
+    const back = pendingReturn.current;
     pendingListFocus.current = null;
+    pendingReturn.current = null;
+    if (back) {
+      const button =
+        (back.hit && hitButtons.current.get(back.hit)) ||
+        meetingButtons.current.get(target);
+      window.scrollTo({ top: back.top, behavior: 'instant' });
+      if (button) {
+        button.focus({ preventScroll: true });
+        button.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+    }
     if (target === '__search__') {
       (searchInput.current ?? listHeading.current)?.focus();
     } else {
@@ -474,6 +549,21 @@ export function MeetingHistory({
     }
   }, [selected, listing]);
 
+  /** A result whose line can't be shown as found: reads the results again and
+   * stays on them, never opening the meeting at another line. */
+  const refuseResult = async (
+    request: number,
+    meetingId: string,
+    message: string,
+  ) => {
+    setBusy(false);
+    setBackToResults(false);
+    pendingListFocus.current = meetingId;
+    const read = await loadList();
+    if (request !== openRequestRef.current || !read) return;
+    setError(message);
+  };
+
   const openMeeting = async (
     meetingId: string,
     noteTarget?: {
@@ -483,8 +573,18 @@ export function MeetingHistory({
       fromSeriesId?: string;
       fromCommitments?: boolean;
     },
+    fromList?: { result?: { revision: number; hit: SearchHit } },
   ) => {
     const request = ++openRequestRef.current;
+    const result = fromList?.result;
+    listReturn.current = fromList
+      ? {
+          top: window.scrollY,
+          hit: result && searchHitKey(meetingId, result.hit.place),
+        }
+      : null;
+    setBackToResults(Boolean(result));
+    setSearchLine(null);
     setBusy(true);
     setError('');
     setNotice('');
@@ -500,9 +600,24 @@ export function MeetingHistory({
     try {
       const meeting = await openKeptMeeting(meetingId);
       if (request !== openRequestRef.current) return;
+      if (result && meeting.revision !== result.revision) {
+        await refuseResult(
+          request,
+          meetingId,
+          `“${meeting.title}” changed after this search, so it was not opened. These results are up to date.`,
+        );
+        return;
+      }
       setSelected(meeting);
       setDraftTitle(meeting.title);
-      if (noteTarget?.transcriptLineIndex !== undefined) {
+      if (result) {
+        setSearchLine({
+          meetingId: meeting.id,
+          revision: meeting.revision,
+          hit: result.hit,
+        });
+        pendingSearchLine.current = true;
+      } else if (noteTarget?.transcriptLineIndex !== undefined) {
         const lineIndex = noteTarget.transcriptLineIndex;
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
@@ -570,7 +685,9 @@ export function MeetingHistory({
       }
     } catch (problem) {
       if (request !== openRequestRef.current) return;
-      setError(failure(problem, 'That meeting could not be opened.'));
+      const message = failure(problem, 'That meeting could not be opened.');
+      if (result) await refuseResult(request, meetingId, message);
+      else setError(message);
     } finally {
       if (request === openRequestRef.current) setBusy(false);
     }
@@ -678,6 +795,8 @@ export function MeetingHistory({
       );
       setEditingSpeaker(null);
       setNotice(describe(updated));
+      // Search results hold the meeting's revision, which this changed.
+      await loadList();
     } catch (problem) {
       if (generation !== openRequestRef.current) return;
       throw new Error(failure(problem, fallback));
@@ -1064,6 +1183,7 @@ export function MeetingHistory({
       const request = ++citationRequest.current;
       const generation = openRequestRef.current;
       const section = transcriptSection.current;
+      setSearchLine(null);
       setCitedEcho(line.echo ? line : undefined);
       setTranscriptQuery('');
       setSpeakerFilter(null);
@@ -1085,6 +1205,18 @@ export function MeetingHistory({
         }),
       );
     };
+    const foundLine =
+      searchLine?.meetingId === selected.id &&
+      searchLine.revision === selected.revision
+        ? searchLine.hit
+        : null;
+    const foundAt = (place: SearchHit['place']) =>
+      foundLine?.place === place ? foundLine.line : undefined;
+    const foundTranscriptLine = foundAt('transcript') ?? foundAt('speaker');
+    const foundNoteLine = foundAt('meetingNotes');
+    const foundOwnNoteLine = foundAt('notes');
+    const ownNoteLines =
+      foundOwnNoteLine === undefined ? [] : selected.notes.split('\n');
     const memberSeries = seriesList.filter((s) =>
       s.meetingIds.includes(selected.id),
     );
@@ -1102,6 +1234,7 @@ export function MeetingHistory({
               disabled={busy}
               onClick={() => {
                 pendingListFocus.current = selected.id;
+                pendingReturn.current = listReturn.current;
                 clearSelected();
                 setNoteReturnSeriesId(null);
                 setNoteReturnCommitments(false);
@@ -1114,7 +1247,7 @@ export function MeetingHistory({
               }}
             >
               <ArrowLeft size={16} />
-              Back to meetings
+              {backToResults ? 'Back to results' : 'Back to meetings'}
             </button>
             {noteReturnCommitments && (
               <button
@@ -1356,7 +1489,15 @@ export function MeetingHistory({
               </div>
             </form>
           ) : (
-            <h1>{selected.title}</h1>
+            <h1
+              id="saved-meeting-title"
+              tabIndex={-1}
+              className={
+                foundLine?.place === 'title' ? 'is-found-line' : undefined
+              }
+            >
+              {selected.title}
+            </h1>
           )}
           <p className="history-meta">
             <span>{meetingDate(selected.startedAtMs)}</span>
@@ -1379,11 +1520,11 @@ export function MeetingHistory({
             <div className="history-detail-folder">
               <label
                 className="history-folder-label"
-                htmlFor={`${id}-detail-folder`}
+                htmlFor="saved-meeting-folder"
               >
                 Folder
                 <select
-                  id={`${id}-detail-folder`}
+                  id="saved-meeting-folder"
                   className="history-folder-select"
                   value={selected.folder ?? ''}
                   disabled={busy}
@@ -1429,7 +1570,9 @@ export function MeetingHistory({
             anchor={selected}
             meetings={listing?.meetings ?? []}
             existingSeries={seriesList}
-            onRefresh={() => loadList()}
+            onRefresh={async () => {
+              await loadList();
+            }}
             onSaved={(saved) => {
               setPickerOpen(false);
               clearSelected();
@@ -1451,7 +1594,29 @@ export function MeetingHistory({
         >
           <h2 id={`${id}-notes-heading`}>Your notes</h2>
           {selected.notes.trim() ? (
-            <pre className="history-text">{selected.notes}</pre>
+            <pre className="history-text">
+              {foundOwnNoteLine === undefined ? (
+                selected.notes
+              ) : (
+                <>
+                  {ownNoteLines
+                    .slice(0, foundOwnNoteLine)
+                    .map((line) => `${line}\n`)
+                    .join('')}
+                  <span
+                    id="saved-own-note-line"
+                    className="is-found-line"
+                    tabIndex={-1}
+                  >
+                    {ownNoteLines[foundOwnNoteLine]}
+                  </span>
+                  {ownNoteLines
+                    .slice(foundOwnNoteLine + 1)
+                    .map((line) => `\n${line}`)
+                    .join('')}
+                </>
+              )}
+            </pre>
           ) : (
             <p className="history-help">No notes.</p>
           )}
@@ -1479,7 +1644,9 @@ export function MeetingHistory({
             highlightedNoteLine.meetingId === selected.id &&
             highlightedNoteLine.revision === selected.revision
               ? highlightedNoteLine.lineNumber
-              : null
+              : foundNoteLine !== undefined
+                ? foundNoteLine + 1
+                : null
           }
           canCite={(time) =>
             selected.transcript.some((line) => clockTime(line.atMs) === time)
@@ -1524,6 +1691,7 @@ export function MeetingHistory({
           meeting={selected}
           onCiteTranscript={focusTranscriptLine}
           onJumpToNoteLine={(lineNumber) => {
+            setSearchLine(null);
             setHighlightedNoteLine({
               meetingId: selected.id,
               revision: selected.revision,
@@ -1588,7 +1756,9 @@ export function MeetingHistory({
                 return (
                   <li
                     key={`${cue.atMs}-${index}`}
-                    className={`history-cue-item${asked ? ' is-asked' : ''}`}
+                    id={`saved-cue-${index}`}
+                    tabIndex={-1}
+                    className={`history-cue-item${asked ? ' is-asked' : ''}${foundAt('cue') === index ? ' is-found-line' : ''}`}
                   >
                     <div className="history-cue-head">
                       <span>
@@ -1660,11 +1830,17 @@ export function MeetingHistory({
           );
           const echoCount =
             selected.transcript.length - spokenTranscript.length;
+          // A cited or found echo is shown alone, without the others.
+          const shownEcho =
+            citedEcho ??
+            (foundTranscriptLine === undefined
+              ? undefined
+              : selected.transcript[foundTranscriptLine]);
           const visibleTranscript = showEchoes
             ? selected.transcript
-            : citedEcho
+            : shownEcho?.echo
               ? selected.transcript.filter(
-                  (line) => !line.echo || line === citedEcho,
+                  (line) => !line.echo || line === shownEcho,
                 )
               : spokenTranscript;
           const hiddenCount =
@@ -1823,6 +1999,11 @@ export function MeetingHistory({
                     <p
                       id={`saved-transcript-${selected.id}-${selected.revision}-${turn.id}`}
                       tabIndex={-1}
+                      className={
+                        originalIndices.get(line) === foundTranscriptLine
+                          ? 'transcript-line is-cited'
+                          : undefined
+                      }
                     >
                       {renderHighlightedText(line.text)}
                     </p>
@@ -1975,7 +2156,7 @@ export function MeetingHistory({
                           <Fragment key={lineKey}>
                             {lIndex > 0 ? ' ' : null}
                             <span
-                              className="transcript-line"
+                              className={`transcript-line${originalIndices.get(line) === foundTranscriptLine ? ' is-cited' : ''}`}
                               id={`saved-transcript-${selected.id}-${selected.revision}-${lineKey}`}
                               tabIndex={-1}
                               data-at-ms={line.atMs}
@@ -2022,6 +2203,7 @@ export function MeetingHistory({
                         aria-expanded={hiddenCount === 0}
                         onClick={() => {
                           setCitedEcho(undefined);
+                          setSearchLine(null);
                           ++citationRequest.current;
                           setShowEchoes(hiddenCount > 0);
                         }}
@@ -2336,6 +2518,12 @@ export function MeetingHistory({
     );
   });
   const searching = query.trim().length > 0;
+  const searchWords = listing?.searchWords ?? [];
+  const foundIn = new Map(
+    searching ? listing?.found?.map((found) => [found.id, found]) : [],
+  );
+  const withoutExcerpts =
+    foundIn.size > 0 && visibleMeetings.some((item) => !foundIn.has(item.id));
   const canonicalFolder = new Map(folders.map((f) => [f.toLowerCase(), f]));
   const unfiledMeetings: KeptSummary[] = [];
   const meetingsByFolder = new Map<string, KeptSummary[]>(
@@ -2364,6 +2552,7 @@ export function MeetingHistory({
       : null;
     const siblings = folder ? meetingsByFolder.get(folder)! : unfiledMeetings;
     const index = siblings.findIndex((sibling) => sibling.id === item.id);
+    const found = foundIn.get(item.id);
     const button = (
       <button
         ref={(node) => {
@@ -2373,7 +2562,7 @@ export function MeetingHistory({
         type="button"
         className="history-item"
         disabled={busy}
-        onClick={() => void openMeeting(item.id)}
+        onClick={() => void openMeeting(item.id, undefined, {})}
       >
         <span className="history-item-title">{item.title}</span>
         <span className="history-meta">
@@ -2501,6 +2690,24 @@ export function MeetingHistory({
             {item.archived ? 'Unarchive' : 'Archive'}
           </button>
         </div>
+        {found && (
+          <MeetingSearchHits
+            title={item.title}
+            found={found}
+            words={searchWords}
+            disabled={busy}
+            onOpen={(hit) =>
+              void openMeeting(item.id, undefined, {
+                result: { revision: found.revision, hit },
+              })
+            }
+            buttonRef={(place, node) => {
+              const key = searchHitKey(item.id, place);
+              if (node) hitButtons.current.set(key, node);
+              else hitButtons.current.delete(key);
+            }}
+          />
+        )}
       </li>
     );
   };
@@ -2903,6 +3110,19 @@ export function MeetingHistory({
                   {listing.unreadable === 1
                     ? '1 meeting could not be read and was left untouched.'
                     : `${listing.unreadable} meetings could not be read and were left untouched.`}
+                </p>
+              )}
+
+              <p className="visually-hidden" role="status">
+                {searching && listing?.searchWords && visibleMeetings.length > 0
+                  ? `${visibleMeetings.length} ${visibleMeetings.length === 1 ? 'meeting matches' : 'meetings match'}.`
+                  : ''}
+              </p>
+
+              {withoutExcerpts && (
+                <p className="history-help">
+                  Excerpts are shown for the first {foundIn.size} matching
+                  meetings. Add a word to narrow the search.
                 </p>
               )}
 

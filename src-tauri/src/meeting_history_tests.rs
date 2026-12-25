@@ -3,10 +3,10 @@
 
 use super::*;
 
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
             "talkqte-history-{name}-{}-{}",
@@ -17,11 +17,11 @@ impl Folder {
         Self(path)
     }
 
-    fn root(&self) -> PathBuf {
+    pub(super) fn root(&self) -> PathBuf {
         self.0.join(DIR)
     }
 
-    fn store(&self) -> Store {
+    pub(super) fn store(&self) -> Store {
         Store::open(Some(self.root()), false)
     }
 }
@@ -32,7 +32,7 @@ impl Drop for Folder {
     }
 }
 
-fn content(started_at_ms: u64, line: &str) -> Content {
+pub(super) fn content(started_at_ms: u64, line: &str) -> Content {
     Content {
         recording_ids: Vec::new(),
         transcript_cut: None,
