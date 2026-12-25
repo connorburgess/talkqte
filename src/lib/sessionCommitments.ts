@@ -25,7 +25,7 @@ interface Chosen {
 
 const NONE: Chosen = { items: [], session: null };
 
-const UNREADABLE =
+export const COMMITMENTS_UNREADABLE =
   'Commitments couldn’t be checked, so they left this list. Choose them again in Meetings.';
 
 /** The Rust-assigned identity; never a name or the wording. */
@@ -34,7 +34,9 @@ export function commitmentKey({ id }: Pick<CommitmentRecord, 'id'>): string {
 }
 
 /** Says what left without a title, name or quote from the source. */
-function departure(gone: (CommitmentRecord | undefined)[]): string {
+export function commitmentsDeparture(
+  gone: (CommitmentRecord | undefined)[],
+): string {
   if (gone.length > 1)
     return `${gone.length} commitments left this list. They were closed, changed or deleted.`;
   const [record] = gone;
@@ -124,12 +126,13 @@ export function useSessionCommitments({
           const record = usable(item.key);
           return record && { ...item, record };
         });
-        if (gone.length) onNotice(departure(gone.map((key) => found.get(key))));
+        if (gone.length)
+          onNotice(commitmentsDeparture(gone.map((key) => found.get(key))));
       })
       .catch(() => {
         if (!current) return;
         settle(() => null);
-        onNotice(UNREADABLE);
+        onNotice(COMMITMENTS_UNREADABLE);
       });
     return () => {
       current = false;

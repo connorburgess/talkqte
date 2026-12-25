@@ -387,10 +387,15 @@ test('returning to Meetings after Open shows the list, and Open works again', as
     );
   const before = await reads();
   await notebook.click();
+  // The ended session reads the saved meeting once for its Marks: a mark
+  // removed in Meetings changes nothing else the notebook can see. Waited
+  // for, so that every read counted below was made after Meetings came back.
+  await expect.poll(reads).toBe(before + 1);
+  const returned = await reads();
   await meetings.click();
   await expect(search).toBeVisible();
   // Counted, because a replayed read could finish after the list appears.
-  expect(await reads()).toBe(before);
+  expect(await reads()).toBe(returned);
   await expect(back).toHaveCount(0);
   await open();
   await expect(back).toBeVisible();

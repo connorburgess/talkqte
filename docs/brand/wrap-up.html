@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>After Stop: marks, not ticked and topics · built states</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/live-list.css" />
+    <link rel="stylesheet" href="../../src/components/saved-marks.css" />
+    <link rel="stylesheet" href="../../src/components/session-loose-ends.css" />
+    <link rel="stylesheet" href="../../src/components/wrap-up.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 1000px;
+        margin: auto;
+      }
+      .states {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+        gap: var(--space-32);
+        align-items: start;
+      }
+      article {
+        display: grid;
+        gap: var(--space-8);
+        min-width: 0;
+      }
+      article.is-narrow .companion {
+        max-width: 358px;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>After Stop: marks, not ticked and topics · built states</h1>
+      <p>
+        Fictional content. Shared Direction C tokens and the app’s own component
+        styles. Static specimens: the app supplies the interactions. These parts
+        sit in the ended session’s Focus column, under the topics the Live list
+        already shows there. Nothing appears during a call, and nothing here is
+        a prompt. Rows are divided by full-width neutral hairlines only. The
+        installed app and VoiceOver remain unverified.
+      </p>
+      <div class="states">
+        <article>
+          <h2 class="specimen-name">
+            After Stop: marks, not ticked and topics
+          </h2>
+          <p>
+            A saved call with two marks, a checklist of two with one ticked, and
+            two topics. The ticked row is not shown. A marked line takes two
+            rows at most and opens at its place in the saved meeting.
+          </p>
+          <aside
+            class="companion is-ended-standby"
+            aria-label="After Stop: marks, not ticked and topics"
+          >
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Marks">
+              <div class="companion-heading">
+                <h2>Marks</h2>
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>1:01</time
+                    ><span
+                      ><strong>Speaker 1</strong> The crate deposit comes back
+                      on the 14th.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>4:04</time
+                    ><span
+                      ><strong>You</strong> Nobody has the spare keys for the
+                      loading bay, and the night shift starts before the
+                      locksmith opens on Monday.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Not ticked">
+              <div class="companion-heading">
+                <h2>Not ticked</h2>
+
+                <span class="companion-state-tag">1</span>
+              </div>
+              <ul>
+                <li class="wrap-up-unticked">
+                  <span class="loose-ends-text-wrap">
+                    <span class="loose-ends-text"
+                      >Confirm harbor permit renewal window.</span
+                    >
+                    <span class="loose-ends-source"
+                      >Meridian supplier call · Thu, Jun 19, 2025, 09:26
+                      AM</span
+                    >
+                  </span>
+                  <button type="button" class="text-button wrap-up-carry">
+                    Carry to next call
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article class="is-narrow">
+          <h2 class="specimen-name">The same, in a narrow window</h2>
+          <p>
+            At 390 px the Focus column sits under the notes. The action moves
+            under its row when both do not fit.
+          </p>
+          <aside
+            class="companion is-ended-standby"
+            aria-label="The same, in a narrow window"
+          >
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Marks">
+              <div class="companion-heading">
+                <h2>Marks</h2>
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>1:01</time
+                    ><span
+                      ><strong>Speaker 1</strong> The crate deposit comes back
+                      on the 14th.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>4:04</time
+                    ><span
+                      ><strong>You</strong> Nobody has the spare keys for the
+                      loading bay, and the night shift starts before the
+                      locksmith opens on Monday.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Not ticked">
+              <div class="companion-heading">
+                <h2>Not ticked</h2>
+
+                <span class="companion-state-tag">1</span>
+              </div>
+              <ul>
+                <li class="wrap-up-unticked">
+                  <span class="loose-ends-text-wrap">
+                    <span class="loose-ends-text"
+                      >Confirm harbor permit renewal window.</span
+                    >
+                    <span class="loose-ends-source"
+                      >Meridian supplier call · Thu, Jun 19, 2025, 09:26
+                      AM</span
+                    >
+                  </span>
+                  <button type="button" class="text-button wrap-up-carry">
+                    Carry to next call
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">Both kinds of row</h2>
+          <p>
+            An open question and a commitment that were not ticked. A commitment
+            shows its meeting and date, a question its meeting.
+          </p>
+          <aside
+            class="companion is-ended-standby"
+            aria-label="Both kinds of row"
+          >
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Not ticked">
+              <div class="companion-heading">
+                <h2>Not ticked</h2>
+
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li class="wrap-up-unticked">
+                  <span class="loose-ends-text-wrap">
+                    <span class="loose-ends-text"
+                      >Will the pier signage ship before Friday?</span
+                    >
+                    <span class="loose-ends-source"
+                      >Meridian supplier call</span
+                    >
+                  </span>
+                  <button type="button" class="text-button wrap-up-carry">
+                    Carry to next call
+                  </button>
+                </li>
+                <li class="wrap-up-unticked">
+                  <span class="loose-ends-text-wrap">
+                    <span class="loose-ends-text"
+                      >Confirm harbor permit renewal window.</span
+                    >
+                    <span class="loose-ends-source"
+                      >Meridian supplier call · Thu, Jun 19, 2025, 09:26
+                      AM</span
+                    >
+                  </span>
+                  <button type="button" class="text-button wrap-up-carry">
+                    Carry to next call
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">Marks only</h2>
+          <p>
+            Nothing was on the checklist, or every row was ticked, or the page
+            was left and opened again.
+          </p>
+          <aside class="companion is-ended-standby" aria-label="Marks only">
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Marks">
+              <div class="companion-heading">
+                <h2>Marks</h2>
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>1:01</time
+                    ><span
+                      ><strong>Speaker 1</strong> The crate deposit comes back
+                      on the 14th.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>4:04</time
+                    ><span
+                      ><strong>You</strong> Nobody has the spare keys for the
+                      loading bay, and the night shift starts before the
+                      locksmith opens on Monday.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">Not saved</h2>
+          <p>
+            A call kept in memory only, or one that failed to save, has no Marks
+            here: marks are read from the saved meeting. Rows not ticked and
+            topics still show.
+          </p>
+          <aside class="companion is-ended-standby" aria-label="Not saved">
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Not ticked">
+              <div class="companion-heading">
+                <h2>Not ticked</h2>
+
+                <span class="companion-state-tag">1</span>
+              </div>
+              <ul>
+                <li class="wrap-up-unticked">
+                  <span class="loose-ends-text-wrap">
+                    <span class="loose-ends-text"
+                      >Confirm harbor permit renewal window.</span
+                    >
+                    <span class="loose-ends-source"
+                      >Meridian supplier call · Thu, Jun 19, 2025, 09:26
+                      AM</span
+                    >
+                  </span>
+                  <button type="button" class="text-button wrap-up-carry">
+                    Carry to next call
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">After Carry to next call</h2>
+          <p>
+            The row leaves Not ticked and joins the ordinary Loose ends
+            checklist for the next live session, held in memory as Bring to next
+            call is.
+          </p>
+          <aside
+            class="companion is-ended-standby"
+            aria-label="After Carry to next call"
+          >
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Marks">
+              <div class="companion-heading">
+                <h2>Marks</h2>
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>1:01</time
+                    ><span
+                      ><strong>Speaker 1</strong> The crate deposit comes back
+                      on the 14th.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>4:04</time
+                    ><span
+                      ><strong>You</strong> Nobody has the spare keys for the
+                      loading bay, and the night shift starts before the
+                      locksmith opens on Monday.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="loose-ends-panel" aria-label="Loose ends">
+              <div class="loose-ends-head">
+                <div>
+                  <p class="loose-ends-kicker">
+                    Private · your next live session
+                  </p>
+                  <h2>Loose ends</h2>
+                </div>
+                <div class="loose-ends-head-actions">
+                  <span class="loose-ends-count">0/1 covered</span>
+                  <button type="button" class="text-button loose-ends-clear">
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <p class="loose-ends-help">
+                Only you can tick these off. A tick means covered this time. It
+                never closes a commitment or edits the earlier meeting. Cleared
+                when you stop.
+              </p>
+              <ul class="loose-ends-list">
+                <li class="loose-ends-item">
+                  <label class="loose-ends-check">
+                    <input type="checkbox" />
+                    <span class="loose-ends-text-wrap">
+                      <span class="loose-ends-text"
+                        >Confirm harbor permit renewal window.</span
+                      >
+                      <span class="loose-ends-source"
+                        >Meridian supplier call · Saved note · line 6</span
+                      >
+                    </span>
+                  </label>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">Being read again</h2>
+          <p>
+            For the moment between Stop and the first answer about each row’s
+            source, the rows keep their room and stay hidden, with no count. A
+            row closed or deleted during the call never shows.
+          </p>
+          <aside
+            class="companion is-ended-standby"
+            aria-label="Being read again"
+          >
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Marks">
+              <div class="companion-heading">
+                <h2>Marks</h2>
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>1:01</time
+                    ><span
+                      ><strong>Speaker 1</strong> The crate deposit comes back
+                      on the 14th.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>4:04</time
+                    ><span
+                      ><strong>You</strong> Nobody has the spare keys for the
+                      loading bay, and the night shift starts before the
+                      locksmith opens on Monday.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Not ticked">
+              <div class="companion-heading">
+                <h2>Not ticked</h2>
+              </div>
+              <ul class="is-checking">
+                <li class="wrap-up-unticked">
+                  <span class="loose-ends-text-wrap">
+                    <span class="loose-ends-text"
+                      >Confirm harbor permit renewal window.</span
+                    >
+                    <span class="loose-ends-source"
+                      >Meridian supplier call · Thu, Jun 19, 2025, 09:26
+                      AM</span
+                    >
+                  </span>
+                  <button type="button" class="text-button wrap-up-carry">
+                    Carry to next call
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">A row left</h2>
+          <p>
+            The row’s meeting was deleted, closed or changed while the page was
+            open. The words used are the checklist’s own and carry no title,
+            name or quote.
+          </p>
+          <aside class="companion is-ended-standby" aria-label="A row left">
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+            <section class="live-list is-ended" data-phase="ended">
+              <div class="companion-heading live-list-heading">
+                <h2>Live list</h2>
+                <span class="companion-state-tag">Ended</span>
+              </div>
+              <p class="live-list-status">Last update 4:00</p>
+              <div class="live-list-section">
+                <h3 class="live-list-section-title">
+                  Topics<span class="live-list-count">2</span>
+                </h3>
+                <p class="live-list-topics">
+                  <span class="live-list-topic">Crate deposit</span
+                  ><span class="live-list-topic"
+                    ><span class="live-list-dot" aria-hidden="true"> · </span
+                    >Loading bay keys</span
+                  >
+                </p>
+              </div>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Marks">
+              <div class="companion-heading">
+                <h2>Marks</h2>
+                <span class="companion-state-tag">2</span>
+              </div>
+              <ul>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>1:01</time
+                    ><span
+                      ><strong>Speaker 1</strong> The crate deposit comes back
+                      on the 14th.</span
+                    >
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="saved-mark-line">
+                    <time>4:04</time
+                    ><span
+                      ><strong>You</strong> Nobody has the spare keys for the
+                      loading bay, and the night shift starts before the
+                      locksmith opens on Monday.</span
+                    >
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <section class="wrap-up saved-marks" aria-label="Not ticked">
+              <div class="companion-heading">
+                <h2>Not ticked</h2>
+
+                <span class="companion-state-tag">0</span>
+              </div>
+              <p role="status" class="wrap-up-notice">
+                A commitment left this list. It or its meeting was deleted.
+              </p>
+            </section>
+          </aside>
+        </article>
+        <article>
+          <h2 class="specimen-name">Nothing to show</h2>
+          <p>
+            No marks, nothing unticked and no list: the ended session screen is
+            as it was before this page existed.
+          </p>
+          <aside
+            class="companion is-ended-standby"
+            aria-label="Nothing to show"
+          >
+            <div class="companion-heading">
+              <h2>Cues</h2>
+              <span class="companion-state-tag">Stopped</span>
+            </div>
+            <p class="companion-ready-note">Cues have stopped.</p>
+          </aside>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

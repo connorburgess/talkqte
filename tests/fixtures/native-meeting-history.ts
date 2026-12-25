@@ -632,6 +632,12 @@ function cleanFolderName(raw: string): string {
   return cleaned;
 }
 
+/** As Rust: once a session is over, its marks are set aside for its save. */
+let endedMarks = new Set<string>();
+export function setEndedMarks(ids: string[]) {
+  endedMarks = new Set(ids);
+}
+
 function fromSession(current: Snapshot, includeApplication: boolean) {
   const application = current.sources?.application;
   const both = !!(current.sources?.microphone && application);
@@ -654,6 +660,7 @@ function fromSession(current: Snapshot, includeApplication: boolean) {
             ? (line.speaker.toLowerCase() as 'you' | 'them')
             : undefined,
       ...(line.speakerId !== undefined ? { speakerId: line.speakerId } : {}),
+      ...(endedMarks.has(line.id) ? { marked: true } : {}),
       text: line.text,
     })),
     ...(speakerNames ? { speakerNames } : {}),

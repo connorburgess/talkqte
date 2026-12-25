@@ -149,3 +149,19 @@ Someone mentions the rehearsal room during a call. A quiet panel shows a dated l
 Require all three conditions. At most 5% of displayed items may be wrong, at most 10% may take over one second, and at most 8 of 40 useful opportunities may lack the correct item. Count a wrong selection as a miss on a useful opportunity. Stop if any limit is exceeded or nothing appears. Missing timing data leaves speed unresolved. A pass on these 60 cases means only “worth a next step”. Live delay and attention costs would remain unknown. A live panel needs a new decision.
 
 **Delete** · Delete a meeting to remove its indexed phrases, names, cached results and any visible reference. Discard pending results from that source. Repeat the mention after restart and stop if the deleted item returns.
+
+## Round three · Make the pieces add up
+
+Proposed on 25 December 2026. Everything across meetings so far starts from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Only item 12 is accepted and built; the others in the round are undecided.
+
+### 12. Wrap-up page
+
+Stop a supplier call. The ended session shows the lines you marked, the checklist rows you never ticked and the topics. Open a mark at its line, or choose **Carry to next call** on a row.
+
+**Why open it?** The call ends with what you flagged and what you left unticked, instead of only a saved file.
+
+**First version built** · Local, in the ended session's Focus column; no provider request, stored format, permission or prompt. Marks are read from the saved meeting. Unticked rows are held in memory only while that page is on screen. **Carry to next call** uses the checklist's existing in-memory choice and does not survive quitting. See [After Stop](loose-ends.md#after-stop-what-was-not-ticked). Covered by fictional Chromium and WebKit tests; the installed app, VoiceOver and real calls remain open.
+
+**Proof and stop** · Fictional session: two marks, one of two rows ticked. The page shows exactly those; a window that closes before it opens shows no checklist. Stop if any checklist text reaches a saved file or a request.
+
+**Delete** · Leaving the page drops the rows. Marks go with the meeting.

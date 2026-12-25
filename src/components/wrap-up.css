@@ -1,0 +1,50 @@
+/* After Stop, in the Focus column under the topics (Direction C). Shared
+   tokens, the saved Marks list's rows and dividers (.saved-marks) and the
+   checklist's text styles. */
+.wrap-up {
+  margin-top: var(--space-24);
+  min-width: 0;
+}
+
+.wrap-up .companion-heading {
+  padding-inline: 0;
+}
+
+.wrap-up .companion-state-tag {
+  font-variant-numeric: tabular-nums;
+}
+
+.wrap-up .saved-mark-line {
+  width: 100%;
+  font-size: var(--text-sm);
+}
+
+.wrap-up-unticked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+  padding-block: var(--space-8);
+}
+
+.wrap-up-unticked .loose-ends-text-wrap {
+  flex: 1 1 14rem;
+}
+
+.wrap-up .wrap-up-carry {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+/* Withheld until each row has been read again. */
+.wrap-up ul.is-checking {
+  visibility: hidden;
+}
+
+.wrap-up-notice {
+  margin: var(--space-8) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
