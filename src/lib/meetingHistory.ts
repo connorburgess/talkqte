@@ -687,6 +687,7 @@ export function verifyMeetingSeriesSources(
 /** Stable Rust-assigned identity of a confirmed commitment. */
 export interface CommitmentId {
   meetingId: string;
+  /** 0 for a commitment made from a marked line, which has no notes. */
   notesRevision: number;
   actionId: string;
 }
@@ -741,6 +742,10 @@ export interface CommitmentRecord {
   confirmedAtMs: number;
   updatedAtMs: number;
   closedAtMs?: number;
+  /**
+   * For a commitment made from a marked line: its line is no longer found, so
+   * `sources` is empty and `quotedText` is blank, and it can only be removed.
+   */
   needsReconfirmation: boolean;
 }
 
@@ -751,6 +756,18 @@ export interface ConfirmCommitmentInput {
   sources: CommitmentSourceRef[];
   quotedText: string;
   correction?: CommitmentCorrection;
+}
+
+/**
+ * What `keep_line_commitment` takes: a marked line as the saved meeting shows
+ * it, and who it is for (`correction.owner`, required). No page sends it yet.
+ */
+export interface KeepLineCommitmentInput {
+  meetingId: string;
+  lineIndex: number;
+  atMs: number;
+  text: string;
+  correction: CommitmentCorrection;
 }
 
 export interface UpdateCommitmentInput {

@@ -14,6 +14,11 @@
 //! `Store::delete` and bulk `Store::delete_all` remove all commitments,
 //! corrections, closed history, and filter visibility atomically with the
 //! source meeting while preserving independent confirmations from other calls.
+//!
+//! A commitment the person made from a marked transcript line has no note
+//! line. It is stored apart (`line_commitments.rs`) and carries
+//! `notes_revision` 0, which no commitment from notes can have: the update,
+//! remove and list commands here take both kinds.
 
 use super::{
     chars, has_bidi_override, has_controls, new_id, read_meeting, series, valid_id, Availability,
@@ -50,6 +55,7 @@ pub const MAX_COMMITMENT_SOURCE_TEXT_CHARS: usize = 2_000;
 #[serde(rename_all = "camelCase")]
 pub struct CommitmentId {
     pub meeting_id: String,
+    /// 0 for a commitment made from a marked line, which has no notes.
     pub notes_revision: u64,
     pub action_id: String,
 }
@@ -234,7 +240,9 @@ pub struct CommitmentRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_at_ms: Option<u64>,
     /// True when the meeting's effective notes revision or cited action line
-    /// changed after confirmation, requiring fresh confirmation.
+    /// changed after confirmation, requiring fresh confirmation. For one made
+    /// from a marked line: its line is no longer found, so `sources` is empty
+    /// and `quoted_text` is blank, and it can only be removed.
     pub needs_reconfirmation: bool,
 }
 
@@ -291,7 +299,7 @@ pub struct CommitmentsListing {
     pub deletion_counter: u64,
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
@@ -316,7 +324,9 @@ fn sanitize_optional_field(raw: Option<String>, limit: usize) -> Result<Option<S
     Ok(Some(trimmed.to_string()))
 }
 
-fn sanitize_correction(input: CommitmentCorrection) -> Result<CommitmentCorrection, Error> {
+pub(super) fn sanitize_correction(
+    input: CommitmentCorrection,
+) -> Result<CommitmentCorrection, Error> {
     Ok(CommitmentCorrection {
         owner: sanitize_optional_field(input.owner, MAX_COMMITMENT_OWNER_CHARS)?,
         due: sanitize_optional_field(input.due, MAX_COMMITMENT_DUE_CHARS)?,
@@ -418,13 +428,10 @@ pub(super) fn verify_commitment_freshness(
 impl Meeting {
     /// How many commitments the Commitments view lists as open.
     pub(super) fn open_commitments(&self) -> usize {
-        self.content
-            .commitments
-            .iter()
-            .filter(|item| {
-                item.status == CommitmentStatus::Open && verify_commitment_freshness(self, item)
-            })
-            .count()
+        let from_notes = self.content.commitments.iter().filter(|item| {
+            item.status == CommitmentStatus::Open && verify_commitment_freshness(self, item)
+        });
+        from_notes.count() + self.open_line_commitments()
     }
 }
 
@@ -496,7 +503,7 @@ impl Store {
         if current_notes_revision != input.notes_revision {
             return Err(Error::CommitmentStale);
         }
-        if meeting.content.commitments.len() >= MAX_COMMITMENTS_PER_MEETING {
+        if meeting.commitments_full() {
             return Err(Error::CommitmentsFull);
         }
 
@@ -553,7 +560,8 @@ impl Store {
 
     /// Updates a confirmed commitment's separate correction and/or open/closed
     /// status without ever altering its immutable source lines or quoted text.
-    /// Rejects stale commitments whose underlying notes changed.
+    /// Rejects stale commitments whose underlying notes changed. One made from
+    /// a marked line goes to `update_line_commitment_at`.
     pub fn update_commitment(
         &self,
         input: UpdateCommitmentInput,
@@ -569,7 +577,10 @@ impl Store {
         if !valid_id(&input.id.meeting_id) {
             return Err(Error::Missing);
         }
-        if !valid_id(&input.id.action_id) || input.id.notes_revision == 0 {
+        if input.id.notes_revision == 0 {
+            return self.update_line_commitment_at(input, timestamp_ms);
+        }
+        if !valid_id(&input.id.action_id) {
             return Err(Error::CommitmentMissing);
         }
         let next_correction = match input.correction {
@@ -651,7 +662,10 @@ impl Store {
         if !valid_id(&id.meeting_id) {
             return Err(Error::Missing);
         }
-        if !valid_id(&id.action_id) || id.notes_revision == 0 {
+        if id.notes_revision == 0 {
+            return self.remove_line_commitment(id, meeting_revision);
+        }
+        if !valid_id(&id.action_id) {
             return Err(Error::CommitmentMissing);
         }
 
@@ -756,11 +770,11 @@ impl Store {
             else {
                 continue;
             };
-            if meeting.content.commitments.is_empty() {
-                continue;
-            }
-            for item in &meeting.content.commitments {
-                let record = project_record(&meeting, item);
+            let from_notes = meeting.content.commitments.iter();
+            let records = from_notes
+                .map(|item| project_record(&meeting, item))
+                .chain(meeting.line_commitment_records());
+            for record in records {
                 if !filter.include_stale && record.needs_reconfirmation {
                     continue;
                 }

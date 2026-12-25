@@ -550,6 +550,16 @@ pub struct Meeting {
     /// Pending operation IDs committed atomically with the parent content.
     #[serde(default, skip_serializing)]
     pub(crate) recovery_receipts: Vec<String>,
+    /// Commitments the person made from marked lines. Here and not in
+    /// `content`, so no session, resumed part or recovery copy can hold them
+    /// and an update of the content leaves them in place. Written only to
+    /// the meeting's file, never to the page: commands return records.
+    #[serde(
+        default,
+        skip_serializing,
+        deserialize_with = "line_commitments::lenient"
+    )]
+    pub(crate) line_commitments: Vec<LineCommitment>,
     pub id: String,
     pub title: String,
     /// Increases on every change: rename, folder move, update, or archive.
@@ -1241,6 +1251,12 @@ pub enum Error {
     CommitmentMissing,
     CommitmentExists,
     CommitmentsFull,
+    /// The line to keep is not there as the page showed it.
+    LineCommitmentLine,
+    /// A commitment from a marked line names no person.
+    LineCommitmentOwner,
+    /// Its line is no longer found, so it can only be removed.
+    LineCommitmentGone,
     MarkRevision,
 }
 
@@ -1286,6 +1302,9 @@ impl Error {
             Error::CommitmentMissing => "That confirmed commitment no longer exists.",
             Error::CommitmentExists => "That action item is already confirmed for this revision of the meeting notes.",
             Error::CommitmentsFull => "You can confirm up to 200 commitments per meeting. Remove one to confirm another.",
+            Error::LineCommitmentLine => "That line changed since this page was read. Open the meeting again.",
+            Error::LineCommitmentOwner => "Type who this is for.",
+            Error::LineCommitmentGone => "This commitment was made from a line that is no longer in this transcript as you marked it. It can only be removed.",
         }
     }
 }
@@ -1416,11 +1435,16 @@ impl Serialize for MeetingFileOut<'_> {
             meeting: &'a Meeting,
             #[serde(skip_serializing_if = "<[String]>::is_empty")]
             recovery_receipts: &'a [String],
+            // Absent while there are none, so a meeting without any is
+            // written exactly as before.
+            #[serde(skip_serializing_if = "<[LineCommitment]>::is_empty")]
+            line_commitments: &'a [LineCommitment],
         }
         Disk {
             version: self.version,
             meeting: self.meeting,
             recovery_receipts: &self.meeting.recovery_receipts,
+            line_commitments: &self.meeting.line_commitments,
         }
         .serialize(serializer)
     }
@@ -1492,6 +1516,7 @@ fn parse_meeting(bytes: &[u8], id: &str) -> Found {
                 && meeting.content.valid() =>
         {
             meeting.content.normalize_cue_history();
+            meeting.bound_line_commitments();
             Found::Meeting(Box::new(meeting))
         }
         _ => Found::Unreadable,
@@ -1751,6 +1776,7 @@ struct RecoveryFileOut<'a> {
 mod commitments;
 mod deletions;
 mod first_save;
+mod line_commitments;
 mod missing_audio;
 mod ownership;
 pub(crate) use ownership::LetGo;
@@ -1769,6 +1795,8 @@ pub use commitments::{
     MAX_COMMITMENT_TEXT_CHARS,
 };
 use deletions::{Deleted, DeletionEpoch, DeletionState};
+pub use line_commitments::KeepLineCommitmentInput;
+use line_commitments::LineCommitment;
 mod playback;
 pub use series::{
     valid_series_name, LooseEndCitation, LooseEndItem, LooseEndSection, LooseEndSourceKind,
@@ -2329,6 +2357,7 @@ impl Store {
         }
         let mut meeting = Meeting {
             recovery_receipts: Vec::new(),
+            line_commitments: Vec::new(),
             id: match reviewed_id {
                 Some(id) => id.to_owned(),
                 None => new_id()?,

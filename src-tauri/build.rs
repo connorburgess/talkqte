@@ -172,6 +172,7 @@ fn main() {
             "add_series_change",
             "remove_series_change",
             "confirm_meeting_commitment",
+            "keep_line_commitment",
             "update_meeting_commitment",
             "remove_meeting_commitment",
             "list_meeting_commitments",

@@ -341,6 +341,7 @@ fn quiet_reason_counts_aggregate_privately_deserialize_compatibly_and_stay_out_o
     assert_eq!(kept.cue_outcomes.as_ref(), Some(&outcomes));
     let meeting = crate::meeting_history::Meeting {
         recovery_receipts: Vec::new(),
+        line_commitments: Vec::new(),
         id: "fictional-meeting".into(),
         title: "Greenhouse planning".into(),
         revision: 1,

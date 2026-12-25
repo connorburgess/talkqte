@@ -795,6 +795,7 @@ fn companion_capability_excludes_all_commitment_commands() {
     let cue_cap = include_str!("../../capabilities/cue.json");
     for forbidden in [
         "confirm-meeting-commitment",
+        "keep-line-commitment",
         "update-meeting-commitment",
         "remove-meeting-commitment",
         "list-meeting-commitments",

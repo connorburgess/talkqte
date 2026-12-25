@@ -83,7 +83,7 @@ fn lenient_changes<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<StoredChange>,
 }
 
 /// The first 128 bits of the SHA-256 of an entry's text, in hex.
-fn fingerprint(text: &str) -> String {
+pub(super) fn fingerprint(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .take(16)

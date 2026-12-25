@@ -1192,4 +1192,90 @@ mod tests {
             assert_eq!(store.cue_outcome_history_issue(), Some(issue));
         }
     }
+
+    /// A commitment made from a marked line belongs to the saved meeting
+    /// alone: the resumed call's recovery copy never holds it, and saving the
+    /// resumed part leaves it where it was.
+    #[test]
+    fn a_resumed_calls_recovery_copy_holds_no_commitment_made_from_a_line() {
+        use crate::meeting_history::{
+            CommitmentCorrection, CommitmentFilter, KeepLineCommitmentInput, Recovery, Store,
+        };
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let folder = Cleanup(std::env::temp_dir().join(format!(
+            "talkqte-line-commitment-recovery-{}",
+            std::process::id()
+        )));
+        let _ = std::fs::remove_dir_all(&folder.0);
+        let root = folder.0.join("meetings");
+        let store = Store::open(Some(root.clone()), false);
+        let words = "I will send the Larch Lane deposit back by the 14th.";
+        let previous = ended(None, &[("Speaker", words)]);
+        let mut first = previous.keepable_meeting(false).unwrap();
+        first.transcript[0].marked = true;
+        let id = store.keep("Larch Lane move-out call", first).unwrap().id;
+        let made = store
+            .keep_line_commitment(KeepLineCommitmentInput {
+                meeting_id: id.clone(),
+                line_index: 0,
+                at_ms: 1_000,
+                text: words.into(),
+                correction: CommitmentCorrection {
+                    owner: Some("SENTINEL_OWNER_R7".into()),
+                    due: Some("SENTINEL_DUE_R7".into()),
+                    text: Some("SENTINEL_WORDING_R7".into()),
+                },
+            })
+            .unwrap();
+
+        // The call is resumed from the saved meeting, as it is now.
+        let saved = store.open_meeting(&id).unwrap().content;
+        let resumed = previous.resume_point(Some((id.clone(), saved)), false);
+        let mut next = Engine::live();
+        next.start().unwrap();
+        next.continue_meeting(resumed.unwrap());
+        next.state.transcript.push(Segment {
+            end_ms: None,
+            id: "t-next".into(),
+            at_ms: 2_000,
+            speaker: "Speaker".into(),
+            speaker_id: None,
+            text: "The keys go to the letting office.".into(),
+        });
+        next.state.elapsed_ms = 30_000;
+        let copy = Recovery {
+            title: None,
+            kept_id: Some(id.clone()),
+            content: next.meeting_so_far(false).unwrap(),
+            recording: None,
+        };
+        store.write_recovery(&copy).unwrap();
+        let file = std::fs::read_to_string(root.join("recovery.json")).unwrap();
+        // It is the copy of this call: the line is in it.
+        assert!(file.contains(words) && file.contains("letting office"));
+        for stored in ["SENTINEL", "ommitment", made.id.action_id.as_str()] {
+            assert!(!file.contains(stored), "{stored}");
+        }
+
+        // The resumed part is saved: the commitment is still there.
+        next.end();
+        let whole = next.keepable_meeting(false).unwrap();
+        store.update_resumed(&id, whole, true).unwrap();
+        let filter = CommitmentFilter {
+            include_stale: true,
+            ..Default::default()
+        };
+        let all = Store::open(Some(root), false)
+            .list_commitments(Some(filter))
+            .unwrap();
+        assert_eq!(all.commitments.len(), 1);
+        assert_eq!(all.commitments[0].id, made.id);
+        assert_eq!(all.commitments[0].quoted_text, words);
+        assert_eq!(all.owners, ["SENTINEL_OWNER_R7"]);
+    }
 }

@@ -7,9 +7,9 @@ use crate::{
     engine::{EndPrompt, EndPromptAction, EndPromptState, StaleRecoveryCopy},
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
-        CommitmentsListing, ConfirmCommitmentInput, Content, Error, LetGo, Listing,
-        LooseEndCitation, Meeting, MeetingRef, Recovery, Series, SeriesListing, SeriesLooseEnds,
-        SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
+        CommitmentsListing, ConfirmCommitmentInput, Content, Error, KeepLineCommitmentInput, LetGo,
+        Listing, LooseEndCitation, Meeting, MeetingRef, Recovery, Series, SeriesListing,
+        SeriesLooseEnds, SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -1726,6 +1726,22 @@ pub(crate) async fn confirm_meeting_commitment(
 ) -> Result<CommitmentRecord, String> {
     main_only(&window)?;
     let record = blocking(&app, move |store| store.confirm_commitment(input))
+        .await?
+        .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(record)
+}
+
+/// Keeps a marked line of a saved meeting as a commitment for the person the
+/// input names. Local only: the line's words stay on the line.
+#[tauri::command]
+pub(crate) async fn keep_line_commitment(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    input: KeepLineCommitmentInput,
+) -> Result<CommitmentRecord, String> {
+    main_only(&window)?;
+    let record = blocking(&app, move |store| store.keep_line_commitment(input))
         .await?
         .map_err(message)?;
     let _ = app.emit_to("main", "meeting-history:changed", ());
