@@ -1,23 +1,95 @@
-name: Synthetic native host artifact (manual only)
+name: Native recovery proof (manual, this branch only)
 
-# Registration only: no host capability, source checkout or artifact builder.
+# Runs the unsigned TalkQTE app that the Release build made from a commit of
+# `main`, on a GitHub-hosted Mac, against a fictional data folder, and checks
+# crash recovery by pressing the app's own buttons through accessibility.
+# It builds nothing, uses no secret, key, microphone or signing identity, and
+# keeps text only: no screenshot or recording of the app.
+# On `main` this file only refuses; dispatch this branch with `--ref`.
 on:
   workflow_dispatch:
     inputs:
-      expected_source_sha:
-        description: Full separately reviewed synthetic host commit
+      release_run_id:
+        description: Release build run whose unsigned artifact is launched
         required: true
+        default: '51783568460'
         type: string
+      expected_source_sha:
+        description: Full commit of main that run must have built
+        required: true
+        default: cfc1dd90ecb1598742e0b8f6378c8c77aafff682
+        type: string
+      stage:
+        description: probe stops after the first offer and force-quit
+        required: true
+        default: full
+        type: choice
+        options: [probe, full]
 
-permissions: {}
-cache-mode: none
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: native-recovery-proof
+  cancel-in-progress: false
 
 jobs:
-  registration_only:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 1
+  recovery:
+    name: Crash recovery in the built app
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
+      STAGE: ${{ inputs.stage }}
+      EVIDENCE: ${{ runner.temp }}/recovery-evidence
     steps:
-      - name: Default-branch registration only
+      - name: Refuse the default branch
+        if: github.ref == 'refs/heads/main'
         run: |
-          echo '::error::Registration only. Dispatch the separately reviewed host ref; main cannot build a host artifact.'
+          echo '::error::This runs from its own branch only.'
           exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the app that GitHub built from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE" "$RUNNER_TEMP/app-download" "$RUNNER_TEMP/app"
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID")"
+          for want in ".path==\".github/workflows/release.yml\"" ".head_branch==\"main\"" \
+            ".conclusion==\"success\"" ".head_sha==\"$EXPECTED_SOURCE_SHA\""; do
+            jq -e "$want" <<<"$run" >/dev/null || { echo "::error::Run $RELEASE_RUN_ID is not $want"; exit 1; }
+          done
+          gh run download "$RELEASE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "talkqte-macos-$EXPECTED_SOURCE_SHA-1" --dir "$RUNNER_TEMP/app-download"
+          cd "$RUNNER_TEMP/app-download"
+          ls -l
+          grep -F 'unsigned-not-for-release' SHA256SUMS | shasum -a 256 -c -
+          zip="$(ls ./*unsigned-not-for-release.zip)"
+          ditto -x -k "$zip" "$RUNNER_TEMP/app"
+          {
+            echo "release run: $RELEASE_RUN_ID"
+            echo "source commit: $EXPECTED_SOURCE_SHA"
+            echo "script commit: $GITHUB_SHA"
+            cat SHA256SUMS
+          } | tee "$EVIDENCE/app.txt"
+      - name: Prove crash recovery
+        run: |
+          set -euo pipefail
+          python3 scripts/native-recovery-proof/run.py \
+            --app "$RUNNER_TEMP/app/TalkQTE.app" \
+            --evidence "$EVIDENCE" \
+            --work "$RUNNER_TEMP/recovery-work" \
+            --stage "$STAGE"
+      - name: Keep the text evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-recovery-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recovery-evidence/*.txt
+          if-no-files-found: error
+          retention-days: 7
