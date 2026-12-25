@@ -2338,13 +2338,13 @@ impl Store {
         self.open_meeting_locked(id)
     }
 
-    /// Short snapshot/acceptance work under the mutation lock, never network I/O.
     /// Whether no change or snapshot holds the store's lock now.
     #[cfg(test)]
     pub(crate) fn lock_free(&self) -> bool {
         self.lock.try_lock().is_ok()
     }
 
+    /// Short snapshot/acceptance work under the mutation lock, never network I/O.
     pub(crate) fn with_question_snapshot<T>(
         &self,
         id: &str,
