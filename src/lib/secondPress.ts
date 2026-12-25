@@ -1,0 +1,40 @@
+const SETTLE_MS = 500;
+const SAME_SPOT_PX = 24;
+
+let spot: [number, number] | null = null;
+let until = 0;
+
+function drop(event: MouseEvent) {
+  if (performance.now() >= until) {
+    window.removeEventListener('mousedown', drop, true);
+    window.removeEventListener('click', drop, true);
+    return;
+  }
+  // A key press reports no click count, and a press elsewhere is meant.
+  if (
+    !spot ||
+    (event.type === 'click' && !event.detail) ||
+    Math.hypot(spot[0] - event.clientX, spot[1] - event.clientY) > SAME_SPOT_PX
+  )
+    return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/** Call with a press that puts something else under the pointer, so that the
+ * second click of a double click does nothing there. */
+export function dropSecondPress(event: Event) {
+  spot =
+    event instanceof MouseEvent && event.detail
+      ? [event.clientX, event.clientY]
+      : null;
+  settle();
+}
+
+/** Call when the page changes only later, from the same press. */
+export function settle() {
+  if (!spot) return;
+  until = performance.now() + SETTLE_MS;
+  window.addEventListener('mousedown', drop, true);
+  window.addEventListener('click', drop, true);
+}

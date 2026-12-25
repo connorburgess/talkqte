@@ -248,6 +248,7 @@ Provider access and capabilities can change; recheck them when implementing each
 
 - [x] Build bounded transcript-only Ask with explicit per-question Send, provider/scope disclosure, source links, cancellation and in-memory session history. [Fictional checks](docs/live-questions.md) cover prepared and sent transcript times, inline citations, explicit retry, focus after errors and late history. When the meeting ends, Ask stops waiting, keeps the draft and accepted history, and returns focus from **Cancel answer** to the question. Leaving Ask closes the conversation even during a refresh. Reopening preserves spending limits.
 - [ ] Validate live grounded synthesis and honest insufficient evidence, native companion focus/keyboard/assistive access, measured cost/latency before claiming dependable meeting Q&A. In a saved meeting, verify that citations still reach the original lines with likely echoes hidden and that an all-echo transcript disables Send. PR #909 aligned the [browser fixture](tests/fixtures/native-meeting-qa.ts) with Rust, with no runtime change. Imported notes and cross-meeting retrieval remain excluded.
+- [ ] Prove [questions about only the lines you select](docs/live-questions.md#only-the-lines-you-select) with a real provider, VoiceOver and the installed app. **Select lines** is built for live and saved transcripts and checked only with authored replies. A paid test needs separate approval.
 
 ## Other later candidates
 

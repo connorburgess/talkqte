@@ -68,7 +68,7 @@ Two teams discuss different budgets in one call. Select the second exchange, rev
 
 **First version** · 4 days · One paid request per Send, with separate approval for provider testing. **Proof** · A fictional request contains only the selected lines and question, excludes prior chat and rejects citations outside the selection.
 
-**Backend only so far.** [Rust checks and sends the selected lines](live-questions.md#only-the-lines-you-select-backend-only), tested with authored replies. No screen offers it and the app’s windows aren’t allowed to call it. A real provider test needs separate approval.
+**Built, not proven with a provider.** [Select lines](live-questions.md#only-the-lines-you-select) works in the live transcript and in saved meetings, tested with fictional meetings and authored replies. A real provider test needs separate approval. VoiceOver and the installed app are unchecked.
 
 ## 7. Compare two meeting records
 

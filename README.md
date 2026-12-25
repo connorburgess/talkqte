@@ -20,7 +20,7 @@ The goal is simple: help you follow the conversation and respond well while it i
 - **Time a turn during a call.** Choose **Start turn** beside the meeting clock to track elapsed time for the current turn, **Restart turn** at handoff without resetting the meeting clock, or **Dismiss turn timer** to clear it. The timer stays in memory for the current session.
 - **Live transcription** of your microphone and, on macOS 14.2 or later and on Windows, the call's audio from other apps. [Provider setup](docs/provider-keys.md)
 - **A quiet live list** of the conversation's topics, updated about once a minute beside the cues. On by default in own-key sessions; it never interrupts and can be turned off in Settings or for one session. [Live list](docs/own-key-cues.md#live-list)
-- **[Ask](docs/live-questions.md) during or after a call.** Check the cited transcript lines before relying on an answer. If the meeting ends while you wait, your draft stays available. Send again only if you still want an answer.
+- **[Ask](docs/live-questions.md) during or after a call.** Check the cited transcript lines before relying on an answer. If the meeting ends while you wait, your draft stays available. Send again only if you still want an answer. To ask about one exchange, choose **Select lines** in the transcript: only those lines and your question are sent.
 - **[Meeting notes](docs/meeting-notes.md) after the call.** Request notes that cite the transcript, prepare a follow-up from selected actions and copy the edited preview to your system clipboard before keeping or discarding the draft.
 - **Prior context you choose:** notes from files or from earlier meetings, sent to a provider only when you approve them for the session. [Prior context](docs/run-the-prototype.md)
 - **Prepare from your calendar:** see upcoming meetings from the Mac's Calendar or, in builds set up for it, a Google Calendar sign-in, and prepare a session before the call starts. [Calendar agenda](docs/calendar-agenda.md) · [Direct calendars](docs/direct-calendars.md)
@@ -55,7 +55,7 @@ npm run desktop
 
 ## Where your meeting goes
 
-- Audio goes to your chosen transcription provider, and transcript context to your chosen cue provider. Notes and questions send the transcript only when you ask. There is no fallback to another service.
+- Audio goes to your chosen transcription provider, and transcript context to your chosen cue provider. Notes and questions send the transcript, or just the lines you select, only when you ask. There is no fallback to another service.
 - During a live session, TalkQTE can write your transcript, speaker labels, notes and Focus lines to an unencrypted local recovery file, even with **Ask each time**. **Don’t save** skips periodic recovery. See [saving exceptions and recovery](docs/meeting-history.md#keeping-a-meeting).
 - Saved meetings (transcripts, notes, the cues shown, and any local recording) are unencrypted files on your computer until you delete them. Audio is kept only if you turn on local recording in Settings.
 

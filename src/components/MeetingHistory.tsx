@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Copy,
   Link2,
+  ListChecks,
   Pencil,
   Plus,
   Search,
@@ -83,6 +84,14 @@ import { SavedMarks } from './SavedMarks';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
+import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
+import { dropSecondPress } from '../lib/secondPress';
+import {
+  focusLine,
+  readPlace,
+  restorePlace,
+  type TranscriptPlace,
+} from '../lib/transcriptPlace';
 import {
   ExportItemPicker,
   buildKeptExportLines,
@@ -395,8 +404,28 @@ export function MeetingHistory({
   const citationRequest = useRef(0);
   const transcriptSection = useRef<HTMLElement>(null);
   const handledOpenSeq = useRef(0);
+  // Asking about selected lines takes the open meeting's transcript's place.
+  const [selecting, setSelecting] = useState<{
+    id: string;
+    place?: TranscriptPlace;
+  } | null>(null);
+  const selectLinesButton = useRef<HTMLButtonElement>(null);
+  const leavingLines = useRef<Leaving | null>(null);
+  useLayoutEffect(() => {
+    const leaving = leavingLines.current;
+    if (selecting || !leaving) return;
+    leavingLines.current = null;
+    restorePlace(leaving.place, null);
+    const line = leaving.line && document.getElementById(leaving.line);
+    if (line) focusLine(line, null);
+    else {
+      selectLinesButton.current?.focus({ preventScroll: true });
+      selectLinesButton.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selecting]);
   const clearSelected = () => {
     ++openRequestRef.current;
+    setSelecting(null);
     setSelected(null);
   };
   const mounted = useRef(false);
@@ -601,6 +630,7 @@ export function MeetingHistory({
       : null;
     setBackToResults(Boolean(result));
     setSearchLine(null);
+    setSelecting(null);
     setBusy(true);
     setError('');
     setNotice('');
@@ -1226,12 +1256,14 @@ export function MeetingHistory({
       if (!line) return;
       const request = ++citationRequest.current;
       const generation = openRequestRef.current;
-      const section = transcriptSection.current;
       setSearchLine(null);
+      setSelecting(null);
       setCitedEcho(line.echo ? line : undefined);
       setTranscriptQuery('');
       setSpeakerFilter(null);
-      requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        // Read here: the transcript is back if lines were being selected.
+        const section = transcriptSection.current;
         requestAnimationFrame(() => {
           if (
             request !== citationRequest.current ||
@@ -1246,8 +1278,8 @@ export function MeetingHistory({
           if (!target || !section.contains(target)) return;
           target.scrollIntoView({ block: 'center' });
           target.focus({ preventScroll: true });
-        }),
-      );
+        });
+      });
     };
     const foundLine =
       searchLine?.meetingId === selected.id &&
@@ -2225,6 +2257,50 @@ export function MeetingHistory({
               );
             });
           };
+          const lineElement = (lineId: string) =>
+            `saved-transcript-${selected.id}-${selected.revision}-${lineId}`;
+          if (selecting?.id === selected.id)
+            return (
+              <section
+                key="selecting"
+                className="history-section"
+                aria-label="Transcript"
+                ref={transcriptSection}
+                id="saved-meeting-transcript"
+              >
+                <SelectedLinesAsk
+                  source={{
+                    kind: 'saved',
+                    id: selected.id,
+                    revision: selected.revision,
+                  }}
+                  rows={selected.transcript.map((line, index) => ({
+                    id: `saved-line-${index}`,
+                    atMs: line.atMs,
+                    text: line.text,
+                    speaker:
+                      both || line.speakerId !== undefined
+                        ? lineSpeaker(
+                            line,
+                            selected.speakerNames,
+                            selected.speakerMerges,
+                          )
+                        : '',
+                    leftOut: line.echo ? 'echo' : undefined,
+                    hidden: line.echo && !visibleTranscript.includes(line),
+                  }))}
+                  rowElement={lineElement}
+                  place={selecting.place}
+                  onClose={(leaving) => {
+                    leavingLines.current = {
+                      ...leaving,
+                      line: leaving.line && lineElement(leaving.line),
+                    };
+                    setSelecting(null);
+                  }}
+                />
+              </section>
+            );
           return (
             <section
               className="history-section"
@@ -2236,8 +2312,35 @@ export function MeetingHistory({
                 <h2 tabIndex={-1} id={`${id}-transcript-heading`}>
                   Transcript ({spokenTranscript.length})
                 </h2>
-                {(cueCount > 0 || echoCount > 0) && (
+                {selected.transcript.length > 0 && (
                   <div className="history-section-controls">
+                    {spokenTranscript.length > 0 && (
+                      <button
+                        ref={selectLinesButton}
+                        type="button"
+                        className="text-button"
+                        onClick={(event) => {
+                          dropSecondPress(event.nativeEvent);
+                          ++citationRequest.current;
+                          setEditingSpeaker(null);
+                          // A selection is an unbroken run, so it needs every line.
+                          setTranscriptQuery('');
+                          setSpeakerFilter(null);
+                          setSelecting({
+                            id: selected.id,
+                            place: readPlace(
+                              transcriptSection.current?.querySelectorAll(
+                                '[id^="saved-transcript-"]',
+                              ) ?? [],
+                              null,
+                            ),
+                          });
+                        }}
+                      >
+                        <ListChecks size={14} aria-hidden="true" />
+                        Select lines
+                      </button>
+                    )}
                     {cueCount > 0 && (
                       <button
                         type="button"

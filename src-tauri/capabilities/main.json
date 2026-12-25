@@ -188,6 +188,8 @@
     "allow-ask-question",
     "allow-cancel-question",
     "allow-question-history",
+    "allow-selected-lines-scope",
+    "allow-ask-selected-lines",
     "allow-saved-notes-plan",
     "allow-write-saved-notes",
     "allow-cancel-saved-notes",

@@ -1,0 +1,1608 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ask about selected lines · built states</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-ask.css" />
+    <link rel="stylesheet" href="../../src/components/selected-lines.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 1000px;
+        margin: auto;
+      }
+      .states {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+        gap: var(--space-32);
+        align-items: start;
+      }
+      article {
+        display: grid;
+        gap: var(--space-8);
+        min-width: 0;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+      article .selected-lines :is(.select-lines-head, .select-lines-foot) {
+        position: static;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ask about selected lines · built states</h1>
+      <p>
+        Fictional content and authored answers. Shared Direction C tokens and
+        actual component styles. Static specimens: the app supplies the
+        interactions. <strong>Select lines</strong> opens the panel from the
+        live transcript’s find bar and from a saved meeting’s Transcript
+        section. VoiceOver in the installed app remains unverified.
+      </p>
+      <div class="states">
+        <article>
+          <h2 class="specimen-name">During a call: choose lines</h2>
+          <p>
+            The panel takes the transcript’s place. Lines kept with
+            <strong>It was me</strong> are listed but can’t be chosen. Nothing
+            is sent.
+          </p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="During a call: choose lines"
+          >
+            <div class="select-lines-head">
+              <h2 id="s0-r_9_-heading">Select the lines to ask about</h2>
+              <button type="button" class="text-button">Cancel</button>
+            </div>
+            <p id="s0-r_9_-keys" class="visually-hidden">
+              Up and Down move. Space chooses the first line, then the last.
+              Shift with Up or Down extends. Enter reviews. Escape leaves.
+            </p>
+            <div
+              role="listbox"
+              aria-multiselectable="true"
+              aria-labelledby="s0-r_9_-heading"
+              aria-describedby="s0-r_9_-keys"
+              aria-activedescendant="s0-transcript-line-o1"
+              tabindex="0"
+              class="select-lines-list"
+            >
+              <div
+                role="option"
+                id="s0-transcript-line-o1"
+                aria-selected="false"
+                class="select-line is-active"
+              >
+                <time>2:31</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The printing budget is 300 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s0-transcript-line-o2"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s0-transcript-line-o3"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span class="visually-hidden">Ben Ortiz </span
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s0-transcript-line-k1"
+                aria-selected="false"
+                aria-disabled="true"
+                class="select-line"
+              >
+                <time>2:48</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker"
+                    >You · kept with It was me</span
+                  ><span>I can bring the ladder.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s0-transcript-line-o4"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s0-transcript-line-o5"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:04</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The venue costs 900 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s0-transcript-line-z0"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:10</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span
+                    >Fictional remark 1 about the seed trays and the
+                    fence.</span
+                  ></span
+                >
+              </div>
+            </div>
+            <div class="select-lines-foot">
+              <button type="button" class="primary-button" disabled="">
+                Review
+              </button>
+              <p role="status">Choose the first line, then the last.</p>
+            </div>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">First line chosen</h2>
+          <p>
+            One line can be reviewed. Hover, focus and disabled use the app
+            styles.
+          </p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="First line chosen"
+          >
+            <div class="select-lines-head">
+              <h2 id="s1-r_9_-heading">Select the lines to ask about</h2>
+              <button type="button" class="text-button">Cancel</button>
+            </div>
+            <p id="s1-r_9_-keys" class="visually-hidden">
+              Up and Down move. Space chooses the first line, then the last.
+              Shift with Up or Down extends. Enter reviews. Escape leaves.
+            </p>
+            <div
+              role="listbox"
+              aria-multiselectable="true"
+              aria-labelledby="s1-r_9_-heading"
+              aria-describedby="s1-r_9_-keys"
+              aria-activedescendant="s1-transcript-line-o2"
+              tabindex="0"
+              class="select-lines-list"
+            >
+              <div
+                role="option"
+                id="s1-transcript-line-o1"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:31</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The printing budget is 300 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s1-transcript-line-o2"
+                aria-selected="true"
+                class="select-line is-active"
+              >
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s1-transcript-line-o3"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span class="visually-hidden">Ben Ortiz </span
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s1-transcript-line-k1"
+                aria-selected="false"
+                aria-disabled="true"
+                class="select-line"
+              >
+                <time>2:48</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker"
+                    >You · kept with It was me</span
+                  ><span>I can bring the ladder.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s1-transcript-line-o4"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s1-transcript-line-o5"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:04</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The venue costs 900 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s1-transcript-line-z0"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:10</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span
+                    >Fictional remark 1 about the seed trays and the
+                    fence.</span
+                  ></span
+                >
+              </div>
+            </div>
+            <div class="select-lines-foot">
+              <button type="button" class="primary-button">
+                Review 1 line
+              </button>
+              <p role="status">
+                2:41. Choose the last line, or review this one. Nothing is sent
+                yet.
+              </p>
+            </div>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">A run of lines chosen</h2>
+          <p>
+            The text beside <strong>Review</strong> gives the time range and
+            what is left out.
+          </p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="A run of lines chosen"
+          >
+            <div class="select-lines-head">
+              <h2 id="s2-r_9_-heading">Select the lines to ask about</h2>
+              <button type="button" class="text-button">Cancel</button>
+            </div>
+            <p id="s2-r_9_-keys" class="visually-hidden">
+              Up and Down move. Space chooses the first line, then the last.
+              Shift with Up or Down extends. Enter reviews. Escape leaves.
+            </p>
+            <div
+              role="listbox"
+              aria-multiselectable="true"
+              aria-labelledby="s2-r_9_-heading"
+              aria-describedby="s2-r_9_-keys"
+              aria-activedescendant="s2-transcript-line-o4"
+              tabindex="0"
+              class="select-lines-list"
+            >
+              <div
+                role="option"
+                id="s2-transcript-line-o1"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:31</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The printing budget is 300 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s2-transcript-line-o2"
+                aria-selected="true"
+                class="select-line"
+              >
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s2-transcript-line-o3"
+                aria-selected="true"
+                class="select-line"
+              >
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span class="visually-hidden">Ben Ortiz </span
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s2-transcript-line-k1"
+                aria-selected="false"
+                aria-disabled="true"
+                class="select-line"
+              >
+                <time>2:48</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker"
+                    >You · kept with It was me</span
+                  ><span>I can bring the ladder.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s2-transcript-line-o4"
+                aria-selected="true"
+                class="select-line is-active"
+              >
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s2-transcript-line-o5"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:04</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The venue costs 900 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s2-transcript-line-z0"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:10</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span
+                    >Fictional remark 1 about the seed trays and the
+                    fence.</span
+                  ></span
+                >
+              </div>
+            </div>
+            <div class="select-lines-foot">
+              <button type="button" class="primary-button">
+                Review 3 lines
+              </button>
+              <p role="status">
+                2:41–2:52. Left out: 1 likely echo, 1 line kept with It was me.
+                Nothing is sent yet.
+              </p>
+            </div>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">A late line landed inside the selection</h2>
+          <p>The selection is cleared, never joined or skipped.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="A late line landed inside the selection"
+          >
+            <div class="select-lines-head">
+              <h2 id="s3-r_9_-heading">Select the lines to ask about</h2>
+              <button type="button" class="text-button">Cancel</button>
+            </div>
+            <p id="s3-r_9_-keys" class="visually-hidden">
+              Up and Down move. Space chooses the first line, then the last.
+              Shift with Up or Down extends. Enter reviews. Escape leaves.
+            </p>
+            <div
+              role="listbox"
+              aria-multiselectable="true"
+              aria-labelledby="s3-r_9_-heading"
+              aria-describedby="s3-r_9_-keys"
+              aria-activedescendant="s3-transcript-line-o4"
+              tabindex="0"
+              class="select-lines-list"
+            >
+              <div
+                role="option"
+                id="s3-transcript-line-o1"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:31</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The printing budget is 300 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-o2"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-late"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:45</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">You</span
+                  ><span>Four fifty?</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-o3"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-k1"
+                aria-selected="false"
+                aria-disabled="true"
+                class="select-line"
+              >
+                <time>2:48</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker"
+                    >You · kept with It was me</span
+                  ><span>I can bring the ladder.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-o4"
+                aria-selected="false"
+                class="select-line is-active"
+              >
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-o5"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:04</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The venue costs 900 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s3-transcript-line-z0"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:10</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span
+                    >Fictional remark 1 about the seed trays and the
+                    fence.</span
+                  ></span
+                >
+              </div>
+            </div>
+            <div class="select-lines-foot">
+              <button type="button" class="primary-button" disabled="">
+                Review
+              </button>
+              <p role="status">
+                The transcript changed inside your selection. Choose the lines
+                again.
+              </p>
+            </div>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">Review refused</h2>
+          <p>The selection stays, so the person can shorten it.</p>
+          <div class="history">
+            <div class="history-section">
+              <section
+                class="meeting-ask selected-lines"
+                tabindex="-1"
+                aria-label="Review refused"
+              >
+                <div class="select-lines-head">
+                  <h2 id="s4-r_h_-heading">Select the lines to ask about</h2>
+                  <button type="button" class="text-button">Cancel</button>
+                </div>
+                <div
+                  tabindex="-1"
+                  role="group"
+                  aria-label="Problem"
+                  class="ask-error"
+                >
+                  <p>
+                    These lines exceed the 512 KiB Ask request limit. Nothing
+                    was sent. Select fewer lines.
+                  </p>
+                </div>
+                <p id="s4-r_h_-keys" class="visually-hidden">
+                  Up and Down move. Space chooses the first line, then the last.
+                  Shift with Up or Down extends. Enter reviews. Escape leaves.
+                </p>
+                <div
+                  role="listbox"
+                  aria-multiselectable="true"
+                  aria-labelledby="s4-r_h_-heading"
+                  aria-describedby="s4-r_h_-keys"
+                  aria-activedescendant="s4-saved-transcript-00000000000000000000000000000001-1-saved-line-4"
+                  tabindex="0"
+                  class="select-lines-list"
+                >
+                  <div
+                    role="option"
+                    id="s4-saved-transcript-00000000000000000000000000000001-1-saved-line-0"
+                    aria-selected="false"
+                    class="select-line"
+                  >
+                    <time>2:31</time
+                    ><span class="select-line-words"
+                      ><span class="select-line-speaker">Ada Park</span
+                      ><span>The printing budget is 300 pounds.</span></span
+                    >
+                  </div>
+                  <div
+                    role="option"
+                    id="s4-saved-transcript-00000000000000000000000000000001-1-saved-line-1"
+                    aria-selected="true"
+                    class="select-line"
+                  >
+                    <time>2:41</time
+                    ><span class="select-line-words"
+                      ><span class="select-line-speaker">Ben Ortiz</span
+                      ><span>Now the orchard budget.</span></span
+                    >
+                  </div>
+                  <div
+                    role="option"
+                    id="s4-saved-transcript-00000000000000000000000000000001-1-saved-line-2"
+                    aria-selected="true"
+                    class="select-line"
+                  >
+                    <time>2:46</time
+                    ><span class="select-line-words"
+                      ><span class="visually-hidden">Ben Ortiz </span
+                      ><span>Shall we settle on 450 pounds?</span></span
+                    >
+                  </div>
+                  <div
+                    role="option"
+                    id="s4-saved-transcript-00000000000000000000000000000001-1-saved-line-4"
+                    aria-selected="true"
+                    class="select-line is-active"
+                  >
+                    <time>2:52</time
+                    ><span class="select-line-words"
+                      ><span class="select-line-speaker">Cleo Marsh</span
+                      ><span>Yes, 450 pounds it is.</span></span
+                    >
+                  </div>
+                  <div
+                    role="option"
+                    id="s4-saved-transcript-00000000000000000000000000000001-1-saved-line-5"
+                    aria-selected="false"
+                    class="select-line"
+                  >
+                    <time>3:04</time
+                    ><span class="select-line-words"
+                      ><span class="select-line-speaker">Ada Park</span
+                      ><span>The venue costs 900 pounds.</span></span
+                    >
+                  </div>
+                </div>
+                <div class="select-lines-foot">
+                  <button type="button" class="primary-button">
+                    Review 3 lines
+                  </button>
+                  <p role="status">
+                    2:41–2:52. Left out: 1 likely echo. Nothing is sent yet.
+                  </p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">Reviewed, ready to ask</h2>
+          <p>
+            The box holds the lines Rust returned: exactly what
+            <strong>Send</strong> would send.
+          </p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Reviewed, ready to ask"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li>
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button type="button" class="text-button selected-lines-change">
+              Change lines
+            </button>
+            <form>
+              <label for="s5-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s5-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask about these lines"
+                aria-describedby="s5-r_8_-scope"
+                style=""
+              >
+What amount did we settle on?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s5-r_8_-scope"
+                >
+                  Send</button
+                ><span class="muted ask-char-count">29/1,000</span>
+              </div>
+              <p role="status" class="visually-hidden"></p>
+              <p class="ask-scope" id="s5-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">Waiting for an answer</h2>
+          <p>One request per Send. The lines can’t change meanwhile.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Waiting for an answer"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li>
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button
+              type="button"
+              class="text-button selected-lines-change"
+              disabled=""
+            >
+              Change lines
+            </button>
+            <form>
+              <label for="s6-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s6-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask about these lines"
+                aria-describedby="s6-r_8_-scope"
+                style=""
+                readonly=""
+              >
+What amount did we settle on?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s6-r_8_-scope"
+                  disabled=""
+                >
+                  Answering…</button
+                ><button type="button" class="secondary-button">
+                  Cancel answer</button
+                ><span class="muted ask-char-count">29/1,000</span>
+              </div>
+              <p role="status" class="ask-notice">
+                Waiting for a model answer. You can cancel.
+              </p>
+              <p class="ask-scope" id="s6-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">Answers, with a source marked</h2>
+          <p>The second question found no answer in the lines.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Answers, with a source marked"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li class="is-marked">
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button type="button" class="text-button selected-lines-change">
+              Change lines
+            </button>
+            <article class="selected-lines-answer">
+              <h3>What amount did we settle on?</h3>
+              <div class="ask-answer">
+                <p>You settled on 450 pounds for the orchard.</p>
+              </div>
+              <div class="ask-citations">
+                <button type="button" class="text-button" aria-pressed="true">
+                  Line 2:52</button
+                ><span class="muted">Model answer. It can be wrong.</span>
+              </div>
+            </article>
+            <article class="selected-lines-answer">
+              <h3>Who pays for it?</h3>
+              <div class="ask-answer"><p>The selected lines don’t say.</p></div>
+              <div class="ask-citations">
+                <span class="muted"
+                  >Model answer · not in the selected lines</span
+                >
+              </div>
+            </article>
+            <form>
+              <label for="s7-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s7-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask another question about these lines"
+                aria-describedby="s7-r_8_-scope"
+                style=""
+              ></textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s7-r_8_-scope"
+                  disabled=""
+                >
+                  Send
+                </button>
+              </div>
+              <p role="status" class="visually-hidden">
+                Answer ready. Check it against the lines.
+              </p>
+              <p class="ask-scope" id="s7-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends. Each question stands
+                alone: earlier answers aren’t sent.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">Provider failed</h2>
+          <p>The question stays. It is sent again only by hand.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Provider failed"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li class="is-marked">
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button type="button" class="text-button selected-lines-change">
+              Change lines
+            </button>
+            <article class="selected-lines-answer">
+              <h3>What amount did we settle on?</h3>
+              <div class="ask-answer">
+                <p>You settled on 450 pounds for the orchard.</p>
+              </div>
+              <div class="ask-citations">
+                <button type="button" class="text-button" aria-pressed="true">
+                  Line 2:52</button
+                ><span class="muted">Model answer. It can be wrong.</span>
+              </div>
+            </article>
+            <article class="selected-lines-answer">
+              <h3>Who pays for it?</h3>
+              <div class="ask-answer"><p>The selected lines don’t say.</p></div>
+              <div class="ask-citations">
+                <span class="muted"
+                  >Model answer · not in the selected lines</span
+                >
+              </div>
+            </article>
+            <div
+              tabindex="-1"
+              role="group"
+              aria-label="Problem"
+              class="ask-error"
+            >
+              <p>
+                The provider could not answer. Check your connection and retry;
+                a sent request may be billed.
+              </p>
+            </div>
+            <form>
+              <label for="s8-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s8-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask another question about these lines"
+                aria-describedby="s8-r_8_-scope"
+                style=""
+              >
+And by when?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s8-r_8_-scope"
+                >
+                  Send</button
+                ><span class="muted">Your question is kept.</span
+                ><span class="muted ask-char-count">12/1,000</span>
+              </div>
+              <p role="status" class="visually-hidden"></p>
+              <p class="ask-scope" id="s8-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends. Each question stands
+                alone: earlier answers aren’t sent.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">Cancelled, earlier request still out</h2>
+          <p>Send waits until the earlier request ends.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Cancelled, earlier request still out"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li class="is-marked">
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button type="button" class="text-button selected-lines-change">
+              Change lines
+            </button>
+            <article class="selected-lines-answer">
+              <h3>What amount did we settle on?</h3>
+              <div class="ask-answer">
+                <p>You settled on 450 pounds for the orchard.</p>
+              </div>
+              <div class="ask-citations">
+                <button type="button" class="text-button" aria-pressed="true">
+                  Line 2:52</button
+                ><span class="muted">Model answer. It can be wrong.</span>
+              </div>
+            </article>
+            <article class="selected-lines-answer">
+              <h3>Who pays for it?</h3>
+              <div class="ask-answer"><p>The selected lines don’t say.</p></div>
+              <div class="ask-citations">
+                <span class="muted"
+                  >Model answer · not in the selected lines</span
+                >
+              </div>
+            </article>
+            <form>
+              <label for="s9-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s9-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask another question about these lines"
+                aria-describedby="s9-r_8_-scope"
+                style=""
+              >
+And by when?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s9-r_8_-scope"
+                  disabled=""
+                >
+                  Send</button
+                ><span class="muted ask-char-count">12/1,000</span>
+              </div>
+              <p role="status" class="ask-notice">
+                Stopped waiting. A question already sent may still be billed. An
+                earlier question is still in progress. You can send when it
+                ends, within about 30 seconds.
+              </p>
+              <p class="ask-scope" id="s9-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends. Each question stands
+                alone: earlier answers aren’t sent.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">Call ended while waiting</h2>
+          <p>The question stays and the lines have been reviewed again.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Call ended while waiting"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li>
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button type="button" class="text-button selected-lines-change">
+              Change lines
+            </button>
+            <form>
+              <label for="s10-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s10-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask about these lines"
+                aria-describedby="s10-r_8_-scope"
+                style=""
+              >
+What amount did we settle on?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s10-r_8_-scope"
+                >
+                  Send</button
+                ><span class="muted ask-char-count">29/1,000</span>
+              </div>
+              <p role="status" class="ask-notice">
+                Meeting ended. Stopped waiting. A question already sent may
+                still be billed.
+              </p>
+              <p class="ask-scope" id="s10-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">The lines changed after the review</h2>
+          <p>
+            Nothing was sent. The old lines are hidden, and the question stays.
+          </p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="The lines changed after the review"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <article class="selected-lines-answer">
+              <h3>What amount did we settle on?</h3>
+              <div class="ask-answer">
+                <p>You settled on 450 pounds for the orchard.</p>
+              </div>
+              <div class="ask-citations">
+                <span class="muted">Model answer. It can be wrong.</span>
+              </div>
+            </article>
+            <article class="selected-lines-answer">
+              <h3>Who pays for it?</h3>
+              <div class="ask-answer"><p>The selected lines don’t say.</p></div>
+              <div class="ask-citations">
+                <span class="muted"
+                  >Model answer · not in the selected lines</span
+                >
+              </div>
+            </article>
+            <div
+              tabindex="-1"
+              role="group"
+              aria-label="Problem"
+              class="ask-error"
+            >
+              <p>
+                The lines you selected have changed: one was edited, removed or
+                marked as a likely echo, or another line arrived between them.
+                Nothing was sent. Select the lines again.
+              </p>
+              <div class="ask-actions">
+                <button type="button" class="secondary-button">
+                  Select lines again
+                </button>
+              </div>
+            </div>
+            <form>
+              <label for="s11-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s11-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask another question about these lines"
+                aria-describedby="_r_8_-scope"
+                style=""
+              >
+And by when?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="_r_8_-scope"
+                  disabled=""
+                >
+                  Send</button
+                ><span class="muted">Your question is kept.</span
+                ><span class="muted ask-char-count">12/1,000</span>
+              </div>
+              <p role="status" class="visually-hidden"></p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">
+            Saved meeting edited or deleted elsewhere
+          </h2>
+          <p>Nothing was sent. The meeting has to be opened again.</p>
+          <div class="history">
+            <div class="history-section">
+              <section
+                class="meeting-ask selected-lines"
+                tabindex="-1"
+                aria-label="Saved meeting edited or deleted elsewhere"
+              >
+                <div class="select-lines-head">
+                  <h2>Ask about 3 lines, 2:41–2:52</h2>
+                  <button type="button" class="text-button">
+                    Back to transcript
+                  </button>
+                </div>
+                <ol
+                  class="selected-lines-box"
+                  aria-label="Lines that will be sent"
+                  tabindex="0"
+                >
+                  <li>
+                    <time>2:41</time
+                    ><span class="select-line-words"
+                      ><span class="select-line-speaker">Ben Ortiz</span
+                      ><span>Now the orchard budget.</span></span
+                    >
+                  </li>
+                  <li>
+                    <time>2:46</time
+                    ><span class="select-line-words"
+                      ><span>Shall we settle on 450 pounds?</span></span
+                    >
+                  </li>
+                  <li>
+                    <time>2:52</time
+                    ><span class="select-line-words"
+                      ><span class="select-line-speaker">Cleo Marsh</span
+                      ><span>Yes, 450 pounds it is.</span></span
+                    >
+                  </li>
+                </ol>
+                <div
+                  tabindex="-1"
+                  role="group"
+                  aria-label="Problem"
+                  class="ask-error"
+                >
+                  <p>
+                    This saved meeting was edited or deleted, so the lines you
+                    selected can’t be used. Nothing was sent. If the meeting is
+                    still there, open it again and select the lines.
+                  </p>
+                  <div class="ask-actions"></div>
+                </div>
+                <form>
+                  <label for="s12-r_1n_-question" class="visually-hidden"
+                    >Your question about these lines</label
+                  ><textarea
+                    id="s12-r_1n_-question"
+                    maxlength="2000"
+                    rows="2"
+                    placeholder="Ask about these lines"
+                    aria-describedby="_r_1n_-scope"
+                    style=""
+                  >
+What amount did we settle on?</textarea>
+                  <div class="ask-actions">
+                    <button
+                      class="primary-button"
+                      type="submit"
+                      aria-describedby="_r_1n_-scope"
+                      disabled=""
+                    >
+                      Send</button
+                    ><span class="muted">Your question is kept.</span
+                    ><span class="muted ask-char-count">29/1,000</span>
+                  </div>
+                  <p role="status" class="visually-hidden"></p>
+                </form>
+              </section>
+            </div>
+          </div>
+        </article>
+        <article>
+          <h2 class="specimen-name">
+            A sent question failed, then the review was refused
+          </h2>
+          <p>
+            Two separate messages. The first stays until the next
+            <strong>Send</strong>.
+          </p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="A sent question failed, then the review was refused"
+          >
+            <div class="select-lines-head">
+              <h2>Ask about 3 lines, 2:41–2:52</h2>
+              <button type="button" class="text-button">
+                Back to transcript
+              </button>
+            </div>
+            <ol
+              class="selected-lines-box"
+              aria-label="Lines that will be sent"
+              tabindex="0"
+            >
+              <li>
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </li>
+              <li>
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </li>
+              <li>
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </li>
+            </ol>
+            <button type="button" class="text-button selected-lines-change">
+              Change lines
+            </button>
+            <div
+              tabindex="-1"
+              role="group"
+              aria-label="Problem"
+              class="ask-error"
+            >
+              <p>
+                The question was cancelled, took too long or its session ended.
+                There is no answer to show. The question may already have been
+                sent and billed.
+              </p>
+              <p>
+                Start a live session and wait for transcript lines before
+                asking. Nothing more was sent.
+              </p>
+              <div class="ask-actions">
+                <button type="button" class="secondary-button">
+                  Try again
+                </button>
+              </div>
+            </div>
+            <form>
+              <label for="s13-r_8_-question" class="visually-hidden"
+                >Your question about these lines</label
+              ><textarea
+                id="s13-r_8_-question"
+                maxlength="2000"
+                rows="2"
+                placeholder="Ask about these lines"
+                aria-describedby="s13-r_8_-scope"
+                style=""
+              >
+What amount did we settle on?</textarea>
+              <div class="ask-actions">
+                <button
+                  class="primary-button"
+                  type="submit"
+                  aria-describedby="s13-r_8_-scope"
+                  disabled=""
+                >
+                  Send</button
+                ><span class="muted">Your question is kept.</span
+                ><span class="muted ask-char-count">29/1,000</span>
+              </div>
+              <p role="status" class="visually-hidden"></p>
+              <p class="ask-scope" id="s13-r_8_-scope">
+                Sends only these 3 lines, with their times, and your question to
+                Anthropic · fictional-model. No speaker names. At most $0.02
+                (estimate). Uses one of Ask’s 20 sends.
+              </p>
+            </form>
+          </section>
+        </article>
+        <article>
+          <h2 class="specimen-name">
+            Choosing other lines after a sent question
+          </h2>
+          <p>The warning about the last question stays in view.</p>
+          <section
+            class="meeting-ask selected-lines"
+            tabindex="-1"
+            aria-label="Choosing other lines after a sent question"
+          >
+            <div class="select-lines-head">
+              <h2 id="s14-r_a_-heading">Select the lines to ask about</h2>
+              <button type="button" class="text-button">Cancel</button>
+            </div>
+            <p class="ask-notice">
+              Your last question: The question was cancelled, took too long or
+              its session ended. There is no answer to show. The question may
+              already have been sent and billed.
+            </p>
+            <p id="s14-r_a_-keys" class="visually-hidden">
+              Up and Down move. Space chooses the first line, then the last.
+              Shift with Up or Down extends. Enter reviews. Escape leaves.
+            </p>
+            <div
+              role="listbox"
+              aria-multiselectable="true"
+              aria-labelledby="s14-r_a_-heading"
+              aria-describedby="s14-r_a_-keys"
+              aria-activedescendant="s14-transcript-line-o2"
+              tabindex="0"
+              class="select-lines-list"
+            >
+              <div
+                role="option"
+                id="s14-transcript-line-o1"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>2:31</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The printing budget is 300 pounds.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s14-transcript-line-o2"
+                aria-selected="true"
+                class="select-line is-active"
+              >
+                <time>2:41</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ben Ortiz</span
+                  ><span>Now the orchard budget.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s14-transcript-line-o3"
+                aria-selected="true"
+                class="select-line"
+              >
+                <time>2:46</time
+                ><span class="select-line-words"
+                  ><span class="visually-hidden">Ben Ortiz </span
+                  ><span>Shall we settle on 450 pounds?</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s14-transcript-line-o4"
+                aria-selected="true"
+                class="select-line"
+              >
+                <time>2:52</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Cleo Marsh</span
+                  ><span>Yes, 450 pounds it is.</span></span
+                >
+              </div>
+              <div
+                role="option"
+                id="s14-transcript-line-o5"
+                aria-selected="false"
+                class="select-line"
+              >
+                <time>3:04</time
+                ><span class="select-line-words"
+                  ><span class="select-line-speaker">Ada Park</span
+                  ><span>The venue costs 900 pounds.</span></span
+                >
+              </div>
+            </div>
+            <div class="select-lines-foot">
+              <button type="button" class="primary-button">
+                Review 3 lines
+              </button>
+              <p role="status">2:41–2:52. Nothing is sent yet.</p>
+            </div>
+          </section>
+        </article>
+      </div>
+      <section>
+        <h2 class="specimen-name">
+          Ordinary Ask while a selected question is out
+        </h2>
+        <p>
+          Its Send waits, with this text below it, and is ready again when the
+          other question ends.
+        </p>
+        <p class="ask-notice">
+          A question about selected lines is still in progress. You can send
+          when it ends, within about 30 seconds.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
