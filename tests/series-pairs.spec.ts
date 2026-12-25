@@ -628,18 +628,23 @@ for (const [width, height] of [
     await first.click();
     await axe();
     // Tab in both directions: the bar never covers what has focus.
-    const uncovered = () =>
+    const moved = () =>
       page.evaluate(() => {
         const seen = ((window as { seen?: Set<Element> }).seen ??= new Set());
         const moved = !seen.has(document.activeElement!);
         seen.add(document.activeElement!);
+        return {
+          moved,
+          button: document.activeElement!.closest('.series-meetings') !== null,
+        };
+      });
+    const uncovered = () =>
+      page.evaluate(() => {
         const focused = document.activeElement!.getBoundingClientRect();
         const bar = document
           .querySelector('.series-pairing-bar')!
           .getBoundingClientRect();
         return {
-          moved,
-          button: document.activeElement!.closest('.series-meetings') !== null,
           clear: focused.top >= bar.bottom && focused.bottom <= innerHeight,
           stuck: bar.top >= 0 && bar.bottom <= innerHeight,
         };
@@ -658,12 +663,15 @@ for (const [width, height] of [
       );
       for (let step = 0; step < 24; step += 1) {
         await page.keyboard.press(key);
-        expect(await uncovered(), `${key} ${step}`).toEqual({
+        expect(await moved(), `${key} ${step}`).toEqual({
           moved: true,
           button: true,
-          clear: true,
-          stuck: true,
         });
+        // The page may scroll the focused button into place a moment after
+        // the key, as WebKit in CI did once; it has to end up uncovered.
+        await expect
+          .poll(uncovered, { message: `${key} ${step}` })
+          .toEqual({ clear: true, stuck: true });
       }
     }
     await page
