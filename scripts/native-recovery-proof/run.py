@@ -443,10 +443,14 @@ def prepare(work):
 def on_disk(meeting, tag):
     """The word and both tracks are there, so that finding none later means something."""
     found = holding(meeting["word"])
-    expect(
-        found == [meeting["copy"]],
-        f"{tag}: “{meeting['word']}” is in {[short(p) for p in found]}",
+    # The app may move a copy from recovery.json into the queue, as it is.
+    waits = len(found) == 1 and (
+        found[0] == MEETINGS / "recovery.json" or found[0].parent == MEETINGS / "undecided"
     )
+    expect(waits, f"{tag}: “{meeting['word']}” is in one copy, {[short(p) for p in found]}")
+    if found[0] != meeting["copy"]:
+        log(f"{tag}: the copy of {meeting['word']} moved from {short(meeting['copy'])}")
+        meeting["copy"] = found[0]
     expect(
         sha256(meeting["copy"]) == meeting["copy_digest"],
         f"{tag}: the copy of {meeting['word']} is unchanged",
@@ -540,7 +544,8 @@ def main():
     press("Discard for good")
     lines = f"{len(DISCARDED['lines'])} lines"
     wait_for("the first offer to go", lambda s: not s.shows(lines), 30)
-    screen("after-discard")
+    # The second meeting is offered at once, with nothing waiting behind it.
+    offered(screen("after-discard"), KEPT, False, "after Discard for good")
     quit_app()
     listing("after-discard-and-quit")
     gone(DISCARDED, "after Discard and Quit")
