@@ -1297,6 +1297,10 @@ pub struct Listing {
     /// Kept meetings that could not be read or were saved by a newer
     /// version; not shown, never changed, removed by Delete all.
     pub unreadable: usize,
+    /// Open commitments that need no reconfirmation, in every readable
+    /// meeting whatever the search: this read already has each one, and a
+    /// second read of them all would keep the next search waiting.
+    pub open_commitments: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2054,6 +2058,7 @@ impl Store {
                 meetings: vec![],
                 folders: vec![],
                 unreadable: 0,
+                open_commitments: 0,
             };
         };
         let index_data = match self.read_index_data(&root) {
@@ -2070,6 +2075,7 @@ impl Store {
                     meetings: vec![],
                     folders: vec![],
                     unreadable: usize::from(availability != Availability::Newer),
+                    open_commitments: 0,
                 };
             }
         };
@@ -2082,6 +2088,7 @@ impl Store {
             .map(str::to_string)
             .collect();
         let mut meetings = Vec::new();
+        let mut open_commitments = 0;
         let mut unreadable =
             Self::unresolved_count(&root, &entries) + first_save::waiting_count(&root, &entries);
         for entry in entries {
@@ -2090,6 +2097,7 @@ impl Store {
                     // The atomic index is the folder commit point. A failed
                     // multi-file rename/delete may leave a newer file copy.
                     meeting.folder = entry.folder;
+                    open_commitments += meeting.open_commitments();
                     if words.is_empty() || meeting.matches(&words) {
                         meetings.push(meeting.summary());
                     }
@@ -2102,6 +2110,7 @@ impl Store {
             meetings,
             folders,
             unreadable,
+            open_commitments,
         }
     }
 

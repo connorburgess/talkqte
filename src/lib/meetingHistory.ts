@@ -131,6 +131,8 @@ export interface KeptListing {
   folders: string[];
   /** Kept meetings that could not be read; not shown, never changed. */
   unreadable: number;
+  /** Open commitments across every readable meeting, whatever the search. */
+  openCommitments: number;
 }
 
 export interface HistoryStatus {
@@ -294,6 +296,7 @@ export function keptMeetings(query?: string): Promise<KeptListing> {
       meetings: [],
       folders: [],
       unreadable: 0,
+      openCommitments: 0,
     });
   return invoke<KeptListing>('kept_meetings', { query: query || null });
 }

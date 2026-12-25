@@ -31,6 +31,7 @@ import type {
   ConfirmCommitmentInput,
   ConfirmedCommitment,
   HistoryAvailability,
+  KeptListing,
   KeptMeeting,
   KeptSummary,
   LooseEndItem,
@@ -387,14 +388,14 @@ const exported: string[] = [];
 let cancelNextExport = false;
 let pendingContext: ContextItem[] | null = null;
 
-let holdCommitments = false;
-let releaseCommitments: (() => void) | undefined;
+let holdListing = false;
+let releaseListing: (() => void) | undefined;
 
-function commitmentsReply(listing: CommitmentsListing) {
-  if (!holdCommitments) return listing;
-  holdCommitments = false;
-  return new Promise<CommitmentsListing>((resolve) => {
-    releaseCommitments = () => resolve(listing);
+function listingReply(listing: KeptListing) {
+  if (!holdListing) return listing;
+  holdListing = false;
+  return new Promise<KeptListing>((resolve) => {
+    releaseListing = () => resolve(listing);
   });
 }
 
@@ -994,7 +995,13 @@ export function command(
     case 'kept_meetings': {
       const query = words((args as { query: string | null }).query);
       if (availability !== 'on')
-        return { availability, meetings: [], folders: [], unreadable: 0 };
+        return listingReply({
+          availability,
+          meetings: [],
+          folders: [],
+          unreadable: 0,
+          openCommitments: 0,
+        });
       const found = meetings
         .filter((meeting) => {
           const text = [
@@ -1011,12 +1018,20 @@ export function command(
           return query.every((word) => text.includes(word));
         })
         .map(summary);
-      return {
+      return listingReply({
         availability,
         meetings: found,
         folders: [...folders],
         unreadable,
-      };
+        openCommitments: meetings
+          .flatMap((meeting) =>
+            (meeting.commitments ?? []).map((item) =>
+              projectCommitmentRecord(meeting, item),
+            ),
+          )
+          .filter((item) => item.status === 'open' && !item.needsReconfirmation)
+          .length,
+      });
     }
     case 'open_kept_meeting': {
       const response = storedMeeting((args as { id: string }).id);
@@ -1856,7 +1871,7 @@ export function command(
           owners: [],
           deletionCounter,
         };
-        return commitmentsReply(empty);
+        return empty;
       }
       const ownerFilter = filter.owner?.trim() || null;
       const includeStale = Boolean(filter.includeStale);
@@ -1886,7 +1901,7 @@ export function command(
         owners: [...ownersSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
         deletionCounter,
       };
-      return commitmentsReply(listing);
+      return listing;
     }
   }
   throw new Error(`unknown history command ${name}`);
@@ -2165,9 +2180,9 @@ declare global {
       verificationHeld: () => boolean;
       releaseVerification: () => void;
       holdNextOpen: () => void;
-      holdNextCommitments: () => void;
-      commitmentsHeld: () => boolean;
-      releaseCommitments: () => void;
+      holdNextListing: () => void;
+      listingHeld: () => boolean;
+      releaseListing: () => void;
       openHeld: () => boolean;
       releaseOpen: () => void;
       holdNextEdit: () => void;
@@ -2197,13 +2212,13 @@ window.historyTest = {
   holdNextOpen: () => {
     holdOpen = true;
   },
-  holdNextCommitments: () => {
-    holdCommitments = true;
+  holdNextListing: () => {
+    holdListing = true;
   },
-  commitmentsHeld: () => !!releaseCommitments,
-  releaseCommitments: () => {
-    releaseCommitments?.();
-    releaseCommitments = undefined;
+  listingHeld: () => !!releaseListing,
+  releaseListing: () => {
+    releaseListing?.();
+    releaseListing = undefined;
   },
   openHeld: () => openHeld,
   releaseOpen: () => {

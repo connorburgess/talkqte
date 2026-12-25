@@ -4163,3 +4163,61 @@ fn prior_context_handles_deleted_archived_unarchived_and_empty_kept_meetings_cle
         .unwrap()
         .is_empty());
 }
+
+/// Prints how long a search over a full history takes. Run by hand:
+/// `cargo test --release --lib search_over_a_full_history -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, not a check"]
+fn search_over_a_full_history_is_measured() {
+    let folder = Folder::new("search-measure");
+    let store = folder.store();
+    for meeting in 0..MAX_MEETINGS as u64 {
+        let mut kept = content(1_000 + meeting, "Welcome to the fictional orchard call.");
+        kept.sources = Sources::Both;
+        kept.transcript = (0..600)
+            .map(|line| Line {
+                at_ms: line * 3_000,
+                end_ms: None,
+                label: Some(Label::Them),
+                echo: false,
+                speaker_id: Some((line % 3) as u32),
+                text: match line {
+                    300 if meeting % 100 == 0 => "The brass ladder is behind the shed.".into(),
+                    _ => format!(
+                        "Fictional line {line}: the north gate opens after the harvest check at noon."
+                    ),
+                },
+            })
+            .collect();
+        store.keep("Orchard planning", kept).unwrap();
+    }
+    let time = |name: &str, query: Option<&str>| {
+        let mut runs: Vec<_> = (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                let found = store.list(query).meetings.len();
+                (start.elapsed(), found)
+            })
+            .collect();
+        runs.sort();
+        println!("{name}: median {:?}, {} meetings", runs[2].0, runs[2].1);
+    };
+    time("no search", None);
+    time("rare words", Some("brass ladder"));
+    time("words in every meeting", Some("north harvest"));
+    time("words in different fields", Some("orchard harvest ladder"));
+    time("no match", Some("zeppelin"));
+    let counting = std::time::Instant::now();
+    store.list_commitments(None).unwrap();
+    println!("commitments count alone: {:?}", counting.elapsed());
+    std::thread::scope(|threads| {
+        threads.spawn(|| store.list_commitments(None).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        time_once(&store);
+    });
+    fn time_once(store: &Store) {
+        let start = std::time::Instant::now();
+        store.list(Some("brass ladder"));
+        println!("a search typed during that count: {:?}", start.elapsed());
+    }
+}

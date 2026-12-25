@@ -40,7 +40,6 @@ import {
   historyStatus,
   keptMeetingExportPreview,
   keptMeetings,
-  listMeetingCommitments,
   listMeetingSeries,
   meetingDate,
   minutes,
@@ -191,7 +190,6 @@ export function MeetingHistory({
   );
   const meetingsTabRef = useRef<HTMLButtonElement>(null);
   const commitmentsTabRef = useRef<HTMLButtonElement>(null);
-  const [openCommitmentsCount, setOpenCommitmentsCount] = useState(0);
   const [seriesList, setSeriesList] = useState<MeetingSeries[]>([]);
   const [activeSeriesId, setActiveSeriesId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -395,9 +393,6 @@ export function MeetingHistory({
     }
   };
 
-  // The badge spans all meetings. Reading it scans the store, so refresh it
-  // independently on history changes and explicit reloads, never on typing.
-  const [countRevision, setCountRevision] = useState(0);
   // A change can finish renders after it was asked for, so the list is read for
   // the search text shown now, never the text from when the change began.
   const currentQuery = useRef(query);
@@ -407,28 +402,12 @@ export function MeetingHistory({
       onChangedAfterLeaving?.();
       return;
     }
-    setCountRevision((revision) => revision + 1);
     return loadResults(currentQuery.current);
   };
 
   useEffect(() => {
     void loadResults(query);
   }, [query, refreshKey]);
-
-  useEffect(() => {
-    let current = true;
-    setOpenCommitmentsCount(0);
-    void listMeetingCommitments({ status: 'open', includeStale: false })
-      .then((result) => {
-        if (current && result.availability === 'on') {
-          setOpenCommitmentsCount(result.commitments.length);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [refreshKey, countRevision]);
 
   // If the currently open meeting disappeared after a refresh (e.g. Delete all
   // in Settings), close it.
@@ -2632,9 +2611,9 @@ export function MeetingHistory({
               onClick={() => setActiveTab('commitments')}
             >
               <span>Commitments</span>
-              {openCommitmentsCount > 0 && (
+              {!!listing?.openCommitments && (
                 <span className="history-view-tab-count">
-                  {openCommitmentsCount}
+                  {listing.openCommitments}
                 </span>
               )}
             </button>
