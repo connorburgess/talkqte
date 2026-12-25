@@ -558,7 +558,29 @@ fn request_body(
     question: &str,
 ) -> Value {
     let user = json!({"question":question,"scope":"Whole available selected transcript", "priorConversation":conversation,"transcript":lines}).to_string();
-    envelope(target, SYSTEM, user, schema())
+    think_little(target, envelope(target, SYSTEM, user, schema()))
+}
+/// A question's request with the provider's low effort setting. A model's own
+/// thinking counts toward `MAX_TOKENS`, so at the default effort it can use up
+/// the limit and leave a billed question with no answer. Low effort makes that
+/// less likely and does not rule it out.
+///
+/// Only a model whose provider documents the setting gets one:
+/// - every Claude model offered takes `output_config.effort`;
+/// - GPT-5 and GPT-5 mini take `reasoning.effort`. The GPT-4.1 models do not
+///   reason;
+/// - Gemini 2.5 Flash-Lite does not think unless asked. Google now routes 2.5
+///   Flash and 2.5 Pro to newer models and does not say which thinking
+///   setting a routed request accepts.
+fn think_little(target: &ResolvedModel, mut body: Value) -> Value {
+    match (target.provider, target.id.as_str()) {
+        (CueProvider::Anthropic, _) => body["output_config"]["effort"] = json!("low"),
+        (CueProvider::OpenAi, "gpt-5" | "gpt-5-mini") => {
+            body["reasoning"] = json!({"effort":"low"});
+        }
+        _ => {}
+    }
+    body
 }
 /// The provider's own request around the fixed instructions, one user
 /// message and the shape its reply must have.
@@ -579,6 +601,10 @@ pub const MAX_ANSWER_CHARS: usize = 2400;
 /// Every verification failure starts with this, so the panel can explain it
 /// and offer meeting notes for a whole-meeting summary instead.
 pub const UNCHECKED: &str = "The answer could not be checked against the transcript";
+
+/// The reply hit the output limit, which the model's thinking shares.
+const CUT_OFF: &str = "No answer came: the model reached its output limit before it finished. The request may still be billed. Try again, or ask a narrower question.";
+const INCOMPLETE: &str = "No complete, checked answer was returned. The request may still be billed. Retry or ask a shorter question.";
 
 /// Words only, for spotting an echo copy of a line already cited.
 fn words(text: &str) -> String {
@@ -809,6 +835,7 @@ fn parse_stream(p: &Prepared, body: Box<dyn std::io::Read + Send>) -> llm_provid
             match outcome {
                 anthropic_api::Outcome::Decision(t) => Outcome::Decision(t),
                 anthropic_api::Outcome::Cancelled => Outcome::Cancelled,
+                anthropic_api::Outcome::OutputLimit => Outcome::OutputLimit,
                 _ => Outcome::Protocol,
             }
         }
@@ -868,9 +895,8 @@ fn process_reply<T>(
     NetworkResult {
         answer: match result {
             llm_provider::Outcome::Decision(text) => check(&text, p),
-            _ => Err(
-                "No complete, checked answer was returned. Retry or ask a shorter question.".into(),
-            ),
+            llm_provider::Outcome::OutputLimit => Err(CUT_OFF.into()),
+            _ => Err(INCOMPLETE.into()),
         },
         rejected: false,
     }

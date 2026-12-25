@@ -331,18 +331,18 @@ fn fictional_keys() -> provider_keys::Keys {
     keys
 }
 
-/// The provider's whole request, written out in full.
+/// The provider's whole request for a question, written out in full.
 fn written_out(target: &ResolvedModel, system: &str, user: &str) -> Value {
     match target.provider {
         CueProvider::Anthropic => json!({
             "model":target.id,"max_tokens":1200,"system":system,
             "messages":[{"role":"user","content":user}],
-            "output_config":{"format":{"type":"json_schema","schema":schema()}},
+            "output_config":{"effort":"low","format":{"type":"json_schema","schema":schema()}},
             "stream":true
         }),
         CueProvider::OpenAi => json!({
             "model":target.id,"instructions":system,"input":user,
-            "max_output_tokens":1200,"store":false,"stream":true,
+            "max_output_tokens":1200,"reasoning":{"effort":"low"},"store":false,"stream":true,
             "text":{"format":{"type":"json_schema","name":"talkqte_meeting_notes","strict":true,"schema":schema()}}
         }),
         CueProvider::Gemini => json!({
@@ -383,6 +383,119 @@ fn provider_reply(p: &Prepared, reply: &Value) -> NetworkResult {
         |body| parse_stream(p, body),
         validate,
     )
+}
+
+#[test]
+fn a_question_asks_for_low_effort_only_where_the_model_takes_it() {
+    let lines: Vec<Line> = said().iter().map(Line::from).collect();
+    let mut asked = Vec::new();
+    for curated in CueProvider::ALL
+        .into_iter()
+        .flat_map(llm_provider::curated_models)
+    {
+        let target = ResolvedModel::from_curated(curated);
+        for (system, body) in [
+            (SYSTEM, request_body(&target, &lines, QUESTION)),
+            (
+                super::super::SYSTEM,
+                super::super::request_body(&target, &lines, &[], QUESTION),
+            ),
+        ] {
+            // Without the setting, it is the request every other use sends.
+            let mut plain = body.clone();
+            let effort = match target.provider {
+                CueProvider::Anthropic => plain["output_config"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("effort"),
+                _ => plain
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("reasoning")
+                    .map(|reasoning| reasoning["effort"].clone()),
+            };
+            let user = match target.provider {
+                CueProvider::Anthropic => &body["messages"][0]["content"],
+                CueProvider::OpenAi => &body["input"],
+                CueProvider::Gemini => &body["contents"][0]["parts"][0]["text"],
+            };
+            let user = user.as_str().unwrap().to_string();
+            assert_eq!(plain, envelope(&target, system, user, schema()));
+            asked.push((curated.id, effort));
+        }
+    }
+    asked.dedup();
+    let low = Some(json!("low"));
+    assert_eq!(
+        asked,
+        [
+            ("claude-opus-5-5", low.clone()),
+            ("claude-sonnet-5-5", low.clone()),
+            ("claude-haiku-5-5", low.clone()),
+            ("gpt-5-mini", low.clone()),
+            ("gpt-4.1-mini", None),
+            ("gpt-4.1", None),
+            ("gpt-5", low),
+            ("gemini-2.5-flash", None),
+            ("gemini-2.5-flash-lite", None),
+            ("gemini-2.5-pro", None),
+        ]
+    );
+}
+
+#[test]
+fn a_reply_cut_off_at_the_limit_says_no_answer_came_and_may_be_billed() {
+    let half = r#"{"answer":"You settled on"#;
+    for provider in 0..3 {
+        let desk = Desk::new(false, model(provider));
+        let scope = desk.review(&desk.ids()).unwrap();
+        let (target, source) = (desk.target.clone(), scope.source.clone());
+        let lines = scope.lines.clone();
+        let p = desk
+            .record(|r| r.begin_selected(&scope.ticket, QUESTION, &target, &source, lines))
+            .unwrap();
+        let id = &target.id;
+        // Cut off part way through the answer, or while still thinking.
+        for text in [half, ""] {
+            let limit = match target.provider {
+                CueProvider::Anthropic => vec![
+                    json!({"type":"message_start","message":{"model":id,"usage":{"input_tokens":100,"output_tokens":1}}}),
+                    json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":text}}),
+                    json!({"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":1200}}),
+                    json!({"type":"message_stop"}),
+                ],
+                CueProvider::OpenAi => vec![
+                    json!({"type":"response.created","response":{"model":id,"status":"in_progress"}}),
+                    json!({"type":"response.output_text.delta","delta":text}),
+                    json!({"type":"response.incomplete","response":{"model":id,"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":100,"output_tokens":1200}}}),
+                ],
+                CueProvider::Gemini => vec![
+                    json!({"modelVersion":id,"candidates":[{"content":{"parts":[{"text":text}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":10,"thoughtsTokenCount":1190}}),
+                ],
+            };
+            let read = |events: &[Value]| {
+                let data: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+                let reply = crate::anthropic_api::Reply {
+                    status: 200,
+                    body: Box::new(std::io::Cursor::new(data.into_bytes())),
+                };
+                process_reply(&p, Ok(reply), |body| parse_stream(&p, body), validate)
+                    .answer
+                    .unwrap_err()
+            };
+            let error = read(&limit);
+            assert!(error.starts_with("No answer came"), "{id}: {error}");
+            assert!(error.contains("output limit"), "{id}: {error}");
+            assert!(error.contains("may still be billed"), "{id}: {error}");
+            // A stream that just stops says it may be billed too.
+            let error = read(&limit[..limit.len() / 2]);
+            assert!(
+                error.contains("No complete, checked answer"),
+                "{id}: {error}"
+            );
+            assert!(error.contains("may still be billed"), "{id}: {error}");
+        }
+    }
 }
 
 #[test]

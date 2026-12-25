@@ -18,7 +18,7 @@ pub(super) fn request_body(target: &ResolvedModel, lines: &[Line], question: &st
         })
         .collect();
     let user = json!({"question":question,"selectedLines":lines}).to_string();
-    envelope(target, SYSTEM, user, schema())
+    think_little(target, envelope(target, SYSTEM, user, schema()))
 }
 
 /// Sent in place of a line's own ID, which tells which side of the call spoke
