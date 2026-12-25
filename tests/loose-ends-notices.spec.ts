@@ -391,3 +391,51 @@ test('a question and a commitment that leave together are both named', async ({
   await panel(page).getByRole('button', { name: 'Dismiss' }).click();
   await expect(panel(page)).toHaveCount(0);
 });
+
+test('a commitment’s transcript line is refused when its meeting changed, then opens from the fresh list', async ({
+  page,
+}) => {
+  await open(page);
+  await commitments(page);
+  const jump = page
+    .locator('.commitment-card')
+    .getByRole('button', { name: /^Transcript/ });
+  await expect(jump).toBeVisible();
+  // Changed where the page is not told.
+  await run(page, 'rename_kept_meeting', {
+    id: 'a'.repeat(32),
+    title: 'Renamed pier review',
+  });
+  await jump.click();
+  await expect(page.getByRole('alert')).toHaveText(
+    '“Renamed pier review” changed after this list was read, so it was not opened. Check the list and choose again.',
+  );
+  await expect(page.locator('.transcript-line')).toHaveCount(0);
+  await expect(page.locator('.commitment-card')).toContainText(
+    'Renamed pier review',
+  );
+
+  await jump.click();
+  await expect(
+    page.locator('.transcript-line', { hasText: 'revised dock map' }),
+  ).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a refused commitment that no longer stands leaves the list, with focus kept on the page', async ({
+  page,
+}) => {
+  await open(page);
+  await commitments(page);
+  const jump = page
+    .locator('.commitment-card')
+    .getByRole('button', { name: /^Transcript/ });
+  await jump.focus();
+  await editNotes(page, 'a', notes([KEYS]));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('was not opened');
+  await expect(page.locator('.commitment-card')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Open', exact: true }),
+  ).toBeFocused();
+});
