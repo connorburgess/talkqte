@@ -73,12 +73,12 @@ The only list; it replaces those of 21 to 24 December. Use a built app in an iso
 
 These need a way to refuse or delay one step, so prepare it first:
 
-23. **Refused audio move.** Refuse the move of a resumed meeting's new part. Both windows must say that the audio isn't in the meeting yet. Reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen it: both must play. Repeat with the waiting part's `audio.json` damaged: the meeting must name that part as lost.
-24. **Damaged meeting.** Make the update of a resumed meeting fail, quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
-25. **Edits in silence.** Refuse one recovery write. Correct an echo, rename a speaker, clear Focus and ask one question without further speech. The next check must save them and a question count of one, but no question text, before Stop.
-26. **Two waiting recoveries.** Leave a recovered continuation undecided, and end a second recorded session without a save request. Delete the first one's saved meeting while its Keep is delayed, then relaunch. Only the second may remain, with its edits and no text or audio of the first. Keep it once and play it.
-27. **Late replies.** Delay a Resume while a second session starts and ends: no capture may start. Delay an attendee read: the meeting must open without waiting, and a session started first must get no speaker-side suggestions.
-28. **Late topics.** Under **Ask each time**, end a session without a save request during a topic update. Keep it from the companion and relaunch: one meeting with the final topics, and no offer.
+25. **Refused audio move.** Refuse the move of a resumed meeting's new part. Both windows must say that the audio isn't in the meeting yet. Reopen the meeting: it must name the waiting part and play the earlier one. Allow the move and reopen it: both must play. Repeat with the waiting part's `audio.json` damaged: the meeting must name that part as lost.
+26. **Damaged meeting.** Make the update of a resumed meeting fail, quit, cut its `meeting.json` short and relaunch. **Keep in Meetings** must make a second meeting with the whole transcript and the new part's audio, and leave the damaged file as it was.
+27. **Edits in silence.** Refuse one recovery write. Correct an echo, rename a speaker, clear Focus and ask one question without further speech. The next check must save them and a question count of one, but no question text, before Stop.
+28. **Two waiting recoveries.** Leave a recovered continuation undecided, and end a second recorded session without a save request. Delete the first one's saved meeting while its Keep is delayed, then relaunch. Only the second may remain, with its edits and no text or audio of the first. Keep it once and play it.
+29. **Late replies.** Delay a Resume while a second session starts and ends: no capture may start. Delay an attendee read: the meeting must open without waiting, and a session started first must get no speaker-side suggestions.
+30. **Late topics.** Under **Ask each time**, end a session without a save request during a topic update. Keep it from the companion and relaunch: one meeting with the final topics, and no offer.
 
 This one needs a Google Meet call in Chrome with a second account of your own, and no TalkQTE session:
 
