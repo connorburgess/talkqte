@@ -1171,6 +1171,16 @@ impl Default for Engine {
     }
 }
 
+/// The meeting's lines in the order the page shows them: by time, and by
+/// arrival when times are equal (`src/lib/transcriptLines.ts`). The two sides
+/// of a call are transcribed separately, so a line can arrive after later
+/// ones.
+fn lines_as_shown(meeting: &[Segment]) -> Vec<crate::meeting_qa::Line> {
+    let mut lines: Vec<_> = meeting.iter().map(crate::meeting_qa::Line::from).collect();
+    lines.sort_by_key(|line| line.at_ms);
+    lines
+}
+
 impl Engine {
     /// A session with no scripted lines, for transcript input through
     /// `ingest`. It runs until ended.
@@ -1362,11 +1372,11 @@ impl Engine {
     ) -> Result<crate::meeting_qa::Scope, String> {
         self.askable()?;
         if session != self.state.session {
-            return Err(crate::meeting_qa::SELECTION_CHANGED.into());
+            return Err("These lines belong to an earlier session. Nothing was sent. Select lines from this session.".into());
         }
         self.meeting_qa.prepare_selected(
             ids,
-            self.meeting.iter().map(crate::meeting_qa::Line::from),
+            lines_as_shown(&self.meeting),
             crate::meeting_qa::Source::Current {
                 session: session.into(),
             },
@@ -1391,7 +1401,7 @@ impl Engine {
             question,
             target,
             &source,
-            self.meeting.iter().map(crate::meeting_qa::Line::from),
+            lines_as_shown(&self.meeting),
         )?;
         self.count_question();
         Ok(prepared)
@@ -1399,9 +1409,7 @@ impl Engine {
 
     /// Whether the lines a question was asked about are still as they were.
     pub(crate) fn selection_holds(&self, prepared: &crate::meeting_qa::Prepared) -> bool {
-        prepared
-            .scope
-            .still_in(self.meeting.iter().map(crate::meeting_qa::Line::from))
+        prepared.scope.still_in(lines_as_shown(&self.meeting))
     }
 
     /// Questions sent from Ask during this session so far.
@@ -2536,6 +2544,9 @@ impl Engine {
         } else {
             self.consume(segment, now);
         }
+        // This line may have removed or split lines a question is about.
+        self.meeting_qa
+            .withdraw_changed_selection(|| lines_as_shown(&self.meeting));
         self.changed();
         Ok(())
     }

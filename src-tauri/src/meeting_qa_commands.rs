@@ -23,6 +23,8 @@ impl SavedRef {
 }
 const CHANGED: &str = "The selected saved meeting changed or is unavailable. Reopen it before asking. No answer was added.";
 
+const WITHDRAWN: &str = "Question cancelled, expired, or its source changed. No answer was added.";
+
 /// Caller holds the matching source/record guard through acceptance and auth.
 fn finish_question(
     record: &mut Record,
@@ -33,9 +35,7 @@ fn finish_question(
     keys: &provider_keys::Keys,
 ) -> Result<Answer, String> {
     if !record.finish(prepared, question, &outcome.answer) {
-        return Err(
-            "Question cancelled, expired, or its source changed. No answer was added.".into(),
-        );
+        return Err(WITHDRAWN.into());
     }
     if outcome.rejected {
         if let Some(revision) = credential_revision {
@@ -198,13 +198,32 @@ fn unsent(message: &str) -> Sent {
 }
 /// The one place a question leaves this computer: one request, no retry.
 fn transport(request: &meeting_qa::Prepared) -> Sent {
+    carry(
+        request,
+        || {
+            provider_keys::global()
+                .get_with_revision(request.target.provider.key_provider())
+                .ok()
+        },
+        |key| meeting_qa::network(request, key),
+    )
+}
+pub(crate) fn carry(
+    request: &meeting_qa::Prepared,
+    key: impl FnOnce() -> Option<(provider_keys::Secret, provider_keys::CredentialRevision)>,
+    post: impl FnOnce(provider_keys::Secret) -> meeting_qa::NetworkResult,
+) -> Sent {
     if request.cancelled() {
         return unsent("Question cancelled.");
     }
-    match provider_keys::global().get_with_revision(request.target.provider.key_provider()) {
-        Ok((key, revision)) => (meeting_qa::network(request, key), Some(revision)),
-        Err(_) => unsent("Add the selected provider's key in Settings before asking."),
+    let Some((key, revision)) = key() else {
+        return unsent("Add the selected provider's key in Settings before asking.");
+    };
+    // Reading the key can wait on a system prompt. Look again.
+    if !request.leave() {
+        return unsent("Question cancelled.");
     }
+    (post(key), Some(revision))
 }
 #[tauri::command]
 pub async fn ask_question(
@@ -402,7 +421,20 @@ pub(crate) async fn send_once(
 }
 
 const SELECTED_MEETING_CHANGED: &str = "This saved meeting was edited or deleted, so the lines you selected can’t be used. Nothing was sent. If the meeting is still there, open it again and select the lines.";
-const SELECTION_CHANGED_LATE: &str = "The lines you selected changed before the answer arrived, so the answer is not shown. The question may already have been sent and billed.";
+const MEETING_CHANGED_LATE: &str =
+    "This saved meeting was edited or deleted before an answer arrived, so there is no answer to show.";
+const LINES_CHANGED_LATE: &str = "The lines you selected changed before an answer arrived: one was removed or marked as a likely echo, or another line arrived between them. There is no answer to show.";
+const SELECTED_WITHDRAWN: &str =
+    "The question was cancelled, took too long or its session ended. There is no answer to show.";
+
+/// Why a selected question has no answer, and whether it had gone out.
+fn withdrawn(why: &str, request: &meeting_qa::Prepared) -> String {
+    if request.has_left() {
+        format!("{why} The question may already have been sent and billed.")
+    } else {
+        format!("{why} Nothing was sent.")
+    }
+}
 
 pub(crate) fn selected_saved_scope(
     store: &Store,
@@ -464,7 +496,11 @@ pub(crate) fn finish_selected_saved(
     with_saved(store, questions, saved, |record, _| {
         finish_question(record, request, question, outcome, revision, keys)
     })
-    .map_err(|error| reword(error, SELECTION_CHANGED_LATE))
+    .map_err(|error| match error.as_str() {
+        CHANGED => withdrawn(MEETING_CHANGED_LATE, request),
+        WITHDRAWN => withdrawn(SELECTED_WITHDRAWN, request),
+        _ => error,
+    })
 }
 
 pub(crate) fn finish_selected_live(
@@ -474,10 +510,12 @@ pub(crate) fn finish_selected_live(
     (outcome, revision): Sent,
     keys: &provider_keys::Keys,
 ) -> Result<Answer, String> {
-    if engine.meeting_qa.accepts(request) && !engine.selection_holds(request) {
-        engine.meeting_qa.cancel_selected(&request.scope.ticket);
-        return Err(SELECTION_CHANGED_LATE.into());
-    }
+    // The engine withdrew it when the lines changed; this says why.
+    let changed = request.scope.source
+        == (Source::Current {
+            session: engine.state.session.clone(),
+        })
+        && !engine.selection_holds(request);
     finish_question(
         &mut engine.meeting_qa,
         request,
@@ -486,6 +524,11 @@ pub(crate) fn finish_selected_live(
         revision,
         keys,
     )
+    .map_err(|error| match error.as_str() {
+        WITHDRAWN if changed => withdrawn(LINES_CHANGED_LATE, request),
+        WITHDRAWN => withdrawn(SELECTED_WITHDRAWN, request),
+        _ => error,
+    })
 }
 
 fn reword(error: String, changed: &str) -> String {

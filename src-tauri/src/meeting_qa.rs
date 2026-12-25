@@ -10,7 +10,6 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod selected;
-pub(crate) use selected::SELECTION_CHANGED;
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_TOKENS: u64 = 1_200;
@@ -108,16 +107,36 @@ impl Scope {
             request_body(target, &self.lines, &self.conversation, question)
         }
     }
+    /// Which line an ID in the reply names, as that line was sent.
+    fn cited_line(&self, id: &str) -> Option<usize> {
+        if self.selected {
+            (0..self.lines.len()).find(|&index| selected::sent_id(index) == id)
+        } else {
+            self.lines.iter().position(|line| line.id == id)
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Prepared {
     pub scope: Scope,
     pub target: ResolvedModel,
     cancel: Arc<AtomicBool>,
+    /// Set just before the request leaves this computer.
+    left: Arc<AtomicBool>,
     started: Instant,
     body: Value,
 }
 impl Prepared {
+    /// The last look before the request leaves; false if it was withdrawn.
+    pub(crate) fn leave(&self) -> bool {
+        let leaves = !self.cancelled();
+        self.left.store(leaves, Ordering::Release);
+        leaves
+    }
+    /// Whether the request may have left this computer.
+    pub(crate) fn has_left(&self) -> bool {
+        self.left.load(Ordering::Acquire)
+    }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire) || self.started.elapsed() >= DEADLINE
     }
@@ -432,6 +451,7 @@ impl Record {
             scope,
             target: target.clone(),
             cancel: Arc::new(AtomicBool::new(false)),
+            left: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
             body,
         };
@@ -580,7 +600,7 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
             .trim()
             .trim_matches(|c: char| "[]()\"'`".contains(c))
             .trim();
-        let Some(index) = p.scope.lines.iter().position(|l| l.id == id) else {
+        let Some(index) = p.scope.cited_line(id) else {
             unknown += 1;
             continue;
         };
