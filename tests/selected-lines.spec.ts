@@ -364,7 +364,11 @@ async function doubleClick(page: Page, target: Locator) {
   const [x, y] = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2];
   await page.mouse.click(x, y);
   await page.waitForTimeout(180);
-  await page.mouse.click(x, y);
+  // What a browser reports for a second click: two single clicks can be
+  // handled more than half a second apart on a slow machine.
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  // Long enough for a wrong second press to show.
   await page.waitForTimeout(250);
 }
 
