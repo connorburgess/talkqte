@@ -75,6 +75,45 @@ export function PermissionCheck() {
     }
   }
 
+  const lines = result
+    ? [
+        ...(result.keys.length === 0
+          ? [
+              {
+                id: 'none',
+                state: undefined,
+                name: '',
+                text: 'No keys are saved yet, so there is nothing to allow.',
+              },
+            ]
+          : result.keys.map(({ provider, state }) => ({
+              id: provider,
+              state,
+              name: `${permissionProviderName(provider)} key:`,
+              text: keyLine(state, os),
+            }))),
+        {
+          id: 'microphone',
+          state: result.microphone,
+          name: 'Microphone:',
+          text: microphoneLine(result.microphone, os),
+        },
+        ...(macos && result.systemAudio === 'atFirstSession'
+          ? [
+              {
+                id: 'systemAudio',
+                state: result.systemAudio,
+                name: 'System Audio Recording Only:',
+                text: 'macOS asks the first time a session listens to system audio; it cannot be asked ahead without recording.',
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const waiting = macos
+    ? 'macOS may show a dialog now. Nothing is recorded or sent.'
+    : 'Nothing is recorded or sent.';
+
   return (
     <section className="setting" aria-labelledby="permission-check-heading">
       <div>
@@ -96,13 +135,15 @@ export function PermissionCheck() {
         >
           {busy ? 'Checking…' : 'Check permissions'}
         </button>
-        {busy && (
-          <p className="small muted" role="status">
-            {macos
-              ? 'macOS may show a dialog now. Nothing is recorded or sent.'
-              : 'Nothing is recorded or sent.'}
-          </p>
-        )}
+        {/* Always there, so that a screen reader is told both the wait and
+            the result. Errors have their own alert. */}
+        <p className="visually-hidden" role="status">
+          {busy
+            ? waiting
+            : lines.length > 0 &&
+              `Check finished. ${lines.map(({ name, text }) => `${name} ${text}`.trim()).join(' ')}`}
+        </p>
+        {busy && <p className="small muted">{waiting}</p>}
         {error && (
           <p role="alert" className="setting-error">
             {error}
@@ -110,27 +151,11 @@ export function PermissionCheck() {
         )}
         {result && !busy && (
           <ul className="permission-check-list" aria-label="Permission check">
-            {result.keys.length === 0 ? (
-              <li>No keys are saved yet, so there is nothing to allow.</li>
-            ) : (
-              result.keys.map(({ provider, state }) => (
-                <li key={provider} data-permission-state={state}>
-                  <strong>{permissionProviderName(provider)} key:</strong>{' '}
-                  {keyLine(state, os)}
-                </li>
-              ))
-            )}
-            <li data-permission-state={result.microphone}>
-              <strong>Microphone:</strong>{' '}
-              {microphoneLine(result.microphone, os)}
-            </li>
-            {macos && result.systemAudio === 'atFirstSession' && (
-              <li data-permission-state="atFirstSession">
-                <strong>System Audio Recording Only:</strong> macOS asks the
-                first time a session listens to system audio; it cannot be asked
-                ahead without recording.
+            {lines.map(({ id, state, name, text }) => (
+              <li key={id} data-permission-state={state}>
+                {name && <strong>{name}</strong>} {text}
               </li>
-            )}
+            ))}
           </ul>
         )}
       </div>

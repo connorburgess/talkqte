@@ -168,6 +168,26 @@ pub(super) fn unplaced_checkpoint(root: &Path) -> bool {
     }
 }
 
+/// Deletes the replacements for `name` in `dir` that were never put in place,
+/// unless another running copy of the app may be about to. For a file that is
+/// in place: what these hold is older, or was never saved.
+pub(super) fn drop_unplaced(dir: &Path, name: &str) {
+    for (path, process) in temporaries(dir, name).unwrap_or_default() {
+        if !running(process) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Deletes the checkpoint that this run wrote and could not put in place.
+pub(super) fn drop_own_checkpoint(root: &Path) {
+    for (path, process) in temporaries(root, RECOVERY).unwrap_or_default() {
+        if process == std::process::id() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// The list that the crashed save prepared previews the meeting's text.
 pub(super) fn drop_prepared_lists(root: &Path) {
     for (path, process) in temporaries(root, INDEX).unwrap_or_default() {

@@ -116,6 +116,7 @@ import {
   type Leaving,
   type TranscriptRow,
 } from './components/SelectedLinesAsk';
+import { keepFocus } from './lib/keepFocus';
 import {
   dropHeldPresses,
   dropSecondPress,
@@ -1308,7 +1309,11 @@ function liveTranscriptionStatusText(
 ): string {
   if (!liveStatus) return 'Checking…';
   if (!liveStatus.available) {
-    return liveStatus.reason ?? 'Live transcription is unavailable.';
+    // The reason is worded for the notebook; here the keys are just above.
+    return (
+      liveStatus.reason?.replace(' in Settings', ' above') ??
+      'Live transcription is unavailable.'
+    );
   }
   if (desktop && keys) {
     const sttName = sttProvider === 'elevenlabs' ? 'ElevenLabs' : 'Deepgram';
@@ -1486,6 +1491,7 @@ function Notebook() {
   }, [panelsLoaded, preferredListWidth, notesRatio]);
   // Remounts the settings that read their own value after Reset settings.
   const [settingsEpoch, setSettingsEpoch] = useState(0);
+  const panelSizesHeading = useRef<HTMLHeadingElement>(null);
   const listResizable = shellWidth >= 1000;
   const listDefault = shellWidth > 1200 ? 248 : shellWidth > 1150 ? 220 : 205;
   const listMax = Math.max(200, Math.min(400, shellWidth - 480));
@@ -7104,7 +7110,11 @@ function Notebook() {
         )}
 
         {view === 'settings' && (
-          <div className="secondary-page settings-page">
+          <div
+            ref={keepFocus}
+            className="secondary-page settings-page"
+            onKeyDown={dropHeldPresses}
+          >
             <div className="settings-page-head">
               <h1>Settings</h1>
               <nav className="settings-nav" aria-label="Settings sections">
@@ -7120,6 +7130,7 @@ function Notebook() {
                 ).map(([sectionId, label]) => (
                   <a
                     key={sectionId}
+                    data-label={label}
                     href={`#settings-${sectionId}`}
                     className={
                       settingsSection === sectionId ? 'is-active' : undefined
@@ -7193,7 +7204,8 @@ function Notebook() {
                         'your transcription service'}{' '}
                       and recent lines to{' '}
                       {liveStatus?.cueProvider ?? 'your cue service'} with your
-                      keys until you stop or turn off processing.{' '}
+                      keys. Audio is sent until you stop; lines are not sent
+                      while cues are paused or off.{' '}
                       {state?.recordAudio
                         ? audioRefused
                           ? 'Local audio recording is on, but nothing is recorded while meetings can’t be saved.'
@@ -7270,9 +7282,10 @@ function Notebook() {
                 <div>
                   <div className="setting-header">
                     <h3 className="setting-heading" id="mention-cues-title">
-                      Mentioned you
+                      <label htmlFor="mention-cues">Mentioned you</label>
                     </h3>
                     <input
+                      id="mention-cues"
                       type="checkbox"
                       role="switch"
                       aria-labelledby="mention-cues-title"
@@ -7304,9 +7317,12 @@ function Notebook() {
                   <div>
                     <div className="setting-header">
                       <h3 className="setting-heading" id="time-check-title">
-                        Time check near the end of calendar meetings
+                        <label htmlFor="time-check">
+                          Time check near the end of calendar meetings
+                        </label>
                       </h3>
                       <input
+                        id="time-check"
                         type="checkbox"
                         role="switch"
                         aria-labelledby="time-check-title"
@@ -7332,7 +7348,7 @@ function Notebook() {
               )}
               <section className="setting">
                 <div>
-                  <h3 className="setting-heading">Glance view</h3>
+                  <h3 className="setting-heading">Cue text size</h3>
                   <p
                     className={`appearance-example question-${state.questionSize}`}
                   >
@@ -7340,7 +7356,7 @@ function Notebook() {
                   </p>
                 </div>
                 <div className="setting-control">
-                  <label htmlFor="question-size">Question text</label>
+                  <label htmlFor="question-size">Size</label>
                   <select
                     id="question-size"
                     value={state.questionSize}
@@ -7360,7 +7376,7 @@ function Notebook() {
               </section>
               <section className="setting">
                 <div>
-                  <h3 className="setting-heading">Question timing</h3>
+                  <h3 className="setting-heading">Cue timing</h3>
                   <p>
                     Balanced waits 10s between cues; Quiet waits 30s. Focused
                     shows only cues matching your Focus lines, your name, or
@@ -7368,7 +7384,7 @@ function Notebook() {
                   </p>
                 </div>
                 <label className="visually-hidden" htmlFor="sensitivity">
-                  Question timing
+                  Cue timing
                 </label>
                 <select
                   id="sensitivity"
@@ -7390,12 +7406,12 @@ function Notebook() {
                 <div>
                   <div className="setting-header">
                     <h3 className="setting-heading">
-                      Floating question window
+                      <label htmlFor="show-companion">Show the companion</label>
                     </h3>
                     <input
+                      id="show-companion"
                       type="checkbox"
                       role="switch"
-                      aria-label="Floating question window"
                       checked={state.overlayEnabled}
                       disabled={!bridge.desktop || busy}
                       onChange={(e) =>
@@ -7510,9 +7526,12 @@ function Notebook() {
                 <div>
                   <div className="setting-header">
                     <h3 className="setting-heading" id="record-audio-title">
-                      Keep a local audio recording of each session
+                      <label htmlFor="record-audio">
+                        Keep a local audio recording of each session
+                      </label>
                     </h3>
                     <input
+                      id="record-audio"
                       type="checkbox"
                       role="switch"
                       aria-labelledby="record-audio-title"
@@ -7603,7 +7622,13 @@ function Notebook() {
               />
               <section className="setting">
                 <div>
-                  <h3 className="setting-heading">Panel sizes</h3>
+                  <h3
+                    ref={panelSizesHeading}
+                    className="setting-heading"
+                    tabIndex={-1}
+                  >
+                    Panel sizes
+                  </h3>
                 </div>
                 <button
                   type="button"
@@ -7616,6 +7641,8 @@ function Notebook() {
                     setPreferredListWidth(null);
                     setNotesRatio(defaultNotesRatio);
                     setNotice('Panel sizes reset.');
+                    // The pressed button is disabled from here on.
+                    panelSizesHeading.current?.focus();
                   }}
                 >
                   Reset panel sizes
@@ -7677,15 +7704,14 @@ function Notebook() {
                   <details className="settings-more">
                     <summary>Details</summary>
                     <p>
-                      Mic check keeps no audio and never transcribes, and
-                      optional local camera preview never records video, saves
-                      frames, or sends images to providers. During a live
-                      session, audio and recent lines go only to your chosen
-                      providers until you stop. Transcripts and notes stay in
-                      memory unless saved to Meetings or exported, and audio is
-                      kept on {thisDevice(platform)} only when local audio
-                      recording is turned on. Exports contain only the text you
-                      review.
+                      Ask, meeting notes and dictation also send to those
+                      providers, only when you use them. Microphone check and
+                      camera check record and send nothing. Transcripts and
+                      notes are saved on {thisDevice(platform)} as Meetings
+                      &amp; storage says, with an unencrypted recovery copy
+                      during a session unless Don’t save is chosen. Audio is
+                      kept there only when local audio recording is on. Exports
+                      contain only the text you review.
                     </p>
                   </details>
                 </div>
@@ -7699,7 +7725,10 @@ function Notebook() {
                   <button
                     type="button"
                     className="secondary-button"
-                    onClick={reopenOnboarding}
+                    onClick={(event) => {
+                      dropSecondPress(event.nativeEvent);
+                      reopenOnboarding();
+                    }}
                   >
                     Set up TalkQTE again
                   </button>

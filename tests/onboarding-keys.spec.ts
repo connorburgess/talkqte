@@ -151,6 +151,7 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
   );
 
   // Step 3: informational only, focus on heading.
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
   const step3 = page.getByRole('heading', {
     name: 'What macOS will ask later',
@@ -182,6 +183,7 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
   );
 
   // Step 4: per-session approval sequence, focus on heading.
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   const step4 = page.getByRole('heading', {
     name: 'How a live session starts and stops',
@@ -232,6 +234,7 @@ test('key entry clears without echoing, Test -> rejected -> replace -> set and c
   await expect(deepgram).toContainText('Not set');
   await expect(deepgram).toContainText('console.deepgram.com');
   await expect(elevenlabs).toContainText('Not set');
+  await page.waitForTimeout(650);
   await elevenlabs
     .getByRole('button', { name: 'Configure ElevenLabs key' })
     .click();
@@ -512,8 +515,10 @@ test('390px narrow layout has zero horizontal overflow and reduced motion disabl
 
   await nextBtn.click();
   await checkNoOverflowAndReducedMotion('Step 2 at 390px');
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
   await checkNoOverflowAndReducedMotion('Step 3 at 390px');
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await checkNoOverflowAndReducedMotion('Step 4 at 390px');
 
@@ -555,7 +560,9 @@ test('saving keys in onboarding Step 2 immediately enables Start live session in
   await openDesktop(page, '?live-from-keys');
 
   await page.getByRole('button', { name: 'Next: Your keys' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   const startLive = page.getByRole('button', {
     name: 'Start live session',
@@ -564,6 +571,7 @@ test('saving keys in onboarding Step 2 immediately enables Start live session in
   await expect(startLive).toBeDisabled();
 
   await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Back' }).click();
 
   const deepgram = providerRow(page, 'Deepgram');
@@ -576,19 +584,24 @@ test('saving keys in onboarding Step 2 immediately enables Start live session in
   await anthropic.getByRole('button', { name: 'Save key' }).click();
   await expect(anthropic).toContainText('Saved · not checked yet');
 
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await expect(startLive).toBeEnabled();
 
   // Removing a required key in Step 2 disables Step 4's Start live session again.
   await page.getByRole('button', { name: 'Back' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Back' }).click();
   await deepgram
     .getByRole('button', { name: 'Configure Deepgram key' })
     .click();
   await deepgram.getByRole('button', { name: 'Remove key' }).click();
   await expect(deepgram).toContainText('Not set');
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await expect(startLive).toBeDisabled();
   await expect(
@@ -643,7 +656,9 @@ test('reopening setup reflects non-default selected providers (ElevenLabs + Open
   await expect(anthropic).not.toContainText('Selected');
 
   // Step 4 names both missing selected keys and uses ElevenLabs + OpenAI in the lead.
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await expect(
     page.locator('.ob-start-blocked').getByRole('status'),
@@ -663,7 +678,9 @@ test('reopening setup reflects non-default selected providers (ElevenLabs + Open
   await expect(page.locator('.ob-missing-keys')).toHaveText(
     'Still needed: OpenAI (cues).',
   );
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await expect(
     page.locator('.ob-start-blocked').getByRole('status'),
@@ -674,7 +691,9 @@ test('reopening setup reflects non-default selected providers (ElevenLabs + Open
   await openai.getByLabel('OpenAI API key').fill(FICTIONAL_OPENAI_KEY);
   await openai.getByRole('button', { name: 'Save key' }).click();
   await expect(page.locator('.ob-missing-keys')).toHaveCount(0);
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: First session' }).click();
   await expect(page.locator('.ob-head')).toContainText('Ready to start');
   await expect(page.locator('.ob-start-blocked')).toHaveCount(0);
@@ -691,6 +710,7 @@ test('non-macOS setup omits macOS Keychain prompt guidance in Step 2 and Step 3'
   await expect(page.locator('.ob-key-note')).toHaveCount(0);
   await expect(page.locator('.onboarding-flow')).not.toContainText('Keychain');
 
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();
   await expect(
     page.getByRole('heading', { name: 'Keychain access', level: 2 }),

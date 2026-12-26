@@ -97,6 +97,10 @@ receipt; Ask applies it only after source acceptance, and meeting notes preserve
 their existing cancellation gate. Receipts contain no key material, are never
 serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
+## Screen text boundary
+
+TalkQTE does not read the screen. `src-tauri/src/screen_text.rs` and its modules hold the rules for text that a later reader would supply: how pieces with positions become lines, when a screen is read, and the bounds. That reader would run on its own thread, never in an audio callback, and hand over text only, through a queue of two with `try_send`. All of that, and `Engine::keep_screen`, the only function that adds a screen, is compiled for tests alone. An ordinary build has only the parts that read a saved meeting's `screens`, send them with [Ask](live-questions.md#text-from-a-shared-screen) and [remove them](meeting-history.md#text-from-a-shared-screen). Three commands list and remove screens. No window may call them until the pages for them are built, and no command adds a screen.
+
 ## Boundaries
 
 ### Current prototype

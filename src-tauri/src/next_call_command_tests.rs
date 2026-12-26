@@ -54,6 +54,7 @@ fn ticked() -> (Temp, Store, NextCallChoice) {
         questions_asked: None,
         notes_revision: None,
         commitments: Vec::new(),
+        screens: Vec::new(),
     };
     let kept = store.keep("Harbour Fair planning", content).unwrap();
     let record = store

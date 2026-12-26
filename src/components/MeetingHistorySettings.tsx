@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   DELETE_WHILE_LIVE,
   MEETING_SAVE_GUIDANCE,
@@ -11,6 +11,7 @@ import {
   type AfterSessionKeep,
   type HistoryStatus,
 } from '../lib/meetingHistory';
+import { dropSecondPress } from '../lib/secondPress';
 import './meeting-history.css';
 import {
   notMacos,
@@ -54,6 +55,23 @@ export function MeetingHistorySettings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // Keyboard focus follows the question: the safe choice when it opens, back
+  // to Delete all meetings… when it is kept, and to the heading once there is
+  // nothing left to delete.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const askRef = useRef<HTMLButtonElement>(null);
+  const focusAfter = useRef<typeof askRef | typeof headingRef | null>(null);
+  useEffect(() => {
+    focusAfter.current?.current?.focus();
+    focusAfter.current = null;
+  }, [confirming]);
+  const ask = (event: { nativeEvent: Event }) => {
+    dropSecondPress(event.nativeEvent);
+    setNotice('');
+    focusAfter.current = cancelRef;
+    setConfirming(true);
+  };
 
   const refresh = async () => {
     const [next, listing] = await Promise.all([
@@ -76,7 +94,12 @@ export function MeetingHistorySettings({
   return (
     <section className="setting" aria-labelledby={`${id}-title`}>
       <div className="history-settings">
-        <h3 className="setting-heading" id={`${id}-title`}>
+        <h3
+          ref={headingRef}
+          className="setting-heading"
+          id={`${id}-title`}
+          tabIndex={-1}
+        >
           Meetings
         </h3>
         {status.availability === 'labRun' && (
@@ -149,8 +172,9 @@ export function MeetingHistorySettings({
               <span>Auto-select relevant past meetings as prior context</span>
             </label>
             <p className="history-help" id={`${id}-auto-prior`}>
-              Up to 3 meetings, by Focus and title; notes only, never
-              transcripts. Archived meetings are never picked.
+              Up to 3 meetings that match your Focus and title, or else the
+              newest. Notes only, never transcripts or archived meetings, and
+              nothing is sent until you approve it.
             </p>
             <details className="settings-more">
               <summary>What is saved and where</summary>
@@ -174,13 +198,11 @@ export function MeetingHistorySettings({
             {!confirming && (
               <div className="history-actions">
                 <button
+                  ref={askRef}
                   className="secondary-button history-danger"
                   disabled={busy || count === 0 || deletionWaits}
                   aria-describedby={`${id}-count`}
-                  onClick={() => {
-                    setNotice('');
-                    setConfirming(true);
-                  }}
+                  onClick={ask}
                 >
                   Delete all meetings…
                 </button>
@@ -200,10 +222,11 @@ export function MeetingHistorySettings({
         {status.availability === 'newer' && !confirming && (
           <div className="history-actions">
             <button
+              ref={askRef}
               className="secondary-button history-danger"
               disabled={busy || deletionWaits}
               aria-describedby={deletionWaits ? `${id}-count` : undefined}
-              onClick={() => setConfirming(true)}
+              onClick={ask}
             >
               Delete all meetings…
             </button>
@@ -234,11 +257,13 @@ export function MeetingHistorySettings({
               <button
                 className="secondary-button history-danger"
                 disabled={busy || deletionWaits}
-                onClick={() => {
+                onClick={(event) => {
+                  dropSecondPress(event.nativeEvent);
                   setBusy(true);
                   setError('');
                   deleteAllKeptMeetings()
                     .then(() => {
+                      focusAfter.current = headingRef;
                       setConfirming(false);
                       setNotice('All saved meetings deleted.');
                       onDeleted?.();
@@ -255,9 +280,14 @@ export function MeetingHistorySettings({
                 Delete all meetings
               </button>
               <button
+                ref={cancelRef}
                 className="secondary-button"
                 disabled={busy}
-                onClick={() => setConfirming(false)}
+                onClick={(event) => {
+                  dropSecondPress(event.nativeEvent);
+                  focusAfter.current = askRef;
+                  setConfirming(false);
+                }}
               >
                 Cancel
               </button>

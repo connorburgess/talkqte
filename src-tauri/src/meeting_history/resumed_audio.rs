@@ -571,6 +571,7 @@ impl Store {
             // Finishes the answers a crash interrupted.
             Ok(_guard) => {
                 self.settle_checkpoints(&root);
+                self.drop_unplaced_copies(&root);
                 drop(self.pending_copies());
                 self.finish_first_saves(&root);
             }

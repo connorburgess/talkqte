@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { formatClockTime } from '../lib/calendarAgenda';
 import { notMacos, thisDevice, usePlatform } from '../lib/platform';
@@ -18,6 +18,7 @@ import {
   type DirectCalendarProvider,
   type DirectCalendarStatus,
 } from '../lib/directCalendar';
+import { dropSecondPress } from '../lib/secondPress';
 import {
   readSuggestCalendarSeries,
   setSuggestCalendarSeries,
@@ -187,6 +188,15 @@ export function DirectCalendarSettings({
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(
     null,
   );
+  // Keyboard focus follows the question: the safe choice when it opens, back
+  // to Disconnect… when it is kept, and to the heading once the account goes.
+  const root = useRef<HTMLElement>(null);
+  const focusAfter = useRef('');
+  useEffect(() => {
+    if (focusAfter.current)
+      root.current?.querySelector<HTMLElement>(focusAfter.current)?.focus();
+    focusAfter.current = '';
+  }, [confirmDisconnectId]);
   const platform = usePlatform();
   const nowMs = nowEpochS * 1000;
 
@@ -223,6 +233,7 @@ export function DirectCalendarSettings({
 
   return (
     <section
+      ref={root}
       className="setting dc-root"
       aria-labelledby="direct-calendars-heading"
     >
@@ -530,8 +541,13 @@ export function DirectCalendarSettings({
                           <button
                             type="button"
                             className="text-button"
+                            data-disconnect={account.id}
                             disabled={status.connecting}
-                            onClick={() => setConfirmDisconnectId(account.id)}
+                            onClick={(event) => {
+                              dropSecondPress(event.nativeEvent);
+                              focusAfter.current = '[data-keep-connected]';
+                              setConfirmDisconnectId(account.id);
+                            }}
                           >
                             Disconnect…
                           </button>
@@ -622,7 +638,9 @@ export function DirectCalendarSettings({
                           type="button"
                           className="secondary-button dc-danger-btn"
                           disabled={status.connecting}
-                          onClick={() => {
+                          onClick={(event) => {
+                            dropSecondPress(event.nativeEvent);
+                            focusAfter.current = '#direct-calendars-heading';
                             setConfirmDisconnectId(null);
                             onDisconnectAccount(account.id);
                           }}
@@ -632,7 +650,12 @@ export function DirectCalendarSettings({
                         <button
                           type="button"
                           className="secondary-button"
-                          onClick={() => setConfirmDisconnectId(null)}
+                          data-keep-connected
+                          onClick={(event) => {
+                            dropSecondPress(event.nativeEvent);
+                            focusAfter.current = `[data-disconnect="${CSS.escape(account.id)}"]`;
+                            setConfirmDisconnectId(null);
+                          }}
                         >
                           Keep connected
                         </button>

@@ -9181,8 +9181,14 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                 Heading levels follow the nesting you see: Settings is level 1,
                 a section 2, a setting or a group 3, a setting inside a group 4,
                 and parts inside that 5 and 6. A standalone switch sits 16px
-                after the heading it controls at every width; selects and text
-                fields keep the 14rem right-hand column.
+                after the heading it controls at every width, and clicking the
+                heading’s words changes it too; selects and text fields keep the
+                14rem right-hand column. While a change is being saved its
+                control is disabled, and the keyboard focus returns to it
+                afterwards. A question (Reset settings…, Delete all meetings…,
+                Disconnect…) takes the focus on its safe answer and gives it
+                back. A refused change shows the error banner at the top of the
+                window, however far down the page the switch is.
               </p>
               <p
                 class="mono-label"
@@ -9197,8 +9203,10 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                   >
                   <p class="panel-muted" style="margin-top: 4px">
                     Keys, cue options and the usage line are Cards 11–13. Then
-                    Check permissions, and the Live transcription status line
-                    (Ready, or what is missing) with a Details disclosure.
+                    Check permissions, whose wait and results are also put in one
+                    visually hidden status line, and the Live transcription
+                    status line (Ready, or which key to add above) with a
+                    Details disclosure.
                   </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-amber-ink)"
@@ -9280,7 +9288,7 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
-                  <strong class="panel-h3">Glance view</strong>
+                  <strong class="panel-h3">Cue text size</strong>
                   <p
                     style="
                       font-size: 22px;
@@ -9300,14 +9308,14 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                       font-weight: 600;
                       margin-bottom: 4px;
                     "
-                    >Question text</span
+                    >Size</span
                   >
                   <div class="panel-input">Standard ▾</div>
                 </div>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
-                  <strong class="panel-h3">Question timing</strong>
+                  <strong class="panel-h3">Cue timing</strong>
                   <p class="panel-muted" style="margin-top: 4px">
                     Balanced waits 10s between cues; Quiet waits 30s. Focused
                     shows only cues matching your Focus lines, your name, or
@@ -9319,7 +9327,7 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
                   <div style="display: flex; align-items: center; gap: 16px">
-                    <strong class="panel-h3">Floating question window</strong>
+                    <strong class="panel-h3">Show the companion</strong>
                     <span class="panel-box is-checked">✓</span>
                   </div>
                   <p class="panel-muted" style="margin-top: 4px">
@@ -10097,9 +10105,10 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                     >Your data · Setup walkthrough</strong
                   >
                   <p class="panel-muted" style="margin-top: 4px">
-                    Your data: one line and a Details disclosure. Setup
-                    walkthrough: Set up TalkQTE again, shown once keys are
-                    saved. Updates and Diagnostics follow.
+                    Your data: one line, and a Details disclosure with what else
+                    is sent and what is saved on this Mac. Setup walkthrough:
+                    Set up TalkQTE again, shown once keys are saved. Updates and
+                    Diagnostics follow.
                   </p>
                 </div>
                 <span class="nb-btn">Set up TalkQTE again</span>
@@ -10299,8 +10308,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
               </div>
               <div class="panel-h2">Your API keys</div>
               <p class="panel-muted" style="margin-top: 4px; max-width: 72ch">
-                Kept in your Mac's Keychain, never shown again. Nothing is sent
-                until you start a session or press Test key.
+                Kept in your Mac's Keychain, never shown again. Used only in
+                live sessions and when you press Test key, ask a question,
+                generate meeting notes or dictate.
               </p>
 
               <div class="sk-row" style="margin-top: 14px">
@@ -10311,8 +10321,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <span class="sk-chip is-set">✓ Saved · checked</span>
                 </div>
                 <p class="panel-muted" style="margin-top: 6px; max-width: 70ch">
-                  Transcribes a live session's audio. Billed by Deepgram per
-                  minute, at most 480 minutes per session.
+                  Live transcription and dictation. Billed by Deepgram per
+                  minute (480 min session cap).
                 </p>
                 <div class="sk-entry">
                   <div class="sk-input-row">
@@ -10345,8 +10355,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <span class="sk-chip">Not set</span>
                 </div>
                 <p class="panel-muted" style="margin-top: 6px; max-width: 70ch">
-                  Decides when a cue would help, from recent lines. Billed by
-                  Anthropic per token.
+                  Cues, live list, Ask and meeting notes. Billed by Anthropic
+                  per token.
                 </p>
                 <div class="sk-entry">
                   <div class="mono-label" style="color: var(--g-ink)">
@@ -10424,7 +10434,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <div class="panel-input">English ▾</div>
                 </div>
                 <p class="panel-muted" style="margin-top: 6px; max-width: 72ch">
-                  Applies to the next live session, never one already running.
+                  Used for dictation and from the next live session.
                   Multilingual follows several languages and switches between
                   them, and Deepgram bills it at a higher rate than English.
                   Phrase-rule cues understand English only; a question that
@@ -10534,8 +10544,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     class="panel-muted"
                     style="margin-top: 4px; font-size: 12px"
                   >
-                    Transcribes a live session's audio. Billed by Deepgram per
-                    minute, at most 480 minutes per session.
+                    Live transcription and dictation. Billed by Deepgram per
+                    minute (480 min session cap).
                   </p>
                   <div class="sk-actions">
                     <span class="sk-btn-primary is-disabled">Save key</span>
@@ -10566,8 +10576,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     class="panel-muted"
                     style="margin-top: 4px; font-size: 12px"
                   >
-                    Decides when a cue would help or writes meeting notes, if
-                    selected. Billed by OpenAI per token.
+                    Cues, live list, Ask and meeting notes, if selected. Billed
+                    by OpenAI per token.
                   </p>
                 </div>
 
@@ -10580,8 +10590,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     class="panel-muted"
                     style="margin-top: 4px; font-size: 12px"
                   >
-                    Decides when a cue would help or writes meeting notes, if
-                    selected. Billed by Google per token.
+                    Cues, live list, Ask and meeting notes, if selected. Billed
+                    by Google per token.
                   </p>
                 </div>
 
@@ -12048,8 +12058,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         class="panel-muted"
                         style="margin-top: 4px; font-size: 12px"
                       >
-                        Transcribes a live session's audio. Billed by Deepgram
-                        per minute, at most 480 minutes per session.
+                        Live transcription and dictation. Billed by Deepgram per
+                        minute (480 min session cap).
                       </p>
                       <p
                         class="panel-muted"
@@ -12079,8 +12089,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                         class="panel-muted"
                         style="margin-top: 4px; font-size: 12px"
                       >
-                        Decides when a cue would help, from recent lines. Billed
-                        by Anthropic per token.
+                        Cues, live list, Ask and meeting notes. Billed by
+                        Anthropic per token.
                       </p>
                       <p
                         class="panel-muted"

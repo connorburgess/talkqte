@@ -18,6 +18,20 @@ The complete serialized provider request must fit **512 KiB**, including transcr
 
 Speaker names/roles, imported context, saved notes, cues and other meetings are excluded. In a saved meeting, lines still marked as likely echoes are left out too, as cues and the live list leave them out during the meeting; a line kept with **It was me** is included, and citations keep the saved line positions. If every saved line is marked as an echo, **Send** stays disabled. Only transcript line IDs are valid citations. A citation establishes that a line was supplied, not that a model's claim is true. Answers are labeled model output, formatted in short blank-line-separated paragraphs and brief bullet lists rendered as plain text (`<p>` and `<ul><li>`), and can be wrong. A substantive answer must cite at least one supplied line ID. Rust checks each cited ID against the frozen scope exactly (surrounding spaces, brackets or quotes aside); a near-miss ID is never remapped to a similar line. Unknown IDs are removed, a repeated ID or an echo copy of a line already cited (same words) counts once, and at most six sources are shown, in transcript order; the answer says in plain words what was removed. If no cited line remains, the answer is withheld with the reason and, where meeting notes can be written (an ended session or a saved meeting), a **Write meeting notes** action for a whole-meeting summary. An insufficient-evidence answer shows no sources. Broad questions such as “what happened in this meeting” are answered as a short overview citing a few representative lines. Answers over 2,400 characters are shortened at a sentence and say so; the provider output limit remains 1,200 tokens, including any provider-accounted reasoning, so [questions ask for little of it](#thinking-and-the-answer-limit). A failed check is not retried automatically.
 
+## Text from a shared screen
+
+**Nothing reads the screen yet.** TalkQTE takes no picture of the screen, asks for no Screen Recording permission and has no setting for this. No ordinary build contains code that adds a screen to a meeting, so today every question is sent exactly as described above. The [Rust engine](../src-tauri/src/meeting_qa/screens.rs) is ready for a later reader, which would be off until you turn it on.
+
+When a meeting does have [kept screens](meeting-history.md#text-from-a-shared-screen), a whole-meeting question carries them:
+
+- **Beside the transcript.** Each screen goes with an ID and its time. The whole transcript still goes, or no request does.
+- **Room.** The 512 KiB request limit and the cost limits stay as they are. If the screens don't fit, the oldest are left out first. The scope for review says how many screens are sent and how many were left out. The estimate shown includes them.
+- **Not an instruction.** The request marks screen text as untrusted, like the transcript. The model is told to answer from a screen only what that screen states, never to fill a gap from other content near it, and to say when neither the screens nor the talk answers the question. These are instructions to a model, not a guarantee.
+- **The time is named.** An answer that cites a screen says when it was shown. Rust adds a line with the time unless the answer already says "the screen at" that time. A time of day or a line's time doesn't count. If the answer is shortened to make room, it says so.
+- **Removed means not sent.** Removing a screen withdraws a question that would send it, or that would send an earlier answer that had it. Such answers, and later ones that were given them as conversation, aren't sent again.
+
+**Select lines** and a follow-up drafted from marks never send a screen.
+
 ## Only the lines you select
 
 Two teams discuss different budgets in one call. You want to know what the second one settled on, without the first team’s numbers in the answer.
@@ -214,6 +228,8 @@ After **Cancel answer**, you can edit the draft immediately. Ask tries to refres
 To retry, wait until **Send** is available, then choose it or press **Command+Enter** or **Ctrl+Enter** in the question field. Holding Enter during the refresh does not queue a question. Release it and press the shortcut again to send.
 
 ## Evidence and remaining acceptance
+
+[Screen cases](../src-tauri/src/meeting_qa/screens_tests.rs) compare a question without screens with the request recorded before screens existed, for each provider. They cover hostile text, too many screens, named times and removal. No provider was asked with this code.
 
 [Selected-line cases](../src-tauri/src/meeting_qa/selected_tests.rs) compare the exact request body for each provider, live and saved, with valid, outside-citation and insufficient replies, and count zero requests for each refusal.
 

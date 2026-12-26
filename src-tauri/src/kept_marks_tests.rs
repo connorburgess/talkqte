@@ -310,3 +310,6 @@ fn a_copy_kept_as_a_second_meeting_does_not_bring_a_removed_mark_back() {
 
 #[path = "kill_recovery_tests.rs"]
 mod kill_recovery_tests;
+
+#[path = "kept_screens_tests.rs"]
+mod kept_screens_tests;

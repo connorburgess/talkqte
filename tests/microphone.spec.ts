@@ -137,8 +137,10 @@ test('permission errors remain visible and retry waits for device cleanup', asyn
   await expect(
     panel.getByRole('button', { name: 'Start microphone' }),
   ).toBeEnabled();
+  await page.waitForTimeout(650);
   await panel.getByRole('button', { name: 'Start microphone' }).click();
   await expect(panel.getByRole('status')).toHaveText('Starting…');
+  await page.waitForTimeout(650);
   await panel.getByRole('button', { name: 'Stop microphone' }).click();
   await signal(page, { status: 'off', canStart: true, message: null });
   await expect(panel.getByRole('status')).toHaveText('Off');
@@ -165,6 +167,7 @@ test('a failed stop command never reports the microphone as off', async ({
   await expect(
     panel.getByRole('button', { name: 'Stop microphone' }),
   ).toBeEnabled();
+  await page.waitForTimeout(650);
   await panel.getByRole('button', { name: 'Stop microphone' }).click();
   await expect(panel.getByRole('status')).toHaveText('Stopping…');
   await expect(panel.getByRole('alert')).toHaveCount(0);
@@ -182,6 +185,7 @@ test('a queued stop acknowledges the request without claiming native cleanup has
   const panel = page.getByRole('region', { name: 'Microphone', exact: true });
   await panel.getByRole('button', { name: 'Start microphone' }).click();
   await page.evaluate(() => window.microphoneTest.holdNextStop());
+  await page.waitForTimeout(650);
   await panel.getByRole('button', { name: 'Stop microphone' }).click();
   await expect(panel).toContainText('Stop requested… waiting for microphone.');
   await expect(panel.getByRole('status')).toHaveText('Starting…');
@@ -588,6 +592,7 @@ test('input label follows ordered capture state through stop, failure and explic
     deviceName: 'Garden USB microphone',
   });
   await expect(panel).toContainText('Input: Garden USB microphone');
+  await page.waitForTimeout(650);
   await panel.getByRole('button', { name: 'Stop microphone' }).click();
   await expect(panel).toContainText('Releasing input: Garden USB microphone');
   await signal(page, {
@@ -602,6 +607,7 @@ test('input label follows ordered capture state through stop, failure and explic
     deviceName: 'Garden USB microphone',
   });
   await expect(panel).not.toContainText('Garden USB microphone');
+  await page.waitForTimeout(650);
   await panel.getByRole('button', { name: 'Start microphone' }).click();
   await signal(page, { status: 'listening', deviceName: 'Orchard headset' });
   await expect(panel).toContainText('Input: Orchard headset');

@@ -262,6 +262,15 @@ pub(crate) fn merge(
             .zip(later.questions_asked)
             .map(|(a, b)| a.saturating_add(b)),
         notes_revision: earlier.notes_revision,
+        screens: {
+            let mut screens = earlier.screens.clone();
+            screens.extend(later.screens.into_iter().map(|mut screen| {
+                screen.at_ms = screen.at_ms.saturating_add(offset);
+                screen
+            }));
+            crate::screen_text::fit(&mut screens);
+            screens
+        },
         // The saved meeting is the only holder of its confirmed commitments.
         // Nothing reads them from a session, an update keeps the saved list
         // whatever arrives, and a copy of them here would reach the recovery
@@ -323,9 +332,13 @@ impl Engine {
     /// session has something to continue.
     pub fn resume_point(
         &self,
-        kept: Option<(String, Content)>,
+        mut kept: Option<(String, Content)>,
         include_application: bool,
     ) -> Option<Resumed> {
+        // It was read before the start took the session lock.
+        if let Some((_, saved)) = &mut kept {
+            self.drop_removed_screens(saved);
+        }
         // The saved copy says so itself, unless this session never reached it:
         // then its last update failed and the recovery copy may hold more.
         let stored = match &kept {
@@ -354,6 +367,7 @@ impl Engine {
             (Some(_), Some((_, saved))) => {
                 so_far.take_saved_speakers(&saved);
                 so_far.take_saved_marks(&saved);
+                so_far.take_saved_screens(&saved);
                 None
             }
             (_, kept) => kept,
@@ -393,6 +407,7 @@ impl Engine {
         self.notes_emptied = resumed.notes_emptied;
         self.focus_emptied = resumed.focus_emptied;
         self.resumed = Some(resumed);
+        self.count_screens();
         self.changed();
     }
 
@@ -452,6 +467,7 @@ impl Engine {
             self.state.meeting_notes = crate::meeting_notes::Phase::None;
             self.meeting_qa = Default::default();
             self.deleted_continuation = true;
+            self.count_screens();
             self.changed();
         }
     }
@@ -471,6 +487,7 @@ impl Engine {
         part.meeting_notes = None;
         part.live_list = None;
         part.questions_asked = None;
+        part.screens.clear();
         part.cue_outcomes = None;
         part.cue_outcome_history = None;
         (!part.transcript.is_empty()).then_some(part)
@@ -605,6 +622,7 @@ impl Engine {
             live_list: self.kept_live_list(),
             questions_asked: Some(self.questions_asked()),
             notes_revision: None,
+            screens: self.own_screens(),
             commitments: Vec::new(),
         }
     }

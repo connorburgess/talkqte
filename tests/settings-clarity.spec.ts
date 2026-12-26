@@ -186,9 +186,9 @@ test('each Settings section reads as one outline: section, then setting or group
     'Cues & companion': [
       '3 Your name',
       '3 Mentioned you',
-      '3 Glance view',
-      '3 Question timing',
-      '3 Floating question window',
+      '3 Cue text size',
+      '3 Cue timing',
+      '3 Show the companion',
       '3 Companion position',
     ],
     'Capture & prompts': [
@@ -265,7 +265,7 @@ for (const width of [390, 1320, 1800])
         [
           'Mentioned you',
           'Time check near the end of calendar meetings',
-          'Floating question window',
+          'Show the companion',
         ],
       ],
       ['Capture & prompts', ['Keep a local audio recording of each session']],
@@ -297,8 +297,8 @@ for (const width of [390, 1320, 1800])
     const fields = [];
     for (const field of [
       page.getByLabel('Name', { exact: true }),
-      page.getByLabel('Question text', { exact: true }),
-      page.getByLabel('Question timing', { exact: true }),
+      page.getByLabel('Size', { exact: true }),
+      page.getByLabel('Cue timing', { exact: true }),
       page.getByLabel('Position', { exact: true }),
     ]) {
       const { x, width: wide } = (await field.boundingBox())!;

@@ -107,8 +107,9 @@ pub async fn question_scope(
             if reset_conversation == Some(true) {
                 record.forget();
             }
-            record.prepare_source(
+            record.prepare_with_screens(
                 meeting_qa::saved_lines(meeting),
+                &meeting.content.screens,
                 source,
                 false,
                 llm_provider::resolved_cue_model(),
