@@ -94,41 +94,93 @@ pub(super) fn newest_that_fit(
     found
 }
 
-/// `answer`, naming the time of every screen it cites. The instructions ask
-/// for it; where the model did not, a last line says it.
-pub(super) fn name_times(answer: &str, cited: &[&SentScreen]) -> String {
-    let said = |time: &str| {
-        answer.match_indices(time).any(|(at, _)| {
-            !answer[..at].ends_with(|c: char| c.is_ascii_digit() || c == ':')
-                && !answer[at + time.len()..].starts_with(|c: char| c.is_ascii_digit() || c == ':')
-        })
-    };
-    let mut times: Vec<String> = Vec::new();
-    for time in cited.iter().map(|screen| clock(screen.at_ms)) {
-        if !said(&time) && !times.contains(&time) {
-            times.push(time);
+/// `answer`, naming the time of every screen it cites, and whether it had to
+/// be shortened for that. The instructions ask for the times; where the model
+/// did not name one, a last line does.
+pub(super) fn name_times(answer: &str, cited: &[&SentScreen]) -> (String, bool) {
+    let mut text = answer.to_owned();
+    let mut shortened = false;
+    loop {
+        // Asked again after each cut, which can take a time with it.
+        let mut times: Vec<String> = Vec::new();
+        for time in cited.iter().map(|screen| clock(screen.at_ms)) {
+            if !names_screen_at(&text, &time) && !times.contains(&time) {
+                times.push(time);
+            }
         }
+        let Some(last) = times.pop() else {
+            return (text, shortened);
+        };
+        let line = if times.is_empty() {
+            format!("From the screen at {last}.")
+        } else {
+            format!("From the screens at {} and {last}.", times.join(", "))
+        };
+        let room = MAX_ANSWER_CHARS - line.chars().count() - 2;
+        if text.chars().count() <= room {
+            return (format!("{text}\n\n{line}"), shortened);
+        }
+        text = shorten(&text, room);
+        shortened = true;
     }
-    let Some(last) = times.pop() else {
-        return answer.to_owned();
-    };
-    let line = if times.is_empty() {
-        format!("From the screen at {last}.")
-    } else {
-        format!("From the screens at {} and {last}.", times.join(", "))
-    };
-    let room = MAX_ANSWER_CHARS - line.chars().count() - 2;
-    let answer = if answer.chars().count() > room {
-        shorten(answer, room)
-    } else {
-        answer.to_owned()
-    };
-    format!("{answer}\n\n{line}")
+}
+
+/// Whether `answer` says that a screen was shown at `time`: "the screen at
+/// 1:05", or in a list, "the screens at 1:05, 2:05 and 3:05". Any other 1:05
+/// can be a time of day or a line's, so it does not count.
+fn names_screen_at(answer: &str, time: &str) -> bool {
+    answer.match_indices(time).any(|(at, _)| {
+        let after = &answer[at + time.len()..];
+        if after.starts_with(|c: char| c.is_alphanumeric() || c == ':') || time_of_day(after) {
+            return false;
+        }
+        let before = answer[..at].to_lowercase();
+        let ends = |text: &str, words: &str| {
+            text.strip_suffix(words)
+                .is_some_and(|rest| !rest.ends_with(char::is_alphanumeric))
+        };
+        if ends(&before, "screen at ") {
+            return true;
+        }
+        let mut list = before.as_str();
+        while !ends(list, "screens at ") {
+            let rest = [", and ", " and ", ", "]
+                .iter()
+                .find_map(|between| list.strip_suffix(between));
+            let Some(rest) = rest else {
+                return false;
+            };
+            let earlier = rest.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
+            if earlier.len() == rest.len() {
+                return false;
+            }
+            list = earlier;
+        }
+        true
+    })
+}
+
+/// Whether what follows a time makes it one of the day: " pm", "a.m.".
+fn time_of_day(after: &str) -> bool {
+    let word: String = after
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '.' || *c == '\'')
+        .filter(|c| *c != '.')
+        .collect();
+    matches!(word.to_lowercase().as_str(), "am" | "pm" | "o'clock")
 }
 
 impl Scope {
+    /// The kept screens whose text this question may hold: those it sends,
+    /// and those behind the answers it sends as conversation.
+    pub(super) fn screens_used(&self) -> impl Iterator<Item = String> + '_ {
+        let sent = self.screens.iter().map(|screen| &screen.screen_id);
+        sent.chain(&self.screens_behind).cloned()
+    }
+
     fn carries(&self, ids: &[String]) -> bool {
-        self.screens.iter().any(|s| ids.contains(&s.screen_id))
+        self.screens_used().any(|id| ids.contains(&id))
     }
 
     /// The answer is here, so what the question sent is no longer needed.
@@ -146,8 +198,9 @@ impl Scope {
 }
 
 impl Record {
-    /// The person removed the screens `ids`: a question that would send one is
-    /// withdrawn, and an exchange that had one is no longer sent as context.
+    /// The person removed the screens `ids`. A question that would send one, or
+    /// an earlier answer that had one, is withdrawn. An exchange that had one,
+    /// itself or through such an answer, is no longer sent as conversation.
     pub(crate) fn forget_screens(&mut self, ids: &[String]) {
         let active = self.active.as_ref().map(|p| &p.scope);
         let planned = self.plan.as_ref().map(|(scope, _)| scope);

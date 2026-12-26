@@ -614,7 +614,7 @@ impl Store {
             return;
         }
         let keeps_audio = saved && self.checkpoint_keeps_audio(&copy);
-        if !keeps_audio && &copy.into_offer() == offer {
+        if !keeps_audio && copy.is_offered_as(offer) {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
     }
@@ -744,7 +744,7 @@ impl Store {
         };
         self.pending_copies()
             .into_iter()
-            .any(|(_, r)| &r.into_offer() == copy)
+            .any(|(_, r)| r.is_offered_as(copy))
     }
 
     pub(crate) fn decide_copy(
@@ -759,7 +759,7 @@ impl Store {
             self.shelve_uncertain(root)?;
             self.pending_copies()
                 .into_iter()
-                .find(|(_, r)| &r.clone().into_offer() == copy)
+                .find(|(_, r)| r.is_offered_as(copy))
                 .ok_or(Error::Revision)?
         };
         let id = path

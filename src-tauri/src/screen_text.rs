@@ -105,8 +105,14 @@ pub(crate) fn shed(screens: &mut Vec<Screen>, excess: usize) {
 
 /// Screens are an extra: whatever is wrong with them, the meeting is read.
 pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Screen>, D::Error> {
-    let Value::Array(values) = Value::deserialize(d)? else {
-        return Ok(Vec::new());
+    Value::deserialize(d).map(readable)
+}
+
+/// The screens in a file's `screens` that are read. It can hold more: ones
+/// that are damaged, repeated or over the bounds. Nothing shows those.
+pub(crate) fn readable(value: Value) -> Vec<Screen> {
+    let Value::Array(values) = value else {
+        return Vec::new();
     };
     let mut seen = std::collections::HashSet::new();
     let mut screens: Vec<Screen> = values
@@ -115,7 +121,7 @@ pub(crate) fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Scre
         .filter(|screen: &Screen| screen.valid() && seen.insert(screen.id.clone()))
         .collect();
     fit(&mut screens);
-    Ok(screens)
+    screens
 }
 
 /// Why a screen that was read is not kept.

@@ -1817,6 +1817,15 @@ impl Recovery {
         self
     }
 
+    /// Whether this copy on disk is the one that `offer` shows. A screen can
+    /// be removed from the copy while the offer is on screen or being
+    /// answered, so their screens are not compared.
+    fn is_offered_as(&self, offer: &Self) -> bool {
+        let mut copy = self.clone().into_offer();
+        copy.content.screens.clone_from(&offer.content.screens);
+        copy == *offer
+    }
+
     fn valid(&self) -> bool {
         self.content.valid()
             && self
@@ -2291,16 +2300,16 @@ impl Store {
             version: VERSION,
             meeting,
         });
-        if bytes.len() as u64 > MAX_MEETING_BYTES && meeting.content.cue_outcome_history.is_some() {
-            meeting.content.cue_outcome_history = None;
-            outcome.complete_evidence = false;
-            outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
+        if meeting.content.shed_screens(bytes.len(), MAX_MEETING_BYTES) {
             bytes = render(&MeetingFileOut {
                 version: VERSION,
                 meeting,
             });
         }
-        if meeting.content.shed_screens(bytes.len(), MAX_MEETING_BYTES) {
+        if bytes.len() as u64 > MAX_MEETING_BYTES && meeting.content.cue_outcome_history.is_some() {
+            meeting.content.cue_outcome_history = None;
+            outcome.complete_evidence = false;
+            outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
             bytes = render(&MeetingFileOut {
                 version: VERSION,
                 meeting,
@@ -3581,20 +3590,20 @@ impl Store {
             version: VERSION,
             recovery: &recovery,
         });
-        if bytes.len() as u64 > MAX_RECOVERY_BYTES && recovery.content.cue_outcome_history.is_some()
+        if recovery
+            .content
+            .shed_screens(bytes.len(), MAX_RECOVERY_BYTES)
         {
-            recovery.content.cue_outcome_history = None;
-            outcome.complete_evidence = false;
-            outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
             bytes = render(&RecoveryFileOut {
                 version: VERSION,
                 recovery: &recovery,
             });
         }
-        if recovery
-            .content
-            .shed_screens(bytes.len(), MAX_RECOVERY_BYTES)
+        if bytes.len() as u64 > MAX_RECOVERY_BYTES && recovery.content.cue_outcome_history.is_some()
         {
+            recovery.content.cue_outcome_history = None;
+            outcome.complete_evidence = false;
+            outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
             bytes = render(&RecoveryFileOut {
                 version: VERSION,
                 recovery: &recovery,
@@ -3641,7 +3650,10 @@ impl Store {
 
     /// How many more copies wait for an answer beside `offer`.
     pub(crate) fn others_waiting(&self, offer: &Recovery) -> usize {
-        self.offers().iter().filter(|copy| *copy != offer).count()
+        self.offers()
+            .iter()
+            .filter(|copy| !copy.is_offered_as(offer))
+            .count()
     }
 
     fn offers(&self) -> Vec<Recovery> {

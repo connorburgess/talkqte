@@ -46,6 +46,13 @@ fn saved(app: &App, id: &str) -> Vec<String> {
     words(&app.store.open_meeting(id).unwrap().content)
 }
 
+/// The word of each line the meeting holds.
+fn said(app: &App, id: &str) -> Vec<String> {
+    let lines = app.store.open_meeting(id).unwrap().content.transcript;
+    let word = |text: &str| text.split(' ').nth(1).unwrap().to_owned();
+    lines.iter().map(|line| word(&line.text)).collect()
+}
+
 fn remove_live(app: &App, screen: Option<&str>) -> Result<(), Error> {
     let session = app.state.0.lock().unwrap().engine.state.session.clone();
     remove_session_screens_in(&app.store, &app.state, &app.keeping, &session, screen)
@@ -315,6 +322,295 @@ fn a_waiting_offer_loses_the_screen_and_can_still_be_answered() {
     }
 }
 
+/// A saved meeting with a screen, and the offer of a resumed part of it that
+/// crashed. The offer's copy repeats the screen.
+fn offered_part(queued: bool) -> (App, String, String) {
+    let (app, one) = shared(RECOVERED, ONE);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    app.start(Some(SIBLING), true, true);
+    app.checkpoint();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    if queued {
+        app.start(Some("Marlgate"), true, false);
+        app.checkpoint();
+    }
+    (app, id, one)
+}
+
+#[test]
+fn an_offer_can_be_answered_after_a_removal_that_the_disk_refused() {
+    for keep in [false, true] {
+        for queued in [false, true] {
+            let (app, id, one) = offered_part(queued);
+            app.store.fail_next_summary_commit_for_test(&id);
+            let refused = remove_kept(&app, &id, Some(&one));
+            assert_eq!(refused.unwrap_err(), Error::Write);
+            // The copy has lost it, and the meeting still shows it.
+            assert_eq!(saved(&app, &id), [ONE]);
+            assert_eq!(holding(&app.root(), ONE).len(), 1);
+            assert_eq!(on_screen(&app), showing(RECOVERED, 0));
+            answer(&app, keep).unwrap();
+            assert_eq!(on_screen(&app), NOTHING, "{keep}, {queued}");
+            let lines: &[&str] = if keep {
+                &[RECOVERED, SIBLING]
+            } else {
+                &[RECOVERED]
+            };
+            assert_eq!(said(&app, &id), lines);
+            remove_kept(&app, &id, Some(&one)).unwrap();
+            nowhere(&app, ONE);
+        }
+    }
+}
+
+#[test]
+fn a_removal_while_an_offer_is_being_answered_does_not_stop_the_answer() {
+    for keep in [false, true] {
+        for queued in [false, true] {
+            let (app, id, one) = offered_part(queued);
+            // `answer`, with the removal once the offer has been taken.
+            let (offer_id, copy) = {
+                let mut keeping = app.keeping.0.lock().unwrap();
+                let id = keeping.offer_id;
+                (id, keeping.take_offer(id).unwrap())
+            };
+            remove_kept(&app, &id, Some(&one)).unwrap();
+            decide_recovery_in(
+                &app.store,
+                &app.state,
+                &app.keeping,
+                offer_id,
+                &copy,
+                keep,
+                false,
+            )
+            .unwrap();
+            let mut keeping = app.keeping.0.lock().unwrap();
+            keeping.finish_decision(&app.store, offer_id, copy, false);
+            drop(keeping);
+            assert_eq!(on_screen(&app), NOTHING, "{keep}, {queued}");
+            let lines: &[&str] = if keep {
+                &[RECOVERED, SIBLING]
+            } else {
+                &[RECOVERED]
+            };
+            assert_eq!(said(&app, &id), lines);
+            nowhere(&app, ONE);
+        }
+    }
+}
+
+/// Keep, Keep on the dock's card and the save at Stop copy the meeting, let
+/// go of the session, and then all call `keep_session` with the copy.
+#[test]
+fn a_screen_removed_between_the_copy_and_the_save_is_not_saved() {
+    let (app, one) = shared(SIBLING, ONE);
+    app.stop(AfterSessionKeep::Ask, false);
+    let (session, (content, allowance)) = {
+        let runtime = app.state.0.lock().unwrap();
+        let engine = &runtime.engine;
+        let copied = engine.keepable_with_allowance(false).unwrap();
+        (engine.history_session(), copied)
+    };
+    assert_eq!(words(&content), [ONE]);
+    remove_live(&app, Some(&one)).unwrap();
+    let mut runtime = app.state.0.lock().unwrap();
+    let (kept, _) = keep_session(
+        &mut runtime,
+        &app.keeping,
+        &app.store,
+        &app.notes,
+        &app.recordings,
+        session,
+        "Fictional planning",
+        false,
+        content,
+        allowance,
+    )
+    .unwrap();
+    // Nor does the page offer to update the meeting for it.
+    let now = runtime.engine.keepable_meeting(false).unwrap();
+    assert!(now == app.keeping.0.lock().unwrap().kept.as_ref().unwrap().content);
+    drop(runtime);
+    assert_eq!(said(&app, &kept.id), [SIBLING]);
+    assert!(saved(&app, &kept.id).is_empty());
+    nowhere(&app, ONE);
+}
+
+#[test]
+fn a_screen_removed_between_the_copy_and_an_update_stays_removed() {
+    let (app, one) = shared(SIBLING, ONE);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    note(&app, "Fictional pallets.");
+    let copy = || {
+        let runtime = app.state.0.lock().unwrap();
+        let content = runtime.engine.keepable_meeting(false).unwrap();
+        (runtime.engine.history_session(), content)
+    };
+    let before = own_text(&app.store.open_meeting(&id).unwrap().content);
+    let (session, content) = copy();
+    assert_eq!(words(&content), [ONE]);
+    remove_kept(&app, &id, Some(&one)).unwrap();
+    let stored = content.clone();
+    let updated = app.store.update_unless_changed(&id, &before, stored);
+    let updated = updated.unwrap();
+    update_held(
+        &app.state,
+        &app.keeping,
+        session,
+        &id,
+        content,
+        Some(&updated),
+    );
+    nowhere(&app, ONE);
+    assert!(copy().1 == app.keeping.0.lock().unwrap().kept.as_ref().unwrap().content);
+}
+
+#[test]
+fn a_screen_removed_between_the_copy_and_a_resume_is_not_in_the_session() {
+    let (app, one) = shared(RECOVERED, ONE);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    let read = app.store.open_meeting(&id).unwrap().content;
+    remove_kept(&app, &id, Some(&one)).unwrap();
+    app.start_from(Some(SIBLING), true, true, Some((id.clone(), read)));
+    let held = app.state.0.lock().unwrap().engine.session_screens();
+    assert_eq!(held, Default::default());
+    app.checkpoint();
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    assert_eq!(said(&app, &id), [RECOVERED, SIBLING]);
+    nowhere(&app, ONE);
+}
+
+/// As another running copy of the app does: this one's session is not told.
+fn removed_elsewhere(app: &App, id: &str) {
+    let store = Store::open(Some(app.root()), false);
+    let revision = store.open_meeting(id).unwrap().revision;
+    store.remove_screens(id, revision, None).unwrap();
+}
+
+#[test]
+fn a_refused_update_does_not_show_a_removed_screen_after_a_resume() {
+    let (app, _) = shared(RECOVERED, ONE);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    app.start(Some(SIBLING), true, true);
+    show(&app, TWO);
+    app.store.fail_next_index_commit_for_test();
+    let outcome = app.stop_as_app(AfterSessionKeep::Ask, false);
+    assert_eq!(outcome, StopOutcome::ResumedFailed);
+    removed_elsewhere(&app, &id);
+    app.start(Some("Marlgate"), true, true);
+    let held = app.state.0.lock().unwrap().engine.session_screens();
+    let earlier: Vec<_> = held.earlier.iter().map(|s| s.text.contains(TWO)).collect();
+    assert_eq!(earlier, [true], "only the part that is not saved yet");
+}
+
+/// The deletion record is damaged, so the copy is kept as a second meeting. It
+/// is the copy as it was before the removal, as a late write by another
+/// running copy of the app would leave it.
+#[test]
+fn a_copy_kept_as_a_second_meeting_does_not_bring_a_removed_screen_back() {
+    let (app, _) = shared(RECOVERED, ONE);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    app.start(Some(SIBLING), true, true);
+    show(&app, TWO);
+    app.checkpoint();
+    let copy = fs::read(app.root().join("recovery.json")).unwrap();
+    removed_elsewhere(&app, &id);
+    fs::write(app.root().join("recovery.json"), copy).unwrap();
+    let journal = app.data.0.join("meetings.deletions");
+    fs::create_dir_all(&journal).unwrap();
+    fs::write(journal.join("ids.json"), b"{").unwrap();
+    let app = relaunched(app, AfterSessionKeep::Ask);
+    let (offer_id, copy) = {
+        let mut keeping = app.keeping.0.lock().unwrap();
+        let id = keeping.offer_id;
+        (id, keeping.take_offer(id).unwrap())
+    };
+    let kept = decide_recovery_in(
+        &app.store,
+        &app.state,
+        &app.keeping,
+        offer_id,
+        &copy,
+        true,
+        true,
+    );
+    let second = kept.unwrap().unwrap().id;
+    assert_ne!(second, id);
+    assert_eq!(saved(&app, &second), [TWO]);
+    assert_eq!(said(&app, &second), [RECOVERED, SIBLING]);
+    nowhere(&app, ONE);
+}
+
+/// Adds an entry that no reader shows to the `screens` of a JSON file.
+fn damage(path: &Path, at: &str) {
+    let mut file: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let holder = file.pointer_mut(at).unwrap();
+    if holder.get("screens").is_none() {
+        holder["screens"] = serde_json::json!([]);
+    }
+    let skipped = serde_json::json!({"id":"damaged","atMs":1,"text":THREE});
+    let screens = holder["screens"].as_array_mut().unwrap();
+    screens.push(skipped);
+    fs::write(path, serde_json::to_vec(&file).unwrap()).unwrap();
+}
+
+#[test]
+fn removing_all_from_a_saved_meeting_clears_what_was_skipped_in_its_copies() {
+    for left in [false, true] {
+        let (app, id, one) = offered_part(false);
+        if !left {
+            remove_kept(&app, &id, Some(&one)).unwrap();
+        }
+        damage(&app.root().join("recovery.json"), "/content");
+        damage(&app.root().join(&id).join("meeting.json"), "");
+        remove_kept(&app, &id, None).unwrap();
+        nowhere(&app, ONE);
+        nowhere(&app, THREE);
+        answer(&app, true).unwrap();
+        assert_eq!(said(&app, &id), [RECOVERED, SIBLING]);
+        // Only the copy has one, and it is of another meeting: left alone.
+        let (app, id, _) = offered_part(false);
+        remove_kept(&app, &id, None).unwrap();
+        let path = app.root().join("recovery.json");
+        let text = fs::read_to_string(&path).unwrap();
+        let other = text.replace(&id, &"a".repeat(32));
+        fs::write(&path, other).unwrap();
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        file["content"]["recordingIds"] = serde_json::json!(["b".repeat(32)]);
+        fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        damage(&path, "/content");
+        remove_kept(&app, &id, None).unwrap();
+        assert_eq!(holding(&app.root(), THREE).len(), 1);
+    }
+}
+
+#[test]
+fn removing_all_from_a_session_clears_what_was_skipped() {
+    // Of a meeting that is not saved, and of the one it continues.
+    for was_saved in [false, true] {
+        let app = App::new();
+        app.start(Some(RECOVERED), true, false);
+        if was_saved {
+            app.stop_as_app(AfterSessionKeep::Auto, false);
+            let id = only_meeting(&app);
+            damage(&app.root().join(id).join("meeting.json"), "");
+            app.start(Some(SIBLING), true, true);
+        }
+        app.checkpoint();
+        damage(&app.root().join("recovery.json"), "/content");
+        remove_live(&app, None).unwrap();
+        nowhere(&app, THREE);
+        assert!(!holding(&app.root(), RECOVERED).is_empty());
+    }
+}
+
 const IN_PLACE: [&str; 4] = [
     "before a copy lost a screen",
     "after the copies lost a screen",
@@ -362,15 +658,19 @@ fn a_crash_while_a_removal_rewrites_the_checkpoint_loses_no_text() {
         "partway through the recovery copy",
         "before the recovery copy is in place",
     ] {
-        let (app, _) = shared(SIBLING, ONE);
+        // Two parts, so that more than the offer's first line is there to lose.
+        let app = App::unsaved_first_part();
+        app.start(Some(SIBLING), true, true);
+        show(&app, ONE);
         app.checkpoint();
         crash(&app, point, || {
             // The rewrite does not pass the recovery writer's own first point.
             remove_live(&app, None)
         });
         let app = relaunched(app, AfterSessionKeep::Ask);
-        assert_eq!(offered(&app).as_deref(), Some(SIBLING), "{point}");
+        assert_eq!(offered(&app).as_deref(), Some(RECOVERED), "{point}");
         let id = answer(&app, true).unwrap().unwrap().id;
+        assert_eq!(said(&app, &id), [RECOVERED, SIBLING], "{point}");
         remove_kept(&app, &id, None).unwrap();
         nowhere(&app, ONE);
     }

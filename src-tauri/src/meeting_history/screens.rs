@@ -37,26 +37,69 @@ fn ids(screens: &[Screen]) -> Vec<String> {
     screens.iter().map(|screen| screen.id.clone()).collect()
 }
 
-/// Takes the screens `ids` out of a recovery copy's JSON, and leaves all else
-/// in it as it was. `None` if it has none of them.
-fn without(bytes: &[u8], ids: &[String]) -> Option<Vec<u8>> {
+/// Takes the screens `ids` out of `content`, a file's JSON, and with `skipped`
+/// also what the reader skips there, which nothing shows. All else stays as it
+/// was. False if there is nothing to take.
+fn take_out(content: &mut Value, ids: &[String], skipped: bool) -> bool {
+    let Some(content) = content.as_object_mut() else {
+        return false;
+    };
+    let Some(held) = content.get_mut("screens").filter(|held| !held.is_null()) else {
+        return false;
+    };
+    if !skipped {
+        let Some(screens) = held.as_array_mut() else {
+            return false;
+        };
+        let before = screens.len();
+        screens.retain(|screen| {
+            let id = screen.get("id").and_then(Value::as_str);
+            !id.is_some_and(|id| ids.iter().any(|gone| gone == id))
+        });
+        return screens.len() < before;
+    }
+    let mut left = screen_text::readable(held.clone());
+    left.retain(|screen| !ids.contains(&screen.id));
+    let left = serde_json::json!(left);
+    if *held == left {
+        return false;
+    }
+    *held = left;
+    true
+}
+
+/// Whose recovery copies also lose what the reader skips in them.
+struct Whose<'a> {
+    meeting: Option<&'a str>,
+    recordings: &'a [String],
+}
+
+impl Whose<'_> {
+    fn copy(&self, copy: &Value) -> bool {
+        let text = |value: &Value, id: &str| value.as_str() == Some(id);
+        self.meeting
+            .is_some_and(|id| copy.get("keptId").is_some_and(|kept| text(kept, id)))
+            || copy
+                .pointer("/content/recordingIds")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|held| self.recordings.iter().any(|id| text(held, id)))
+    }
+}
+
+/// A recovery copy without the screens `ids`. `None` if that changes nothing.
+fn without(bytes: &[u8], ids: &[String], all_of: Option<&Whose>) -> Option<Vec<u8>> {
     let mut copy: Value = serde_json::from_slice(bytes).ok()?;
-    let screens = copy
-        .get_mut("content")?
-        .get_mut("screens")?
-        .as_array_mut()?;
-    let before = screens.len();
-    screens.retain(|screen| {
-        let id = screen.get("id").and_then(Value::as_str);
-        !id.is_some_and(|id| ids.iter().any(|gone| gone == id))
-    });
-    (screens.len() < before).then(|| render(&copy))
+    let skipped = all_of.is_some_and(|whose| whose.copy(&copy));
+    take_out(copy.get_mut("content")?, ids, skipped).then(|| render(&copy))
 }
 
 impl Store {
     /// Removes one screen of a saved meeting, or with `None` all of them, if
     /// the meeting is still at `revision`. Returns the meeting, and the IDs of
-    /// what went.
+    /// what went. All of them includes what the reader skips as damaged or
+    /// over the bounds, here and in the meeting's recovery copies.
     ///
     /// The recovery copies go first, and the meeting's file last: until that
     /// is written the meeting still shows the screen, so an error or a crash
@@ -79,11 +122,22 @@ impl Store {
         }
         let mut gone = ids(&meeting.content.screens);
         gone.retain(|id| screen.is_none_or(|screen| screen == id));
-        if gone.is_empty() {
+        let all = screen.is_none();
+        let changes = !gone.is_empty() || (all && Self::skips_screens(&root, id)?);
+        if !changes && !all {
             return Ok((meeting, gone));
         }
-        self.withdraw_question(Some(id));
-        self.scrub_copies(&root, &gone)?;
+        if changes {
+            self.withdraw_question(Some(id));
+        }
+        let whose = Whose {
+            meeting: Some(id),
+            recordings: &meeting.content.recording_ids,
+        };
+        self.scrub_copies(&root, &gone, all.then_some(&whose))?;
+        if !changes {
+            return Ok((meeting, gone));
+        }
         #[cfg(test)]
         recovery_guard::interrupt("after the copies lost a screen");
         meeting.content.screens.retain(|s| !gone.contains(&s.id));
@@ -102,12 +156,22 @@ impl Store {
         Ok((meeting, gone))
     }
 
+    /// Whether the file of meeting `id` holds screens that the reader skips.
+    fn skips_screens(root: &Path, id: &str) -> Result<bool, Error> {
+        let bytes = read_bounded(&Self::meeting_path(root, id), MAX_MEETING_BYTES);
+        let file = bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let mut file: Value = file.ok_or(Error::Unreadable)?;
+        Ok(take_out(&mut file, &[], true))
+    }
+
     /// Removes the screens `ids` of the session recorded as `recordings`,
-    /// which is not saved, from every file that may hold them.
+    /// which is not saved, from every file that may hold them. With `all`, its
+    /// copies also lose what the reader skips in them.
     pub(crate) fn remove_unsaved_screens(
         &self,
         recordings: &[String],
         ids: &[String],
+        all: bool,
     ) -> Result<(), Error> {
         // With nowhere to write, nothing was written.
         let Some(root) = self.root.clone() else {
@@ -115,14 +179,26 @@ impl Store {
         };
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         self.ensure_current_deletion_epoch(&root)?;
-        self.clear_refused_saves(&root, recordings)?;
-        self.scrub_copies(&root, ids)
+        if !ids.is_empty() {
+            self.clear_refused_saves(&root, recordings)?;
+        }
+        let whose = Whose {
+            meeting: None,
+            recordings,
+        };
+        self.scrub_copies(&root, ids, all.then_some(&whose))
     }
 
-    /// Rewrites every recovery copy that holds one of the screens `ids`. Call
-    /// under the store's lock. One that cannot be read is left, as when its
+    /// Rewrites every recovery copy that holds one of the screens `ids`, and
+    /// those of `all_of` that hold what the reader skips. Call under the
+    /// store's lock. One that cannot be read is left, as when its
     /// meeting is deleted: nothing shows or saves it.
-    fn scrub_copies(&self, root: &Path, ids: &[String]) -> Result<(), Error> {
+    fn scrub_copies(
+        &self,
+        root: &Path,
+        ids: &[String],
+        all_of: Option<&Whose>,
+    ) -> Result<(), Error> {
         if !root.try_exists().map_err(|_| Error::Unreadable)? {
             return Ok(());
         }
@@ -135,7 +211,7 @@ impl Store {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(_) => return Err(Error::Unreadable),
             };
-            let Some(bytes) = without(&bytes, ids) else {
+            let Some(bytes) = without(&bytes, ids, all_of) else {
                 continue;
             };
             let queued = path.file_name().and_then(|name| name.to_str());
@@ -157,7 +233,9 @@ impl Store {
         }
         // A checkpoint this run could not put in place has the text too. The
         // next one is written from the session.
-        first_save::drop_own_checkpoint(root);
+        if !ids.is_empty() {
+            first_save::drop_own_checkpoint(root);
+        }
         Ok(())
     }
 

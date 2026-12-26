@@ -261,6 +261,14 @@ fn an_answer_from_a_screen_names_its_time() {
     for answer in [
         "It reopens on 14 March.",
         "At 11:05 and 1:051 it was 14 March.",
+        // A time of day, a line's time, and one that no word ties to a screen.
+        "Doors open at 1:05 pm on Friday.",
+        "Doors by the screen at 1:05 pm, or 1:05 PM.",
+        "They come by the screen at 1:05pm.",
+        "The line at 1:05 says so [1:05].",
+        "The touchscreen at 1:05 was new.",
+        "Doors open at 1:05.",
+        "The screens at the door, and 1:05.",
     ] {
         let added = shown(answer, &["line-0", "screen-1"]);
         assert_eq!(
@@ -278,6 +286,15 @@ fn an_answer_from_a_screen_names_its_time() {
         .answer
         .ends_with("\n\nFrom the screens at 1:05 and 2:05."));
     assert_eq!(both.citations, ["screen-1", "screen-2"]);
+    for named in [
+        "The screens at 1:05 and 2:05 differ.",
+        "Screens at 0:10, 1:05, and 2:05 differ.",
+        "The screen at 2:05 repeats the screen at 1:05.",
+    ] {
+        assert_eq!(shown(named, &["screen-1", "screen-2"]).answer, named);
+    }
+    let one = shown("The screen at 1:05 and 2:05.", &["screen-1", "screen-2"]);
+    assert!(one.answer.ends_with("\n\nFrom the screen at 2:05."));
     // An ID in the text becomes the time.
     let inline = shown("As screen-1 shows, 14 March [screen-1].", &["screen-1"]);
     assert_eq!(
@@ -288,6 +305,18 @@ fn an_answer_from_a_screen_names_its_time() {
     let long = shown(&"word ".repeat(600), &["screen-1"]);
     assert!(long.answer.chars().count() <= MAX_ANSWER_CHARS);
     assert!(long.answer.ends_with("From the screen at 1:05."));
+    assert_eq!(long.checks, [SHORTENED]);
+    // Within the limit, until the line is added. The cut takes the sentence
+    // that named the other screen, so the line names both.
+    let end = "The screen at 1:05 says no.";
+    let start = "word ".repeat(472);
+    let whole = format!("{}. {end}", start.trim_end());
+    assert!((2_380..=MAX_ANSWER_CHARS).contains(&whole.chars().count()));
+    let cut = shown(&whole, &["screen-1", "screen-2"]);
+    assert!(!cut.answer.contains(end));
+    assert!(cut.answer.ends_with("From the screens at 1:05 and 2:05."));
+    assert!(cut.answer.chars().count() <= MAX_ANSWER_CHARS);
+    assert_eq!(cut.checks, [SHORTENED]);
     // From the talk alone, no screen is named.
     assert_eq!(shown("It reopens.", &["line-1"]).answer, "It reopens.");
 }
@@ -343,6 +372,60 @@ fn removing_a_screen_withdraws_the_question_and_the_exchange_that_had_it() {
         let next = review(&mut record, lines(3), &screens[1..], &target);
         assert_eq!((next.prior_pairs, next.omitted_pairs), (left, 0));
     }
+}
+
+/// Asks about `screens` and answers, with the conversation so far.
+fn exchange(record: &mut Record, screens: &[Screen], target: &ResolvedModel) {
+    record.last = None;
+    let scope = review(record, lines(3), screens, target);
+    let p = record.begin(&scope.ticket, "When?", target).unwrap();
+    let answer = validate(&reply("On 14 March.", &["line-0"]), &p);
+    assert!(record.finish(&p, "When?".into(), &answer));
+}
+
+#[test]
+fn removing_a_screen_withdraws_what_it_reached_through_an_earlier_answer() {
+    let target = target(1);
+    let screens = kept(&["Café | 14 March", "Budget"]);
+    let gone = [screens[0].id.clone()];
+    // The first answer had it. Later questions send only the other screen.
+    let answered = |more: usize| {
+        let mut record = Record::default();
+        exchange(&mut record, &screens, &target);
+        for _ in 0..more {
+            exchange(&mut record, &screens[1..], &target);
+        }
+        record.last = None;
+        record
+    };
+    let mut record = answered(0);
+    let scope = review(&mut record, lines(3), &screens[1..], &target);
+    assert_eq!(scope.prior_pairs, 1);
+    assert!(!serde_json::to_string(&scope).unwrap().contains(&gone[0]));
+    record.forget_screens(&gone);
+    assert!(record.begin(&scope.ticket, "And?", &target).is_err());
+
+    let mut record = answered(0);
+    let scope = review(&mut record, lines(3), &screens[1..], &target);
+    let p = record.begin(&scope.ticket, "And?", &target).unwrap();
+    assert!(p.body().to_string().contains("On 14 March."));
+    record.forget_screens(&gone);
+    assert!(p.cancelled() && !record.accepts(&p));
+
+    // Each of these answers was given the one before it.
+    for more in [1, 3, CHAT_PAIRS + 1] {
+        let mut record = answered(more);
+        record.forget_screens(&gone);
+        assert!(record.history().is_empty(), "{more}");
+        let next = review(&mut record, lines(3), &screens[1..], &target);
+        assert_eq!((next.prior_pairs, next.omitted_pairs), (0, 0));
+    }
+    // An answer from before the screen was sent stays.
+    let mut record = Record::default();
+    exchange(&mut record, &screens[1..], &target);
+    exchange(&mut record, &screens, &target);
+    record.forget_screens(&gone);
+    assert_eq!(record.history().len(), 1);
 }
 
 fn saved(screens: &[Screen]) -> Meeting {

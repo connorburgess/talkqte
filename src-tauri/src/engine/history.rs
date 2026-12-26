@@ -332,9 +332,13 @@ impl Engine {
     /// session has something to continue.
     pub fn resume_point(
         &self,
-        kept: Option<(String, Content)>,
+        mut kept: Option<(String, Content)>,
         include_application: bool,
     ) -> Option<Resumed> {
+        // It was read before the start took the session lock.
+        if let Some((_, saved)) = &mut kept {
+            self.drop_removed_screens(saved);
+        }
         // The saved copy says so itself, unless this session never reached it:
         // then its last update failed and the recovery copy may hold more.
         let stored = match &kept {

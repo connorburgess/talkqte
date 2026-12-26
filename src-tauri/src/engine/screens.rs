@@ -2,7 +2,7 @@
 //! nothing reads the screen today, so an ordinary build only ever has those
 //! of a resumed meeting's earlier parts, and never any.
 use super::Engine;
-use crate::screen_text::Screen;
+use crate::{meeting_history::Content, screen_text::Screen};
 use serde::Serialize;
 
 /// For the notebook: how many screens this meeting has, and a number that
@@ -76,6 +76,9 @@ impl Engine {
     /// Forgets the screens with these IDs, and withdraws a question that
     /// would send one. The caller has removed them from the disk.
     pub(crate) fn forget_screens(&mut self, ids: &[String]) {
+        self.screens_removed.extend_from_slice(ids);
+        // Also for a screen that has made room for later ones since.
+        self.meeting_qa.forget_screens(ids);
         let before = self.screen_count();
         let gone = |screen: &Screen| ids.contains(&screen.id);
         self.screens.retain(|screen| !gone(screen));
@@ -83,14 +86,21 @@ impl Engine {
             resumed.earlier.screens.retain(|screen| !gone(screen));
         }
         if self.screen_count() != before {
-            self.meeting_qa.forget_screens(ids);
             self.screens_changed();
         }
+    }
+
+    /// For a copy of this session's meeting made before the session lock was
+    /// let go: takes out the screens that the person removed since.
+    pub(crate) fn drop_removed_screens(&self, content: &mut Content) {
+        let removed = |screen: &Screen| self.screens_removed.contains(&screen.id);
+        content.screens.retain(|screen| !removed(screen));
     }
 
     /// For a new session, or one that turned out empty.
     pub(super) fn clear_screens(&mut self) {
         self.screens.clear();
+        self.screens_removed.clear();
         self.screens_dropped = 0;
         self.screen_edits = 0;
         self.state.screens = None;

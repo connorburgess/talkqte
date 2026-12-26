@@ -50,13 +50,12 @@ struct KeepingState {
 }
 
 impl KeepingState {
-    /// They are gone from the disk. An offer is found again by comparing it
-    /// with its copy there.
+    /// They are gone from the disk. A recovery offer needs no change: its
+    /// answer finds and uses the copy there, whichever screens that has.
     fn forget_screens(&mut self, ids: &[String]) {
-        let kept = self.kept.iter_mut().map(|kept| &mut kept.content);
-        let offered = self.recovery.iter_mut().map(|copy| &mut copy.content);
-        for content in kept.chain(offered) {
-            content.screens.retain(|screen| !ids.contains(&screen.id));
+        if let Some(kept) = &mut self.kept {
+            let screens = &mut kept.content.screens;
+            screens.retain(|screen| !ids.contains(&screen.id));
         }
     }
 
@@ -702,7 +701,7 @@ fn publish_session(
     session: u64,
     title: &str,
     include_application: bool,
-    content: Content,
+    mut content: Content,
     allowance: crate::notes_allowance::Allowance,
     attach: impl FnOnce(&str, &Content) -> Option<&'static str>,
 ) -> Result<(Summary, Option<&'static str>), Error> {
@@ -714,6 +713,8 @@ fn publish_session(
     {
         return Err(Error::Revision);
     }
+    // The caller let go of the runtime lock after it copied `content`.
+    runtime.engine.drop_removed_screens(&mut content);
     let mut current = keeping.0.lock().map_err(|_| Error::Unreadable)?;
     if current.kept.as_ref().is_some_and(|k| k.session == session) {
         return Err(Error::Revision);
@@ -992,6 +993,41 @@ pub(crate) async fn keep_meeting_in_history(
     Ok(summary)
 }
 
+/// Saved meeting `id` now holds the notes and focus of `content`, and all of
+/// it if the update succeeded, with `updated`.
+fn update_held(
+    state: &AppState,
+    keeping: &Keeping,
+    session: u64,
+    id: &str,
+    mut content: Content,
+    updated: Option<&Summary>,
+) {
+    // Both locks, in their usual order, so no screen is removed in between.
+    let mut runtime = state.0.lock().ok();
+    if let Some(runtime) = &mut runtime {
+        if runtime.engine.history_session() == session {
+            text_stored(&mut runtime.engine, id, &content);
+            // One can have been removed since `content` was copied. The saved
+            // meeting's own list decided what the update wrote.
+            runtime.engine.drop_removed_screens(&mut content);
+        }
+    }
+    let Ok(mut keeping) = keeping.0.lock() else {
+        return;
+    };
+    if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
+        match updated {
+            Some(summary) => {
+                kept.title = summary.title.clone();
+                kept.content = content;
+            }
+            // It holds this text all the same: a retry must know it.
+            None => (kept.content.notes, kept.content.focus) = own_text(&content),
+        }
+    }
+}
+
 /// Adds the session's later changes (notes, meeting notes kept after it
 /// ended, echo answers) to the meeting it was kept as.
 #[tauri::command]
@@ -1037,23 +1073,15 @@ pub(crate) async fn update_kept_session_meeting(
     })
     .await?;
     if held {
-        if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
-            if runtime.engine.history_session() == session {
-                text_stored(&mut runtime.engine, &id, &content);
-            }
-        }
-        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-            if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
-                match &result {
-                    Ok(summary) => {
-                        kept.title = summary.title.clone();
-                        kept.content = content;
-                    }
-                    // It holds this text all the same: a retry must know it.
-                    Err(_) => (kept.content.notes, kept.content.focus) = own_text(&content),
-                }
-            }
-        }
+        let (state, keeping) = (app.state::<AppState>(), app.state::<Keeping>());
+        update_held(
+            &state,
+            &keeping,
+            session,
+            &id,
+            content,
+            result.as_ref().ok(),
+        );
     }
     // The saved meeting's lines may have changed (an echo answer does that),
     // so every page that holds words from it must read it again. Said here
@@ -1319,8 +1347,12 @@ fn publish_now(app: &tauri::AppHandle) {
 }
 
 /// Both locks are held through the write, in their usual order, so no
-/// checkpoint, Stop or Keep can write a screen again that is being removed.
-/// Memory follows the disk: after an error the screen is still shown.
+/// checkpoint overtakes a removal. A Keep, the save at Stop, an update and a
+/// resume can copy the meeting before a removal and use that copy after it.
+/// The first two and the resume drop what the engine says was removed since
+/// (`Engine::drop_removed_screens`), and an update takes the list of the saved
+/// meeting (`Content::take_saved_screens`). Memory follows the disk: after an
+/// error the screen is still shown.
 fn remove_kept_screens_in(
     store: &Store,
     state: &AppState,
@@ -1357,7 +1389,7 @@ fn remove_session_screens_in(
         .map(|held| held.id)
         .collect();
     ids.retain(|id| screen.is_none_or(|screen| screen == id));
-    if ids.is_empty() {
+    if ids.is_empty() && screen.is_some() {
         return Ok(());
     }
     let mut keeping = keeping.0.lock().map_err(|_| Error::Unreadable)?;
@@ -1368,29 +1400,20 @@ fn remove_session_screens_in(
         .map(|kept| kept.id.clone())
         .or_else(|| engine.resumed_kept().map(|(id, _)| id.to_owned()));
     if let Some(id) = saved {
-        let saved = match store.open_meeting(&id) {
-            Ok(meeting) => Some(meeting),
-            // Deleted: nothing of it is left to remove.
-            Err(Error::Missing) => None,
-            Err(error) => return Err(error),
-        };
-        if let Some(mut meeting) = saved {
-            let holds = |meeting: &Meeting, id: &String| {
-                meeting.content.screens.iter().any(|held| held.id == *id)
-            };
-            for id in &ids {
-                if holds(&meeting, id) {
-                    let revision = meeting.revision;
-                    meeting = store
-                        .remove_screens(&meeting.id, revision, screen.map(|_| id.as_str()))?
-                        .0;
-                }
+        match store.open_meeting(&id) {
+            // All of them: also what the reader skipped, so nothing shows it.
+            Ok(saved) => {
+                let (_, gone) = store.remove_screens(&id, saved.revision, screen)?;
+                ids.extend(gone);
             }
+            // Deleted: nothing of it is left to remove.
+            Err(Error::Missing) => {}
+            Err(error) => return Err(error),
         }
     }
     let own = || vec![engine.recording_id().to_owned()];
     let recordings = engine.capture_ids().unwrap_or_else(own);
-    store.remove_unsaved_screens(&recordings, &ids)?;
+    store.remove_unsaved_screens(&recordings, &ids, screen.is_none())?;
     keeping.forget_screens(&ids);
     engine.forget_screens(&ids);
     Ok(())

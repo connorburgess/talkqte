@@ -27,8 +27,8 @@ When a meeting does have [kept screens](meeting-history.md#text-from-a-shared-sc
 - **Beside the transcript.** Each screen goes with an ID and its time. The whole transcript still goes, or no request does.
 - **Room.** The 512 KiB request limit and the cost limits stay as they are. If the screens don't fit, the oldest are left out first. The scope for review says how many screens are sent and how many were left out. The estimate shown includes them.
 - **Not an instruction.** The request marks screen text as untrusted, like the transcript. The model is told to answer from a screen only what that screen states, never to fill a gap from other content near it, and to say when neither the screens nor the talk answers the question. These are instructions to a model, not a guarantee.
-- **The time is named.** An answer that cites a screen says when it was shown. If the model leaves the time out, Rust adds a line with it.
-- **Removed means not sent.** Removing a screen withdraws a question that would send it. It also ends any exchange that had it, so an earlier answer about it isn't sent again as conversation.
+- **The time is named.** An answer that cites a screen says when it was shown. Rust adds a line with the time unless the answer already says "the screen at" that time. A time of day or a line's time doesn't count. If the answer is shortened to make room, it says so.
+- **Removed means not sent.** Removing a screen withdraws a question that would send it, or that would send an earlier answer that had it. Such answers, and later ones that were given them as conversation, aren't sent again.
 
 **Select lines** and a follow-up drafted from marks never send a screen.
 

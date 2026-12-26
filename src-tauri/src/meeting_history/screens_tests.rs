@@ -163,6 +163,7 @@ fn screens_give_way_before_a_large_meeting_is_refused() {
     let text = "y".repeat(MAX_LINE_CHARS);
     let lines = usize::try_from(MAX_MEETING_BYTES).unwrap() / (MAX_LINE_CHARS + 70) - 2;
     large.transcript = vec![Line { text, ..line }; lines];
+    large.cue_outcome_history = Some(super::tests::cue_history(1, 0));
     let plain = store.keep("Large", large.clone()).unwrap().id;
     let room = MAX_MEETING_BYTES - fs::metadata(body(&folder, &plain)).unwrap().len();
     let fits = usize::try_from(room).unwrap() / 2_000;
@@ -178,6 +179,12 @@ fn screens_give_way_before_a_large_meeting_is_refused() {
     let saved = store.open_meeting(&id).unwrap().content;
     assert_eq!(saved.transcript.len(), lines);
     assert!(saved.screens.len() < count);
+    // They go before the record of cues.
+    let recorded = |content: &Content| {
+        let history = content.cue_outcome_history.as_ref();
+        history.is_some_and(|history| history.unavailable.is_none())
+    };
+    assert!(recorded(&saved));
     // The newest stay.
     assert_eq!(saved.screens.last(), large.screens.last());
     // The recovery copy the same way.
@@ -191,6 +198,45 @@ fn screens_give_way_before_a_large_meeting_is_refused() {
     let copy = store.read_recovery().unwrap().content;
     assert_eq!(copy.transcript.len(), lines);
     assert!(copy.screens.len() < count);
+    assert!(recorded(&copy));
+}
+
+#[test]
+fn removing_all_clears_what_the_reader_skipped_and_opening_clears_nothing() {
+    let folder = Folder::new("screens-skipped");
+    let store = folder.store();
+    let id = store.keep("Café works", with_screens(1_000, 1)).unwrap().id;
+    let path = body(&folder, &id);
+    let good: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let one = good["screens"][0].clone();
+    let damaged = serde_json::json!({"id":"x","atMs":1,"text":SHOWN});
+    let over: Vec<Value> = (0..=MAX_SCREENS)
+        .map(|n| serde_json::to_value(screen(n + 1, n as u64)).unwrap())
+        .collect();
+    for (screens, shown) in [
+        (serde_json::json!([damaged]), 0),
+        (serde_json::json!([damaged, one]), 1),
+        (serde_json::json!({"text":SHOWN}), 0),
+        (Value::from(SHOWN), 0),
+        (Value::from(over), MAX_SCREENS),
+    ] {
+        let mut file = good.clone();
+        file["screens"] = screens;
+        let bytes = serde_json::to_vec(&file).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let store = folder.store();
+        let open = store.open_meeting(&id).unwrap();
+        assert_eq!(open.content.screens.len(), shown);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let (now, gone) = store.remove_screens(&id, open.revision, None).unwrap();
+        assert_eq!((gone.len(), now.revision), (shown, open.revision + 1));
+        assert!(holding(&folder, SHOWN).is_empty());
+        assert_eq!(now.content.transcript, open.content.transcript);
+        // With nothing left, nothing is written.
+        let bytes = fs::read(&path).unwrap();
+        let (same, _) = store.remove_screens(&id, now.revision, None).unwrap();
+        assert_eq!((same, fs::read(&path).unwrap()), (now, bytes));
+    }
 }
 
 #[test]

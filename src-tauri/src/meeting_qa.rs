@@ -16,6 +16,7 @@ mod selected;
 pub use marks::{check as check_draft, saved_marked, Draft};
 pub use screens::SentScreen;
 
+const SHORTENED: &str = "Shortened to the 2,400-character answer limit.";
 pub const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_TOKENS: u64 = 1_200;
 const MAX_BYTES: usize = 512 * 1024;
@@ -124,6 +125,10 @@ pub struct Scope {
     /// How many older ones did not fit beside the whole transcript.
     #[serde(skip_serializing_if = "none_left_out")]
     pub screens_left_out: usize,
+    /// The kept screens behind the earlier answers this question sends as
+    /// conversation, also through answers before those.
+    #[serde(skip)]
+    screens_behind: Vec<String>,
 }
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn none_left_out(count: &usize) -> bool {
@@ -374,6 +379,7 @@ impl Record {
             .ok_or("Ask requires a priced model selected in Settings.")?;
         // No sampling or tail fallback. Omit whole oldest conversation pairs only.
         let mut conversation = Vec::new();
+        let mut screens_behind = Vec::new();
         let mut chat_bytes = 2;
         for entry in self.history.iter().rev().take(CHAT_PAIRS) {
             let pair = Exchange {
@@ -389,6 +395,7 @@ impl Record {
             }
             chat_bytes += bytes;
             conversation.push(pair);
+            screens_behind.extend(entry.scope.screens_used());
         }
         conversation.reverse();
         let mut selected = Vec::new();
@@ -454,6 +461,7 @@ impl Record {
             marked_then: Vec::new(),
             screens: sent,
             screens_left_out: left_out,
+            screens_behind,
         };
         self.plan = Some((scope.clone(), target));
         Ok(scope)
@@ -722,7 +730,7 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
     let mut checks = Vec::new();
     if answer.chars().count() > MAX_ANSWER_CHARS {
         answer = shorten(&answer, MAX_ANSWER_CHARS);
-        checks.push("Shortened to the 2,400-character answer limit.".to_string());
+        checks.push(SHORTENED.to_string());
     }
     if reply.insufficient {
         return Ok(Answer {
@@ -808,8 +816,12 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
     }
     kept.sort_unstable();
     shown.sort_by_key(|screen| screen.at_ms);
+    let (answer, cut) = screens::name_times(&answer, &shown);
+    if cut && !checks.iter().any(|check| check == SHORTENED) {
+        checks.push(SHORTENED.to_string());
+    }
     Ok(Answer {
-        answer: screens::name_times(&answer, &shown),
+        answer,
         insufficient: false,
         citations: kept
             .into_iter()

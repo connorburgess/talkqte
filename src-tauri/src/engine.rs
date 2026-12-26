@@ -1138,6 +1138,8 @@ pub struct Engine {
     screens: Vec<crate::screen_text::Screen>,
     /// How many of them went to make room for later ones.
     screens_dropped: usize,
+    /// The IDs of those the person removed. In memory only.
+    screens_removed: Vec<String>,
     /// Screens kept or removed, so the recovery writer copies either.
     screen_edits: u64,
     /// Zero until Focus changes during this session. Distinguishes an
@@ -1304,6 +1306,7 @@ impl Engine {
             mark_edits: 0,
             screens: Vec::new(),
             screens_dropped: 0,
+            screens_removed: Vec::new(),
             screen_edits: 0,
             focus_edits: 0,
             ended_automatically: None,
