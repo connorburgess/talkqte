@@ -105,7 +105,7 @@ through one field of the request (`runningList`, `utterances`,
 
 ## Running list (on by default)
 
-**Settings → Your API keys → Send a running list of earlier key lines** is on
+**Settings → Cues & companion → Send a running list of earlier key lines** is on
 by default (`cueRunningListOn` in settings; the earlier `cueRunningList` key is
 ignored so installations pick up the working default). It can be turned off in
 Settings before a session; it applies from the next live session and cannot
@@ -203,7 +203,7 @@ the harm rule and stays an off-by-default lab flag. Each is read once when a
 session is set up, so a change applies from the next live session, and each
 works without the other.
 
-- **Whole utterances** (on by default; **Settings → Your API keys → Join each
+- **Whole utterances** (on by default; **Settings → Cues & companion → Join each
   speaker's split lines**, saved as `cueWholeUtterancesOn`). Transcription
   often splits one sentence across several lines. With this on, the request
   joins consecutive lines into one event when they are next to each other in
@@ -405,7 +405,7 @@ same way.
 
 ## Live list
 
-**Settings → Your API keys → Keep a quiet live list** is on by default
+**Settings → Cues & companion → Keep a quiet live list** is on by default
 (`liveListOn` in settings; settings files without the key read as on). Like the running list, it can be changed only
 when no live session is running and applies from the next one. It runs only
 in own-key sessions, beside cues. When it is on, the **Details** under

@@ -79,11 +79,6 @@ const controls: [string, string, (page: Page) => Locator, string?][] = [
   ],
   [
     'Providers & keys',
-    'set_live_list',
-    (page) => box(page, 'Keep a quiet live list'),
-  ],
-  [
-    'Providers & keys',
     'check_permissions',
     (page) => page.locator('#permission-check-heading ~ button'),
   ],
@@ -100,6 +95,21 @@ const controls: [string, string, (page: Page) => Locator, string?][] = [
   ],
   [
     'Cues & companion',
+    'set_cue_running_list',
+    (page) => box(page, 'Send a running list of earlier key lines'),
+  ],
+  [
+    'Cues & companion',
+    'set_cue_utterances',
+    (page) => box(page, "Join each speaker's split lines"),
+  ],
+  [
+    'Cues & companion',
+    'set_live_list',
+    (page) => box(page, 'Keep a quiet live list'),
+  ],
+  [
+    'Cues & companion',
     'set_overlay',
     (page) => toggle(page, 'Show the companion'),
   ],
@@ -111,7 +121,7 @@ const controls: [string, string, (page: Page) => Locator, string?][] = [
   [
     'Capture & prompts',
     'set_calendar_prompts',
-    (page) => box(page, 'Use macOS Calendar for upcoming meetings'),
+    (page) => box(page, 'Use Apple Calendar for upcoming meetings'),
   ],
   [
     'Meetings & storage',
@@ -217,7 +227,7 @@ test('Reset settings: one press asks once, a double click goes no further, and t
 }) => {
   await standIn(page, '/?live&keys=set');
   await slowWrites(page);
-  await openSection(page, 'Meetings & storage');
+  await openSection(page, 'Privacy & setup');
   const ask = button(page, 'Reset settings…');
   const keep = button(page, 'Keep them');
 
@@ -275,7 +285,7 @@ test('Delete all meetings moves the focus to Cancel, back when kept, and to the 
   await expect(
     section.getByRole('heading', { name: 'Meetings' }),
   ).toBeFocused();
-  await expect(section.getByRole('status')).toHaveText(
+  await expect(section.getByRole('status').last()).toHaveText(
     'All saved meetings deleted.',
   );
 });
@@ -308,7 +318,7 @@ test('Reset panel sizes leaves the focus on its setting', async ({ page }) => {
     });
   });
   await standIn(page, '/?live&keys=set');
-  await openSection(page, 'Meetings & storage');
+  await openSection(page, 'Privacy & setup');
   await button(page, 'Reset panel sizes').focus();
   await page.keyboard.press('Enter');
   await expect(button(page, 'Reset panel sizes')).toBeDisabled();

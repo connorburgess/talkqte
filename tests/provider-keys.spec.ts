@@ -360,6 +360,10 @@ test('native fixture: the running list is on by default, turns off across IPC as
   page,
 }) => {
   await openNative(page);
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Cues & companion', exact: true })
+    .click();
   const box = page.getByRole('checkbox', {
     name: 'Send a running list of earlier key lines',
   });
@@ -398,6 +402,10 @@ test('native fixture: joining split lines is on by default, turns off across IPC
   page,
 }) => {
   await openNative(page);
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Cues & companion', exact: true })
+    .click();
   const box = page.getByRole('checkbox', {
     name: "Join each speaker's split lines",
   });

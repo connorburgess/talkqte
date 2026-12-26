@@ -2227,6 +2227,11 @@ svg {
   margin-top: var(--space-24);
   scroll-margin-top: var(--space-16);
 }
+/* Calendars comes last here, so Home's Calendar settings link needs room below
+ * it to bring that heading to the top. */
+#settings-capture {
+  padding-bottom: calc(var(--space-48) + var(--space-32));
+}
 .settings-group-head {
   display: grid;
   gap: 4px;
@@ -3011,6 +3016,10 @@ svg {
 /* A checkbox option in a setting sits a step below the line above it. */
 .setting-option {
   margin-top: var(--space-8);
+}
+/* More about one option, or its result: under that option's label text. */
+.setting-option-more {
+  padding-left: 32px;
 }
 .call-prompt-not-for {
   display: flex;

@@ -30,7 +30,7 @@ function formatSyncTime(epochMs: number | null): string {
   return `Synced ${formatClockTime(epochMs)}`;
 }
 
-/** Moves to the Apple Calendar option in the "Calendar & call prompts"
+/** Moves to the Apple Calendar option in the "Meeting prompts"
  * section further down the same Settings page, focusing its checkbox. */
 function showMacCalendarOption() {
   const section = document
@@ -88,10 +88,8 @@ function SpeakerSidesSetting() {
         <span>Suggest speaker sides from attendees</span>
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
-        When you prepare a Google Calendar meeting, its attendee names and email
-        domains stay on {thisDevice(platform)} and only suggest Teammate or
-        External for a speaker whose name matches an attendee. Nothing is
-        applied until you choose it. Turning this off clears them.
+        For a Google Calendar meeting you prepare. Attendee names and email
+        domains stay on {thisDevice(platform)}; turning this off clears them.
       </p>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -138,11 +136,9 @@ function SeriesSuggestionSetting() {
         <span>Suggest a series for repeating meetings</span>
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
-        When you save a meeting prepared from a repeating Google Calendar event,
-        TalkQTE can offer to link it with earlier meetings from that same event.
-        It keeps a fingerprint of the event on {thisDevice(platform)}, not its
-        ID or title, and links nothing until you choose. Turning this off
-        removes the fingerprints.
+        From the same Google Calendar event. A fingerprint of the event, not its
+        ID or title, is kept on {thisDevice(platform)}; turning this off removes
+        it.
       </p>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -205,6 +201,9 @@ export function DirectCalendarSettings({
   // client ID is hidden. Accounts already stored stay listed below.
   const providers = configuredDirectProviders(status, backendRegistered);
   const anyConfigured = providers.length > 0;
+  const hasGoogleAccount = status.accounts.some(
+    (account) => account.provider === 'google',
+  );
 
   const toggleCalendar = (
     account: DirectCalendarAccount,
@@ -248,9 +247,9 @@ export function DirectCalendarSettings({
         {anyConfigured ? (
           <p className="dc-copy">
             Sign in to {connectableProvidersPhrase(providers)} in your browser
-            with read-only access. Add up to {status.limits.maxAccounts} work or
-            personal accounts and choose which calendars appear on Notebook
-            Home. TalkQTE keeps them up to date by itself.
+            with read-only access. TalkQTE reads titles, times and meeting
+            links, and attendees only for a meeting you prepare; never
+            descriptions.
           </p>
         ) : notMacos(platform) ? (
           <p className="dc-copy dc-unavailable-line" role="note">
@@ -260,9 +259,7 @@ export function DirectCalendarSettings({
           <div className="dc-alternative" role="note">
             <p>
               Calendar sign-in isn’t available in this version of TalkQTE yet.
-              To see upcoming meetings, turn on “Use macOS Calendar for upcoming
-              meetings” below. It reads Apple Calendar on this Mac, which can
-              include Google and Outlook calendars you have added there, and
+              Apple Calendar can include your Google and Outlook calendars;
               nothing is uploaded.
             </p>
             <button
@@ -270,23 +267,45 @@ export function DirectCalendarSettings({
               className="secondary-button"
               onClick={showMacCalendarOption}
             >
-              Go to the macOS Calendar option
+              Go to the Apple Calendar option
             </button>
           </div>
         )}
         {(anyConfigured || status.accounts.length > 0) && (
-          <p className="dc-boundary-note">
-            <strong>Read-only schedule metadata only.</strong> TalkQTE reads
-            upcoming titles, times, and recognized meeting links across a{' '}
-            {status.limits.windowDays}-day window—never descriptions. Attendee
-            names and domains are read only for a meeting you prepare, to
-            suggest speaker sides. For events that repeat, TalkQTE also reads
-            which repeating event each belongs to, only to offer linking your
-            saved meetings. Connecting a calendar never starts audio capture or
-            shares calendar data with AI cue models.
-          </p>
+          <details className="settings-more">
+            <summary>Details</summary>
+            {anyConfigured && (
+              <p>
+                Add up to {status.limits.maxAccounts} work or personal accounts
+                and choose which calendars appear on Notebook Home. TalkQTE
+                keeps them up to date by itself.
+              </p>
+            )}
+            <p>
+              TalkQTE reads upcoming titles, times and recognized meeting links
+              across a {status.limits.windowDays}-day window, never
+              descriptions. Attendee names and email domains are read only for a
+              Google Calendar meeting you prepare, to suggest speaker sides. For
+              Google Calendar events that repeat, TalkQTE also reads which
+              repeating event each belongs to, only to offer linking your saved
+              meetings.
+            </p>
+            {hasGoogleAccount && (
+              <p>
+                A speaker whose name matches an attendee can be suggested as
+                Teammate or External. When you save a meeting prepared from a
+                repeating event, TalkQTE can offer to link it with earlier
+                meetings from that event. Nothing is applied or linked until you
+                choose it.
+              </p>
+            )}
+            <p>
+              Connecting a calendar never starts audio capture or shares
+              calendar data with AI cue models.
+            </p>
+          </details>
         )}
-        {status.accounts.some((account) => account.provider === 'google') && (
+        {hasGoogleAccount && (
           <>
             <SpeakerSidesSetting />
             <SeriesSuggestionSetting />

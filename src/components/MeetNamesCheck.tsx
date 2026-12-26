@@ -211,15 +211,23 @@ export function MeetNamesCheck() {
           Check what Google Meet shows
         </h3>
         <p id="meet-names-check-help">
-          A one-time check for a planned feature: naming speakers from the names
-          Google Meet shows. During a Meet call in Chrome, type a name shown in
-          the call and press Check. TalkQTE reads the text of the Meet page in
-          Chrome’s front window twice, {MEET_NAMES_PAUSE_SECONDS} seconds apart,
-          and tells you only whether that name was there, whether anything
-          changed, and how long it took. Nothing is read unless you press Check,
-          and nothing is saved, sent or logged. Not available during a live
-          session.
+          During a Meet call in Chrome, type a name shown in the call and press
+          Check. TalkQTE then reads that page’s text; nothing is saved, sent or
+          logged.
         </p>
+        <details className="settings-more">
+          <summary>Details</summary>
+          <p>
+            A one-time check for a planned feature: naming speakers from the
+            names Google Meet shows. TalkQTE reads the text of the Meet page in
+            Chrome’s front window twice, {MEET_NAMES_PAUSE_SECONDS} seconds
+            apart, including chat and captions if they are showing. It tells you
+            only whether that name was there, whether anything changed, and how
+            long it took. Nothing is read unless you press Check. It needs the
+            macOS Accessibility permission and is not available during a live
+            session.
+          </p>
+        </details>
         <p className="visually-hidden" role="status" data-meet-names-status>
           {announcement}
         </p>

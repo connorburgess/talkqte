@@ -350,7 +350,7 @@ test('setting: shown only with a Google account, on by default, saved, and says 
   });
   await expect(setting).toBeChecked();
   await expect(setting).toHaveAccessibleDescription(
-    /attendee names and email domains stay on this Mac and only suggest Teammate or External.*Nothing is applied until you choose it\. Turning this off clears them\./,
+    'For a Google Calendar meeting you prepare. Attendee names and email domains stay on this Mac; turning this off clears them.',
   );
   expect(await seriousViolations(page, '.dc-speaker-sides')).toEqual([]);
 

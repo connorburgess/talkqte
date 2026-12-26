@@ -7,7 +7,7 @@ async function companion(page: Page) {
   await standIn(page, '/?window=cue');
 }
 
-test('Settings → Calendar & call prompts is off by default and shows clear permission states', async ({
+test('Settings → Meeting prompts is off by default and shows clear permission states', async ({
   page,
 }) => {
   await standIn(page, '/');
@@ -17,7 +17,7 @@ test('Settings → Calendar & call prompts is off by default and shows clear per
     .getByRole('link', { name: 'Capture & prompts', exact: true })
     .click();
   const section = page.getByRole('region', {
-    name: 'Calendar & call prompts',
+    name: 'Meeting prompts',
   });
   await expect(section).toContainText(
     'Reads upcoming meeting titles and links locally from Apple Calendar (which syncs Google Calendar, iCloud, and Outlook)',
@@ -25,7 +25,7 @@ test('Settings → Calendar & call prompts is off by default and shows clear per
   await expect(section).toContainText('never uploads your calendar');
 
   const toggle = section.getByRole('checkbox', {
-    name: 'Use macOS Calendar for upcoming meetings',
+    name: 'Use Apple Calendar for upcoming meetings',
   });
   await expect(toggle).not.toBeChecked();
   await expect(section.getByRole('status')).toHaveText('Off');
@@ -92,7 +92,7 @@ test('non-macOS platforms show Calendar prompts as not available yet', async ({
       .getByRole('link', { name: 'Capture & prompts', exact: true })
       .click();
     const section = page.getByRole('region', {
-      name: 'Calendar & call prompts',
+      name: 'Meeting prompts',
     });
     await expect(section).toContainText(`Not available on ${name} yet.`);
     await expect(section.getByRole('checkbox')).toHaveCount(0);

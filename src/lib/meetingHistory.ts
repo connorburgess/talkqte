@@ -12,6 +12,18 @@ export type AfterSessionKeep = 'auto' | 'ask' | 'off';
 export const MEETING_SAVE_GUIDANCE =
   'Save automatically keeps new meetings with content. Ask each time offers Keep meeting and can write an unencrypted recovery file. Don’t save skips routine saves and periodic recovery files. Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. On macOS, leaving “Call ended” or “No final transcript lines” unanswered can also trigger a save. If you resume a saved meeting, Stop updates the original unless it was deleted.';
 
+const RESUMED =
+  'Resuming a saved meeting updates it when the session ends, unless it was deleted.';
+
+/** Settings shows only the chosen one. Each is the whole of what that choice
+ * stores: `handle_live_session_ended` and `checkpoint_live_session` in
+ * src-tauri/src/meeting_history_commands.rs. */
+export const AFTER_SESSION_HELP: Record<AfterSessionKeep, string> = {
+  auto: `Saves each new meeting that has transcript lines or notes. An unencrypted recovery copy is written during the session. ${RESUMED}`,
+  ask: `Asks whether to keep each new meeting. An unencrypted recovery copy is written during the session and can stay after it. End and save or Stop & save saves without asking. So can leaving “Call ended” or “No final transcript lines” unanswered on macOS. ${RESUMED}`,
+  off: `Saves no new meetings and writes no recovery copy during the session. You can still save with End and save or Stop & save. Leaving “Call ended” or “No final transcript lines” unanswered on macOS can also save. ${RESUMED}`,
+};
+
 export type MeetingSources = 'microphone' | 'application' | 'both';
 
 export interface KeptSummary {

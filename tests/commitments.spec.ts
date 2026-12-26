@@ -413,7 +413,7 @@ test('single meeting delete and Delete all meetings remove commitments, correcti
   await meetingsSection
     .getByRole('button', { name: 'Delete all meetings', exact: true })
     .click();
-  await expect(meetingsSection.getByRole('status')).toHaveText(
+  await expect(meetingsSection.getByRole('status').last()).toHaveText(
     'All saved meetings deleted.',
   );
 

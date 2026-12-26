@@ -108,7 +108,7 @@ for (const [size, width, height] of [
       await openSection(page, 'Capture & prompts');
       const section = page.getByRole('region', { name: 'Connected calendars' });
       await expect(
-        section.getByText('Read-only schedule metadata only.'),
+        section.getByText(/in your browser with read-only access/),
       ).toHaveCount(1);
       const google = page.locator('[data-direct-provider="google"]');
       // The privacy line is not repeated on each provider card.
@@ -188,6 +188,7 @@ test('each Settings section reads as one outline: section, then setting or group
       '3 Mentioned you',
       '3 Cue text size',
       '3 Cue timing',
+      '3 Requests to your cue service',
       '3 Show the companion',
       '3 Companion position',
     ],
@@ -201,10 +202,10 @@ test('each Settings section reads as one outline: section, then setting or group
       '3 Menu bar and login',
       '3 Calendars',
       '4 Connected calendars',
-      '4 Calendar & call prompts',
+      '4 Meeting prompts',
       '4 Notebook Calendar agenda',
     ],
-    'Meetings & storage': ['3 Meetings', '3 Panel sizes', '3 Saved settings'],
+    'Meetings & storage': ['3 Meetings'],
     Integrations: [
       '3 Granola & Fireflies Context Integrations',
       '4 Granola',
@@ -216,6 +217,8 @@ test('each Settings section reads as one outline: section, then setting or group
     'Privacy & setup': [
       '3 Your data',
       '3 Setup walkthrough',
+      '3 Panel sizes',
+      '3 Saved settings',
       '3 Updates',
       '4 Build details',
       '3 Diagnostics',
@@ -313,7 +316,7 @@ test('Reset settings moves focus to Keep them and returns it when kept', async (
   page,
 }) => {
   await standIn(page, '/');
-  await openSection(page, 'Meetings & storage');
+  await openSection(page, 'Privacy & setup');
   const section = page.getByRole('region', { name: 'Saved settings' });
   const ask = section.getByRole('button', { name: 'Reset settings…' });
   const askBox = (await ask.boundingBox())!;
