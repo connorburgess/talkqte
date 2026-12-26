@@ -506,6 +506,8 @@ for (const width of [390, 1320])
     await expect(rows(page)).toHaveCount(11);
     await expect(found(page, titles[12])).not.toContainText('the most it can');
 
+    // Empty tray can scroll to where Take off was just pressed.
+    await pause(page);
     await tray(page).getByRole('button', { name: 'Empty tray' }).click();
     await expect(tray(page)).toHaveCount(0);
     await expect(action(page, titles[1])).toHaveText('Add to tray');
