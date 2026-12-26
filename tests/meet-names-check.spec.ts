@@ -53,9 +53,10 @@ test('the check does nothing until Check is pressed', async ({ page }) => {
   await open(page);
   const meet = section(page);
   await expect(meet).toContainText(
-    'Nothing is read unless you press Check, and nothing is saved, sent or logged.',
+    'TalkQTE then reads that page’s text; nothing is saved, sent or logged.',
   );
-  await expect(meet).toContainText('Not available during a live session.');
+  await expect(meet).toContainText('Nothing is read unless you press Check.');
+  await expect(meet).toContainText('not available during a live session');
   await expect(meet.getByLabel('A name shown in the call')).toHaveValue('');
   await expect(meet.getByRole('list')).toHaveCount(0);
   await expect(meet.getByRole('button')).toHaveText(['Check']);

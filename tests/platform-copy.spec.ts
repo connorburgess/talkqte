@@ -105,7 +105,7 @@ for (const [os, name] of [
     await expect(menuBar).toContainText(`Not available on ${name} yet`);
     await expect(menuBar.getByRole('checkbox')).toHaveCount(0);
     await settingsNav
-      .getByRole('link', { name: 'Meetings & storage', exact: true })
+      .getByRole('link', { name: 'Privacy & setup', exact: true })
       .click();
     const saved = page.getByRole('region', { name: 'Saved settings' });
     await expect(saved).toContainText(

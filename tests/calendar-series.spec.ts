@@ -599,10 +599,10 @@ for (const width of [390, 1320]) {
     });
     await expect(setting).toBeChecked();
     await expect(setting).toHaveAccessibleDescription(
-      'When you save a meeting prepared from a repeating Google Calendar event, TalkQTE can offer to link it with earlier meetings from that same event. It keeps a fingerprint of the event on this Mac, not its ID or title, and links nothing until you choose. Turning this off removes the fingerprints.',
+      'From the same Google Calendar event. A fingerprint of the event, not its ID or title, is kept on this Mac; turning this off removes it.',
     );
     await expect(section).toContainText(
-      'For events that repeat, TalkQTE also reads which repeating event each belongs to, only to offer linking your saved meetings.',
+      'For Google Calendar events that repeat, TalkQTE also reads which repeating event each belongs to, only to offer linking your saved meetings.',
     );
     await setting.scrollIntoViewIfNeeded();
     if (process.env.CALENDAR_SERIES_SHOTS)

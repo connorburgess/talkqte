@@ -70,6 +70,7 @@ import { MicrophoneControl } from './components/MicrophoneControl';
 import { CameraCheck } from './components/CameraCheck';
 import { ContextNotes } from './components/ContextNotes';
 import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
+import { CueRequestSettings } from './components/CueRequestSettings';
 import { useRecheckOnReturn } from './lib/useRecheckOnReturn';
 import { PermissionCheck } from './components/PermissionCheck';
 import { MeetNamesCheck } from './components/MeetNamesCheck';
@@ -7417,6 +7418,10 @@ function Notebook() {
                   <option value="quiet">Quiet</option>
                 </select>
               </section>
+              <CueRequestSettings
+                key={`cue-requests-${settingsEpoch}`}
+                onPreferencesChange={refreshLiveStatus}
+              />
               <section className="setting">
                 <div>
                   <div className="setting-header">
@@ -7635,46 +7640,6 @@ function Notebook() {
                 }}
                 deletionWaits={deletionWaits}
               />
-              <section className="setting">
-                <div>
-                  <h3
-                    ref={panelSizesHeading}
-                    className="setting-heading"
-                    tabIndex={-1}
-                  >
-                    Panel sizes
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  disabled={
-                    preferredListWidth === null &&
-                    notesRatio === defaultNotesRatio
-                  }
-                  onClick={() => {
-                    setPreferredListWidth(null);
-                    setNotesRatio(defaultNotesRatio);
-                    setNotice('Panel sizes reset.');
-                    // The pressed button is disabled from here on.
-                    panelSizesHeading.current?.focus();
-                  }}
-                >
-                  Reset panel sizes
-                </button>
-              </section>
-              <SavedSettings
-                onReset={() => {
-                  setPreferredListWidth(null);
-                  setNotesRatio(defaultNotesRatio);
-                  setUserName('');
-                  confirmedName.current = '';
-                  setNameError('');
-                  closePreparedCalendar.current(forgetAgendaTitle);
-                  setScheduleGlanceOpen(false);
-                  setSettingsEpoch((epoch) => epoch + 1);
-                }}
-              />
             </div>
 
             <div
@@ -7749,6 +7714,46 @@ function Notebook() {
                   </button>
                 </section>
               )}
+              <section className="setting">
+                <div>
+                  <h3
+                    ref={panelSizesHeading}
+                    className="setting-heading"
+                    tabIndex={-1}
+                  >
+                    Panel sizes
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={
+                    preferredListWidth === null &&
+                    notesRatio === defaultNotesRatio
+                  }
+                  onClick={() => {
+                    setPreferredListWidth(null);
+                    setNotesRatio(defaultNotesRatio);
+                    setNotice('Panel sizes reset.');
+                    // The pressed button is disabled from here on.
+                    panelSizesHeading.current?.focus();
+                  }}
+                >
+                  Reset panel sizes
+                </button>
+              </section>
+              <SavedSettings
+                onReset={() => {
+                  setPreferredListWidth(null);
+                  setNotesRatio(defaultNotesRatio);
+                  setUserName('');
+                  confirmedName.current = '';
+                  setNameError('');
+                  closePreparedCalendar.current(forgetAgendaTitle);
+                  setScheduleGlanceOpen(false);
+                  setSettingsEpoch((epoch) => epoch + 1);
+                }}
+              />
               <UpdateSettings
                 key={`updates-${settingsEpoch}`}
                 initialStatus={updateStatus}

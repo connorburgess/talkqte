@@ -74,18 +74,18 @@ test('with no calendar client ID, Settings shows one plain line and no provider 
       'Calendar sign-in isn’t available in this version of TalkQTE yet.',
     );
     if (windows) {
-      await expect(line).not.toContainText('macOS Calendar');
+      await expect(line).not.toContainText('Apple Calendar');
       await expect(line.getByRole('button')).toHaveCount(0);
     } else {
       await expect(line).toContainText(
-        'Use macOS Calendar for upcoming meetings',
+        'Apple Calendar can include your Google and Outlook calendars; nothing is uploaded.',
       );
       await line
-        .getByRole('button', { name: 'Go to the macOS Calendar option' })
+        .getByRole('button', { name: 'Go to the Apple Calendar option' })
         .click();
       await expect(
         page.getByRole('checkbox', {
-          name: 'Use macOS Calendar for upcoming meetings',
+          name: 'Use Apple Calendar for upcoming meetings',
         }),
       ).toBeFocused();
     }
@@ -110,7 +110,9 @@ test('with only Google configured, Outlook is hidden everywhere it would be offe
   await expect(section).toContainText(
     'Sign in to Google Calendar in your browser with read-only access.',
   );
-  await expect(section).toContainText('Read-only schedule metadata only.');
+  await expect(section).toContainText(
+    'TalkQTE reads titles, times and meeting links, and attendees only for a meeting you prepare; never descriptions.',
+  );
   await expect(section).not.toContainText(/Outlook|Microsoft/);
   await expect(section.locator('article[data-direct-provider]')).toHaveCount(1);
   await expect(providerCard(page, 'microsoft')).toHaveCount(0);

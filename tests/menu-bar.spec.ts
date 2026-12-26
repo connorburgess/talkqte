@@ -91,7 +91,7 @@ test('without a menu bar item the section is not offered', async ({ page }) => {
   ).toHaveCount(0);
   await page
     .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .getByRole('link', { name: 'Privacy & setup', exact: true })
     .click();
   await expect(
     page.getByRole('heading', { name: 'Saved settings' }),

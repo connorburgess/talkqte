@@ -177,7 +177,7 @@ test('a saved custom split survives loading and dragging; reset restores equal c
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .getByRole('link', { name: 'Privacy & setup', exact: true })
     .click();
   await page.getByRole('button', { name: 'Reset panel sizes' }).click();
   await expect
@@ -342,7 +342,7 @@ test('panel widths survive Settings navigation, Reset panel sizes in Settings re
     .press('Enter');
   await page
     .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Meetings & storage', exact: true })
+    .getByRole('link', { name: 'Privacy & setup', exact: true })
     .click();
   await page.getByRole('button', { name: 'Reset panel sizes' }).press('Enter');
   await page
