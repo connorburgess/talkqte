@@ -60,6 +60,7 @@ fn content() -> Content {
         questions_asked: None,
         notes_revision: None,
         commitments: Vec::new(),
+        screens: Vec::new(),
     }
 }
 fn keep(store: &Store) -> String {

@@ -5,10 +5,12 @@
 //! holds its title, date, duration, the sources used, the transcript (with
 //! You/Them or diarized remote speaker labels, any per-meeting speaker renames,
 //! and echo marks where the session had both sources), the person's notes, the
-//! cues shown and, if the person kept them, the meeting notes. It never holds
-//! audio, a provider key, the person's name setting, focus lines, imported
-//! notes, note reminders, or the Still open list; the application's name is
-//! held only when the person chose to include it.
+//! cues shown and, if the person kept them, the meeting notes. It has a place
+//! for text read from a shared screen (`screens`), which nothing fills yet,
+//! because TalkQTE does not read the screen. It never holds audio, a provider
+//! key, the person's name setting, focus lines, imported notes, note reminders,
+//! or the Still open list; the application's name is held only when the person
+//! chose to include it.
 //!
 //! On disk, under the app's Application Support directory:
 //!
@@ -416,6 +418,17 @@ pub struct Content {
     /// Excluded from Markdown exports, Prior context, and provider requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commitments: Vec<ConfirmedCommitment>,
+    /// Text read from a screen shared in the meeting, oldest first. Only Ask
+    /// uses it. Left out of the export, search, notes, prior context, series
+    /// pages, cues and the live list. No build writes one yet: nothing reads
+    /// the screen (`screen_text`). Older builds ignore it, and drop it when
+    /// they next change the meeting.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::screen_text::lenient"
+    )]
+    pub screens: Vec<crate::screen_text::Screen>,
 }
 
 /// One item of a kept meeting's live list, with the times of the transcript
@@ -1149,6 +1162,7 @@ impl Content {
                 .all(|c| c.valid() && seen_action_ids.insert(c.action_id.as_str()))
         };
         gaps_ok
+            && crate::screen_text::valid(&self.screens)
             && ended_ok
             && list_ok
             && notes_revision_ok
@@ -1838,6 +1852,7 @@ mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
 mod calendar_series;
 mod next_call;
+mod screens;
 mod search;
 mod series;
 mod series_changes;
@@ -2285,6 +2300,12 @@ impl Store {
                 meeting,
             });
         }
+        if meeting.content.shed_screens(bytes.len(), MAX_MEETING_BYTES) {
+            bytes = render(&MeetingFileOut {
+                version: VERSION,
+                meeting,
+            });
+        }
         if bytes.len() as u64 > MAX_MEETING_BYTES {
             return Err(Error::Invalid);
         }
@@ -2688,7 +2709,11 @@ impl Store {
             Err(error) if unlisted == Unlisted::Undo => return Err(error),
             index => index,
         };
+        #[cfg(test)]
+        recovery_guard::interrupt("before a changed meeting is in place");
         file.commit().map_err(|_| Error::Write)?;
+        #[cfg(test)]
+        recovery_guard::interrupt("after a changed meeting is in place");
         let listed = index.is_ok_and(|index| index.commit().is_ok());
         if !listed && unlisted == Unlisted::Undo {
             #[cfg(test)]
@@ -3028,6 +3053,7 @@ impl Store {
         content.normalize_timing();
         content.take_saved_speakers(&meeting.content);
         content.take_saved_marks(&meeting.content);
+        content.take_saved_screens(&meeting.content);
         let incoming = content.clone();
         if meeting
             .content
@@ -3509,10 +3535,11 @@ impl Store {
         if !self.recovery_allowed(recovery) {
             return Err(Error::Missing);
         }
-        if let Some(id) = &recovery.kept_id {
-            self.open_meeting_locked(id)?;
-        }
         let mut recovery = recovery.clone();
+        if let Some(id) = &recovery.kept_id {
+            let saved = self.open_meeting_locked(id)?;
+            recovery.content.take_saved_screens(&saved.content);
+        }
         if let Some(previous) = Self::read_recovery_at(&root) {
             if previous.kept_id == recovery.kept_id
                 && previous.content.started_at_ms == recovery.content.started_at_ms
@@ -3559,6 +3586,15 @@ impl Store {
             recovery.content.cue_outcome_history = None;
             outcome.complete_evidence = false;
             outcome.diagnostic_unavailable = Some(crate::cue_outcome_history::Issue::Size);
+            bytes = render(&RecoveryFileOut {
+                version: VERSION,
+                recovery: &recovery,
+            });
+        }
+        if recovery
+            .content
+            .shed_screens(bytes.len(), MAX_RECOVERY_BYTES)
+        {
             bytes = render(&RecoveryFileOut {
                 version: VERSION,
                 recovery: &recovery,
@@ -3881,6 +3917,10 @@ mod index_size_tests;
 #[cfg(test)]
 #[path = "meeting_history/marks_tests.rs"]
 mod marks_tests;
+
+#[cfg(test)]
+#[path = "meeting_history/screens_tests.rs"]
+mod screens_tests;
 
 #[cfg(test)]
 #[path = "meeting_history/refused_change_tests.rs"]

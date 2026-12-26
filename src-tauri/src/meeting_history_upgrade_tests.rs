@@ -415,6 +415,7 @@ fn a_change_to_one_earlier_meeting_rewrites_only_it_and_keeps_its_content() {
                 questions_asked: None,
                 notes_revision: None,
                 commitments: Vec::new(),
+                screens: Vec::new(),
             },
         )
         .unwrap();

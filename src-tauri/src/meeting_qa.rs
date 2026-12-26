@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 mod labels;
 mod marks;
+mod screens;
 mod selected;
 pub use marks::{check as check_draft, saved_marked, Draft};
+pub use screens::SentScreen;
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_TOKENS: u64 = 1_200;
@@ -114,6 +116,18 @@ pub struct Scope {
     /// or not, so a mark added or removed among them is seen at Send.
     #[serde(skip)]
     marked_then: Vec<usize>,
+    /// The shared screens this question sends, oldest first. The page says
+    /// how many before Send. Absent without any, so the page then gets what
+    /// it always did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<SentScreen>,
+    /// How many older ones did not fit beside the whole transcript.
+    #[serde(skip_serializing_if = "none_left_out")]
+    pub screens_left_out: usize,
+}
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn none_left_out(count: &usize) -> bool {
+    *count == 0
 }
 impl Scope {
     /// A question about selected lines, and not a draft from marks.
@@ -127,7 +141,13 @@ impl Scope {
         } else if self.selected {
             selected::request_body(target, &self.lines, question)
         } else {
-            request_body(target, &self.lines, &self.conversation, question)
+            screens::request_body(
+                target,
+                &self.lines,
+                &self.screens,
+                &self.conversation,
+                question,
+            )
         }
     }
     /// The ID the line at `index` was sent with, for the model to cite.
@@ -180,7 +200,8 @@ impl Prepared {
         &self.body
     }
 }
-/// A checked answer. Every citation names a line of the frozen scope;
+/// A checked answer. Every citation names a line of the frozen scope, or one of
+/// its screens; those come last, and the answer names their times;
 /// `checks` says in plain words what the verifier removed or shortened. A line
 /// ID in the text is written as that line's time without a note.
 #[derive(Clone, Debug, Serialize)]
@@ -299,6 +320,7 @@ impl Record {
                     revision: meeting.revision,
                 })
                 && scope.lines.iter().cloned().eq(saved_lines(meeting))
+                && scope.same_screens(&meeting.content.screens)
         })
     }
     pub fn source(&self) -> Option<&Source> {
@@ -319,9 +341,22 @@ impl Record {
             target,
         )
     }
+    #[cfg(test)]
     pub fn prepare_source(
         &mut self,
         lines: impl IntoIterator<Item = Line>,
+        source: Source,
+        truncated: bool,
+        target: ResolvedModel,
+    ) -> Result<Scope, String> {
+        self.prepare_with_screens(lines, &[], source, truncated, target)
+    }
+    /// Freezes the whole transcript for review, and beside it as many of the
+    /// newest `kept` screens as the same limits leave room for.
+    pub fn prepare_with_screens(
+        &mut self,
+        lines: impl IntoIterator<Item = Line>,
+        kept: &[crate::screen_text::Screen],
         source: Source,
         truncated: bool,
         target: ResolvedModel,
@@ -385,7 +420,20 @@ impl Record {
         if bytes > MAX_BYTES {
             return Err("The whole transcript and conversation exceed the 512 KiB Ask request limit. No request was sent. Start a new conversation without prior answers or review the exported transcript.".into());
         }
-        let cost = self.affordable(price, bytes)?;
+        let mut cost = self.affordable(price, bytes)?;
+        let mut sent = screens::numbered(kept);
+        let fitting = screens::newest_that_fit(&sent, |screens| {
+            let longest = "\0".repeat(1000);
+            let body = screens::request_body(&target, &selected, screens, &conversation, &longest);
+            let bytes = serde_json::to_vec(&body).ok()?.len();
+            let fits = bytes <= MAX_BYTES;
+            fits.then(|| self.affordable(price, bytes).ok()).flatten()
+        });
+        let left_out = fitting.map_or(sent.len(), |(left_out, with_screens)| {
+            cost = with_screens;
+            left_out
+        });
+        sent.drain(..left_out);
         let scope = Scope {
             ticket: ticket(),
             conversation_ticket: self.conversation_ticket.get_or_insert_with(ticket).clone(),
@@ -404,6 +452,8 @@ impl Record {
             marks: Vec::new(),
             draft: false,
             marked_then: Vec::new(),
+            screens: sent,
+            screens_left_out: left_out,
         };
         self.plan = Some((scope.clone(), target));
         Ok(scope)
@@ -533,10 +583,12 @@ impl Record {
         // An answer about selected lines goes back to the page only.
         if let (Ok(answer), false) = (result, p.scope.selected) {
             self.accepted_pairs += 1;
+            let mut scope = p.scope.clone();
+            scope.drop_screen_text();
             self.history.push(Entry {
                 question,
                 answer: answer.clone(),
-                scope: p.scope.clone(),
+                scope,
             });
             if self.history.len() > 10 {
                 self.history.remove(0);
@@ -627,10 +679,10 @@ fn words(text: &str) -> String {
         .join(" ")
 }
 
-/// The longest prefix within the limit that ends at a sentence or line break,
+/// The longest prefix within `limit` characters that ends at a sentence or line break,
 /// or a hard cut with an ellipsis when no break is near the end.
-fn shorten(text: &str) -> String {
-    let cut: String = text.chars().take(MAX_ANSWER_CHARS - 1).collect();
+fn shorten(text: &str, limit: usize) -> String {
+    let cut: String = text.chars().take(limit - 1).collect();
     let boundary = cut
         .char_indices()
         .rev()
@@ -638,7 +690,7 @@ fn shorten(text: &str) -> String {
             c == '\n' || (matches!(c, '.' | '!' | '?') && cut[i + 1..].starts_with(' '))
         })
         .map(|(i, c)| i + c.len_utf8())
-        .filter(|&end| cut[..end].chars().count() >= MAX_ANSWER_CHARS / 2);
+        .filter(|&end| cut[..end].chars().count() >= limit / 2);
     match boundary {
         Some(end) => cut[..end].trim_end().to_string(),
         None => format!("{}…", cut.trim_end()),
@@ -669,7 +721,7 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
     }
     let mut checks = Vec::new();
     if answer.chars().count() > MAX_ANSWER_CHARS {
-        answer = shorten(&answer);
+        answer = shorten(&answer, MAX_ANSWER_CHARS);
         checks.push("Shortened to the 2,400-character answer limit.".to_string());
     }
     if reply.insufficient {
@@ -681,6 +733,7 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
         });
     }
     let mut kept: Vec<usize> = Vec::new();
+    let mut shown: Vec<&SentScreen> = Vec::new();
     let mut unknown = 0;
     let mut extra = 0;
     for cited in &reply.citations {
@@ -688,6 +741,17 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
             .trim()
             .trim_matches(|c: char| "[]()\"'`".contains(c))
             .trim();
+        if let Some(screen) = p.scope.screens.iter().find(|screen| screen.id == id) {
+            if shown.contains(&screen) {
+                continue;
+            }
+            if kept.len() + shown.len() == MAX_CITATIONS {
+                extra += 1;
+                continue;
+            }
+            shown.push(screen);
+            continue;
+        }
         let Some(index) = p.scope.cited_line(id) else {
             unknown += 1;
             continue;
@@ -700,19 +764,21 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
         {
             continue;
         }
-        if kept.len() == MAX_CITATIONS {
+        if kept.len() + shown.len() == MAX_CITATIONS {
             extra += 1;
             continue;
         }
         kept.push(index);
     }
-    if kept.is_empty() {
+    if kept.is_empty() && shown.is_empty() {
         return Err(format!(
             "{UNCHECKED}: it did not point to any {}, so it is not shown.",
             if p.scope.selected {
                 "of the lines you selected"
-            } else {
+            } else if p.scope.screens.is_empty() {
                 "line of this transcript"
+            } else {
+                "line of this transcript or screen"
             }
         ));
     }
@@ -726,8 +792,10 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
             },
             if p.scope.selected {
                 "your selection"
-            } else {
+            } else if p.scope.screens.is_empty() {
                 "this transcript"
+            } else {
+                "this transcript or its screens"
             },
             if unknown == 1 { "was" } else { "were" },
         ));
@@ -739,12 +807,14 @@ pub fn validate(text: &str, p: &Prepared) -> Result<Answer, String> {
         ));
     }
     kept.sort_unstable();
+    shown.sort_by_key(|screen| screen.at_ms);
     Ok(Answer {
-        answer,
+        answer: screens::name_times(&answer, &shown),
         insufficient: false,
         citations: kept
             .into_iter()
             .map(|i| p.scope.lines[i].id.clone())
+            .chain(shown.iter().map(|screen| screen.id.clone()))
             .collect(),
         checks,
     })

@@ -73,6 +73,7 @@ pub(super) fn content(started_at_ms: u64, line: &str) -> Content {
         questions_asked: None,
         notes_revision: None,
         commitments: Vec::new(),
+        screens: Vec::new(),
     }
 }
 

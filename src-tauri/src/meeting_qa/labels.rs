@@ -7,11 +7,25 @@
 use super::*;
 use std::collections::HashMap;
 
-/// `answer` with each sent ID written as its line's time.
+/// What a sent ID stands for, and when.
+struct Sent {
+    noun: &'static str,
+    at_ms: u64,
+}
+
+/// `answer` with each sent ID written as the time of its line or screen.
 pub(super) fn relabel(answer: &str, scope: &Scope) -> String {
-    let sent: HashMap<String, usize> = (0..scope.lines.len())
-        .map(|index| (scope.sent_label(index).to_lowercase(), index))
-        .collect();
+    let lines = scope.lines.iter().enumerate().map(|(index, line)| {
+        let at_ms = line.at_ms;
+        let noun = "line";
+        (scope.sent_label(index).to_lowercase(), Sent { noun, at_ms })
+    });
+    let screens = scope.screens.iter().map(|screen| {
+        let at_ms = screen.at_ms;
+        let noun = "screen";
+        (screen.id.clone(), Sent { noun, at_ms })
+    });
+    let sent: HashMap<String, Sent> = lines.chain(screens).collect();
     let longest = sent.keys().map(String::len).max().unwrap_or(0);
     let mut out = String::with_capacity(answer.len());
     let mut at = 0;
@@ -21,22 +35,21 @@ pub(super) fn relabel(answer: &str, scope: &Scope) -> String {
             .rev()
             .filter(|_| starts)
             .filter_map(|len| Some((at + len, answer.get(at..at + len)?)))
-            .find_map(|(end, id)| Some((end, *sent.get(&id.to_ascii_lowercase())?)))
+            .find_map(|(end, id)| Some((end, sent.get(&id.to_ascii_lowercase())?)))
             .filter(|&(end, _)| ends_word(&answer[end..]));
-        let Some((end, line)) = found else {
+        let Some((end, Sent { noun, at_ms })) = found else {
             out.push(next);
             at += next.len_utf8();
             continue;
         };
         // `clockTime` in `src/lib/types.ts` writes it the same way.
-        let ms = scope.lines[line].at_ms;
-        let time = format!("{}:{:02}", ms / 60_000, ms / 1_000 % 60);
+        let time = screens::clock(*at_ms);
         out.push_str(&match before(&out) {
             _ if only_ids(answer, at, end, &sent) => time,
             Before::Article => time,
             Before::Line => format!("at {time}"),
-            Before::Start => format!("The line at {time}"),
-            Before::Other => format!("the line at {time}"),
+            Before::Start => format!("The {noun} at {time}"),
+            Before::Other => format!("the {noun} at {time}"),
         });
         at = end;
     }
@@ -56,7 +69,7 @@ fn ends_word(rest: &str) -> bool {
 }
 
 /// Whether the brackets around `at..end` hold only IDs: `[id]`, `(id, id)`.
-fn only_ids(answer: &str, at: usize, end: usize, sent: &HashMap<String, usize>) -> bool {
+fn only_ids(answer: &str, at: usize, end: usize, sent: &HashMap<String, Sent>) -> bool {
     let (Some(open), Some(close)) = (
         answer[..at].rfind(['(', '[']),
         answer[end..].find([')', ']']),
@@ -73,7 +86,7 @@ fn only_ids(answer: &str, at: usize, end: usize, sent: &HashMap<String, usize>) 
 
 /// What an ID follows, which decides the words that read properly there.
 enum Before {
-    /// "the last line", "lines": the noun is already there.
+    /// "the last line", "screens": the noun is already there.
     Line,
     /// "an", "the": the ID stands before a noun of its own.
     Article,
@@ -86,7 +99,7 @@ fn before(text: &str) -> Before {
     let line = text.rsplit('\n').next().unwrap_or_default().trim_end();
     let word = line.rsplit([' ', '(', '[']).next().unwrap_or_default();
     match word.to_lowercase().as_str() {
-        "line" | "lines" => Before::Line,
+        "line" | "lines" | "screen" | "screens" => Before::Line,
         "a" | "an" | "the" => Before::Article,
         "approx." | "cf." | "e.g." | "i.e." | "vs." => Before::Other,
         _ if matches!(line, "" | "-" | "*") || line.ends_with(['.', '!', '?']) => Before::Start,

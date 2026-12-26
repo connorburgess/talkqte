@@ -273,6 +273,8 @@ impl Record {
             marks: frozen.marks,
             draft: true,
             marked_then: frozen.marked_then,
+            screens: Vec::new(),
+            screens_left_out: 0,
         };
         // Nothing is typed, so this is the request itself, to the byte.
         let bytes = serde_json::to_vec(&request_body(&target, &scope))

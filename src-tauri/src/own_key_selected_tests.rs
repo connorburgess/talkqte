@@ -177,6 +177,27 @@ fn quiet(request: &Request) -> String {
 }
 
 #[test]
+fn a_screen_is_not_part_of_a_cue_request() {
+    for provider in CueProvider::ALL {
+        let (mut e, rx, answer) = controlled(provider);
+        approve(&mut e, true);
+        e.show_screen_for_test("Quillhaven");
+        said(
+            &mut e,
+            1,
+            "The fictional observatory work is being reviewed.",
+        );
+        let r = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let input = r.own_key_prompt_input().unwrap();
+        assert!(input.contains("observatory work"));
+        assert!(!input.contains("Quillhaven") && !input.contains("fourteenth"));
+        assert!(!format!("{r:?}").contains("Quillhaven"));
+        answer.send(quiet(&r)).unwrap();
+        settle(&mut e);
+    }
+}
+
+#[test]
 fn all_production_registrations_require_explicit_note_approval_and_default_stays_speech_only() {
     for provider in CueProvider::ALL {
         let (mut e, rx, answer) = controlled(provider);

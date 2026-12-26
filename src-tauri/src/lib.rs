@@ -152,6 +152,7 @@ mod provider_key_commands;
 pub mod provider_keys;
 mod recording_lifecycle;
 mod saved_meeting_notes;
+pub mod screen_text;
 #[cfg(any(
     test,
     all(
@@ -3850,6 +3851,9 @@ fn run_application() {
             meeting_history_commands::unmerge_kept_meeting_speaker,
             meeting_history_commands::edit_kept_meeting_notes,
             meeting_history_commands::set_kept_line_mark,
+            meeting_history_commands::remove_kept_screens,
+            meeting_history_commands::session_screens,
+            meeting_history_commands::remove_session_screens,
             saved_meeting_notes::commands::saved_notes_plan,
             saved_meeting_notes::commands::write_saved_notes,
             saved_meeting_notes::commands::cancel_saved_notes,

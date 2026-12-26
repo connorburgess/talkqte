@@ -141,6 +141,17 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 from the Markdown preview. The export excludes the recording, live list,
 Ask count and microphone diagnostics.
 
+## Text from a shared screen
+
+**Nothing reads the screen yet**, so no meeting has one. A saved meeting has a place for text from a shared screen (`screens` in `meeting.json`), written and tested in Rust ahead of any capture. The only function that adds one is compiled for tests alone. A picture has no place in it at all.
+
+- **What it holds.** An ID, the time in the meeting, and up to 2,000 characters of text. It is kept at most every 15 seconds and 120 times an hour. A meeting holds up to 480 screens or 256 KiB of them. After that the oldest go. If a very long meeting's file would be over 16 MiB, its oldest screens go before the save is refused ([bounds](../src-tauri/src/screen_text.rs)).
+- **Where it goes.** Into the saved meeting and its recovery copy, through **Resume**, **Update saved meeting**, **Keep meeting** and **Discard**. Only [Ask](live-questions.md#text-from-a-shared-screen) uses it. It is left out of the Markdown export, search, meeting notes, prior context, series pages, cues, the live list and lab runs. **Keep new transcript only** leaves it out too.
+- **Don't save.** Nothing of it is written. As with the transcript, a part added to a meeting that is already saved is saved with that meeting.
+- **Removing.** One screen or all of them can be removed, from the running session or the saved meeting. The commands for it exist, but no window may call them until the pages are built. The text is taken out of the recovery copies first and then out of the meeting's file, so after an error or a crash the meeting still shows what is still there. A removed screen doesn't come back with an older copy. A recovery copy that can't be read is left alone, as when a meeting is deleted. A second meeting kept from a recovery keeps its own copy.
+- **Deleting.** **Delete** and **Delete all** take it with the meeting.
+- **An older build** [drops it](release-path.md#going-back-to-an-older-build).
+
 ## Storage
 
 `src-tauri/src/meeting_history.rs`, under the app's data folder
@@ -646,6 +657,9 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `open_kept_meeting`              | One meeting in full                                                                                                                   |
 | `edit_kept_meeting_notes`        | Saves or reverts a local edit of the kept meeting notes, for an exact revision                                                        |
 | `set_kept_line_mark`             | Removes the mark of one saved line, or puts it back (Undo), for an exact revision                                                     |
+| `remove_kept_screens`            | Removes one or all [screens](#text-from-a-shared-screen) of a saved meeting, for an exact revision. No window may call it yet         |
+| `session_screens`                | The screens of the meeting on screen: those of this session, and those of earlier parts. No window may call it yet                    |
+| `remove_session_screens`         | Removes one or all of them, also from its recovery copy and saved meeting. No window may call it yet                                  |
 | `rename_kept_meeting`            | A new title                                                                                                                           |
 | `rename_kept_meeting_speaker`    | Renames a diarized remote speaker (`Speaker 1`, etc.) in a kept meeting                                                               |
 | `merge_kept_meeting_speaker`     | Marks one diarized speaker as the same person as another in a kept meeting (labels only)                                              |
@@ -688,6 +702,10 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 
 All of it uses fictional meetings, temporary folders and synthetic audio.
 
+- **Rust, screen text:** `screen_text/tests.rs` covers layout, limits and when a
+  screen is read, `meeting_history/screens_tests.rs` the file and what must not
+  read it, and `kept_screens_tests.rs` saving, resuming, removing and a crash at
+  each write. All use made-up text.
 - **Rust, storage:** `meeting_history_tests.rs` covers the round trip, search,
   owner-only modes, damaged, oversized and newer files, limits, folders and the
   Markdown export. `meeting_history/search_tests.rs` covers where a search finds

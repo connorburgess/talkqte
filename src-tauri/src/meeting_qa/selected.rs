@@ -108,6 +108,8 @@ impl Record {
             marks: Vec::new(),
             draft: false,
             marked_then: Vec::new(),
+            screens: Vec::new(),
+            screens_left_out: 0,
         };
         self.selected_plan = Some((scope.clone(), target));
         Ok(scope)
