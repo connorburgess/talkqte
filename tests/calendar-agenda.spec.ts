@@ -18,20 +18,20 @@ test('Calendar agenda is off by default, independent of pre-call prompts, and pr
       .getByRole('button', { name: 'Start live session', exact: true }),
   ).toBeEnabled();
 
-  // Verify Settings keeps Calendar & call prompts and Notebook Calendar agenda as separate default-off toggles.
+  // Verify Settings keeps Meeting prompts and Notebook Calendar agenda as separate default-off toggles.
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capture & prompts', exact: true })
     .click();
   const promptsRegion = page.getByRole('region', {
-    name: 'Calendar & call prompts',
+    name: 'Meeting prompts',
   });
   const agendaSettingsRegion = page.getByRole('region', {
     name: 'Notebook Calendar agenda',
   });
   const promptsCheck = promptsRegion.getByRole('checkbox', {
-    name: 'Use macOS Calendar for upcoming meetings',
+    name: 'Use Apple Calendar for upcoming meetings',
   });
   const agendaCheck = agendaSettingsRegion.getByRole('checkbox', {
     name: 'Show Apple Calendar agenda on Notebook Home',

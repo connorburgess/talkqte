@@ -3,7 +3,7 @@
 TalkQTE signs in to Google Calendar and Microsoft Outlook with its own public
 OAuth client IDs, one per provider. The app offers only the providers whose ID
 the build has: a provider without one is hidden. With neither, Settings says
-calendar sign-in is not available yet and points to **Use macOS Calendar for
+calendar sign-in is not available yet and points to **Use Apple Calendar for
 upcoming meetings** instead. This page is the one-time setup for the project
 owner. People who use TalkQTE never do this; they only sign in.
 

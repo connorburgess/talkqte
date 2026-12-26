@@ -7027,7 +7027,7 @@
               <strong>Component boundary:</strong>
               <code>src/components/CalendarPrompt.tsx</code> (styled alongside
               <code>.call-prompt</code> in <code>src/styles.css</code>), mounted
-              in <code>FloatingQuestion</code> when opt-in macOS Calendar
+              in <code>FloatingQuestion</code> when opt-in Apple Calendar
               prompts match an upcoming event with a meeting link (~2 min before
               start, once per occurrence). Carries only prompt ID, sanitized
               title, and rounded minutes until start; never raw calendar URLs,
@@ -7327,7 +7327,7 @@
                         font-size: 13px;
                         margin-bottom: 6px;
                       "
-                      >Panel sizes (Settings)</strong
+                      >Panel sizes (Settings · Privacy &amp; setup)</strong
                     >
                     <span
                       class="nb-btn"
@@ -9202,7 +9202,7 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                     >Your API keys · Permissions · Live transcription</strong
                   >
                   <p class="panel-muted" style="margin-top: 4px">
-                    Keys, cue options and the usage line are Cards 11–13. Then
+                    Keys, services, models and the usage line are Cards 11–13. Then
                     Check permissions, whose wait and results are also put in one
                     visually hidden status line, and the Live transcription
                     status line (Ready, or which key to add above) with a
@@ -9326,6 +9326,51 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
+                  <strong class="panel-h3">Requests to your cue service</strong>
+                  <div class="panel-check" style="margin-top: 10px">
+                    <span class="panel-box is-checked">✓</span>
+                    <span>Send a running list of earlier key lines</span>
+                  </div>
+                  <p class="panel-muted" style="margin: 4px 0 0 32px">
+                    On by default. Each cue request also carries up to 8 earlier key lines from the session.
+                  </p>
+                  <p class="panel-muted" style="margin: 4px 0 0 32px">
+                    ▸ What is sent
+                  </p>
+                  <div class="panel-check" style="margin-top: 10px">
+                    <span class="panel-box is-checked">✓</span>
+                    <span>Join each speaker's split lines</span>
+                  </div>
+                  <p class="panel-muted" style="margin: 4px 0 0 32px">
+                    On by default. Transcription often splits one sentence across lines; cue requests join them so the model reads whole sentences. The same lines are sent either way.
+                  </p>
+                  <div class="panel-check" style="margin-top: 10px">
+                    <span class="panel-box is-checked">✓</span>
+                    <span>Keep a quiet live list</span>
+                  </div>
+                  <p class="panel-muted" style="margin: 4px 0 0 32px">
+                    On by default. About once a minute, a separate request keeps the topics talked about, without interrupting.
+                  </p>
+                  <p class="panel-muted" style="margin: 4px 0 0 32px">
+                    ▸ What is sent
+                  </p>
+                  <p
+                    class="panel-muted"
+                    style="margin-top: 8px; font-size: 12px"
+                  >
+                    States, each under its own option: on (default) · off,
+                    status <em>Line joining off from the next live session.</em>
+                    · during a live session, alert
+                    <em>Change line joining when no live session is running.</em>
+                    and the box keeps its value · disabled while saving.
+                  </p>
+                </div>
+                <span class="mono-label" style="color: var(--g-muted)"
+                  >CueRequestSettings.tsx</span
+                >
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
                   <div style="display: flex; align-items: center; gap: 16px">
                     <strong class="panel-h3">Show the companion</strong>
                     <span class="panel-box is-checked">✓</span>
@@ -9399,10 +9444,12 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                 <div style="max-width: 56ch">
                   <strong class="panel-h3">Check what Google Meet shows</strong>
                   <p class="panel-muted" style="margin-top: 4px">
-                    macOS only; not shown on Windows or Linux. A one-time check
-                    for a planned feature. Nothing is read unless you press
-                    Check, and nothing is saved, sent or logged. Not available
-                    during a live session.
+                    macOS only; not shown on Windows or Linux. During a Meet call in
+                    Chrome, type a name shown in the call and press Check.
+                    TalkQTE then reads that page’s text; nothing is saved, sent
+                    or logged. A Details disclosure holds the rest: what the
+                    check is for, what it reads and reports, the permission it
+                    needs, and that it waits for a live session to end.
                   </p>
                   <p
                     class="panel-muted"
@@ -10063,9 +10110,10 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                 <div style="max-width: 56ch">
                   <strong class="panel-h3">Calendars</strong>
                   <p class="panel-muted" style="margin-top: 4px">
-                    Group heading over Connected calendars, Calendar &amp; call
-                    prompts and Notebook Calendar agenda. Shown in Card 15 and
-                    the Calendar sheet.
+                    Group heading over Connected calendars, Meeting prompts and
+                    Notebook Calendar agenda. Shown in Card 15 and the Calendar
+                    sheet. Connected calendars says what is read in one line
+                    above a Details disclosure.
                   </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-muted)"
@@ -10081,17 +10129,28 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
                   <strong class="panel-h3"
-                    >Meetings · Panel sizes · Saved settings</strong
+                    >Meetings</strong
                   >
                   <p class="panel-muted" style="margin-top: 4px">
                     After a live session ends, auto-selected prior context, What
                     is saved and where, Delete all meetings… (disabled with “No
-                    saved meetings.”). Reset panel sizes is disabled while sizes
-                    are the default. Reset settings… asks Keep them or Reset
-                    first. Integrations are the prior-context sheet’s.
+                    saved meetings.”). Only the chosen option’s line shows, and
+                    it is the status that announces a change:
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
+                    <strong>Save automatically:</strong> Saves each new meeting that has transcript lines or notes. An unencrypted recovery copy is written during the session. Resuming a saved meeting updates it when the session ends, unless it was deleted.
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
+                    <strong>Ask each time:</strong> Asks whether to keep each new meeting. An unencrypted recovery copy is written during the session and can stay after it. End and save or Stop &amp; save saves without asking. So can leaving “Call ended” or “No final transcript lines” unanswered on macOS. Resuming a saved meeting updates it when the session ends, unless it was deleted.
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
+                    <strong>Don’t save:</strong> Saves no new meetings and writes no recovery copy during the session. You can still save with End and save or Stop &amp; save. Leaving “Call ended” or “No final transcript lines” unanswered on macOS can also save. Resuming a saved meeting updates it when the session ends, unless it was deleted.
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
+                    Integrations are the prior-context sheet’s.
                   </p>
                 </div>
-                <span class="nb-btn is-disabled">Reset panel sizes</span>
+                <div class="panel-input">Save automatically (default) ▾</div>
               </div>
               <p
                 class="mono-label"
@@ -10107,11 +10166,32 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                   <p class="panel-muted" style="margin-top: 4px">
                     Your data: one line, and a Details disclosure with what else
                     is sent and what is saved on this Mac. Setup walkthrough:
-                    Set up TalkQTE again, shown once keys are saved. Updates and
-                    Diagnostics follow.
+                    Set up TalkQTE again, shown once keys are saved. Panel sizes,
+                    Saved settings, Updates and Diagnostics follow.
                   </p>
                 </div>
                 <span class="nb-btn">Set up TalkQTE again</span>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">Panel sizes</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Disabled while the sizes are the default.
+                  </p>
+                </div>
+                <span class="nb-btn is-disabled">Reset panel sizes</span>
+              </div>
+              <div class="panel-setting-row">
+                <div style="max-width: 56ch">
+                  <strong class="panel-h3">Saved settings</strong>
+                  <p class="panel-muted" style="margin-top: 4px">
+                    Preferences on this page are saved between launches on this
+                    Mac, readable only by you. Keys stay in your Keychain, and
+                    nothing from a meeting is saved there. Reset settings… asks
+                    Keep them or Reset settings first.
+                  </p>
+                </div>
+                <span class="nb-btn">Reset settings…</span>
               </div>
               <div class="panel-setting-row">
                 <div style="max-width: 56ch">
@@ -10402,29 +10482,6 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
                   Empty state before any session:
                   <strong>No session has used your Anthropic key yet.</strong>
-                </p>
-              </div>
-
-              <div class="sk-row" style="margin-top: 14px">
-                <div class="sk-row-head">
-                  <strong class="panel-h3"
-                    >☑ Join each speaker's split lines</strong
-                  >
-                  <span class="mono-label" style="color: var(--g-muted)"
-                    >On by default · checkbox</span
-                  >
-                </div>
-                <p class="panel-muted" style="margin-top: 6px; max-width: 72ch">
-                  On by default. Transcription often splits one sentence across
-                  lines; cue requests join them so the model reads whole
-                  sentences. The same lines are sent either way.
-                </p>
-                <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
-                  States: on (default) · off, status
-                  <em>Line joining off from the next live session.</em> · during
-                  a live session, alert
-                  <em>Change line joining when no live session is running.</em>
-                  and the box keeps its value · disabled while busy.
                 </p>
               </div>
 
@@ -11108,7 +11165,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
 
                   <div class="sk-row-head" style="margin-top: 16px">
                     <strong class="panel-h3"
-                      >Settings · Calendar &amp; call prompts</strong
+                      >Settings · Meeting prompts</strong
                     >
                     <span class="mono-label" style="color: var(--g-muted)"
                       >CalendarSettings.tsx</span
@@ -11125,7 +11182,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   </p>
                   <div class="panel-check" style="margin-top: 10px">
                     <span class="panel-box is-checked">✓</span>
-                    <span>Use macOS Calendar for upcoming meetings</span>
+                    <span>Use Apple Calendar for upcoming meetings</span>
                   </div>
                   <p
                     class="panel-muted"
@@ -13629,7 +13686,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 >
               </div>
               <p class="up-boundary" id="awaiting-saved-settings">
-                <strong>Settings → Saved settings</strong>
+                <strong>Settings → Privacy &amp; setup → Saved settings</strong>
                 (<code>SavedSettings.tsx</code>): what TalkQTE remembers between
                 launches; <strong>Reset settings…</strong> with an inline
                 confirmation (<em>Reset settings</em> / <em>Keep them</em>);
@@ -13698,8 +13755,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <code>MeetingHistorySettings.tsx</code> (Settings → Kept
                 meetings: the <code>After a live session ends</code> choice
                 (<code>auto</code> default, <code>ask</code>, <code>off</code>)
-                with the same save exceptions as the
-                <a href="transcript-retention.html">live capture panel</a>,
+                showing only the chosen option’s line, with its save exceptions
+                (the <a href="transcript-retention.html">live capture panel</a>
+                lists all three),
                 <code>Auto-select relevant past meetings as prior context</code>
                 toggle, where the files are, Delete all with its inline
                 confirmation, and the lab-run, unavailable and newer-version

@@ -316,6 +316,10 @@ test('Settings: the live list is on by default and turns off as a boolean; a run
   await serveFixture(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Cues & companion', exact: true })
+    .click();
   const box = page.getByRole('checkbox', { name: 'Keep a quiet live list' });
   await expect(box).toBeChecked();
   await expect(box).toHaveAccessibleDescription(/^On by default\./);

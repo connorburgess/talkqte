@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  AFTER_SESSION_HELP,
   DELETE_WHILE_LIVE,
-  MEETING_SAVE_GUIDANCE,
   deleteAllKeptMeetings,
   failure,
   historyStatus,
@@ -146,8 +146,10 @@ export function MeetingHistorySettings({
                 <option value="off">Don’t save</option>
               </select>
             </div>
-            <p className="history-help" id={`${id}-offer`}>
-              {MEETING_SAVE_GUIDANCE}
+            {/* The one line that changes with the choice, so it is also what
+                announces the change. */}
+            <p className="history-help" id={`${id}-offer`} role="status">
+              {AFTER_SESSION_HELP[status.afterSessionKeep]}
             </p>
             <label className="processing-option">
               <input
@@ -185,7 +187,9 @@ export function MeetingHistorySettings({
                 &amp; prompts), and then only on {thisDevice(platform)}. Saved
                 meetings are not encrypted by TalkQTE, and{' '}
                 {mac ? 'backups such as Time Machine' : 'system backups'} may
-                keep copies after you delete them.
+                keep copies after you delete them. If a save fails, an
+                unencrypted recovery copy waits, whichever option is set above,
+                until you save or discard it.
               </p>
               <p className="history-help">
                 Stored unencrypted in{' '}

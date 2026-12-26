@@ -394,7 +394,7 @@ Needs candidate B with a higher version (all five version files changed together
 ### 9. Rollback
 
 1. Go through [what A loses](#going-back-to-an-older-build): answer or clear what waits, check the size of `index.json`, then quit and copy the data folder. Replace B with A.
-2. Pass: it opens, **Start microphone** works, and a settings file written by B is either read or refused with a message, never silently reset. A from this change opens with its defaults for a newer file, says so under Settings → Saved settings, and leaves the file byte for byte as it was.
+2. Pass: it opens, **Start microphone** works, and a settings file written by B is either read or refused with a message, never silently reset. A from this change opens with its defaults for a newer file, says so under Settings → Privacy & setup → Saved settings, and leaves the file byte for byte as it was.
 3. Record `--out after-rollback.json` and compare with `before.json`, as in step 7.
 
 ### 10. Uninstall

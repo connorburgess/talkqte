@@ -221,7 +221,7 @@ test('choosing Don’t save skips saving on ordinary Stop and explains exception
   await expect(keepSelect(page)).toHaveValue('off');
 
   await expect(keepSelect(page)).toHaveAccessibleDescription(
-    /Ask each time offers Keep meeting and can write an unencrypted recovery file.*Even with Don’t save or Ask each time, you can still save with End and save or Stop & save. On macOS, leaving “Call ended” or “No final transcript lines” unanswered can also trigger a save.*If you resume a saved meeting, Stop updates the original unless it was deleted/,
+    /^Saves no new meetings.*You can still save with End and save or Stop & save\. Leaving “Call ended” or “No final transcript lines” unanswered on macOS can also save\. Resuming a saved meeting updates it when the session ends, unless it was deleted\.$/,
   );
 
   await section.getByRole('button', { name: 'Delete all meetings…' }).click();
@@ -234,7 +234,7 @@ test('choosing Don’t save skips saving on ordinary Stop and explains exception
   );
   await section.getByRole('button', { name: 'Delete all meetings…' }).click();
   await confirm.getByRole('button', { name: 'Delete all meetings' }).click();
-  await expect(section.getByRole('status')).toHaveText(
+  await expect(section.getByRole('status').last()).toHaveText(
     'All saved meetings deleted.',
   );
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);

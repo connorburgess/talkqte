@@ -305,7 +305,7 @@ export function CalendarSettings({
         <section className="setting" aria-labelledby="calendar-prompts-setting">
           <div>
             <h4 className="setting-heading" id="calendar-prompts-setting">
-              Calendar &amp; call prompts
+              Meeting prompts
             </h4>
             <p>
               Not available on {osName} yet. On a Mac, TalkQTE can read upcoming
@@ -347,7 +347,7 @@ export function CalendarSettings({
       <section className="setting" aria-labelledby="calendar-prompts-setting">
         <div>
           <h4 className="setting-heading" id="calendar-prompts-setting">
-            Calendar &amp; call prompts
+            Meeting prompts
           </h4>
           <p>
             Optional. Reads upcoming meeting titles and links locally from Apple
@@ -364,7 +364,7 @@ export function CalendarSettings({
                   disabled={busy}
                   onChange={(event) => void togglePrompts(event.target.checked)}
                 />
-                <span>Use macOS Calendar for upcoming meetings</span>
+                <span>Use Apple Calendar for upcoming meetings</span>
               </label>
               <p
                 className="small muted calendar-permission-status"
