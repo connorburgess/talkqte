@@ -29,6 +29,7 @@ import type {
   CommitmentsListing,
   CommitmentSourceRef,
   CommitmentStatus,
+  CommitmentUndo,
   ConfirmCommitmentInput,
   ConfirmedCommitment,
   KeepLineCommitmentInput,
@@ -119,6 +120,7 @@ export const commands = [
   'keep_line_commitment',
   'update_meeting_commitment',
   'remove_meeting_commitment',
+  'undo_remove_meeting_commitment',
   'list_meeting_commitments',
   'set_next_call_choice',
   'clear_next_call',
@@ -180,6 +182,16 @@ interface LineCommitment {
 const lineCommitments = new Map<string, LineCommitment[]>();
 const linesKept = (meeting: KeptMeeting) =>
   lineCommitments.get(meeting.id) ?? [];
+/** The last commitment removed, as Rust holds it in memory for Undo: the
+ * record itself and its place. A reload is a new launch and holds none. */
+let removedCommitment:
+  | ({ id: CommitmentId; at: number } & (
+      { note: ConfirmedCommitment } | { line: LineCommitment }
+    ))
+  | null = null;
+/** The next call of this command waits until released. */
+let holdWrite: string | null = null;
+let releaseWrite: (() => void) | undefined;
 let holdKeep = false;
 let releaseKeep: (() => void) | undefined;
 let nextKeepFailure: string | null = null;
@@ -1110,7 +1122,13 @@ export function command(
   args: unknown,
   current: () => Snapshot,
   session: () => number,
-) {
+): unknown {
+  if (holdWrite === name) {
+    holdWrite = null;
+    return new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    }).then(() => command(name, args, current, session));
+  }
   calls.push({ command: name, args: structuredClone(args) });
   if (name === 'replace_saved_notes') pendingExport = null;
   if (
@@ -1643,6 +1661,7 @@ export function command(
       if (!meetings.some((item) => item.id === id))
         throw 'That meeting is no longer kept.';
       meetings = meetings.filter((item) => item.id !== id);
+      if (removedCommitment?.id.meetingId === id) removedCommitment = null;
       deletionCounter += 1;
       seriesList = seriesList
         .map((s) => ({
@@ -1666,6 +1685,7 @@ export function command(
       const count = meetings.length;
       preparedFixture.clear();
       meetings = [];
+      removedCommitment = null;
       folders = [];
       seriesList = [];
       pairs = [];
@@ -2345,7 +2365,8 @@ export function command(
         const kept = linesKept(meeting);
         const at = kept.findIndex((item) => item.id === id.actionId);
         if (at === -1) throw 'That confirmed commitment no longer exists.';
-        kept.splice(at, 1);
+        const [line] = kept.splice(at, 1);
+        removedCommitment = { id, at, line };
         void emit('meeting-history:changed');
         return null;
       }
@@ -2355,11 +2376,18 @@ export function command(
           c.actionId === id.actionId && c.notesRevision === id.notesRevision,
       );
       if (idx === -1) throw 'That commitment is no longer kept.';
-      list.splice(idx, 1);
+      const [note] = list.splice(idx, 1);
+      removedCommitment = { id, at: idx, note };
       meeting.commitments = list;
       meeting.revision += 1;
       void emit('meeting-history:changed');
       return null;
+    }
+    case 'undo_remove_meeting_commitment': {
+      const { id } = args as { id: CommitmentId };
+      const answer = undoRemoval(id);
+      if (answer.kind === 'restored') void emit('meeting-history:changed');
+      return answer;
     }
     case 'list_meeting_commitments': {
       const filter: CommitmentFilter =
@@ -2867,6 +2895,72 @@ function keepLine(
   return lineRecord(meeting, item);
 }
 
+/** Rust's `undo_remove_commitment`: its checks, in its order, with its words.
+ * The page sends only the ID; what goes back is what the removal took. */
+function undoRemoval(id: CommitmentId): CommitmentUndo {
+  const held = removedCommitment;
+  const same =
+    held &&
+    held.id.meetingId === id.meetingId &&
+    held.id.notesRevision === id.notesRevision &&
+    held.id.actionId === id.actionId;
+  if (!same)
+    return {
+      kind: 'ended',
+      message: 'That removal can no longer be undone.',
+    };
+  if (availability !== 'on')
+    throw 'Kept meetings are not available in this launch.';
+  const end = (message: string): CommitmentUndo => {
+    removedCommitment = null;
+    return { kind: 'ended', message };
+  };
+  const meeting = meetings.find((item) => item.id === id.meetingId);
+  if (!meeting) return end('That meeting is no longer kept.');
+  if (unreadableMeetings.has(meeting.id))
+    throw 'That meeting could not be read.';
+  const notes = (meeting.commitments ??= []);
+  const lines = linesKept(meeting);
+  const there =
+    'line' in held
+      ? lines.some((item) => item.id === id.actionId)
+      : notes.some((item) => item.actionId === id.actionId);
+  if (there)
+    return end('That commitment is already there. Nothing was changed.');
+  const noteLine = (item: ConfirmedCommitment) =>
+    item.sources.find((source) => source.kind === 'note')?.lineNumber;
+  const taken =
+    'line' in held
+      ? lines.some(
+          (item) =>
+            item.atMs === held.line.atMs && item.words === held.line.words,
+        )
+      : notes.some(
+          (item) =>
+            item.notesRevision === held.note.notesRevision &&
+            noteLine(item) === noteLine(held.note),
+        );
+  if (taken)
+    return end('That line has another commitment now, so nothing was changed.');
+  if (notes.length + lines.length >= 200)
+    return end(
+      'This meeting already has 200 commitments, so nothing was changed.',
+    );
+  removedCommitment = null;
+  if ('line' in held) {
+    const back = [...lines];
+    back.splice(held.at, 0, held.line);
+    lineCommitments.set(meeting.id, back);
+    return { kind: 'restored', record: lineRecord(meeting, held.line) };
+  }
+  notes.splice(held.at, 0, held.note);
+  meeting.revision += 1;
+  return {
+    kind: 'restored',
+    record: projectCommitmentRecord(meeting, held.note),
+  };
+}
+
 function sanitizeCommitmentCorrection(
   raw?: CommitmentCorrection,
 ): CommitmentCorrection {
@@ -3007,6 +3101,12 @@ declare global {
       /** The next read of a saved meeting waits. With `late` it answers with
        * the meeting as it is when released, as a slow read would. */
       holdNextOpen: (late?: boolean) => void;
+      /** The next call of this command waits to be written until released. */
+      holdNextWrite: (command: string) => void;
+      writeHeld: () => boolean;
+      releaseWrite: () => void;
+      /** Every commitment stored in this meeting, as the file holds them. */
+      storedCommitments: (title: string) => unknown;
       /** The next commitment kept from a line waits to be written. */
       holdNextKeep: () => void;
       keepHeld: () => boolean;
@@ -3095,6 +3195,18 @@ window.historyTest = {
   holdNextOpen: (late = false) => {
     holdOpen = true;
     holdOpenLate = late;
+  },
+  holdNextWrite: (name) => {
+    holdWrite = name;
+  },
+  writeHeld: () => !!releaseWrite,
+  releaseWrite: () => {
+    releaseWrite?.();
+    releaseWrite = undefined;
+  },
+  storedCommitments: (title) => {
+    const meeting = meetings.find((item) => item.title === title)!;
+    return structuredClone([meeting.commitments ?? [], linesKept(meeting)]);
   },
   holdNextKeep: () => {
     holdKeep = true;

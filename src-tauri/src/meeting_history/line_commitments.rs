@@ -18,6 +18,7 @@ use super::commitments::{
     now_ms, sanitize_correction, CommitmentCorrection, CommitmentId, CommitmentRecord,
     CommitmentSourceRef, CommitmentStatus, UpdateCommitmentInput, MAX_COMMITMENTS_PER_MEETING,
 };
+use super::removed_commitment::RemovedRecord;
 use super::series_changes::fingerprint;
 use super::{new_id, valid_id, Error, Line, Meeting, Store};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -154,6 +155,32 @@ impl Meeting {
                     && item.find(&self.content.transcript).is_some()
             })
             .count()
+    }
+
+    /// Puts a removed one back in its place. The mark is not asked for, and
+    /// neither is the line: taking a mark off leaves its commitment, and one
+    /// whose line changed stays in its meeting without the words. Refused
+    /// when it is there, when a line with this time and these words has
+    /// another one by now, and at the limit.
+    pub(super) fn put_line_commitment_back(
+        &mut self,
+        at: usize,
+        item: &LineCommitment,
+    ) -> Result<(), Error> {
+        let list = &mut self.line_commitments;
+        if list.iter().any(|other| other.id == item.id) {
+            return Err(Error::UndoThere);
+        }
+        let twin = |other: &LineCommitment| other.at_ms == item.at_ms && other.words == item.words;
+        if list.iter().any(twin) {
+            return Err(Error::UndoTaken);
+        }
+        if self.commitments_full() {
+            return Err(Error::UndoFull);
+        }
+        let list = &mut self.line_commitments;
+        list.insert(at.min(list.len()), item.clone());
+        Ok(())
     }
 
     /// Both kinds count towards the one limit.
@@ -311,8 +338,10 @@ impl Store {
             .iter()
             .position(|item| item.id == id.action_id)
             .ok_or(Error::CommitmentMissing)?;
-        meeting.line_commitments.remove(at);
-        Self::write_meeting(&root, &mut meeting).map(|_| ())
+        let removed = meeting.line_commitments.remove(at);
+        Self::write_meeting(&root, &mut meeting)?;
+        self.hold_removed(id, at, RemovedRecord::FromLine(removed));
+        Ok(())
     }
 }
 

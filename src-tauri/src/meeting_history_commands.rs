@@ -7,10 +7,10 @@ use crate::{
     engine::{EndPrompt, EndPromptAction, EndPromptState, StaleRecoveryCopy},
     meeting_history::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
-        CommitmentsListing, ConfirmCommitmentInput, Content, Error, KeepLineCommitmentInput, LetGo,
-        Listing, LooseEndCitation, Meeting, MeetingRef, NextCallChoice, NextCallCleared,
-        NextCallListing, Recovery, Series, SeriesListing, SeriesLooseEnds, SeriesReadProvenance,
-        Store, Summary, UpdateCommitmentInput,
+        CommitmentUndo, CommitmentsListing, ConfirmCommitmentInput, Content, Error,
+        KeepLineCommitmentInput, LetGo, Listing, LooseEndCitation, Meeting, MeetingRef,
+        NextCallChoice, NextCallCleared, NextCallListing, Recovery, Series, SeriesListing,
+        SeriesLooseEnds, SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
     AppState,
@@ -1868,6 +1868,24 @@ pub(crate) async fn remove_meeting_commitment(
     .map_err(message)?;
     let _ = app.emit_to("main", "meeting-history:changed", ());
     Ok(())
+}
+
+/// Undo of the last removal. The page names the commitment; the record that
+/// goes back is the one the store kept.
+#[tauri::command]
+pub(crate) async fn undo_remove_meeting_commitment(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: CommitmentId,
+) -> Result<CommitmentUndo, String> {
+    main_only(&window)?;
+    let answer = blocking(&app, move |store| store.undo_remove_commitment(&id))
+        .await?
+        .map_err(message)?;
+    if matches!(answer, CommitmentUndo::Restored { .. }) {
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+    }
+    Ok(answer)
 }
 
 #[tauri::command]

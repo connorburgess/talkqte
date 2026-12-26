@@ -969,12 +969,40 @@ export function updateMeetingCommitment(
   return invoke<CommitmentRecord>('update_meeting_commitment', { input });
 }
 
-export function removeMeetingCommitment(
+let lastRemoved: CommitmentId | null = null;
+const removalListeners = new Set<() => void>();
+/** The commitment this page removed last, the only one Undo can bring back.
+ * It is an ID: Rust holds the record. */
+export const lastRemovedCommitment = {
+  get: () => lastRemoved,
+  subscribe: (listener: () => void) => {
+    removalListeners.add(listener);
+    return () => void removalListeners.delete(listener);
+  },
+};
+
+export async function removeMeetingCommitment(
   id: CommitmentId,
   meetingRevision: number,
 ): Promise<void> {
   if (!desktop) return browserOnly();
-  return invoke<void>('remove_meeting_commitment', { id, meetingRevision });
+  await invoke<void>('remove_meeting_commitment', { id, meetingRevision });
+  lastRemoved = id;
+  removalListeners.forEach((listener) => listener());
+}
+
+/** What Undo came to: the same record is back, or nothing changed and trying
+ * again cannot help. A failure that can be tried again rejects instead. */
+export type CommitmentUndo =
+  | { kind: 'restored'; record: CommitmentRecord }
+  | { kind: 'ended'; message: string };
+
+/** Puts the last removed commitment back. Only its ID is sent. */
+export function undoRemoveMeetingCommitment(
+  id: CommitmentId,
+): Promise<CommitmentUndo> {
+  if (!desktop) return browserOnly();
+  return invoke<CommitmentUndo>('undo_remove_meeting_commitment', { id });
 }
 
 export function listMeetingCommitments(

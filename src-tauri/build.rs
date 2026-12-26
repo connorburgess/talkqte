@@ -185,6 +185,7 @@ fn main() {
             "keep_line_commitment",
             "update_meeting_commitment",
             "remove_meeting_commitment",
+            "undo_remove_meeting_commitment",
             "list_meeting_commitments",
             "discard_meeting_notes",
             "meeting_notes_model",

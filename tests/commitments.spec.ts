@@ -637,6 +637,8 @@ test('a commitment that leaves the list hands focus to the next one, and a held 
   await holdKey(page);
   await expect(page.getByLabel('Owner (optional)')).toBeFocused();
   await page.keyboard.press('Escape');
+  // The focus goes back to Edit a moment later.
+  await expect(press(0, 'Edit')).toBeFocused();
 
   await press(0, 'Close').focus();
   await holdKey(page);
@@ -644,7 +646,7 @@ test('a commitment that leaves the list hands focus to the next one, and a held 
   await expect(cards.nth(0)).toBeFocused();
   await press(1, 'Remove').press('Enter');
   await expect(cards).toHaveCount(1);
-  await expect(cards.nth(0)).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused();
   await press(0, 'Close').press('Enter');
   await expect(cards).toHaveCount(0);
   await expect(
@@ -652,7 +654,7 @@ test('a commitment that leaves the list hands focus to the next one, and a held 
   ).toBeFocused();
 });
 
-test('in a saved meeting a held Confirm does not open its form, and removing keeps focus in its place', async ({
+test('in a saved meeting a held Confirm does not open its form, and removing hands focus to Undo', async ({
   page,
 }) => {
   await seedThreeCalls(page);
@@ -669,10 +671,11 @@ test('in a saved meeting a held Confirm does not open its form, and removing kee
   await press(1, 'Confirm').press('Enter');
   await expect(press(1, 'Edit')).toBeFocused();
 
-  // The row stays, unconfirmed again, and takes the focus.
+  // The row stays, unconfirmed again.
+  const undo = panel.getByRole('button', { name: 'Undo' });
   await press(1, 'Remove').press('Enter');
   await expect(rows.nth(1)).toContainText('Unconfirmed');
-  await expect(rows.nth(1)).toBeFocused();
+  await expect(undo).toBeFocused();
 
   // Confirmed again, then both need confirming once the notes change, and
   // the notes have no action item left.
@@ -691,13 +694,11 @@ test('in a saved meeting a held Confirm does not open its form, and removing kee
   await press(0, 'Remove').focus();
   await holdKey(page);
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toBeFocused();
-  // The last one takes the section with it.
+  await expect(undo).toBeFocused();
+  // The last one leaves the section with Undo alone.
   await press(0, 'Remove').press('Enter');
-  await expect(panel).toHaveCount(0);
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Harbor planning call' }),
-  ).toBeFocused();
+  await expect(rows).toHaveCount(0);
+  await expect(undo).toBeFocused();
 });
 
 test('a double click on Remove under Needs reconfirmation removes one commitment', async ({
@@ -707,7 +708,13 @@ test('a double click on Remove under Needs reconfirmation removes one commitment
   await openMeetingRow(page, 'Harbor planning call');
   const panel = page.locator('.meeting-commitments');
   const rows = panel.locator('.commitment-row');
-  for (const at of [0, 1])
+  await page.getByRole('button', { name: 'Edit meeting notes' }).click();
+  await page
+    .getByLabel('Edit saved meeting notes')
+    .fill(`${HARBOR_NOTES}\n- Order harbor paint.`);
+  await page.getByRole('button', { name: 'Save edit' }).click();
+  await expect(rows).toHaveCount(3);
+  for (const at of [0, 1, 2])
     await rows
       .nth(at)
       .getByRole('button', { name: 'Confirm', exact: true })
@@ -717,10 +724,14 @@ test('a double click on Remove under Needs reconfirmation removes one commitment
     .getByLabel('Edit saved meeting notes')
     .fill('## Decisions\n- Keep the north dock closed until Tuesday.');
   await page.getByRole('button', { name: 'Save edit' }).click();
+  await expect(rows).toHaveCount(3);
+  // The first removal adds the line with Undo, which moves the rows down.
+  const remove = rows.first().getByRole('button', { name: 'Remove' });
+  await remove.click();
   await expect(rows).toHaveCount(2);
+  await page.waitForTimeout(650);
 
   // The second click comes when the next row is already under the pointer.
-  const remove = rows.first().getByRole('button', { name: 'Remove' });
   await remove.scrollIntoViewIfNeeded();
   const { x, y, width, height } = (await remove.boundingBox())!;
   const spot = [x + width / 2, y + height / 2] as const;
@@ -737,5 +748,5 @@ test('a double click on Remove under Needs reconfirmation removes one commitment
   // A press of its own removes the other.
   await page.waitForTimeout(650);
   await remove.click();
-  await expect(panel).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
 });

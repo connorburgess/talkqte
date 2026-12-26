@@ -487,6 +487,20 @@
   font-weight: 400;
 }
 
+/* Beside what was removed; the size of Undo in Marks. */
+.history-help .commitment-undo {
+  min-width: 44px;
+  min-height: 44px;
+  margin-block: -8px;
+  scroll-margin-block: var(--space-24);
+  justify-content: center;
+}
+.commitment-undo[aria-disabled='true'],
+.commitment-actions [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .commitment-field-error {
   color: var(--danger);
   font-weight: 600;

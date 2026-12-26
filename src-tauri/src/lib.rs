@@ -3881,6 +3881,7 @@ fn run_application() {
             meeting_history_commands::keep_line_commitment,
             meeting_history_commands::update_meeting_commitment,
             meeting_history_commands::remove_meeting_commitment,
+            meeting_history_commands::undo_remove_meeting_commitment,
             meeting_history_commands::list_meeting_commitments,
             meeting_history_commands::respond_to_end_prompt,
             live_status,

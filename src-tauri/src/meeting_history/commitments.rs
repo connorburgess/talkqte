@@ -20,6 +20,7 @@
 //! `notes_revision` 0, which no commitment from notes can have: the update,
 //! remove and list commands here take both kinds.
 
+use super::removed_commitment::RemovedRecord;
 use super::{
     chars, has_bidi_override, has_controls, new_id, read_meeting, series, valid_id, Availability,
     Error, Found, Meeting, PreparedWrite, Store,
@@ -451,6 +452,37 @@ impl Meeting {
     }
 }
 
+impl Meeting {
+    /// Puts a removed one back in its place. Refused when it is there, when
+    /// its note line was confirmed again meanwhile, and at the limit.
+    pub(super) fn put_commitment_back(
+        &mut self,
+        at: usize,
+        item: &ConfirmedCommitment,
+    ) -> Result<(), Error> {
+        let line = |item: &ConfirmedCommitment| {
+            let mut sources = item.sources.iter();
+            sources.find_map(CommitmentSourceRef::note_line_number)
+        };
+        let list = &mut self.content.commitments;
+        if list.iter().any(|other| other.action_id == item.action_id) {
+            return Err(Error::UndoThere);
+        }
+        if list
+            .iter()
+            .any(|other| other.notes_revision == item.notes_revision && line(other) == line(item))
+        {
+            return Err(Error::UndoTaken);
+        }
+        if self.commitments_full() {
+            return Err(Error::UndoFull);
+        }
+        let list = &mut self.content.commitments;
+        list.insert(at.min(list.len()), item.clone());
+        Ok(())
+    }
+}
+
 pub(super) fn project_record(
     meeting: &Meeting,
     commitment: &ConfirmedCommitment,
@@ -705,7 +737,7 @@ impl Store {
             return Err(Error::Revision);
         }
 
-        let Some(index) = meeting
+        let Some(at) = meeting
             .content
             .commitments
             .iter()
@@ -714,7 +746,7 @@ impl Store {
             return Err(Error::CommitmentMissing);
         };
 
-        meeting.content.commitments.remove(index);
+        let removed = meeting.content.commitments.remove(at);
         meeting.folder = index_data.meetings[position].folder.clone();
         meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
 
@@ -726,6 +758,7 @@ impl Store {
         file.commit().map_err(|_| Error::Write)?;
         index.commit().map_err(|_| Error::Write)?;
         self.record_cue_history_outcome(outcome);
+        self.hold_removed(id, at, RemovedRecord::FromNotes(removed));
         Ok(())
     }
 
