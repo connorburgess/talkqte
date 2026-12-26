@@ -113,6 +113,14 @@ export const ALLOWED_ONE_SIDED_BORDERS = [
     reason: 'Full-width 1px neutral divider between rows of the Marks list.',
   },
   {
+    file: 'src/components/shared-screens.css',
+    selector: '.shared-screens-list li + li',
+    property: 'border-top',
+    kind: 'hairline',
+    reason:
+      'Full-width 1px neutral divider between the texts of shared screens.',
+  },
+  {
     file: 'src/components/provider-keys.css',
     selector: '.provider-keys',
     property: 'border-bottom',

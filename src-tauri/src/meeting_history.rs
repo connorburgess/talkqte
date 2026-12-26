@@ -1862,6 +1862,7 @@ pub(crate) use resumed_audio::{real_dir, Attached};
 mod calendar_series;
 mod next_call;
 mod screens;
+pub(crate) use screens::Opened;
 mod search;
 mod series;
 mod series_changes;

@@ -9,7 +9,7 @@ use crate::{
         default_title, Availability, CommitmentFilter, CommitmentId, CommitmentRecord,
         CommitmentUndo, CommitmentsListing, ConfirmCommitmentInput, Content, Error,
         KeepLineCommitmentInput, LetGo, Listing, LooseEndCitation, Meeting, MeetingRef,
-        NextCallChoice, NextCallCleared, NextCallListing, Recovery, Series, SeriesListing,
+        NextCallChoice, NextCallCleared, NextCallListing, Opened, Recovery, Series, SeriesListing,
         SeriesLooseEnds, SeriesReadProvenance, Store, Summary, UpdateCommitmentInput,
     },
     settings::{AfterSessionKeep, Store as SettingsStore},
@@ -1111,9 +1111,9 @@ pub(crate) async fn open_kept_meeting(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     id: String,
-) -> Result<Meeting, String> {
+) -> Result<Opened, String> {
     main_only(&window)?;
-    blocking(&app, move |store| store.open_meeting(&id))
+    blocking(&app, move |store| store.open_for_page(&id))
         .await?
         .map_err(message)
 }
@@ -1324,23 +1324,24 @@ pub(crate) fn session_screens(
 
 /// Removes one screen of the meeting on screen, or all of them without
 /// `screen`: from the session, its recovery copy and the saved meeting.
+/// True if that withdrew a question about this meeting that was out.
 #[tauri::command]
 pub(crate) async fn remove_session_screens(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     session: String,
     screen: Option<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     main_only(&window)?;
     let work = app.clone();
-    blocking(&app, move |store| {
+    let withdrew = blocking(&app, move |store| {
         let (state, keeping) = (work.state::<AppState>(), work.state::<Keeping>());
         remove_session_screens_in(store, &state, &keeping, &session, screen.as_deref())
     })
     .await?
     .map_err(message)?;
     publish_now(&app);
-    Ok(())
+    Ok(withdrew)
 }
 
 fn publish_now(app: &tauri::AppHandle) {
@@ -1378,7 +1379,7 @@ fn remove_session_screens_in(
     keeping: &Keeping,
     session: &str,
     screen: Option<&str>,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
     let engine = &mut runtime.engine;
     if engine.state.session != session {
@@ -1393,7 +1394,7 @@ fn remove_session_screens_in(
         .collect();
     ids.retain(|id| screen.is_none_or(|screen| screen == id));
     if ids.is_empty() && screen.is_some() {
-        return Ok(());
+        return Ok(false);
     }
     let mut keeping = keeping.0.lock().map_err(|_| Error::Unreadable)?;
     // This session's saved meeting, or the one it continues.
@@ -1418,8 +1419,7 @@ fn remove_session_screens_in(
     let recordings = engine.capture_ids().unwrap_or_else(own);
     store.remove_unsaved_screens(&recordings, &ids, screen.is_none())?;
     keeping.forget_screens(&ids);
-    engine.forget_screens(&ids);
-    Ok(())
+    Ok(engine.forget_screens(&ids))
 }
 
 #[tauri::command]

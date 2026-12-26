@@ -74,11 +74,12 @@ impl Engine {
     }
 
     /// Forgets the screens with these IDs, and withdraws a question that
-    /// would send one. The caller has removed them from the disk.
-    pub(crate) fn forget_screens(&mut self, ids: &[String]) {
+    /// would send one. The caller has removed them from the disk. True if
+    /// such a question was out.
+    pub(crate) fn forget_screens(&mut self, ids: &[String]) -> bool {
         self.screens_removed.extend_from_slice(ids);
         // Also for a screen that has made room for later ones since.
-        self.meeting_qa.forget_screens(ids);
+        let withdrew = self.meeting_qa.forget_screens(ids);
         let before = self.screen_count();
         let gone = |screen: &Screen| ids.contains(&screen.id);
         self.screens.retain(|screen| !gone(screen));
@@ -88,6 +89,7 @@ impl Engine {
         if self.screen_count() != before {
             self.screens_changed();
         }
+        withdrew
     }
 
     /// For a copy of this session's meeting made before the session lock was

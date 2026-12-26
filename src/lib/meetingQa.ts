@@ -17,6 +17,10 @@ export type QaScope = {
   priorPairs: number;
   omittedPairs: number;
   worstMicroUsd: number;
+  /** The shared screens whose text goes with the question. Absent without. */
+  screens?: { id: string; screenId: string; atMs: number }[];
+  /** How many older ones there was no room for. */
+  screensLeftOut?: number;
 };
 export type QaAnswer = {
   answer: string;

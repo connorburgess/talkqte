@@ -1,0 +1,1023 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Text from shared screens · pages built, reader not built</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link rel="stylesheet" href="../../src/components/shared-screens.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-ask.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 780px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Text from shared screens · pages built, reader not built</h1>
+      <p>
+        <strong>TalkQTE does not read the screen.</strong> It takes no picture,
+        asks for no Screen Recording permission and has no setting for this.
+        These pages are built and tested with made-up text only, so a person
+        using the app never sees them today. The reader that would supply the
+        text is not built.
+      </p>
+      <p>
+        Fictional content. Shared Direction C tokens and the app’s own component
+        styles. Static specimens: the app supplies the interactions. The
+        installed app and VoiceOver remain unverified.
+      </p>
+      <article class="history">
+        <h2 class="specimen-name">Closed</h2>
+        <p>
+          With no screens the whole section is left out, in a saved meeting and
+          in Ask.
+        </p>
+        <section class="history-section shared-screens" aria-labelledby="s1">
+          <div class="history-section-head">
+            <h2 id="s1">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="false"
+              >
+                Show text
+              </button>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Open</h2>
+        <p>Oldest first, as plain text. Up to 480; the list scrolls.</p>
+        <section class="history-section shared-screens" aria-labelledby="s2">
+          <div class="history-section-head">
+            <h2 id="s2">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>4:05</time>
+                <p>Timeline: survey 3 March, tender 21 April</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 4:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">One being removed</h2>
+        <p>The controls wait.</p>
+        <section class="history-section shared-screens" aria-labelledby="s3">
+          <div class="history-section-head">
+            <h2 id="s3">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button
+                type="button"
+                class="secondary-button history-danger"
+                aria-disabled="true"
+              >
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                  aria-disabled="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>4:05</time>
+                <p>Timeline: survey 3 March, tender 21 April</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 4:05"
+                  aria-disabled="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                  aria-disabled="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">One removed</h2>
+        <p>
+          Focus goes to the next screen’s Remove, or to the heading after the
+          last.
+        </p>
+        <section class="history-section shared-screens" aria-labelledby="s4">
+          <div class="history-section-head">
+            <h2 id="s4">Text from shared screens (2)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p role="status" class="history-help">Screen at 4:05 removed.</p>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Remove all asks first</h2>
+        <p>Focus is on Cancel. Escape cancels too.</p>
+        <section class="history-section shared-screens" aria-labelledby="s5">
+          <div class="history-section-head">
+            <h2 id="s5">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text
+              </button>
+            </div>
+          </div>
+          <div
+            class="history-confirm"
+            role="group"
+            aria-label="Remove the text of all 3 screens from this meeting? This cannot be undone."
+          >
+            <p>
+              Remove the text of all 3 screens from this meeting? This cannot be
+              undone.
+            </p>
+            <div class="history-actions">
+              <button type="button" class="secondary-button">Cancel</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all
+              </button>
+            </div>
+          </div>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>4:05</time>
+                <p>Timeline: survey 3 March, tender 21 April</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 4:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Removing all</h2>
+        <section class="history-section shared-screens" aria-labelledby="s6">
+          <div class="history-section-head">
+            <h2 id="s6">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text
+              </button>
+            </div>
+          </div>
+          <div
+            class="history-confirm"
+            role="group"
+            aria-label="Remove the text of all 3 screens from this meeting? This cannot be undone."
+          >
+            <p>
+              Remove the text of all 3 screens from this meeting? This cannot be
+              undone.
+            </p>
+            <div class="history-actions">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-disabled="true"
+              >
+                Cancel</button
+              ><button
+                type="button"
+                class="secondary-button history-danger"
+                aria-disabled="true"
+              >
+                Removing…
+              </button>
+            </div>
+          </div>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                  aria-disabled="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>4:05</time>
+                <p>Timeline: survey 3 March, tender 21 April</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 4:05"
+                  aria-disabled="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                  aria-disabled="true"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">All removed</h2>
+        <p>Gone the next time the page opens.</p>
+        <section class="history-section shared-screens" aria-labelledby="s7">
+          <div class="history-section-head">
+            <h2 id="s7">Text from shared screens (0)</h2>
+            <div class="history-section-controls"></div>
+          </div>
+          <p role="status" class="history-help">3 screens removed.</p>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Refused</h2>
+        <p>Nothing was removed.</p>
+        <section class="history-section shared-screens" aria-labelledby="s8">
+          <div class="history-section-head">
+            <h2 id="s8">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p role="alert">
+            Not removed. The meeting could not be saved. Nothing was changed.
+          </p>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>4:05</time>
+                <p>Timeline: survey 3 March, tender 21 April</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 4:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">The saved meeting changed meanwhile</h2>
+        <section class="history-section shared-screens" aria-labelledby="s9">
+          <div class="history-section-head">
+            <h2 id="s9">Text from shared screens (3)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p role="alert">
+            Not removed: this meeting changed since the page was read. It is
+            shown now as it is saved.
+          </p>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>4:05</time>
+                <p>Timeline: survey 3 March, tender 21 April</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 4:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+              <li>
+                <time>12:05</time>
+                <p>Budget: shelving | lighting | contingency</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 12:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Some can’t be shown</h2>
+        <p>Saved meeting only.</p>
+        <section class="history-section shared-screens" aria-labelledby="s10">
+          <div class="history-section-head">
+            <h2 id="s10">Text from shared screens (1)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p class="history-help">
+            Some text can’t be shown: it is damaged or over the limit.
+          </p>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Only text that can’t be shown</h2>
+        <p>Saved meeting only.</p>
+        <section class="history-section shared-screens" aria-labelledby="s11">
+          <div class="history-section-head">
+            <h2 id="s11">Text from shared screens (0)</h2>
+            <div class="history-section-controls">
+              <button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p class="history-help">
+            Some text can’t be shown: it is damaged or over the limit.
+          </p>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Only text that can’t be shown: asking</h2>
+        <section class="history-section shared-screens" aria-labelledby="s12">
+          <div class="history-section-head">
+            <h2 id="s12">Text from shared screens (0)</h2>
+            <div class="history-section-controls"></div>
+          </div>
+          <p class="history-help">
+            Some text can’t be shown: it is damaged or over the limit.
+          </p>
+          <div
+            class="history-confirm"
+            role="group"
+            aria-label="Remove the text that can’t be shown from this meeting? This cannot be undone."
+          >
+            <p>
+              Remove the text that can’t be shown from this meeting? This cannot
+              be undone.
+            </p>
+            <div class="history-actions">
+              <button type="button" class="secondary-button">Cancel</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all
+              </button>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">A resumed meeting</h2>
+        <p>Current meeting only.</p>
+        <section class="history-section shared-screens" aria-labelledby="s13">
+          <div class="history-section-head">
+            <h2 id="s13">Text from shared screens (2)</h2>
+            <div class="history-section-controls">
+              <button
+                type="button"
+                class="secondary-button"
+                aria-expanded="true"
+              >
+                Hide text</button
+              ><button type="button" class="secondary-button history-danger">
+                Remove all…
+              </button>
+            </div>
+          </div>
+          <p class="history-help">Removing a screen cannot be undone.</p>
+          <div class="shared-screens-list">
+            <h3>Earlier parts</h3>
+            <ul>
+              <li>
+                <time>2:10</time>
+                <p>Agenda of the first part</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 2:10, earlier part"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+            <h3>This session</h3>
+            <ul>
+              <li>
+                <time>1:05</time>
+                <p>Options A to C Phased | Weekend works | Full closure</p>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label="Remove screen at 1:05"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Could not be read</h2>
+        <p>Current meeting only.</p>
+        <section
+          class="history-section shared-screens"
+          aria-label="Text from shared screens"
+        >
+          <p role="alert">Text from shared screens could not be read.</p>
+          <div class="history-actions">
+            <button type="button" class="secondary-button">Try again</button>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Ask: what goes with the question</h2>
+        <p>Without screens this line is left out.</p>
+        <div class="meeting-ask">
+          <div class="ask-scope">
+            <p>
+              Send to Anthropic · fictional-model. Uses all 42 available
+              transcript lines from this session, plus 0 prior exchanges. Model
+              answers can be wrong.
+            </p>
+            <p>The text of 3 shared screens goes with your question.</p>
+          </div>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Ask: older ones left out</h2>
+        <div class="meeting-ask">
+          <div class="ask-scope">
+            <p>
+              Send to Anthropic · fictional-model. Uses all 42 available
+              transcript lines from this session, plus 0 prior exchanges. Model
+              answers can be wrong.
+            </p>
+            <p>
+              The text of 40 shared screens goes with your question. 2 older
+              ones are left out for room.
+            </p>
+          </div>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Ask: no room for any</h2>
+        <div class="meeting-ask">
+          <div class="ask-scope">
+            <p>
+              Send to Anthropic · fictional-model. Uses all 42 available
+              transcript lines from this session, plus 0 prior exchanges. Model
+              answers can be wrong.
+            </p>
+            <p>The text of 3 shared screens is left out for room.</p>
+          </div>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">An answer from a screen</h2>
+        <div class="meeting-ask">
+          <article class="ask-entry">
+            <h3>When is the survey?</h3>
+            <p class="ask-answer-label">Model answer</p>
+            <div class="ask-answer">
+              <p>The survey is on 3 March. From the screen at 4:05.</p>
+            </div>
+            <div class="ask-citations" role="group" aria-label="Answer sources">
+              <div class="ask-source">
+                <button type="button" class="text-button" aria-expanded="false">
+                  Show screen 4:05
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Its text opened</h2>
+        <div class="meeting-ask">
+          <article class="ask-entry">
+            <h3>When is the survey?</h3>
+            <p class="ask-answer-label">Model answer</p>
+            <div class="ask-answer">
+              <p>The survey is on 3 March. From the screen at 4:05.</p>
+            </div>
+            <div class="ask-citations" role="group" aria-label="Answer sources">
+              <div class="ask-source">
+                <button type="button" class="text-button" aria-expanded="true">
+                  Hide screen 4:05
+                </button>
+                <!-- prettier-ignore -->
+                <blockquote>Timeline: survey 3 March, tender 21 April</blockquote>
+              </div>
+            </div>
+          </article>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">The screen has gone since</h2>
+        <div class="meeting-ask">
+          <article class="ask-entry">
+            <h3>When is the survey?</h3>
+            <p class="ask-answer-label">Model answer</p>
+            <div class="ask-answer">
+              <p>The survey is on 3 March. From the screen at 4:05.</p>
+            </div>
+            <div class="ask-citations" role="group" aria-label="Answer sources">
+              <button type="button" class="text-button" disabled>
+                Screen 4:05 · no longer kept
+              </button>
+            </div>
+          </article>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">A question withdrawn</h2>
+        <p>The question stays typed and is not sent again by itself.</p>
+        <div class="meeting-ask">
+          <form>
+            <textarea aria-label="Your question" rows="2">
+When is the survey?</textarea>
+            <p class="ask-notice" role="status">
+              You removed a screen, so your question was withdrawn. It may
+              already have been sent and billed.
+            </p>
+          </form>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

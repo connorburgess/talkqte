@@ -8,6 +8,7 @@ import * as meetingNotesFixture from './native-meeting-notes';
 import * as meetingQaFixture from './native-meeting-qa';
 import * as calendarAgendaFixture from './native-calendar-agenda';
 import * as historyFixture from './native-meeting-history';
+import * as screensFixture from './native-screens';
 import * as preparedFixture from './native-prepared-meetings';
 import * as speakerNamesFixture from './native-speaker-names';
 import { mockIPC } from '@tauri-apps/api/mocks';
@@ -932,6 +933,8 @@ mockIPC(
       return providerKeysFixture.command(command, args);
     if (meetingQaFixture.commands.includes(command))
       return meetingQaFixture.command(command, args, session);
+    if (screensFixture.commands.includes(command))
+      return screensFixture.command(command, args, session);
     if (calendarAgendaFixture.commands.includes(command))
       return calendarAgendaFixture.command(command, args);
     if (meetingNotesFixture.commands.includes(command))
@@ -2566,6 +2569,7 @@ window.nameTest = {
   submissions: nameSubmissions,
   current: () => session.userName,
 };
+screensFixture.connect(publish);
 window.liveTest = {
   start: startLive,
   session: () => structuredClone(session),

@@ -3,6 +3,7 @@
 // and bounds are tested in Rust.
 import { currentPreferences } from './native-provider-keys';
 import * as preparedFixture from './native-prepared-meetings';
+import * as screens from './native-screens';
 import { emit } from '@tauri-apps/api/event';
 import {
   clockTime,
@@ -94,6 +95,7 @@ export const commands = [
   'unmerge_kept_meeting_speaker',
   'edit_kept_meeting_notes',
   'set_kept_line_mark',
+  'remove_kept_screens',
   'saved_notes_plan',
   'write_saved_notes',
   'cancel_saved_notes',
@@ -1490,6 +1492,11 @@ export function command(
       pendingExport = null;
       return structuredClone(meeting);
     }
+    case 'remove_kept_screens':
+      return screens.removeKept(
+        () => meetings.find((item) => item.id === (args as { id: string }).id),
+        args,
+      );
     case 'set_kept_line_mark': {
       if (holdEdit) {
         holdEdit = false;

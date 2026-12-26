@@ -8,6 +8,7 @@ import type {
 } from '../../src/lib/meetingQa';
 import type { Snapshot } from '../../src/lib/types';
 import * as history from './native-meeting-history';
+import * as screens from './native-screens';
 import { emit } from '@tauri-apps/api/event';
 export const commands = [
   'question_scope',
@@ -35,6 +36,23 @@ let releaseScope: (error?: string) => void;
 let delayCancel = false;
 let finishCancel: (error?: string) => void;
 let failure = '';
+/** What Rust answers for a question that was withdrawn while it was out. */
+const WITHDRAWN =
+  'Question cancelled, expired, or its source changed. No answer was added.';
+let stale = false;
+screens.onForget((ids) => {
+  const uses = (used?: QaScope) =>
+    !!used?.screens?.some(({ screenId }) => ids.includes(screenId));
+  entries = entries.filter((entry) => !uses(entry.scope));
+  if (!wholeOut) {
+    stale ||= uses(scope);
+    return false;
+  }
+  if (!uses(scope) && wholeOut.kind === 'current') return false;
+  failure = WITHDRAWN;
+  release?.();
+  return true;
+});
 let next: QaAnswer = {
   answer: 'The team chose a Saturday greenhouse check.',
   insufficient: false,
@@ -244,7 +262,9 @@ export async function command(name: string, args: unknown, current: Snapshot) {
       priorPairs: Math.min(3, entries.length),
       omittedPairs: Math.max(0, entries.length - 3),
       worstMicroUsd: 12000,
+      ...screens.sent(stored ? (stored.screens ?? []) : screens.forSession()),
     };
+    stale = false;
     const prepared = structuredClone(scope);
     if (delayScope) {
       delayScope = false;
@@ -288,6 +308,8 @@ export async function command(name: string, args: unknown, current: Snapshot) {
   if (name === 'ask_question') {
     if (pending)
       throw 'The previous answer request is still closing. Wait a moment and send again.';
+    if (stale)
+      throw 'Transcript scope changed. Review the current scope and send again.';
     const askedScope = structuredClone(scope);
     if (held) {
       wholeOut = askedScope.source;
