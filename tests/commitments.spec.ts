@@ -637,6 +637,8 @@ test('a commitment that leaves the list hands focus to the next one, and a held 
   await holdKey(page);
   await expect(page.getByLabel('Owner (optional)')).toBeFocused();
   await page.keyboard.press('Escape');
+  // The focus goes back to Edit a moment later.
+  await expect(press(0, 'Edit')).toBeFocused();
 
   await press(0, 'Close').focus();
   await holdKey(page);

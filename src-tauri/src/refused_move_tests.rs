@@ -534,6 +534,26 @@ fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
+#[cfg(unix)]
+const FILE_HANDLES: libc::rlim_t = 256;
+
+/// Lets this process open only a few files, so that using them all up leaves
+/// the rest for everything else. Without this, one process may open half of
+/// all the files a Mac allows, and two test runs at once leave it none.
+#[cfg(unix)]
+fn limit_file_handles() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls only use `limit`, which outlives them.
+    unsafe {
+        assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
+        limit.rlim_cur = limit.rlim_cur.min(FILE_HANDLES);
+        assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &limit), 0);
+    }
+}
+
 /// What a passing error keeps TalkQTE from reading or writing as the audio is
 /// moved. Dropping the result ends it.
 #[cfg(unix)]
@@ -550,10 +570,12 @@ fn passing_error(kind: &str, root: &Path) -> Box<dyn std::any::Any> {
     };
     match kind {
         "no file handles" => {
+            limit_file_handles();
             let mut held = Vec::new();
             while let Ok(file) = File::open("/dev/null") {
                 held.push(file);
             }
+            assert!(held.len() < FILE_HANDLES as usize);
             Box::new(held)
         }
         "list" => Box::new((
