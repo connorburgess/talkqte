@@ -318,11 +318,9 @@ test('browser preview fake: the transcription language is English until changed,
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const choice = page.getByLabel('Transcription language');
   await expect(choice).toHaveValue('en');
-  await expect(
-    page.getByText(
-      'Applies to the next live session, never one already running.',
-    ),
-  ).toBeVisible();
+  await expect(choice).toHaveAccessibleDescription(
+    /Used for dictation and from the next live session\./,
+  );
   await expect(page.locator('body')).toContainText(
     'Deepgram bills it at a higher rate than English',
   );

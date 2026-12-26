@@ -274,6 +274,8 @@ test('independent microphone cleanup is not relabelled as a live session', async
     .getByRole('button', { name: 'Start microphone', exact: true })
     .click();
   await page.evaluate(() => window.captureTest.send({ capture: 'starting' }));
+  // Long enough after Start that this press on the same spot is a new one.
+  await page.waitForTimeout(650);
   await page
     .getByRole('button', { name: 'Stop microphone', exact: true })
     .click();

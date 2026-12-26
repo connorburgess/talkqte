@@ -97,7 +97,7 @@ Earlier development builds could download a speech model for on-device transcrip
 
 | Problem                                          | What to do                                                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| The companion is not visible                     | Hide only hides the window; it does not stop anything. Turn it back on with Settings → Floating question window.       |
+| The companion is not visible                     | Hide only hides the window; it does not stop anything. Turn it back on with Settings → Show the companion.             |
 | The companion is on the wrong display            | It follows the notebook's display. Move the notebook to the display you want.                                          |
 | The companion sits over something important      | Settings → Companion position offers three corners and top center. Near-camera placement is optional, never automatic. |
 | A question stays after the conversation moved on | Choose Dismiss. Untouched questions expire on their own; one you held stays until dismissed.                           |

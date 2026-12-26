@@ -6,6 +6,7 @@ import {
 import { cannotSave } from '../lib/cannotSave';
 import { desktop } from '../lib/bridge';
 import { thisDevice, usePlatform } from '../lib/platform';
+import { dropSecondPress } from '../lib/secondPress';
 import {
   heardStatus,
   stopReleases,
@@ -420,7 +421,11 @@ export function MicrophoneControl({
             disabled={
               !desktop || busy || stopping || (!canStop && !state?.canStart)
             }
-            onClick={() => void (canStop ? stop() : start())}
+            onClick={(event) => {
+              // Stop takes the place of Start, and Start of Stop.
+              dropSecondPress(event.nativeEvent);
+              void (canStop ? stop() : start());
+            }}
             aria-label={canStop ? 'Stop microphone' : 'Start microphone'}
           >
             {stopping

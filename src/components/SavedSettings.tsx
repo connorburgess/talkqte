@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../lib/bridge';
 import { thisDevice, usePlatform } from '../lib/platform';
+import { dropSecondPress } from '../lib/secondPress';
 import {
   resetSettings,
   settingsStatus,
@@ -16,13 +17,14 @@ function message(failure: unknown, fallback: string) {
 export function SavedSettings({ onReset }: { onReset: () => void }) {
   const [status, setStatus] = useState<SettingsStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const platform = usePlatform();
   const keepRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
   // Keyboard focus follows the question: the safe choice when it opens, and
-  // back to Reset settings… when it closes without resetting.
+  // back to Reset settings… when it closes.
   const focusAfter = useRef<'keep' | 'ask' | null>(null);
   useEffect(() => {
     const target = focusAfter.current;
@@ -99,17 +101,24 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
             type="button"
             className="secondary-button"
             aria-describedby="reset-settings-question"
-            onClick={() => {
+            disabled={resetting}
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
               setError('');
-              resetSettings().then(
+              setResetting(true);
+              void resetSettings().then(
                 () => {
+                  setResetting(false);
+                  focusAfter.current = 'ask';
                   setConfirming(false);
                   setNotice('Settings are back to their defaults.');
                   onReset();
                   void settingsStatus().then(setStatus);
                 },
-                (failure) =>
-                  setError(message(failure, 'Settings were not reset.')),
+                (failure) => {
+                  setResetting(false);
+                  setError(message(failure, 'Settings were not reset.'));
+                },
               );
             }}
           >
@@ -119,7 +128,9 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
             ref={keepRef}
             type="button"
             className="secondary-button"
-            onClick={() => {
+            disabled={resetting}
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
               focusAfter.current = 'ask';
               setConfirming(false);
             }}
@@ -133,7 +144,8 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
           type="button"
           className="secondary-button"
           disabled={labRun}
-          onClick={() => {
+          onClick={(event) => {
+            dropSecondPress(event.nativeEvent);
             setNotice('');
             focusAfter.current = 'keep';
             setConfirming(true);

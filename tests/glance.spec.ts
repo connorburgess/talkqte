@@ -142,13 +142,13 @@ test('appearance controls are discoverable in Settings, apply to cues, and last 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('link', { name: 'Cues & companion' }).click();
   await expect(
-    page.getByRole('heading', { name: 'Glance view' }),
+    page.getByRole('heading', { name: 'Cue text size' }),
   ).toBeVisible();
-  await expect(page.getByLabel('Question text')).toHaveValue('standard');
+  await expect(page.getByLabel('Size')).toHaveValue('standard');
   await expect(page.getByLabel('Position', { exact: true })).toHaveValue(
     'bottomRight',
   );
-  await page.getByLabel('Question text').selectOption('large');
+  await page.getByLabel('Size').selectOption('large');
   await page.getByLabel('Position', { exact: true }).selectOption('topCenter');
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   const size = await page.evaluate(

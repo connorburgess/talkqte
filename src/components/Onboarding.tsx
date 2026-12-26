@@ -21,6 +21,8 @@ import {
   usePlatform,
   type PlatformCapabilities,
 } from '../lib/platform';
+import { keepFocus } from '../lib/keepFocus';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import './onboarding.css';
 
 type Step = 1 | 2 | 3 | 4;
@@ -200,6 +202,8 @@ export function Onboarding({
 
   return (
     <section
+      ref={keepFocus}
+      onKeyDown={dropHeldPresses}
       className="onboarding-flow"
       aria-labelledby="onboarding-step-heading"
     >
@@ -443,7 +447,10 @@ export function Onboarding({
               type="button"
               className="secondary-button ob-foot-button"
               disabled={step === 1}
-              onClick={() => setStep((current) => (current - 1) as Step)}
+              onClick={(event) => {
+                dropSecondPress(event.nativeEvent);
+                setStep((current) => (current - 1) as Step);
+              }}
             >
               Back
             </button>
@@ -451,7 +458,11 @@ export function Onboarding({
               <button
                 type="button"
                 className="primary-button ob-foot-button"
-                onClick={() => setStep((current) => (current + 1) as Step)}
+                onClick={(event) => {
+                  // On the last step, Start live session comes in its place.
+                  dropSecondPress(event.nativeEvent);
+                  setStep((current) => (current + 1) as Step);
+                }}
               >
                 {meta.nextLabel}
               </button>

@@ -45,6 +45,7 @@ for (const [os, name] of [
     await expect(setup).not.toContainText('your Mac');
 
     await page.getByRole('button', { name: 'Next: Your keys' }).click();
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: Permissions' }).click();
     const permissions = page.getByRole('region', {
       name: 'What TalkQTE will use later',
@@ -68,6 +69,7 @@ for (const [os, name] of [
       await expect(permissions).not.toContainText('macOS-only');
     }
     await expect(permissions).not.toContainText('Screen & System Audio');
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: First session' }).click();
     await expect(
       page.getByRole('region', { name: 'How a live session starts and stops' }),
@@ -162,7 +164,10 @@ for (const [os, name] of [
       .click();
     const privacy = page.locator('#settings-privacy');
     await expect(privacy).toContainText(
-      'audio is kept on this computer only when local audio recording is turned on',
+      'saved on this computer as Meetings & storage says',
+    );
+    await expect(privacy).toContainText(
+      'Audio is kept there only when local audio recording is on.',
     );
     await expect(privacy).not.toContainText('this Mac');
   });
@@ -240,6 +245,7 @@ test('Windows setup has no automated accessibility violations on its platform-sp
       .disableRules(['color-contrast'])
       .analyze();
     expect(result.violations, `before ${next}`).toEqual([]);
+    await page.waitForTimeout(650);
     if (next) await setup.getByRole('button', { name: next }).click();
   }
 });

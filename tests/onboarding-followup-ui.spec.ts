@@ -51,10 +51,12 @@ for (const vp of [
         .violations,
     ).toEqual([]);
 
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: Permissions' }).click();
     await expect(
       page.getByRole('region', { name: 'What macOS will ask later' }),
     ).toBeVisible();
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: First session' }).click();
     await expect(
       page.getByRole('region', { name: 'How a live session starts and stops' }),

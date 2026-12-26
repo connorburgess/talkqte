@@ -21,7 +21,7 @@ test('focus is optional and your name can be set in Settings without losing note
     .click();
   const name = page.getByRole('textbox', { name: 'Name' });
   await name.fill('Robin');
-  await page.getByRole('combobox', { name: 'Question timing' }).focus();
+  await page.getByRole('combobox', { name: 'Cue timing' }).focus();
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Focus' })).toHaveValue('');
 });
@@ -89,13 +89,13 @@ test('the sidebar links to Meetings without an inline list or search, and Settin
     .getByRole('link', { name: 'Cues & companion', exact: true })
     .click();
   await page
-    .getByRole('combobox', { name: 'Question timing' })
+    .getByRole('combobox', { name: 'Cue timing' })
     .selectOption('quiet');
+  await expect(page.getByRole('combobox', { name: 'Cue timing' })).toHaveValue(
+    'quiet',
+  );
   await expect(
-    page.getByRole('combobox', { name: 'Question timing' }),
-  ).toHaveValue('quiet');
-  await expect(
-    page.getByRole('switch', { name: 'Floating question window' }),
+    page.getByRole('switch', { name: 'Show the companion' }),
   ).toBeDisabled();
 });
 
@@ -137,11 +137,11 @@ test('focus lines are written in the notebook, kept for the session, cleared in 
     .getByRole('link', { name: 'Cues & companion', exact: true })
     .click();
   await page
-    .getByRole('combobox', { name: 'Question timing' })
+    .getByRole('combobox', { name: 'Cue timing' })
     .selectOption('focused');
-  await expect(
-    page.getByRole('combobox', { name: 'Question timing' }),
-  ).toHaveValue('focused');
+  await expect(page.getByRole('combobox', { name: 'Cue timing' })).toHaveValue(
+    'focused',
+  );
 });
 
 test('the browser preview never offers a live microphone session', async ({

@@ -2180,10 +2180,12 @@ svg {
   max-width: 100%;
 }
 .settings-nav a {
-  display: inline-flex;
-  align-items: center;
+  display: inline-grid;
+  align-content: center;
+  justify-items: center;
   min-height: var(--control-h-sm);
-  padding: 4px 8px;
+  /* 8px left 3px to spare on a Mac, and none where text is drawn wider. */
+  padding: 4px 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
@@ -2205,6 +2207,15 @@ svg {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--paper);
+  font-weight: 600;
+}
+/* Room for the bold words at all times, so that choosing a section does not
+ * move the ones after it. */
+.settings-nav a::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
   font-weight: 600;
 }
 .settings-nav a.is-active:hover {
@@ -2306,6 +2317,19 @@ svg {
 }
 /* What belongs to the heading sits right beside it: a standalone switch, or
  * the version in Updates. Selects and text fields use the right column. */
+.setting-heading > label {
+  cursor: pointer;
+}
+.setting-heading:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+/* A refused change says so where the switch is, however far down the page. */
+.workspace:has(> .settings-page) > .error-banner {
+  position: sticky;
+  top: var(--space-12);
+  z-index: 2;
+}
 .setting-header {
   display: flex;
   align-items: center;
