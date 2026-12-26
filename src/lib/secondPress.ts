@@ -2,10 +2,47 @@
 export const SETTLE_MS = 500;
 const SAME_SPOT_PX = 24;
 
-let spot: [number, number] | null = null;
+type Spot = {
+  x: number;
+  y: number;
+  screenX: number;
+  screenY: number;
+  /** The window's height at that press. */
+  height: number;
+};
+let spot: Spot | null = null;
 let until = 0;
 /** The press started a session or dictation. */
 let started = false;
+
+const spotOf = (event: MouseEvent): Spot => ({
+  x: event.clientX,
+  y: event.clientY,
+  screenX: event.screenX,
+  screenY: event.screenY,
+  height: window.innerHeight,
+});
+
+/** Whether the pointer is where it was. The place in the window says so while
+ * the window keeps its height. The companion's window grows and shrinks under
+ * a still pointer, up or down but never sideways: then the place on the
+ * screen has to be the same, and the place in the window may have moved by no
+ * more than the window grew. Not every system says where on the screen a press
+ * was: headless WebKit on Linux does not. 0, 0 means unknown, and what is not
+ * known is not the same. */
+function isSameSpot(was: Spot, now: Spot) {
+  const [dx, dy] = [now.x - was.x, now.y - was.y];
+  const grown = now.height - was.height;
+  if (!grown) return Math.hypot(dx, dy) <= SAME_SPOT_PX;
+  return (
+    !!(now.screenX || now.screenY) &&
+    Math.hypot(now.screenX - was.screenX, now.screenY - was.screenY) <=
+      SAME_SPOT_PX &&
+    Math.abs(dx) <= SAME_SPOT_PX &&
+    dy >= Math.min(0, grown) - SAME_SPOT_PX &&
+    dy <= Math.max(0, grown) + SAME_SPOT_PX
+  );
+}
 
 function stopWaiting() {
   window.removeEventListener('mousedown', drop, true);
@@ -23,9 +60,7 @@ function drop(event: MouseEvent) {
   if (event.type === 'click' && !event.detail) return;
   // A press elsewhere is meant, and so is what follows it on the first spot.
   // Its own click comes after this, and can start a wait of its own.
-  if (
-    Math.hypot(spot[0] - event.screenX, spot[1] - event.screenY) > SAME_SPOT_PX
-  ) {
+  if (!isSameSpot(spot, spotOf(event))) {
     spot = null;
     return stopWaiting();
   }
@@ -48,11 +83,7 @@ function drop(event: MouseEvent) {
 export function dropSecondPress(event: Event) {
   started =
     event.target instanceof Element && !!event.target.closest('[data-starts]');
-  spot =
-    event instanceof MouseEvent && event.detail
-      ? // On the screen: the companion's window grows under the pointer.
-        [event.screenX, event.screenY]
-      : null;
+  spot = event instanceof MouseEvent && event.detail ? spotOf(event) : null;
   settle();
 }
 
