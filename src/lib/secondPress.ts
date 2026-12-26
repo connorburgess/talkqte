@@ -52,3 +52,18 @@ export function dropHeldPress(event: {
   if (event.repeat && (event.key === 'Enter' || event.key === ' '))
     event.preventDefault();
 }
+
+/** The same for everything inside one part of the page, on its `onKeyDown`:
+ * a held Enter would also send a form from a field that has just taken the
+ * focus. In a field a held Space still types, and so does Enter where it
+ * starts a new line. */
+export function dropHeldPresses(event: {
+  key: string;
+  repeat: boolean;
+  target: EventTarget;
+  preventDefault: () => void;
+}) {
+  const on = event.target as Element;
+  if (event.key === ' ' ? on.closest('button') : !on.closest('textarea'))
+    dropHeldPress(event);
+}

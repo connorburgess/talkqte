@@ -9,7 +9,7 @@ import {
   LINE_COMMITMENT_TWIN_MESSAGE,
   type KeptMeeting,
 } from '../src/lib/meetingHistory';
-import { heldArrowIsLeftAlone } from './fixtures/held-keys';
+import { heldArrowIsLeftAlone, holdKey } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-microphone';
@@ -1221,4 +1221,74 @@ test('after Stop a row made from a marked line leaves when its line changes, wit
   );
   await expect(unticked.locator('.wrap-up-unticked')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(METER);
+});
+
+test('Enter held on Keep as commitment opens the form and does not send it empty', async ({
+  page,
+}) => {
+  await open(page);
+  await action(page, '12:04').focus();
+  await holdKey(page);
+  await expect(who(page)).toBeFocused();
+  await expect(form(page)).not.toContainText('Type who this is for.');
+  // A held Space still types.
+  await holdKey(page, 'Space');
+  expect((await who(page).inputValue()).length).toBeGreaterThan(1);
+});
+
+test('a long series name and a long person fit at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page);
+  const name =
+    'Fictional allotment committee with the seed library, the water board and the hall volunteers';
+  await page.evaluate(
+    async ([series, first, second]) => {
+      const saved = window.historyTest.meetings();
+      const members = [first, second].map((title) => {
+        const { id, revision } = saved.find((m) => m.title === title)!;
+        return { id, revision };
+      });
+      await (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (name: string, args: unknown) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__.invoke('create_meeting_series', {
+        name: series,
+        members,
+      });
+    },
+    [name, TITLE, OTHER] as const,
+  );
+  await keep(
+    page,
+    '12:04',
+    'Wilhelmina Featherstonehaugh-Cholmondeley of the committee',
+  );
+  await page.getByRole('button', { name: 'Back to meetings' }).click();
+  // Leaves the page and returns, so that the list has the new series.
+  await page
+    .getByRole('button', { name: 'Notebook', exact: true })
+    .first()
+    .click();
+  await page
+    .getByRole('button', { name: 'Meetings', exact: true })
+    .first()
+    .click();
+  await openMeeting(page);
+  const series = page.getByRole('button', { name: `Since last time: ${name}` });
+  await expect(series).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await series.click();
+  const label = page.locator('.commitment-meta-label').first();
+  await expect(label).toHaveText('Owner');
+  // One line, not a letter to a line.
+  expect((await label.boundingBox())!.height).toBeLessThan(30);
+  expect(await fits(page)).toBe(true);
+  await page.getByRole('button', { name: /^Transcript 12:04/ }).click();
+  await expect(
+    page.getByRole('button', { name: `Back to ${name}` }),
+  ).toBeVisible();
+  expect(await fits(page)).toBe(true);
 });

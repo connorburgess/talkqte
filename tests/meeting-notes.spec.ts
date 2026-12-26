@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { holdKey } from './fixtures/held-keys';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-notes';
 import type {} from './fixtures/native-provider-keys';
@@ -312,6 +313,11 @@ test('includes edited notes when Include my notes is checked', async ({
       notes: 'Fictional first line\nFictional second line',
     }),
   );
+  // Notes that arrive later turn Generate notes off while the cost is read
+  // again, and a click at that moment is lost.
+  await expect(
+    page.getByRole('textbox', { name: 'Meeting notes', exact: true }),
+  ).toHaveValue('Fictional first line\nFictional second line');
   await notesSection(page)
     .getByRole('checkbox', { name: 'Include my notes' })
     .check();
@@ -1036,3 +1042,52 @@ for (const viewport of narrowAndWide) {
     expect(await writes(page)).toBe(1);
   });
 }
+
+for (const press of ['held', 'pressed twice'] as const)
+  test(`Enter ${press} on Keep never goes on to send the notes request`, async ({
+    page,
+  }) => {
+    await openNative(page);
+    await page.evaluate(() =>
+      window.providerKeysTest.setSavedModels('openai', null, 'gpt-4.1'),
+    );
+    await session(page, 'ended');
+    await page.getByRole('button', { name: 'Keep gpt-6-luna' }).focus();
+    if (press === 'held') await holdKey(page);
+    else await page.keyboard.press('Enter');
+    // Focus is handed to the button that sends and is billed.
+    await expect(writeButton(page)).toBeFocused();
+    if (press === 'pressed twice') await page.keyboard.press('Enter');
+    await page.waitForTimeout(650);
+    expect(await writes(page)).toBe(0);
+    await expect(writeButton(page)).toBeFocused();
+    // A press of its own sends.
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Notes to keep, editable')).toBeVisible();
+    expect(await writes(page)).toBe(1);
+  });
+
+test('focus stays in Meeting notes when the pressed button goes with its step', async ({
+  page,
+}) => {
+  await openNative(page);
+  await session(page, 'ended');
+  await page.evaluate(() => window.meetingNotesTest.hold());
+  await writeButton(page).press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Stop waiting' }),
+  ).toBeVisible();
+  await expect(notesSection(page)).toBeFocused();
+  await page.evaluate(() => window.meetingNotesTest.release());
+  await expect(
+    page.getByRole('heading', { name: 'Check, edit, then keep or discard' }),
+  ).toBeFocused();
+  await page
+    .getByRole('button', { name: 'Keep with this meeting' })
+    .press('Enter');
+  await expect(notesSection(page)).toContainText('Notes kept.');
+  await expect(notesSection(page)).toBeFocused();
+  await page.getByRole('button', { name: 'Remove kept notes' }).press('Enter');
+  await expect(notesSection(page)).toContainText('Notes discarded.');
+  await expect(notesSection(page)).toBeFocused();
+});

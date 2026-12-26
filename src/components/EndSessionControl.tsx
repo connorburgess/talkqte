@@ -1,6 +1,7 @@
 import { Square } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HistoryAvailability } from '../lib/meetingHistory';
+import { dropHeldPresses } from '../lib/secondPress';
 
 /** The notebook's only way to end a live session by hand. Ending is
  * deliberate: Stop live session asks first, and the safe answer has focus,
@@ -61,7 +62,8 @@ export function EndSessionControl({
           ? 'nothing is saved: lab runs don’t save meetings'
           : 'nothing is saved. You can export the transcript and notes afterwards';
   return (
-    <div className="end-session">
+    // A held key would open the question, answer it and open it again.
+    <div className="end-session" onKeyDown={dropHeldPresses}>
       {/* A plain button, never aria-expanded: Windows UI Automation then
           gives it Invoke, not ExpandCollapse alone, so assistive and
           automated tools can press it. Focus moves into the question it

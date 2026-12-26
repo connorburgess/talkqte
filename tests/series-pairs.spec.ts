@@ -3,6 +3,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { overflowWhenResized } from './fixtures/painted-overflow';
+import { holdKey } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -774,3 +775,29 @@ for (const [width, height] of [
     await axe();
   });
 }
+
+test('Enter held on Remove pair does not bring the pair back', async ({
+  page,
+}) => {
+  await open(page);
+  await choose(page, ALDER, QUAYSIDE);
+  await settled(page);
+  await pair(page)
+    .getByRole('button', { name: /^Remove pair/ })
+    .focus();
+  await holdKey(page);
+  await expect(pair(page)).toHaveCount(0);
+  await expect(button(page, 'Undo')).toBeFocused();
+});
+
+test('Unlink leaves focus on the meeting now in its place', async ({
+  page,
+}) => {
+  await open(page, { 1: WEEK_1, 2: WEEK_1, 3: WEEK_3 });
+  const heading = (week: Week) =>
+    page.getByRole('heading', { level: 2, name: title(week), exact: true });
+  await button(page, `Unlink ${title(3)}`).focus();
+  await holdKey(page);
+  await expect(page.locator('.series-meeting-card')).toHaveCount(2);
+  await expect(heading(2)).toBeFocused();
+});

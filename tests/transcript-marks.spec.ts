@@ -2,6 +2,7 @@
 // session. Fictional greenhouse planning fixture only: no microphone, audio
 // capture, provider, or network request is involved.
 import { expect, test, type Page } from '@playwright/test';
+import { doubleClickInPlace, holdKey } from './fixtures/held-keys';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-qa';
 import type {} from './fixtures/native-meeting-history';
@@ -616,3 +617,39 @@ for (const width of [390, 1440]) {
     });
   });
 }
+
+test('Enter held on a mark marks once, and held on Remove takes off one and stays in the list', async ({
+  page,
+}) => {
+  await openLiveTranscript(page, 1440);
+  const { panel, trigger, list } = await markThree(page);
+  await trigger.click();
+  await list
+    .getByRole('button', { name: /^Remove mark/ })
+    .first()
+    .focus();
+  await holdKey(page);
+  await expect(trigger).toContainText('Marks (2)');
+  await expect(list).toBeVisible();
+  await expect(list.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  const mark = panel.getByRole('button', { name: /^Mark line at/ }).first();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await mark.focus();
+  await holdKey(page);
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a double click on Remove in the live marks takes off one', async ({
+  page,
+}) => {
+  await openLiveTranscript(page, 1440);
+  const { trigger, list } = await markThree(page);
+  await trigger.click();
+  await doubleClickInPlace(
+    page,
+    list.getByRole('button', { name: /^Remove mark/ }).first(),
+  );
+  await page.waitForTimeout(650);
+  await expect(trigger).toContainText('Marks (2)');
+});

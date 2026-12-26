@@ -3,6 +3,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeptMeeting } from '../src/lib/meetingHistory';
+import { doubleClickInPlace, holdKey } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -508,3 +509,67 @@ for (const width of [390, 1320]) {
     await fits('.loose-ends-panel');
   });
 }
+
+const removeRow = (page: Page, text: string) =>
+  panel(page).getByRole('button', { name: `Remove loose end: ${text}` });
+
+test('focus goes to the next row when one is removed, and out of the list with the last', async ({
+  page,
+}) => {
+  await open(page);
+  await startLive(page);
+  await chooseAndReturn(page, PRICING, PALLETS, PERMIT);
+  await removeRow(page, PALLETS).focus();
+  await holdKey(page);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(removeRow(page, PERMIT)).toBeFocused();
+  // The last row's neighbour is the one before it.
+  await page.keyboard.press('Enter');
+  await expect(rows(page)).toHaveCount(1);
+  await expect(removeRow(page, CORRECTED)).toBeFocused();
+  // Too soon to have been meant for this row.
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(650);
+  await expect(rows(page)).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Notebook', exact: true }).first(),
+  ).toBeFocused();
+});
+
+test('a double click removes one row, and Clear and Dismiss leave focus on the page', async ({
+  page,
+}) => {
+  await open(page);
+  await startLive(page);
+  await chooseAndReturn(page, PRICING, PALLETS, PERMIT);
+  await doubleClickInPlace(page, removeRow(page, PALLETS));
+  await page.waitForTimeout(650);
+  await expect(rows(page)).toHaveCount(2);
+
+  await removeSource(page, 'Meridian supplier call');
+  await expect(panel(page).getByRole('alert')).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Dismiss' }).press('Enter');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await expect(
+    panel(page).getByRole('heading', { name: 'Loose ends' }),
+  ).toBeFocused();
+
+  await panel(page).getByRole('button', { name: 'Clear' }).press('Enter');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Notebook', exact: true }).first(),
+  ).toBeFocused();
+});
+
+test('the checklist stands clear of the line under the cues', async ({
+  page,
+}) => {
+  await open(page);
+  await startLive(page);
+  await chooseAndReturn(page, PRICING);
+  const above = (await page.locator('.companion-footnote').boundingBox())!;
+  const box = (await panel(page).boundingBox())!;
+  expect(box.y - (above.y + above.height)).toBeGreaterThanOrEqual(24);
+});

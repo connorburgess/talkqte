@@ -8,6 +8,11 @@ import {
 } from 'react';
 import { Bookmark, X } from 'lucide-react';
 import * as bridge from '../lib/bridge';
+import {
+  dropHeldPress,
+  dropHeldPresses,
+  dropSecondPress,
+} from '../lib/secondPress';
 import { clockTime, type Segment, type Snapshot } from '../lib/types';
 import './transcript-marks.css';
 
@@ -106,6 +111,7 @@ export function MarkLine({
       aria-label={label}
       aria-pressed={pressed}
       title={pressed ? 'Remove mark' : label}
+      onKeyDown={dropHeldPress}
       onClick={() => toggle(line.id)}
     >
       <Bookmark
@@ -208,7 +214,12 @@ export function TranscriptMarks({
     };
   }, [open]);
   return (
-    <div ref={container} className="transcript-marks">
+    <div
+      ref={container}
+      className="transcript-marks"
+      // Focus moves to the next row, or into the transcript, under the key.
+      onKeyDown={dropHeldPresses}
+    >
       <button
         type="button"
         className="text-button"
@@ -251,7 +262,9 @@ export function TranscriptMarks({
               type="button"
               className="icon-button"
               aria-label={'Remove mark at ' + clockTime(line.atMs)}
-              onClick={() => {
+              onClick={(event) => {
+                // The next row's button comes under the pointer.
+                dropSecondPress(event.nativeEvent);
                 toggle(line.id);
               }}
             >

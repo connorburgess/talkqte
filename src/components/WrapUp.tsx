@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react';
-import { dropSecondPress } from '../lib/secondPress';
+import { dropHeldPress, dropSecondPress } from '../lib/secondPress';
 import { meetingDate } from '../lib/meetingHistory';
 import { lineSpeaker } from '../lib/speakerMerges';
 import { clockTime } from '../lib/types';
@@ -150,10 +150,8 @@ export function WrapUp({
                         : `Carry to next call: ${row.text}`
                     }
                     data-carry-key={row.key}
-                    onKeyDown={(event) => {
-                      // A held key repeats onto the row that takes focus.
-                      if (event.repeat) event.preventDefault();
-                    }}
+                    // A held key repeats onto the row that takes focus.
+                    onKeyDown={dropHeldPress}
                     onClick={(event) => {
                       const now = performance.now();
                       // A key press reports no click count.

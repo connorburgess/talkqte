@@ -33,6 +33,7 @@ import {
   commitmentKey,
   NEXT_CALL_NOT_SAVED,
 } from '../lib/nextCall';
+import { dropHeldPresses } from '../lib/secondPress';
 import { lineSpeaker } from '../lib/speakerMerges';
 import { clockTime } from '../lib/types';
 import { useBodyEscape } from '../lib/useBodyEscape';
@@ -532,6 +533,7 @@ export function MeetingSeriesView({
         : '';
     const chosenHere = call?.under(seriesId, entry.meetingId) ?? 0;
     const chosenInSeries = call?.under(seriesId) ?? 0;
+    const at = data?.meetings.indexOf(entry) ?? 0;
     try {
       const surviving = await unlinkMeetingFromSeries(
         seriesId,
@@ -559,6 +561,10 @@ export function MeetingSeriesView({
               : ''
         }${went(chosenHere)} The meeting was not changed.`,
       );
+      // Its card is gone with the pressed button. Focus goes to the title of
+      // the one now in its place, where a key does nothing.
+      const next = Math.min(at, (data?.meetings.length ?? 0) - 2);
+      focusNext.current = `.series-meeting-card:nth-of-type(${next + 1}) h2`;
       await loadSeries(false);
     } catch (problem) {
       const message = failure(problem, 'That meeting could not be unlinked.');
@@ -611,6 +617,7 @@ export function MeetingSeriesView({
       className="history series-view"
       onClickCapture={dropSecondPress}
       onKeyDown={(event) => {
+        dropHeldPresses(event);
         if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         if (cancelPairing()) event.preventDefault();
       }}
@@ -854,7 +861,7 @@ export function MeetingSeriesView({
                 >
                   <div className="series-meeting-head">
                     <div className="series-meeting-title-wrap">
-                      <h2 id={`${id}-meeting-${entry.meetingId}`}>
+                      <h2 id={`${id}-meeting-${entry.meetingId}`} tabIndex={-1}>
                         {entry.title}
                       </h2>
                       <p className="history-meta">

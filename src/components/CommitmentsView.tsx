@@ -23,6 +23,7 @@ import {
   commitmentKey,
   type NextCall,
 } from '../lib/nextCall';
+import { dropHeldPresses } from '../lib/secondPress';
 import { clockTime } from '../lib/types';
 import './meeting-commitments.css';
 
@@ -106,6 +107,18 @@ export function CommitmentsView({
   const focusEditButton = (key: string) => {
     requestAnimationFrame(() => editButtonRefs.current.get(key)?.focus());
   };
+  const view = useRef<HTMLDivElement>(null);
+  /** A card that left takes the pressed button with it. Focus goes to the
+   * card now in its place, where a key does nothing, or to the filter. */
+  const focusPlace = (at: number) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const cards =
+        view.current?.querySelectorAll<HTMLElement>('.commitment-card');
+      (
+        cards?.[Math.min(at, cards.length - 1)] ?? statusButton.current
+      )?.focus();
+    });
   const requestRef = useRef(0);
 
   const load = async (nextStatus: StatusFilter, nextOwner: string) => {
@@ -211,6 +224,7 @@ export function CommitmentsView({
     const key = recordKey(record);
     const nextStatus: CommitmentStatus =
       record.status === 'open' ? 'closed' : 'open';
+    const at = commitments.indexOf(record);
     setBusyKey(`status-${key}`);
     setError('');
     setNotice('');
@@ -225,6 +239,7 @@ export function CommitmentsView({
       );
       onChanged?.();
       await load(statusFilter, ownerFilter);
+      focusPlace(at);
     } catch (problem) {
       setError(
         failure(
@@ -252,6 +267,7 @@ export function CommitmentsView({
 
   const removeRecord = async (record: CommitmentRecord) => {
     const key = recordKey(record);
+    const at = commitments.indexOf(record);
     setBusyKey(`remove-${key}`);
     setError('');
     setNotice('');
@@ -261,6 +277,7 @@ export function CommitmentsView({
       setNotice('Commitment removed.');
       onChanged?.();
       await load(statusFilter, ownerFilter);
+      focusPlace(at);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be removed.'));
     } finally {
@@ -299,7 +316,9 @@ export function CommitmentsView({
 
   return (
     <div
+      ref={view}
       className="commitments-view"
+      onKeyDown={dropHeldPresses}
       onClickCapture={(event) => {
         // A double click acts once, however late its second click is handled
         // and whatever the first put under the pointer.
@@ -446,6 +465,7 @@ export function CommitmentsView({
             return (
               <li key={key}>
                 <article
+                  tabIndex={-1}
                   className={`commitment-card${record.status === 'closed' ? ' is-closed' : ''}`}
                 >
                   <div className="commitment-head">

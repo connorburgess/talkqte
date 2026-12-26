@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type MouseEvent,
+} from 'react';
 import { X } from 'lucide-react';
 import { primaryNoteSource, transcriptSources } from '../lib/commitments';
 import {
@@ -6,10 +12,14 @@ import {
   meetingDate,
   type CommitmentRecord,
 } from '../lib/meetingHistory';
+import { dropHeldPresses, dropSecondPress, settle } from '../lib/secondPress';
 import { clockTime } from '../lib/types';
 import type { ChecklistCommitment, ChecklistQuestion } from '../lib/nextCall';
 import './meeting-commitments.css';
 import './session-loose-ends.css';
+
+/** As long as lib/secondPress.ts ignores a second click in the same place. */
+const SETTLE_MS = 500;
 
 function CommitmentRow({
   item: { key, record, checked },
@@ -22,7 +32,7 @@ function CommitmentRow({
   /** Saved history changed and this row has not been read again yet. */
   unread: boolean;
   onToggle: () => void;
-  onRemove: () => void;
+  onRemove: (event: MouseEvent) => void;
   onOpenSource: (source: CommitmentSource) => void;
 }) {
   const { owner, due, text } = record.correction;
@@ -108,6 +118,7 @@ function CommitmentRow({
         className="icon-button loose-ends-remove"
         aria-label={`Remove loose end: ${named}`}
         title="Remove"
+        data-loose-end-remove={key}
         onClick={onRemove}
       >
         <X size={14} aria-hidden="true" />
@@ -147,6 +158,7 @@ export function SessionLooseEndsChecklist({
   /** Where focus lands once the list is ready: one commitment's source, by
    * key, or the heading. */
   focusTarget: { key?: string } | null;
+  /** Also told when the list went with what was pressed in it. */
   onFocusSettled: (found: boolean) => void;
   onToggleCommitment: (key: string) => void;
   onRemoveCommitment: (key: string) => void;
@@ -177,6 +189,47 @@ export function SessionLooseEndsChecklist({
     onFocusSettled(!!panel.current);
   }, [focusTarget, checking, onFocusSettled]);
 
+  // A pressed button goes with its row, or with the list. Focus then moves
+  // to the next row's button or the heading, unless the person moved it.
+  const pressed = useRef<{ button: Element; next?: string } | null>(null);
+  // The next row's button is then under the pointer and the focus. For this
+  // long a second click in the same place and any key do nothing there.
+  const keysQuietUntil = useRef(0);
+  const buttonOf = (key?: string) =>
+    [
+      ...(panel.current?.querySelectorAll<HTMLElement>(
+        '[data-loose-end-remove]',
+      ) ?? []),
+    ].find((button) => button.dataset.looseEndRemove === key);
+  useLayoutEffect(() => {
+    const was = pressed.current;
+    if (!was || was.button.isConnected) return;
+    pressed.current = null;
+    keysQuietUntil.current = performance.now() + SETTLE_MS;
+    settle();
+    if (document.activeElement !== document.body) return;
+    const target = buttonOf(was.next) ?? panel.current?.querySelector('h2');
+    if (target) target.focus();
+    else onFocusSettled(false);
+  });
+  const remove = (key: string, event: MouseEvent, run: () => void) => {
+    // A key press reports no click count.
+    if (!event.detail && performance.now() < keysQuietUntil.current) return;
+    dropSecondPress(event.nativeEvent);
+    const keys = [...items, ...commitments].map((item) => item.key);
+    const at = keys.indexOf(key);
+    pressed.current = {
+      button: event.currentTarget,
+      next: keys[at + 1] ?? keys[at - 1],
+    };
+    run();
+  };
+  const leave = (event: MouseEvent, run: () => void) => {
+    dropSecondPress(event.nativeEvent);
+    pressed.current = { button: event.currentTarget };
+    run();
+  };
+
   const total = items.length + commitments.length;
   if (total === 0 && !invalidationNotice) return null;
 
@@ -189,6 +242,7 @@ export function SessionLooseEndsChecklist({
     <section
       ref={panel}
       className="loose-ends-panel"
+      onKeyDown={dropHeldPresses}
       aria-labelledby={`${id}-heading`}
     >
       <div className="loose-ends-head">
@@ -210,7 +264,7 @@ export function SessionLooseEndsChecklist({
             <button
               type="button"
               className="text-button loose-ends-clear"
-              onClick={onClearAll}
+              onClick={(event) => leave(event, onClearAll)}
             >
               Clear
             </button>
@@ -224,7 +278,7 @@ export function SessionLooseEndsChecklist({
           <button
             type="button"
             className="text-button"
-            onClick={onDismissNotice}
+            onClick={(event) => leave(event, onDismissNotice)}
           >
             Dismiss
           </button>
@@ -264,7 +318,10 @@ export function SessionLooseEndsChecklist({
                   className="icon-button loose-ends-remove"
                   aria-label={`Remove loose end: ${item.text}`}
                   title="Remove"
-                  onClick={() => onRemoveItem(item.key)}
+                  data-loose-end-remove={item.key}
+                  onClick={(event) =>
+                    remove(item.key, event, () => onRemoveItem(item.key))
+                  }
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -279,7 +336,11 @@ export function SessionLooseEndsChecklist({
                       item={item}
                       unread={unread}
                       onToggle={() => onToggleCommitment(item.key)}
-                      onRemove={() => onRemoveCommitment(item.key)}
+                      onRemove={(event) =>
+                        remove(item.key, event, () =>
+                          onRemoveCommitment(item.key),
+                        )
+                      }
                       onOpenSource={(source) =>
                         onOpenCommitmentSource(item.key, item.record, source)
                       }

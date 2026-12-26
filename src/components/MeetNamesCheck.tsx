@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlatform } from '../lib/platform';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import {
   cancelMeetNamesCheck,
   checkMeetNames,
@@ -15,6 +16,9 @@ import {
   type MeetNamesRefusal,
   type ReadingStats,
 } from '../lib/meetNamesCheck';
+
+/** As long as lib/secondPress.ts ignores a second click in the same place. */
+const SETTLE_MS = 500;
 
 const FAILED = 'The check could not finish. Try again.';
 
@@ -117,6 +121,9 @@ export function MeetNamesCheck() {
   // macOS was asked for access at some point since Settings opened.
   const [askedBefore, setAskedBefore] = useState(false);
   const running = useRef(false);
+  // Stop check takes the place and the focus of Check. For this long after
+  // Check, a second press of the same double press does not stop it.
+  const keysQuietUntil = useRef(0);
 
   // A check still running when Settings goes away is stopped.
   useEffect(
@@ -194,7 +201,11 @@ export function MeetNamesCheck() {
     announcement = `Check finished. Name: ${nameLine(found)} Changes: ${changeLine(found)} Time: first reading ${reading(found.first)}, second ${reading(found.second)}. TalkQTE’s untested guess at Meet’s layout: ${guess}`;
 
   return (
-    <section className="setting" aria-labelledby="meet-names-check-heading">
+    <section
+      className="setting"
+      aria-labelledby="meet-names-check-heading"
+      onKeyDown={dropHeldPresses}
+    >
       <div>
         <h3 className="setting-heading" id="meet-names-check-heading">
           Check what Google Meet shows
@@ -303,6 +314,7 @@ export function MeetNamesCheck() {
           onKeyDown={(e) => {
             if (
               e.key === 'Enter' &&
+              !e.repeat &&
               !e.nativeEvent.isComposing &&
               e.keyCode !== 229
             )
@@ -313,7 +325,12 @@ export function MeetNamesCheck() {
           <button
             type="button"
             className="secondary-button"
-            onClick={() => void cancelMeetNamesCheck().catch(() => {})}
+            onClick={(event) => {
+              // A key press reports no click count.
+              if (!event.detail && performance.now() < keysQuietUntil.current)
+                return;
+              void cancelMeetNamesCheck().catch(() => {});
+            }}
           >
             Stop check
           </button>
@@ -321,7 +338,11 @@ export function MeetNamesCheck() {
           <button
             type="button"
             className="secondary-button"
-            onClick={() => void run()}
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
+              keysQuietUntil.current = performance.now() + SETTLE_MS;
+              void run();
+            }}
           >
             Check
           </button>
