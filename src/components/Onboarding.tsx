@@ -479,7 +479,11 @@ export function Onboarding({
                   type="button"
                   className="primary-button ob-foot-button"
                   disabled={!canStartLive}
-                  onClick={onStartLive}
+                  data-starts
+                  onClick={(event) => {
+                    dropSecondPress(event.nativeEvent);
+                    onStartLive();
+                  }}
                 >
                   Start live session
                 </button>

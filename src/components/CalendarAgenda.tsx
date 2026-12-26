@@ -53,6 +53,7 @@ import {
 } from '../lib/directCalendar';
 import { CalendarAccessHelp } from './CalendarAccessHelp';
 import type { PreparedMarker } from '../lib/preparedMeetings';
+import { dropSecondPress } from '../lib/secondPress';
 import './calendar-agenda.css';
 
 /** The selected meeting, opened in place under its row: when and where it
@@ -147,7 +148,11 @@ function PreparedMeeting({
             className="primary-button calendar-prepared-start"
             disabled={start.disabled}
             title={start.disabledReason}
-            onClick={start.onStart}
+            data-starts
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
+              start.onStart();
+            }}
           >
             <Play size={15} aria-hidden="true" />
             Start live session

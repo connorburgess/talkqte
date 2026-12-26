@@ -4537,7 +4537,7 @@ function Notebook() {
             <button
               ref={rememberCancel}
               className="secondary-button"
-              data-stops
+              data-stops="start"
               disabled={capture.busy || !canCancelStart}
               onClick={() => {
                 restoreStartFocus.current =
@@ -5346,6 +5346,7 @@ function Notebook() {
                             className="secondary-button"
                             disabled={busy || startPending || micCheckActive}
                             aria-describedby="resume-meeting-summary resume-meeting-help"
+                            data-starts
                             onClick={resumeLive}
                           >
                             <RotateCcw size={15} aria-hidden="true" />
@@ -5369,6 +5370,7 @@ function Notebook() {
                                 ? 'Stop the microphone check first.'
                                 : undefined
                             }
+                            data-starts
                             onClick={startLive}
                           >
                             <Play size={15} />
@@ -5765,8 +5767,13 @@ function Notebook() {
                               : (notesDictationBlock?.reason ?? 'Dictate note')
                           }
                           {...heldButton}
-                          data-stops={notesDictating || undefined}
-                          onClick={whenFree(() => toggleDictation('notes'))}
+                          {...(notesDictating
+                            ? { 'data-stops': 'start' }
+                            : { 'data-starts': true })}
+                          onClick={(event) => {
+                            dropSecondPress(event.nativeEvent);
+                            whenFree(() => toggleDictation('notes'))();
+                          }}
                         >
                           {notesDictating ? (
                             <Square size={14} aria-hidden="true" />
@@ -6820,14 +6827,17 @@ function Notebook() {
                               ? 'Stop dictating'
                               : (focusDictationBlock?.reason ?? 'Dictate focus')
                           }
-                          data-stops={focusDictating || undefined}
+                          {...(focusDictating
+                            ? { 'data-stops': 'start' }
+                            : { 'data-starts': true })}
                           onMouseDown={() => {
                             if (!focusDictating && !focusDictationBlock) {
                               skipFocusBlur.current = true;
                             }
                           }}
                           {...heldButton}
-                          onClick={() => {
+                          onClick={(event) => {
+                            dropSecondPress(event.nativeEvent);
                             skipFocusBlur.current = false;
                             whenFree(() => toggleDictation('focus'))();
                           }}

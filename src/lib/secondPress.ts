@@ -4,6 +4,8 @@ const SAME_SPOT_PX = 24;
 
 let spot: [number, number] | null = null;
 let until = 0;
+/** The press started a session or dictation. */
+let started = false;
 
 function drop(event: MouseEvent) {
   // What the browser counts as one double click is dropped however late the
@@ -20,8 +22,15 @@ function drop(event: MouseEvent) {
     Math.hypot(spot[0] - event.screenX, spot[1] - event.screenY) > SAME_SPOT_PX
   )
     return;
-  // Stopping is never held back, whatever was pressed before it.
-  if (event.target instanceof Element && event.target.closest('[data-stops]'))
+  // Stopping is never held back, whatever was pressed before it. Only the
+  // double click that started something does not also end it, where the button
+  // for that takes the place of Start.
+  const stops =
+    event.target instanceof Element && event.target.closest('[data-stops]');
+  if (
+    stops &&
+    !(started && event.detail > 1 && stops.matches('[data-stops="start"]'))
+  )
     return;
   event.preventDefault();
   event.stopPropagation();
@@ -30,6 +39,8 @@ function drop(event: MouseEvent) {
 /** Call with a press that puts something else under the pointer, so that the
  * second click of a double click does nothing there. */
 export function dropSecondPress(event: Event) {
+  started =
+    event.target instanceof Element && !!event.target.closest('[data-starts]');
   spot =
     event instanceof MouseEvent && event.detail
       ? // On the screen: the companion's window grows under the pointer.

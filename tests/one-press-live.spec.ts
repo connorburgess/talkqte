@@ -3,6 +3,7 @@ import {
   doubleClickInPlace,
   heldArrowIsLeftAlone,
   holdKey,
+  realDoubleClick,
 } from './fixtures/held-keys';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-speaker-names';
@@ -244,10 +245,11 @@ test('Stopping is never held back by the press before it', async ({ page }) => {
   await standIn(page, '/?live');
   await page.evaluate(() => window.captureTest.holdStart());
   const start = (await button(page, 'Start live session').boundingBox())!;
-  await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2);
-  const cancel = button(page, 'Cancel start');
-  await expect(cancel).toBeEnabled();
-  await cancel.click({ noWaitAfter: true });
+  const at = [start.x + start.width / 2, start.y + start.height / 2] as const;
+  await page.mouse.click(...at);
+  await expect(button(page, 'Cancel start')).toBeEnabled();
+  // On the same spot, but not counted as part of a double click.
+  await page.mouse.click(...at);
   await expect.poll(() => count(page, 'stop_capture')).toBe(1);
 });
 
@@ -468,6 +470,75 @@ test('A held Enter starts dictating once', async ({ page }) => {
   expect(await count(page, 'stop_note_dictation')).toBe(0);
   await expect(button(page, 'Stop dictating')).toBeFocused();
 });
+
+test('A double click on Start live session leaves the session starting', async ({
+  page,
+}) => {
+  await standIn(page, '/?live');
+  await page.evaluate(() => window.captureTest.holdStart());
+  const start = (await button(page, 'Start live session').boundingBox())!;
+  const at = [start.x + start.width / 2, start.y + start.height / 2] as const;
+  await realDoubleClick(page, button(page, 'Start live session'));
+  const cancel = button(page, 'Cancel start');
+  await expect(cancel).toBeEnabled();
+  // Cancel start really is under the pointer.
+  expect(
+    await page.evaluate(
+      ([x, y]) =>
+        document.elementFromPoint(x, y)?.closest('button')?.textContent,
+      at,
+    ),
+  ).toBe('Cancel start');
+  await settled(page);
+  expect(await count(page, 'stop_capture')).toBe(0);
+  await page.mouse.click(...at);
+  await expect.poll(() => count(page, 'stop_capture')).toBe(1);
+});
+
+test('A double click on Resume this meeting leaves the session starting', async ({
+  page,
+}) => {
+  await live(page);
+  await page.evaluate(() =>
+    window.liveTest.say('Fictional: the rota needs two names.'),
+  );
+  await button(page, 'Stop live session').click();
+  await button(page, /^End (and save|meeting)$/).click();
+  await expect(button(page, 'Resume this meeting')).toBeEnabled();
+  await settled(page);
+  await page.evaluate(() => window.captureTest.holdStart());
+  await realDoubleClick(page, button(page, 'Resume this meeting'));
+  await expect(button(page, 'Cancel start')).toBeEnabled();
+  await settled(page);
+  expect(await count(page, 'resume_live_session')).toBe(1);
+  expect(await count(page, 'stop_capture')).toBe(1);
+});
+
+for (const target of ['note', 'focus'] as const)
+  test(`A double click on Dictate ${target} leaves it dictating, and a separate quick press stops it`, async ({
+    page,
+  }) => {
+    await standIn(page, '/?live&processor=1');
+    if (target === 'focus')
+      await page.locator('.focus-disclosure > summary').click();
+    const dictate = button(page, `Dictate ${target}`);
+    const stop = button(page, 'Stop dictating');
+    await realDoubleClick(page, dictate);
+    await expect(stop).toBeEnabled();
+    await settled(page);
+    await expect(stop).toBeVisible();
+    expect(await count(page, 'stop_note_dictation')).toBe(0);
+    // The double click that stops it does not start it again.
+    await realDoubleClick(page, stop);
+    await expect(dictate).toBeEnabled();
+    await settled(page);
+    expect(await count(page, 'start_note_dictation')).toBe(1);
+    expect(await count(page, 'stop_note_dictation')).toBe(1);
+    // A press of its own on the same spot is not held back.
+    await dictate.click();
+    await stop.click();
+    await expect.poll(() => count(page, 'stop_note_dictation')).toBe(2);
+  });
 
 test('A slow start of dictation gives the keyboard back', async ({ page }) => {
   await standIn(page, '/?live&processor=1');
