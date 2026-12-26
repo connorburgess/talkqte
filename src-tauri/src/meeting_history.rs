@@ -1886,8 +1886,6 @@ impl WriteOutcome {
 /// could not be written after it.
 #[derive(Clone, Copy, PartialEq)]
 enum Unlisted {
-    /// It stays, and the error is reported.
-    Report,
     /// The file is put back as it was, and the error is reported. If the disk
     /// refuses that too, it is `Saved`.
     Undo,
@@ -2351,8 +2349,8 @@ impl Store {
         for entry in entries {
             match read_meeting(&Self::meeting_path(&root, &entry.id), &entry.id) {
                 Found::Meeting(mut meeting) => {
-                    // The atomic index is the folder commit point. A failed
-                    // multi-file rename/delete may leave a newer file copy.
+                    // The atomic index is the folder commit point. A refused
+                    // or interrupted write may leave another file copy.
                     meeting.folder = entry.folder;
                     open_commitments += meeting.open_commitments();
                     if words.is_empty() || meeting.matches(&words) {
@@ -2628,7 +2626,7 @@ impl Store {
         id: &str,
         apply: impl FnOnce(&mut Meeting, &[String]) -> Result<(), Error>,
     ) -> Result<Meeting, Error> {
-        self.change_meeting_or(Unlisted::Report, id, apply)
+        self.change_meeting_or(Unlisted::Undo, id, apply)
     }
 
     fn change_meeting_or(
@@ -2645,11 +2643,7 @@ impl Store {
         let Some(position) = index_data.meetings.iter().position(|entry| entry.id == id) else {
             return Err(Error::Missing);
         };
-        let path = Self::meeting_path(&root, id);
-        let before = (unlisted == Unlisted::Undo)
-            .then(|| read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable))
-            .transpose()?;
-        let mut meeting = match read_meeting(&path, id) {
+        let mut meeting = match read_meeting(&Self::meeting_path(&root, id), id) {
             Found::Meeting(meeting) => *meeting,
             Found::Newer => return Err(Error::Newer),
             Found::Unreadable => return Err(Error::Unreadable),
@@ -2659,36 +2653,26 @@ impl Store {
         if !meeting.content.valid() {
             return Err(Error::Invalid);
         }
-        meeting.revision += 1;
         self.withdraw_question(Some(&meeting.id));
-        let outcome = Self::write_meeting(&root, &mut meeting)?;
-        index_data.meetings[position] = meeting.summary();
-        if let Err(error) = Self::write_index_data(&root, &index_data) {
-            #[cfg(test)]
-            recovery_guard::interrupt("before undoing an update");
-            let undone = before.is_some_and(|before| Self::put_back(&path, &before));
-            #[cfg(test)]
-            recovery_guard::interrupt("after undoing an update");
-            if undone || unlisted == Unlisted::Report {
-                return Err(error);
-            }
-        }
-        self.record_cue_history_outcome(outcome);
+        self.write_meeting_change(&root, &mut index_data, position, &mut meeting, unlisted)?;
         Ok(meeting)
     }
 
-    /// Writes a commitment changed in `meeting`, and then the list, whose
-    /// entry at `position` is this meeting's. An error means that neither
-    /// file changed. If the list is refused and the disk also refuses to take
-    /// the meeting's file back, the change is saved, so this succeeds: what is
-    /// shown is read from that file, and the entry keeps the old revision
-    /// until the next change of this meeting. Call under the store's lock.
-    fn write_commitment_change(
+    /// Writes `meeting` as changed, and then the list, whose entry at
+    /// `position` is this meeting's. An error means that neither file changed.
+    /// With `Unlisted::Undo`, a refused list puts the meeting's file back. If
+    /// the disk refuses that too, or with `Unlisted::Saved`, the change is
+    /// saved, so this succeeds: what is shown is read from that file, and the
+    /// entry keeps the old revision until the next change of this meeting. Not
+    /// for a folder or a place in the order, which are read from the list
+    /// (`write_folder_change`). Call under the store's lock.
+    fn write_meeting_change(
         &self,
         root: &Path,
         index_data: &mut IndexData,
         position: usize,
         meeting: &mut Meeting,
+        unlisted: Unlisted,
     ) -> Result<(), Error> {
         let path = Self::meeting_path(root, &meeting.id);
         let before = read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable)?;
@@ -2700,12 +2684,53 @@ impl Store {
         let (bytes, outcome) = Self::render_meeting(meeting)?;
         let file = PreparedWrite::new(&path, &bytes).map_err(|_| Error::Write)?;
         index_data.meetings[position] = meeting.summary();
-        let index = Self::prepare_index_data(root, index_data)?;
+        let index = match Self::prepare_index_data(root, index_data) {
+            Err(error) if unlisted == Unlisted::Undo => return Err(error),
+            index => index,
+        };
         file.commit().map_err(|_| Error::Write)?;
-        if index.commit().is_err() && Self::put_back(&path, &before) {
-            return Err(Error::Write);
+        let listed = index.is_ok_and(|index| index.commit().is_ok());
+        if !listed && unlisted == Unlisted::Undo {
+            #[cfg(test)]
+            recovery_guard::interrupt("before undoing an update");
+            let undone = Self::put_back(&path, &before);
+            #[cfg(test)]
+            recovery_guard::interrupt("after undoing an update");
+            if undone {
+                return Err(Error::Write);
+            }
         }
         self.record_cue_history_outcome(outcome);
+        Ok(())
+    }
+
+    /// Writes a change of folders or of the order, already made in
+    /// `index_data`, and the copy of it in the file of each meeting in
+    /// `changed`. The list alone says which folder a meeting is in, so it goes
+    /// first, once every file is prepared: an error means that no file
+    /// changed. A meeting's file that the disk refuses after that keeps its
+    /// old copy, which nothing reads, and its old revision. Call under the
+    /// store's lock.
+    fn write_folder_change(
+        &self,
+        root: &Path,
+        index_data: &IndexData,
+        changed: &mut [Meeting],
+    ) -> Result<(), Error> {
+        let mut files = Vec::with_capacity(changed.len());
+        for meeting in changed {
+            self.withdraw_question(Some(&meeting.id));
+            let (bytes, outcome) = Self::render_meeting(meeting)?;
+            let file = PreparedWrite::new(&Self::meeting_path(root, &meeting.id), &bytes)
+                .map_err(|_| Error::Write)?;
+            files.push((file, outcome));
+        }
+        Self::write_index_data(root, index_data)?;
+        for (file, outcome) in files {
+            if file.commit().is_ok() {
+                self.record_cue_history_outcome(outcome);
+            }
+        }
         Ok(())
     }
 
@@ -2977,14 +3002,15 @@ impl Store {
     }
 
     /// Replaces a kept meeting's own notes and focus, and nothing else, if
-    /// they are still `stored`.
+    /// they are still `stored`. No recovery copy holds them, so what reached
+    /// the meeting's file stays there.
     pub(crate) fn replace_own_text(
         &self,
         id: &str,
         stored: &(String, Vec<String>),
         text: &(String, Vec<String>),
     ) -> Result<Summary, Error> {
-        self.change(id, |meeting, _| {
+        self.change_meeting_or(Unlisted::Saved, id, |meeting, _| {
             let content = &mut meeting.content;
             if (&content.notes, &content.focus) != (&stored.0, &stored.1) {
                 return Err(Error::Revision);
@@ -2993,6 +3019,7 @@ impl Store {
             content.focus.clone_from(&text.1);
             Ok(())
         })
+        .map(|meeting| meeting.summary())
     }
 
     fn apply_update(&self, meeting: &mut Meeting, content: Content) -> Result<(), Error> {
@@ -3117,11 +3144,11 @@ impl Store {
         };
         let summary = meeting.summary();
         index_data.meetings.insert(insert, summary.clone());
-        self.withdraw_question(Some(&meeting.id));
-        let outcome = Self::write_meeting(&root, &mut meeting)?;
-        Self::write_index_data(&root, &index_data)?;
-        self.record_cue_history_outcome(outcome);
-        Ok(summary)
+        self.write_folder_change(&root, &index_data, std::slice::from_mut(&mut meeting))?;
+        // As it is now: its file may have kept the old revision.
+        Ok(self
+            .open_meeting_locked(id)
+            .map_or(summary, |meeting| meeting.summary()))
     }
 
     /// Marks a kept meeting as archived (permanently excluded from automatic
@@ -3193,26 +3220,19 @@ impl Store {
                 Found::Unreadable => loaded.push((index, None)),
             }
         }
-        let mut last_outcome = None;
+        let mut changed = Vec::new();
         for (index, meeting) in loaded {
             if let Some(mut meeting) = meeting {
                 meeting.folder = Some(new_name.clone());
                 meeting.revision += 1;
-                self.withdraw_question(Some(&meeting.id));
-                let outcome = Self::write_meeting(&root, &mut meeting)?;
-                if outcome.diagnostic_bearing() {
-                    last_outcome = Some(outcome);
-                }
                 index_data.meetings[index] = meeting.summary();
+                changed.push(meeting);
             } else {
                 index_data.meetings[index].folder = Some(new_name.clone());
             }
         }
         index_data.folders[old_idx] = new_name;
-        Self::write_index_data(&root, &index_data)?;
-        if let Some(outcome) = last_outcome {
-            self.record_cue_history_outcome(outcome);
-        }
+        self.write_folder_change(&root, &index_data, &mut changed)?;
         Ok(index_data.folders)
     }
 
@@ -3245,26 +3265,19 @@ impl Store {
                 Found::Unreadable => loaded.push((index, None)),
             }
         }
-        let mut last_outcome = None;
+        let mut changed = Vec::new();
         for (index, meeting) in loaded {
             if let Some(mut meeting) = meeting {
                 meeting.folder = None;
                 meeting.revision += 1;
-                self.withdraw_question(Some(&meeting.id));
-                let outcome = Self::write_meeting(&root, &mut meeting)?;
-                if outcome.diagnostic_bearing() {
-                    last_outcome = Some(outcome);
-                }
                 index_data.meetings[index] = meeting.summary();
+                changed.push(meeting);
             } else {
                 index_data.meetings[index].folder = None;
             }
         }
         index_data.folders.remove(idx);
-        Self::write_index_data(&root, &index_data)?;
-        if let Some(outcome) = last_outcome {
-            self.record_cue_history_outcome(outcome);
-        }
+        self.write_folder_change(&root, &index_data, &mut changed)?;
         Ok(index_data.folders)
     }
 
@@ -3868,3 +3881,7 @@ mod index_size_tests;
 #[cfg(test)]
 #[path = "meeting_history/marks_tests.rs"]
 mod marks_tests;
+
+#[cfg(test)]
+#[path = "meeting_history/refused_change_tests.rs"]
+mod refused_change_tests;

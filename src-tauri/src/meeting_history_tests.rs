@@ -2378,7 +2378,7 @@ fn unkept_recordings_are_deleted_and_delete_all_takes_every_one() {
     assert!(matches!(lab.new_recording_dir(), Err(Error::Off)));
 }
 
-fn cue_history(id: u8, offset: u64) -> crate::cue_outcome_history::History {
+pub(super) fn cue_history(id: u8, offset: u64) -> crate::cue_outcome_history::History {
     use crate::cue_outcome_history::{Finality, History, Part, Processor};
     History::single(Part {
         part_id: format!("{id:032x}"),

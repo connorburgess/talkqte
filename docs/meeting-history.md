@@ -555,7 +555,7 @@ separate checks.
   folder at mode 600, flushed, then renamed over the old one. A keep writes
   the meeting before the list, and removes the meeting again if the list
   cannot be written, so a failure part-way leaves the list as it was.
-- **Folder changes.** Optional names (up to 80 characters, 200 folders) and assignments live in the local index. Older version-1 files without folders remain readable. The atomic index is the assignment commit point: if a rename or deletion stops between file writes, listing, searching, opening, and later updates use the last committed assignment. Folder names never enter provider context or exports. Deleting a folder unfiles its meetings and preserves their archive state.
+- **Folder changes.** Optional names (up to 80 characters, 200 folders) and assignments live in the local index. Older version-1 files without folders remain readable. The atomic index is the assignment commit point and is written before the copies in the meetings' files: if a move, rename or deletion stops between file writes, listing, searching, opening, and later updates use the last committed assignment. Folder names never enter provider context or exports. Deleting a folder unfiles its meetings and preserves their archive state.
 - **Bounded and checked on read.** At most 1,000 meetings (a further keep
   asks the person to delete one; nothing is dropped on its own), an index of
   64 MiB, a meeting file of 16 MiB, 50,000 transcript lines of 8,000
@@ -796,6 +796,9 @@ disk or read installed history. They check that:
 - an update whose list is refused puts the meeting's bytes back, also around a
   crash, and is reported as saved if they can't be put back
   (`half_saved_update_tests.rs`);
+- a rename, an archive, a speaker name, join or split, a move or a folder change
+  that is refused leaves every file as it was, and one that stays is reported as
+  saved (`refused_change_tests.rs`);
 - a crash at each step of a first save is finished once at the next launch, or
   leaves nothing after a Discard; a list that is damaged, newer, missing or
   older costs no saved meeting, and a file that can't be read is left for the
@@ -834,12 +837,23 @@ While the deletion record is damaged, Delete is refused until every recovery is
 answered and the app is relaunched, which sets the damaged record aside. Older
 builds and manually restored files after pruning can bypass these protections.
 
-A rename or an edit of a saved meeting in Meetings can still write the meeting's
-file before its list write fails. The error is shown, but the change can already
-be in the file. Confirming, changing or removing a commitment, and its Undo,
-can't: if the list write fails, the meeting's file is put back before the error
-is shown, and if it can't be put back, the change is reported as saved. Backups
-and exports remain outside TalkQTE's control.
+An edit of a saved meeting's notes in Meetings can still write the meeting's file
+before its list write fails. The error then says that the notes were saved and
+their listing was not. After other failed changes of a saved meeting in Meetings,
+neither file has the change:
+
+- **Renaming, archiving, speaker names, joining and splitting speakers, and
+  commitments with their Undo.** If the list write fails, the meeting's file is
+  put back before the error is shown. If it can't be put back, the change is
+  reported as saved.
+- **Moving a meeting, and renaming or deleting a folder.** Every file is prepared,
+  the list is written, and then the copy of the folder name in each meeting's
+  file. If a meeting's file is refused after the list was written, the change is
+  reported as saved: the list alone says which folder a meeting is in. That file
+  keeps the old name until the meeting next changes.
+
+A crash or a power loss between the two writes is not undone. Backups and exports
+remain outside TalkQTE's control.
 
 The next P1/P3/U6 acceptance gap is the
 [native check of recovery](product-readiness.md#native-mac-checks-still-open).

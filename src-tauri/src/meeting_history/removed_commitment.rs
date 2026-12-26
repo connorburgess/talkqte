@@ -20,7 +20,7 @@
 //! unless the list was emptied meanwhile, and then it stays empty.
 
 use super::commitments::{CommitmentId, CommitmentRecord, ConfirmedCommitment};
-use super::{read_meeting, Error, Found, LineCommitment, Meeting, Store};
+use super::{read_meeting, Error, Found, LineCommitment, Meeting, Store, Unlisted};
 use serde::Serialize;
 
 /// The last removed commitment and where it was in its meeting's list.
@@ -142,7 +142,13 @@ impl Store {
             }
             RemovedRecord::FromNotes(item) => {
                 meeting.put_commitment_back(removed.at, item)?;
-                self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
+                self.write_meeting_change(
+                    &root,
+                    &mut index_data,
+                    position,
+                    &mut meeting,
+                    Unlisted::Undo,
+                )?;
             }
         }
         meeting
