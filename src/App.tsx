@@ -116,7 +116,13 @@ import {
   type Leaving,
   type TranscriptRow,
 } from './components/SelectedLinesAsk';
-import { dropSecondPress } from './lib/secondPress';
+import {
+  dropHeldPresses,
+  dropSecondPress,
+  dropSecondPresses,
+  focusQuietly,
+} from './lib/secondPress';
+import { useFocusAfterBusy } from './lib/useFocusAfterBusy';
 import { useLineTray } from './lib/lineTray';
 import {
   focusLine,
@@ -296,7 +302,9 @@ function useSession<T extends CueSnapshot>() {
       stop?.();
     };
   }, []);
+  const rememberFocus = useFocusAfterBusy(busy);
   async function run(work: () => Promise<unknown>) {
+    rememberFocus();
     setBusy(true);
     setError('');
     try {
@@ -440,6 +448,7 @@ function FloatingQuestion() {
   // other controls are enabled again, focus goes to the first of them, but
   // only if it was dropped; never from another control or application.
   const dismissedCueId = useRef<string | null>(null);
+  const answeredCallEnd = useRef(false);
   const peekButtonRef = useRef<HTMLButtonElement>(null);
   const restorePeekFocus = useRef(false);
   const cueId = state?.cue?.id;
@@ -565,6 +574,12 @@ function FloatingQuestion() {
       peekButtonRef.current?.focus();
     }
   }, [showNotesPeek, busy]);
+  const focusBar = () =>
+    focusQuietly(
+      document.querySelector<HTMLElement>(
+        '.companion-bar button:not(:disabled)',
+      ),
+    );
   useEffect(() => {
     if (!dismissedCueId.current || busy) return;
     if (cueId === dismissedCueId.current) return;
@@ -574,10 +589,20 @@ function FloatingQuestion() {
       document.hasFocus() &&
       (!document.activeElement || document.activeElement === document.body)
     )
-      document
-        .querySelector<HTMLElement>('.companion-bar button:not(:disabled)')
-        ?.focus();
+      focusBar();
   }, [busy, cueId]);
+  // Keep recording leaves with its card in the same way.
+  const callEndId = state?.callEndPrompt?.id;
+  useEffect(() => {
+    if (!answeredCallEnd.current || busy) return;
+    answeredCallEnd.current = false;
+    if (
+      callEndId === undefined &&
+      document.hasFocus() &&
+      (!document.activeElement || document.activeElement === document.body)
+    )
+      focusBar();
+  }, [busy, callEndId]);
   // Escape closes the open peek, the list first, then the transcript, then
   // the prepared notes.
   const closeOpenPeek = (): boolean => {
@@ -605,9 +630,11 @@ function FloatingQuestion() {
       <div
         className={`companion-shell${edge === 'bottom' ? ' is-bottom' : ''}`}
         onKeyDown={(event) => {
+          dropHeldPresses(event);
           if (event.key !== 'Escape' || event.defaultPrevented) return;
           if (closeOpenPeek()) event.preventDefault();
         }}
+        onClickCapture={dropSecondPresses}
       >
         {active ? (
           <>
@@ -863,6 +890,7 @@ function FloatingQuestion() {
                   className="companion-control"
                   aria-label="Stop microphone"
                   title="Stop microphone"
+                  data-stops
                   disabled={
                     microphone.busy ||
                     mic?.status === 'stopping' ||
@@ -1029,14 +1057,15 @@ function FloatingQuestion() {
                   prompt={state.callEndPrompt}
                   busy={busy}
                   large={state.questionSize === 'large'}
-                  onAnswer={(answer) =>
+                  onAnswer={(answer) => {
+                    answeredCallEnd.current = answer === 'keepRecording';
                     void run(() =>
                       bridge.command('respond_to_call_end_prompt', {
                         id: state.callEndPrompt!.id,
                         answer,
                       }),
-                    )
-                  }
+                    );
+                  }}
                 />
               ) : showListPeek && state.listPeek ? (
                 <CompanionListPeek
@@ -1499,27 +1528,41 @@ function Notebook() {
     if (!state?.sources?.echoes?.length) setShowEchoes(false);
   }, [state?.sources?.echoes?.length]);
   const startButton = useRef<HTMLButtonElement>(null);
+  const resumeButton = useRef<HTMLButtonElement>(null);
+  /** The start under way was Resume, where a cancelled one returns to. */
+  const resuming = useRef(false);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const stopButton = useRef<HTMLButtonElement | null>(null);
   const restoreStartFocus = useRef(false);
   const focusCancel = useRef(false);
+  const focusStop = useRef(false);
   const rememberCancel = useCallback((node: HTMLButtonElement | null) => {
-    if (!node && cancelButton.current === document.activeElement)
+    // Cancel is disabled at the end of a start, which drops its focus.
+    if (
+      !node &&
+      (cancelButton.current === document.activeElement ||
+        (focusCancel.current && document.activeElement === document.body))
+    )
       restoreStartFocus.current = true;
+    if (!node) focusCancel.current = false;
     cancelButton.current = node;
   }, []);
   const rememberStop = useCallback((node: HTMLButtonElement | null) => {
     if (!node && stopButton.current === document.activeElement)
       restoreStartFocus.current = true;
-    // Cancel start had focus when the session went live: Stop takes it over,
-    // so the keyboard stays where it was.
+    // Cancel start had focus when the session went live, or the session went
+    // live before Cancel could be shown: Stop takes it over, so the keyboard
+    // stays where it was.
     if (
       node &&
-      restoreStartFocus.current &&
+      (restoreStartFocus.current || focusCancel.current) &&
       document.activeElement === document.body
     ) {
       restoreStartFocus.current = false;
+      focusCancel.current = false;
       node.focus();
+      // Still disabled: it takes the focus as soon as it can be pressed.
+      focusStop.current = document.activeElement !== node;
     }
     stopButton.current = node;
   }, []);
@@ -2348,7 +2391,9 @@ function Notebook() {
     }
   };
   const launchNewSession = () => {
-    focusCancel.current = document.activeElement === startButton.current;
+    // Whichever Start was pressed goes while the session starts.
+    focusCancel.current = document.activeElement !== document.body;
+    resuming.current = false;
     capture.clearError();
     setStartInstalled(false);
     setStartPending(true);
@@ -2377,6 +2422,8 @@ function Notebook() {
   // into the same saved meeting. It starts as Start does: keys are read
   // again and the session's review is approved again.
   const resumeLive = () => {
+    focusCancel.current = document.activeElement === resumeButton.current;
+    resuming.current = true;
     capture.clearError();
     setStartInstalled(false);
     setStartPending(true);
@@ -2635,9 +2682,14 @@ function Notebook() {
   }, [startRequested, view]);
   useEffect(() => {
     if (!preparing || !canCancelStart || !focusCancel.current) return;
-    focusCancel.current = false;
     if (document.activeElement === document.body) cancelButton.current?.focus();
   }, [preparing, canCancelStart]);
+  const stopDisabled = capture.busy || !capture.state;
+  useEffect(() => {
+    if (stopDisabled || !focusStop.current) return;
+    focusStop.current = false;
+    if (document.activeElement === document.body) stopButton.current?.focus();
+  }, [stopDisabled]);
   const [panelFocus, setPanelFocus] = useState<{
     panel: 'ask' | 'transcript';
     seq: number;
@@ -3141,7 +3193,7 @@ function Notebook() {
     setSuggestions(null);
     setTicked([]);
     void run(() => applyFocus([]));
-    setTimeout(() => focusField.current?.focus(), 0);
+    setTimeout(() => focusQuietly(focusField.current), 0);
   };
   // The focus as it stood when a live session ended, so the box can say the
   // lines are left over from it until they change.
@@ -3854,11 +3906,21 @@ function Notebook() {
         cancelButton.current?.focus();
       return;
     }
-    if (busy || live || finishing || micCheckBar) return;
+    if (busy || live || finishing || micCheckBar) {
+      // Stop was refused: the keyboard goes back to it.
+      if (live && capture.error && document.activeElement === document.body)
+        stopButton.current?.focus();
+      return;
+    }
     restoreStartFocus.current = false;
     if (document.activeElement !== document.body) return;
+    // A second Enter on End and save must not start the next session.
     if (view === 'notebook' && !showOnboarding)
-      (startButton.current ?? sessionHeading.current)?.focus();
+      focusQuietly(
+        (resuming.current && resumeButton.current) ||
+          startButton.current ||
+          sessionHeading.current,
+      );
     else if (view !== 'settings') notebookNav.current?.focus();
   }, [
     preparing,
@@ -4057,10 +4119,11 @@ function Notebook() {
         (document.activeElement === actionFocus ||
           document.activeElement === document.body)
       ) {
-        (tab === 'ask'
-          ? document.getElementById('ask-question')
-          : (notesEditor.current ?? transcriptTab.current)
-        )?.focus();
+        focusQuietly(
+          tab === 'ask'
+            ? document.getElementById('ask-question')
+            : (notesEditor.current ?? transcriptTab.current),
+        );
       }
     });
   };
@@ -4466,6 +4529,7 @@ function Notebook() {
             <button
               ref={rememberCancel}
               className="secondary-button"
+              data-stops
               disabled={capture.busy || !canCancelStart}
               onClick={() => {
                 restoreStartFocus.current =
@@ -4482,11 +4546,17 @@ function Notebook() {
           ) : live || finishing ? (
             <EndSessionControl
               stopRef={rememberStop}
-              disabled={capture.busy || !capture.state}
+              disabled={stopDisabled}
               history={history}
               confirmRequested={stopRequested}
               onAsked={stopAsked}
-              onEnd={() => void capture.stop({ save: true })}
+              onEnd={() => {
+                // Stop is disabled meanwhile, and WebKit then drops its focus.
+                restoreStartFocus.current =
+                  document.activeElement === stopButton.current;
+                resuming.current = false;
+                void capture.stop({ save: true });
+              }}
             />
           ) : undefined;
           const showProcessingPanel =
@@ -4521,6 +4591,8 @@ function Notebook() {
           return (
             <div
               className={unifiedLiveHeader ? 'live-header-shell' : undefined}
+              onKeyDown={dropHeldPresses}
+              onClickCapture={dropSecondPresses}
             >
               {unifiedLiveHeader ? (
                 <div className="live-header-primary">
@@ -4859,6 +4931,8 @@ function Notebook() {
               <section
                 className={`session-strip ${notebookStateClass}`}
                 aria-label="Session"
+                onKeyDown={dropHeldPresses}
+                onClickCapture={dropSecondPresses}
               >
                 <div className="session-state">
                   {/* A dot only while something runs; idle and ended have none. */}
@@ -5259,6 +5333,7 @@ function Notebook() {
                         )}
                         {canResume && (
                           <button
+                            ref={resumeButton}
                             type="button"
                             className="secondary-button"
                             disabled={busy || startPending || micCheckActive}
@@ -5430,6 +5505,7 @@ function Notebook() {
               <RecoveryOffer
                 historyRevision={historyRevision}
                 onAnswered={() => setHistoryRevision((r) => r + 1)}
+                onLast={() => sessionHeading.current?.focus()}
               />
               <MeetingNotes
                 snapshot={state}
@@ -5450,6 +5526,7 @@ function Notebook() {
                 onJustKept={() => {
                   focusJustKept.current = true;
                 }}
+                onDeclined={() => sessionHeading.current?.focus()}
                 onStatus={(next) => {
                   if (
                     next &&
@@ -5474,7 +5551,11 @@ function Notebook() {
                   : undefined
               }
             >
-              <section className="editor-section" id="meeting-editor">
+              <section
+                className="editor-section"
+                id="meeting-editor"
+                onKeyDown={dropHeldPresses}
+              >
                 <div className="editor-heading">
                   <div
                     className="tabs"
@@ -5676,6 +5757,7 @@ function Notebook() {
                               : (notesDictationBlock?.reason ?? 'Dictate note')
                           }
                           {...heldButton}
+                          data-stops={notesDictating || undefined}
                           onClick={whenFree(() => toggleDictation('notes'))}
                         >
                           {notesDictating ? (
@@ -5814,6 +5896,7 @@ function Notebook() {
                             <button
                               type="button"
                               className="text-button"
+                              data-steps
                               disabled={matches.length < 2}
                               onClick={() => moveMatch(-1)}
                             >
@@ -5822,6 +5905,7 @@ function Notebook() {
                             <button
                               type="button"
                               className="text-button"
+                              data-steps
                               disabled={matches.length < 2}
                               onClick={() => moveMatch(1)}
                             >
@@ -5833,7 +5917,8 @@ function Notebook() {
                           <button
                             type="button"
                             className="text-button"
-                            onClick={() => {
+                            onClick={(event) => {
+                              dropSecondPress(event.nativeEvent);
                               jumpToLatestTranscript();
                               findInput.current?.focus({
                                 preventScroll: true,
@@ -6088,7 +6173,12 @@ function Notebook() {
                                         </span>
                                       </div>
                                       <p>{renderLineText(segment)}</p>
-                                      <div className="transcript-echo-actions">
+                                      <div
+                                        className="transcript-echo-actions"
+                                        // The next echo's buttons come under
+                                        // the pointer.
+                                        onClickCapture={dropSecondPresses}
+                                      >
                                         <button
                                           className="secondary-button"
                                           disabled={busy}
@@ -6119,7 +6209,17 @@ function Notebook() {
                                         <button
                                           className="secondary-button transcript-echo-remove"
                                           disabled={busy}
-                                          onClick={() =>
+                                          onClick={(event) => {
+                                            // Keep keyboard focus on the row while busy disables the button.
+                                            if (
+                                              event.currentTarget ===
+                                              document.activeElement
+                                            )
+                                              event.currentTarget
+                                                .closest('article')
+                                                ?.focus({
+                                                  preventScroll: true,
+                                                });
                                             void run(() =>
                                               bridge.command(
                                                 'resolve_echo_line',
@@ -6128,8 +6228,8 @@ function Notebook() {
                                                   keep: false,
                                                 },
                                               ),
-                                            )
-                                          }
+                                            );
+                                          }}
                                         >
                                           Remove
                                         </button>
@@ -6398,6 +6498,7 @@ function Notebook() {
               <aside
                 className={`companion${isReady ? ' is-standby' : isEnded ? ' is-ended-standby' : ''}`}
                 aria-label="Question companion"
+                onKeyDown={dropHeldPresses}
               >
                 <div className="companion-heading">
                   <h2>Cues</h2>
@@ -6581,6 +6682,7 @@ function Notebook() {
                 <section
                   className="meeting-focus"
                   aria-labelledby="meeting-focus-title"
+                  onKeyDown={dropHeldPresses}
                 >
                   <details
                     className="focus-disclosure"
@@ -6710,6 +6812,7 @@ function Notebook() {
                               ? 'Stop dictating'
                               : (focusDictationBlock?.reason ?? 'Dictate focus')
                           }
+                          data-stops={focusDictating || undefined}
                           onMouseDown={() => {
                             if (!focusDictating && !focusDictationBlock) {
                               skipFocusBlur.current = true;

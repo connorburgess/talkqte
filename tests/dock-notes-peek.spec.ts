@@ -353,6 +353,8 @@ test('long notes and undated unconfirmed prior notes scroll internally, Escape c
   await expect(toggle).toBeFocused();
 
   // Pause cues works while peek is open without closing peek or losing notes.
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await toggle.click();
   await expect(peek).toBeVisible();
   await bar.getByRole('button', { name: 'Pause cues', exact: true }).click();

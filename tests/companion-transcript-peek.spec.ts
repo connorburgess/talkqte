@@ -275,6 +275,8 @@ test('transcript peek keeps up to 120 lines and supports height toggle, keyboard
     name: 'Compact transcript height',
   });
   await expect(compact).not.toHaveAttribute('aria-pressed');
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await compact.click();
   await page.setViewportSize({ width: 320, height: 232 });
   await expect

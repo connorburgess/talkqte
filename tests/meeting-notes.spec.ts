@@ -117,6 +117,8 @@ test('generated notes are checked, editable and join the export only when kept',
   await page.getByRole('button', { name: 'Keep with this meeting' }).click();
   await expect(notesSection(page)).toContainText('Notes kept.');
   await expect(writeButton(page)).toHaveCount(0);
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await page
     .getByRole('button', { name: 'Export Markdown…', exact: true })
     .click();

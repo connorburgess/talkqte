@@ -178,6 +178,8 @@ test('failed cancellation is retryable, and a genuine model failure remains visi
       'The cloud transcription settings are not usable.',
     ),
   );
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await start(page).click();
   await expect(page.getByRole('alert')).toContainText(
     'The cloud transcription settings are not usable.',

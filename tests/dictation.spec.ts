@@ -449,6 +449,8 @@ for (const name of ['Start live session', 'Resume this meeting']) {
     await notStarted(page, before);
     await expect(field(page, 'notes')).toHaveValue('Bring the ladder.');
 
+    // Long enough after the last press there that this one is a new one.
+    await page.waitForTimeout(650);
     await begin(page).click();
     await running(page);
     expect(await sent(page)).toBe(before + 1);
@@ -481,6 +483,8 @@ for (const name of ['Start live session', 'Resume this meeting']) {
     await cancelStart(page).click();
     await page.evaluate(() => window.captureTest.releaseNotes());
     await notStarted(page, before);
+    // Long enough after the last press there that this one is a new one.
+    await page.waitForTimeout(650);
     await begin(page).click();
     await running(page);
     expect(

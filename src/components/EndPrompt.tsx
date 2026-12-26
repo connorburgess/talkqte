@@ -1,8 +1,10 @@
+import { Fragment, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import type {
   EndPrompt as EndPromptOffer,
   EndPromptAction,
 } from '../lib/types';
+import { focusQuietly } from '../lib/secondPress';
 
 function summary(transcriptLines: number, hasNotes: boolean) {
   const lines =
@@ -32,6 +34,16 @@ export function EndPrompt({
 }) {
   const detail = summary(prompt.transcriptLines, prompt.hasNotes);
   const canWriteNotes = prompt.transcriptLines > 0;
+  const actions = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  // Keep meeting goes once the meeting is kept: the keyboard moves to what
+  // took its place, where the second press of a double press does nothing.
+  useEffect(() => {
+    if (busy || !pressed.current) return;
+    pressed.current = false;
+    if (document.hasFocus() && document.activeElement === document.body)
+      focusQuietly(actions.current?.querySelector('button'));
+  }, [busy, prompt.state]);
 
   return (
     <section
@@ -55,13 +67,17 @@ export function EndPrompt({
           {prompt.error}
         </p>
       )}
-      <div className="call-prompt-actions">
+      <div ref={actions} className="call-prompt-actions">
         {prompt.state === 'ask' ? (
-          <>
+          <Fragment key="ask">
             <button
               className="primary-button"
               disabled={busy}
-              onClick={() => onAction('keep')}
+              onClick={(event) => {
+                pressed.current =
+                  document.activeElement === event.currentTarget;
+                onAction('keep');
+              }}
             >
               Keep meeting
             </button>
@@ -74,7 +90,7 @@ export function EndPrompt({
                 Write notes
               </button>
             )}
-          </>
+          </Fragment>
         ) : prompt.state === 'saved' ? (
           <>
             {canWriteNotes && (

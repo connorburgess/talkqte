@@ -9,6 +9,8 @@ import {
 } from '../lib/meetingHistory';
 import './meeting-history.css';
 import { thisDevice, usePlatform } from '../lib/platform';
+import { dropHeldPresses, dropSecondPresses } from '../lib/secondPress';
+import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
 
 /** After a session that was not saved (a crash, a quit mid-meeting, or a save
  * that failed): offers to keep its unsaved transcript in Meetings, or to
@@ -17,9 +19,12 @@ import { thisDevice, usePlatform } from '../lib/platform';
 export function RecoveryOffer({
   historyRevision = 0,
   onAnswered,
+  onLast,
 }: {
   historyRevision?: number;
   onAnswered?: () => void;
+  /** The last offer went with the button pressed on it. */
+  onLast?: () => void;
 }) {
   const platform = usePlatform();
   const id = useId();
@@ -28,7 +33,9 @@ export function RecoveryOffer({
   const confirmDiscard = offer?.offerId === confirmId;
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
+  const rememberFocus = useFocusAfterBusy(busy);
   const [error, setError] = useState<{ offerId: number; message: string }>();
+  const section = useRef<HTMLElement>(null);
   const discardButton = useRef<HTMLButtonElement>(null);
   const cancelDiscard = useRef<HTMLButtonElement>(null);
   const withdrawn = useRef<HTMLParagraphElement>(null);
@@ -67,6 +74,8 @@ export function RecoveryOffer({
       </p>
     ) : null;
   const answer = (keep: boolean) => {
+    const focused = section.current?.contains(document.activeElement);
+    rememberFocus();
     setBusy(true);
     setError(undefined);
     answerRecovery(keep, offer.offerId, offer.uncertainSource)
@@ -75,6 +84,14 @@ export function RecoveryOffer({
           current?.offerId === offer.offerId ? null : current,
         );
         onAnswered?.();
+        const { activeElement } = document;
+        if (
+          focused &&
+          !offer.waiting &&
+          (activeElement === document.body ||
+            section.current?.contains(activeElement))
+        )
+          onLast?.();
       })
       .catch((e) =>
         setError({
@@ -91,8 +108,12 @@ export function RecoveryOffer({
   const lines = `${offer.lines} ${offer.lines === 1 ? 'line' : 'lines'}`;
   return (
     <section
+      ref={section}
       className="keep-history recovery-offer"
       aria-labelledby={`${id}-title`}
+      // The next offer, or the other answers, come under the pointer.
+      onKeyDown={dropHeldPresses}
+      onClickCapture={dropSecondPresses}
     >
       <h2 ref={heading} tabIndex={-1} id={`${id}-title`}>
         Unsaved meeting found

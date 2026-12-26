@@ -149,6 +149,8 @@ test('several unsaved meetings say how many wait and are answered one at a time'
   await expect(region).toContainText(
     '1 more unsaved meeting is waiting. It is offered after this one. Each stays on this Mac, with any audio, until you answer.',
   );
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await keep.click();
   await expect(region).toContainText('1 min');
   await expect(region).not.toContainText('waiting');
@@ -156,6 +158,8 @@ test('several unsaved meetings say how many wait and are answered one at a time'
     'It stays on this Mac, with any audio, until you answer.',
   );
   await expect(keep).toHaveAccessibleDescription(/until you answer/);
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await keep.click();
   await expect(region).toHaveCount(0);
   expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(
@@ -175,6 +179,8 @@ test('a failed recovery decision leaves the next meeting free of the old error',
   await expect(keep).toBeEnabled();
   await expect(region.getByRole('heading')).toBeFocused();
   await expect(region.getByRole('alert')).toHaveCount(0);
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await keep.click();
   await expect(region).toHaveCount(0);
   expect(
@@ -209,6 +215,8 @@ test('a failed recovery decision keeps the error visible when retrying the same 
   await expect(region.getByRole('alert')).toContainText(
     'The meeting could not be saved.',
   );
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await keep.click();
   await expect(region).toHaveCount(0);
   expect(
@@ -419,6 +427,8 @@ test('Keep advances to a second recovery without carrying over the warning', asy
   await keep.click();
   await expect(region).toContainText('2 min');
   await expect(region).not.toContainText('deleted meeting');
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await keep.click();
   await expect(region).toHaveCount(0);
   expect(await page.evaluate(() => window.historyTest.meetings())).toHaveLength(

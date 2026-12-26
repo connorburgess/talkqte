@@ -59,6 +59,7 @@ export function CallEndPrompt({
         <button
           type="button"
           className="primary-button"
+          data-stops
           disabled={busy}
           onClick={() => onAnswer('stopAndSave')}
         >

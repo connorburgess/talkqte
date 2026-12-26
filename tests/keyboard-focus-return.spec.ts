@@ -79,6 +79,8 @@ test('keyboard Dismiss in the companion moves focus to its first remaining contr
     page.getByRole('button', { name: 'Pause cues', exact: true }),
   ).toBeFocused();
   // The control that received focus works from the keyboard.
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await page.keyboard.press('Enter');
   await expect(
     page.getByRole('button', { name: 'Resume cues', exact: true }),

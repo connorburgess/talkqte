@@ -453,6 +453,8 @@ test('a rejected cue pause stays live and narrow controls remain usable', async 
   await expect(page.getByRole('button', { name: 'Resume cues' })).toHaveCount(
     0,
   );
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Pause cues' }).click();
   for (const name of ['Resume cues', 'Stop live session']) {
     const box = await page
@@ -493,6 +495,8 @@ test('the compact companion can pause cues without hiding microphone state, and 
   await expect(
     page.getByRole('img', { name: /Signal detected|Quiet input/ }),
   ).toBeVisible();
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Resume cues' }).click();
   await expect(page.getByRole('status')).toHaveText(
     'Mic on · not transcribing yet',

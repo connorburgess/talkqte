@@ -81,6 +81,8 @@ test('a running session offers no choice and a new session starts with it off', 
   await page.keyboard.press('Escape');
   await endedSession(page);
   await page.evaluate(() => window.liveTest.publish({ keepMeeting: false }));
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await page
     .getByRole('button', { name: 'Export Markdown…', exact: true })
     .click();

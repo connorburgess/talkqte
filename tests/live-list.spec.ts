@@ -434,6 +434,8 @@ test('beside Pause cues, the list turns off for this session while cues carry on
   expect(await page.evaluate(() => window.liveTest.session().cuesPaused)).toBe(
     false,
   );
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await on.click();
   await expect(section(page)).toContainText('next in about a minute');
   expect(await page.evaluate(() => window.liveTest.listOffCalls())).toEqual([
