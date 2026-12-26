@@ -9,26 +9,27 @@ export function EndSessionControl({
   disabled,
   stopRef,
   history,
-  confirmRequest = 0,
+  confirmRequested = false,
+  onAsked,
   onEnd,
 }: {
   disabled: boolean;
   stopRef: (node: HTMLButtonElement | null) => void;
   /** Whether a saved meeting can be written; null while unknown. */
   history: HistoryAvailability | null;
-  /** Counts the menu bar's Stop session… requests; each opens the question. */
-  confirmRequest?: number;
+  /** The menu bar's Stop session… waits for its question. It can be asked
+   * from a page without this control, which then opens with the question. */
+  confirmRequested?: boolean;
+  /** The question is open: the request is answered. */
+  onAsked?: () => void;
   onEnd: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  // Only a request made while this session's control is shown opens it;
-  // one left from an earlier session never does.
-  const seenRequest = useRef(confirmRequest);
   useEffect(() => {
-    if (confirmRequest === seenRequest.current) return;
-    seenRequest.current = confirmRequest;
+    if (!confirmRequested) return;
     setConfirming(true);
-  }, [confirmRequest]);
+    onAsked?.();
+  }, [confirmRequested, onAsked]);
   const stopButton = useRef<HTMLButtonElement | null>(null);
   const keepButton = useRef<HTMLButtonElement | null>(null);
   const returnFocus = useRef(false);

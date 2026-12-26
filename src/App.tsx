@@ -2594,7 +2594,7 @@ function Notebook() {
   // The menu bar's Start session…: the notebook with its ordinary start in
   // reach. Nothing is chosen, listed or started.
   const [startRequested, setStartRequested] = useState(0);
-  const [stopRequested, setStopRequested] = useState(0);
+  const [stopRequested, setStopRequested] = useState(false);
   useEffect(() => {
     if (!bridge.desktop) return;
     let disposed = false;
@@ -2614,7 +2614,7 @@ function Notebook() {
     // The menu bar's Stop session… asks here; it never ends in one click.
     sub('menu-bar:stop-session', () => {
       setView('notebook');
-      setStopRequested((count) => count + 1);
+      setStopRequested(true);
     });
     sub('meeting-history:changed', () => {
       setHistoryRevision((count) => count + 1);
@@ -3912,6 +3912,12 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  // A request made with nothing to stop is dropped, not kept for the next
+  // session.
+  useEffect(() => {
+    if (stopRequested && !live && !finishing) setStopRequested(false);
+  }, [stopRequested, live, finishing]);
+  const stopAsked = useCallback(() => setStopRequested(false), []);
   const turnTimer = useTurnTimer(
     live && !preparing && !finishing && !state.transcription?.stopped
       ? state.session
@@ -4628,7 +4634,8 @@ function Notebook() {
               stopRef={rememberStop}
               disabled={capture.busy || !capture.state}
               history={history}
-              confirmRequest={stopRequested}
+              confirmRequested={stopRequested}
+              onAsked={stopAsked}
               onEnd={() => void capture.stop({ save: true })}
             />
           ) : undefined;

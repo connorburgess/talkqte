@@ -92,6 +92,49 @@ test('the menu bar Stop session… opens the question in the notebook and never 
   await expect(question(page)).toHaveCount(0);
 });
 
+for (const place of ['Settings', 'Meetings'] as const) {
+  test(`the menu bar Stop session… asks once when ${place} is open`, async ({
+    page,
+  }) => {
+    await notebook(page);
+    const open = (name: string) =>
+      page.getByRole('button', { name, exact: true }).click();
+    const strip = page.getByRole('region', { name: 'Session', exact: true });
+    await expect(strip).toHaveClass(/is-unified/);
+    await open(place);
+    // The notebook's own Stop is gone; Meetings shows another one.
+    await expect(page.locator('.session-strip.is-unified')).toHaveCount(0);
+    await page.evaluate(() => window.captureTest.menuBarStop());
+    await expect(question(page)).toBeVisible();
+    await expect(keep(page)).toBeFocused();
+    expect(await calls(page)).not.toContain('stop_capture');
+    await keep(page).click();
+    await expect(question(page)).toHaveCount(0);
+    // An answered request does not ask again on the way back.
+    await open(place);
+    await open('Notebook');
+    await expect(stop(page)).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+  });
+}
+
+test('a menu bar Stop with nothing running does not ask in the next session', async ({
+  page,
+}) => {
+  await notebook(page);
+  await stop(page).click();
+  await end(page).click();
+  const start = page.getByRole('button', {
+    name: 'Start live session',
+    exact: true,
+  });
+  await expect(start).toBeEnabled();
+  await page.evaluate(() => window.captureTest.menuBarStop());
+  await start.click();
+  await expect(stop(page)).toBeVisible();
+  await expect(question(page)).toHaveCount(0);
+});
+
 for (const size of ['standard', 'large'] as const) {
   test(`the ${size} bar has no Stop and the dock explains missing final lines and both stop deadlines`, async ({
     page,
