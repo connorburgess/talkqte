@@ -1,3 +1,12 @@
+const pages = new WeakSet<Element>();
+
+/** Whether the page this control is on gives its focus back by itself. */
+export function focusIsKept(control: Element) {
+  for (let at: Element | null = control; at; at = at.parentElement)
+    if (pages.has(at)) return true;
+  return false;
+}
+
 /** For a page of settings, as a `ref`. A control is disabled while its change
  * is being saved, and the browser then takes the keyboard focus away from it.
  * This gives the focus back once the control can take it, or to the heading
@@ -5,6 +14,7 @@
  * pressed or moved to something else in the meantime. */
 export function keepFocus(root: HTMLElement | null) {
   if (!root) return;
+  pages.add(root);
   let last: HTMLElement | null = null;
   let heading: HTMLElement | null = null;
   let frame = 0;

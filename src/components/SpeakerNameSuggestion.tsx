@@ -111,9 +111,17 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
       // Successful publication normally removes the child before invoke resolves.
       // Notebook owns this completion so normal focus return survives that
       // removal, but a retired session/component can never focus a reused ID.
-      requestAnimationFrame(() => {
+      const returnFocus = (frames: number) => {
         const current = snapshot.current;
         const source = proposal.sources[0];
+        // WebKit can run a frame before the page has shown the answer.
+        if (
+          frames > 0 &&
+          (current?.speakerNameRevision ?? 0) < expectedRevision
+        ) {
+          requestAnimationFrame(() => returnFocus(frames - 1));
+          return;
+        }
         if (
           !mounted.current ||
           owner !== lifetime.current ||
@@ -143,7 +151,8 @@ export function useSpeakerNameSuggestions(state: Snapshot | null) {
         document
           .getElementById(`transcript-line-${source.id}`)
           ?.focus({ preventScroll: true });
-      });
+      };
+      requestAnimationFrame(() => returnFocus(10));
     },
     error,
     retry: () => setRetry((value) => value + 1),

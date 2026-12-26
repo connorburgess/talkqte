@@ -3679,6 +3679,7 @@ function Notebook() {
       setFocus((current) => appendDictatedText(current, event.text));
     }
   });
+  const rememberDictate = useFocusAfterBusy(dictation.busy);
   if (dictation.state?.target) {
     lastDictationTarget.current = dictation.state.target;
   }
@@ -4024,6 +4025,7 @@ function Notebook() {
   };
 
   const toggleDictation = (target: DictationTarget) => {
+    rememberDictate();
     const activeHere =
       dictation.state?.target === target &&
       (dictation.state.status === 'starting' ||

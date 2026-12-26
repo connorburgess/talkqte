@@ -469,6 +469,33 @@ test('A held Enter starts dictating once', async ({ page }) => {
   await expect(button(page, 'Stop dictating')).toBeFocused();
 });
 
+test('A slow start of dictation gives the keyboard back', async ({ page }) => {
+  await standIn(page, '/?live&processor=1');
+  await slowly(page);
+  await button(page, 'Dictate note').focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Stop dictating')).toBeEnabled();
+  await expect(button(page, 'Stop dictating')).toBeFocused();
+});
+
+test('In Settings one press starts the microphone, and Stop there is a press of its own', async ({
+  page,
+}) => {
+  await standIn(page, '/?live');
+  await button(page, 'Settings').click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Capture & prompts', exact: true })
+    .click();
+  await doubleClickInPlace(page, button(page, 'Start microphone'));
+  await settled(page);
+  const stop = button(page, 'Stop microphone');
+  await expect(stop).toBeEnabled();
+  expect(await count(page, 'stop_microphone')).toBe(0);
+  await stop.click();
+  await expect.poll(() => count(page, 'stop_microphone')).toBe(1);
+});
+
 test('A held Enter opens each part of the transcript once', async ({
   page,
 }) => {
@@ -500,13 +527,38 @@ test('Using a suggested name keeps the keyboard in the transcript', async ({
         conflicted: false,
         sources: [{ id: 'a', atMs: 1_000, text: 'My name is River.' }],
       },
+      {
+        id: '2',
+        speakerId: 1,
+        name: 'Sky',
+        conflicted: false,
+        sources: [
+          { id: 'c', atMs: 4_000, text: 'The fictional rota is short.' },
+        ],
+      },
     ] as never),
   );
-  await slowly(page);
+  // The next suggestions come at once; only the answer itself is slow.
+  await page.evaluate(() => {
+    const native = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (name: string, ...rest: unknown[]) => Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
+    const { invoke } = native;
+    native.invoke = async (name, ...rest) => {
+      if (name === 'respond_speaker_name')
+        await new Promise((done) => setTimeout(done, 400));
+      return invoke(name, ...rest);
+    };
+  });
   await button(page, 'Use name').focus();
   await page.keyboard.press('Enter');
-  await expect(button(page, 'Use name')).toHaveCount(0);
-  await expect(page.locator('body')).not.toBeFocused();
+  await expect(page.locator('#transcript-line-a')).toBeFocused();
+  await settled(page);
+  await expect(page.locator('#transcript-line-a')).toBeFocused();
 });
 
 test('Other keys, and Find that steps, still repeat', async ({ page }) => {
