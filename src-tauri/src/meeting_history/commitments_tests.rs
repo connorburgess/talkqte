@@ -806,3 +806,172 @@ fn companion_capability_excludes_all_commitment_commands() {
         );
     }
 }
+
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    Confirm,
+    Update,
+    Remove,
+}
+
+/// A saved meeting with one open commitment and one action item without.
+struct Rota {
+    dir: TempHistory,
+    store: Store,
+    id: String,
+    kept: CommitmentRecord,
+}
+
+impl Rota {
+    fn new(change: Change) -> Self {
+        let dir = TempHistory::new(&format!("half-write-{change:?}"));
+        let store = dir.store();
+        let notes = "### Action items\n\n- Publish the crossing notice.\n- Draft the crew rota.\n";
+        let content = fictional_content(1_796_000_000_000, &["Hello."], Some(notes));
+        let id = store.keep("Ferry timetable", content).unwrap().id;
+        let kept = confirm(&store, &id, 0).unwrap();
+        Self {
+            dir,
+            store,
+            id,
+            kept,
+        }
+    }
+
+    /// Makes the change at the meeting's current revision, as the page does.
+    fn make(&self, change: Change) -> Result<(), Error> {
+        let meeting_revision = self.store.open_meeting(&self.id).unwrap().revision;
+        match change {
+            Change::Confirm => confirm(&self.store, &self.id, 1).map(|_| ()),
+            Change::Update => {
+                let input = UpdateCommitmentInput {
+                    id: self.kept.id.clone(),
+                    meeting_revision,
+                    correction: None,
+                    status: Some(CommitmentStatus::Closed),
+                };
+                self.store.update_commitment(input).map(|record| {
+                    assert_eq!(record.meeting_revision, meeting_revision + 1);
+                })
+            }
+            Change::Remove => self
+                .store
+                .remove_commitment(&self.kept.id, meeting_revision),
+        }
+    }
+
+    fn files(&self) -> [Vec<u8>; 2] {
+        let root = self.dir.root();
+        let body = root.join(&self.id).join(crate::meeting_history::MEETING);
+        [body, root.join(crate::meeting_history::INDEX)].map(|path| fs::read(path).unwrap())
+    }
+
+    /// How many commitments a new launch lists, and how many it counts open.
+    fn shown(&self) -> (usize, usize) {
+        let store = self.dir.store();
+        let listed = store.list_commitments(None).unwrap().commitments.len();
+        (listed, store.list(None).open_commitments)
+    }
+
+    /// The meeting's revision in its own file and in the stored list.
+    fn revisions(&self) -> (u64, u64) {
+        let [_, list] = self.files();
+        let list: serde_json::Value = serde_json::from_slice(&list).unwrap();
+        let entries = list["meetings"].as_array().unwrap();
+        let entry = entries.iter().find(|entry| entry["id"] == *self.id);
+        (
+            self.store.open_meeting(&self.id).unwrap().revision,
+            entry.unwrap()["revision"].as_u64().unwrap(),
+        )
+    }
+}
+
+fn confirm(store: &Store, id: &str, action: usize) -> Result<CommitmentRecord, Error> {
+    let meeting = store.open_meeting(id).unwrap();
+    let (source, quoted_text) = action_note_source(&meeting, action);
+    store.confirm_commitment(ConfirmCommitmentInput {
+        meeting_id: id.into(),
+        meeting_revision: meeting.revision,
+        notes_revision: meeting.content.effective_notes_revision(),
+        sources: vec![source],
+        quoted_text,
+        correction: CommitmentCorrection::default(),
+    })
+}
+
+/// The list is refused after the meeting's file was written: what is said to
+/// have failed is in neither file, and the same change works when tried again.
+fn a_refused_list_changes_nothing(change: Change, after: (usize, usize)) {
+    let rota = Rota::new(change);
+    let before = rota.files();
+    rota.store.fail_next_index_commit_for_test();
+    assert_eq!(rota.make(change), Err(Error::Write));
+    assert!(rota.files() == before, "{change:?} failed but was saved");
+    assert_eq!(rota.shown(), (1, 1));
+    assert!(!rota.store.holds_removed());
+
+    rota.make(change).unwrap();
+    assert_eq!(rota.shown(), after);
+}
+
+/// The file cannot be put back either: the change is saved, so that is what
+/// is said. What is shown is read from the meeting's file and is right at
+/// once. The stored list has the old revision until the meeting's next change.
+fn a_change_that_stays_is_a_success(change: Change, after: (usize, usize)) {
+    let rota = Rota::new(change);
+    let (revision, _) = rota.revisions();
+    rota.store.fail_next_index_commit_for_test();
+    rota.store.refuse_undo_for_test();
+    assert_eq!(rota.make(change), Ok(()));
+    assert_eq!(rota.shown(), after);
+    assert_eq!(rota.revisions(), (revision + 1, revision));
+
+    // Another meeting's change writes the list, but not this entry.
+    let other = fictional_content(1_796_100_000_000, &["Hello."], None);
+    rota.store.keep("Pier lamps", other).unwrap();
+    assert_eq!(rota.revisions(), (revision + 1, revision));
+    assert_eq!(rota.shown(), after);
+
+    if let Change::Remove = change {
+        let undone = rota.store.undo_remove_commitment(&rota.kept.id).unwrap();
+        assert!(matches!(
+            undone,
+            crate::meeting_history::CommitmentUndo::Restored { .. }
+        ));
+        assert_eq!(rota.shown(), (1, 1));
+    } else {
+        rota.store.rename(&rota.id, "Ferry crossings").unwrap();
+        assert_eq!(rota.shown(), after);
+    }
+    assert_eq!(rota.revisions(), (revision + 2, revision + 2));
+}
+
+#[test]
+fn a_confirmation_said_to_have_failed_is_not_saved() {
+    a_refused_list_changes_nothing(Change::Confirm, (2, 2));
+}
+
+#[test]
+fn an_update_said_to_have_failed_is_not_saved() {
+    a_refused_list_changes_nothing(Change::Update, (1, 0));
+}
+
+#[test]
+fn a_removal_said_to_have_failed_is_not_saved() {
+    a_refused_list_changes_nothing(Change::Remove, (0, 0));
+}
+
+#[test]
+fn a_confirmation_that_cannot_be_taken_back_is_said_to_be_saved() {
+    a_change_that_stays_is_a_success(Change::Confirm, (2, 2));
+}
+
+#[test]
+fn an_update_that_cannot_be_taken_back_is_said_to_be_saved() {
+    a_change_that_stays_is_a_success(Change::Update, (1, 0));
+}
+
+#[test]
+fn a_removal_that_cannot_be_taken_back_is_said_to_be_saved_and_has_undo() {
+    a_change_that_stays_is_a_success(Change::Remove, (0, 0));
+}

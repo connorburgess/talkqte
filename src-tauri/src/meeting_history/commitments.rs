@@ -23,7 +23,7 @@
 use super::removed_commitment::RemovedRecord;
 use super::{
     chars, has_bidi_override, has_controls, new_id, read_meeting, series, valid_id, Availability,
-    Error, Found, Meeting, PreparedWrite, Store,
+    Error, Found, Meeting, Store,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -590,21 +590,8 @@ impl Store {
             closed_at_ms: None,
         };
 
-        meeting.folder = index_data.meetings[position].folder.clone();
         meeting.content.commitments.push(commitment.clone());
-        meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
-        if !meeting.content.valid() {
-            return Err(Error::Invalid);
-        }
-
-        let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
-        let file = PreparedWrite::new(&Self::meeting_path(&root, &input.meeting_id), &bytes)
-            .map_err(|_| Error::Write)?;
-        index_data.meetings[position] = meeting.summary();
-        let index = Self::prepare_index_data(&root, &index_data)?;
-        file.commit().map_err(|_| Error::Write)?;
-        index.commit().map_err(|_| Error::Write)?;
-        self.record_cue_history_outcome(outcome);
+        self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
 
         Ok(project_record(&meeting, &commitment))
     }
@@ -689,20 +676,7 @@ impl Store {
         target.updated_at_ms = timestamp_ms.max(target.confirmed_at_ms);
         let updated = target.clone();
 
-        meeting.folder = index_data.meetings[position].folder.clone();
-        meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
-        if !meeting.content.valid() {
-            return Err(Error::Invalid);
-        }
-
-        let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
-        let file = PreparedWrite::new(&Self::meeting_path(&root, &input.id.meeting_id), &bytes)
-            .map_err(|_| Error::Write)?;
-        index_data.meetings[position] = meeting.summary();
-        let index = Self::prepare_index_data(&root, &index_data)?;
-        file.commit().map_err(|_| Error::Write)?;
-        index.commit().map_err(|_| Error::Write)?;
-        self.record_cue_history_outcome(outcome);
+        self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
 
         Ok(project_record(&meeting, &updated))
     }
@@ -747,17 +721,7 @@ impl Store {
         };
 
         let removed = meeting.content.commitments.remove(at);
-        meeting.folder = index_data.meetings[position].folder.clone();
-        meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
-
-        let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
-        let file = PreparedWrite::new(&Self::meeting_path(&root, &id.meeting_id), &bytes)
-            .map_err(|_| Error::Write)?;
-        index_data.meetings[position] = meeting.summary();
-        let index = Self::prepare_index_data(&root, &index_data)?;
-        file.commit().map_err(|_| Error::Write)?;
-        index.commit().map_err(|_| Error::Write)?;
-        self.record_cue_history_outcome(outcome);
+        self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
         self.hold_removed(id, at, RemovedRecord::FromNotes(removed));
         Ok(())
     }

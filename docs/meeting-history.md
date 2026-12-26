@@ -836,7 +836,10 @@ builds and manually restored files after pruning can bypass these protections.
 
 A rename or an edit of a saved meeting in Meetings can still write the meeting's
 file before its list write fails. The error is shown, but the change can already
-be in the file. Backups and exports remain outside TalkQTE's control.
+be in the file. Confirming, changing or removing a commitment, and its Undo,
+can't: if the list write fails, the meeting's file is put back before the error
+is shown, and if it can't be put back, the change is reported as saved. Backups
+and exports remain outside TalkQTE's control.
 
 The next P1/P3/U6 acceptance gap is the
 [native check of recovery](product-readiness.md#native-mac-checks-still-open).

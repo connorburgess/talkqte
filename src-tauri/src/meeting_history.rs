@@ -2677,6 +2677,38 @@ impl Store {
         Ok(meeting)
     }
 
+    /// Writes a commitment changed in `meeting`, and then the list, whose
+    /// entry at `position` is this meeting's. An error means that neither
+    /// file changed. If the list is refused and the disk also refuses to take
+    /// the meeting's file back, the change is saved, so this succeeds: what is
+    /// shown is read from that file, and the entry keeps the old revision
+    /// until the next change of this meeting. Call under the store's lock.
+    fn write_commitment_change(
+        &self,
+        root: &Path,
+        index_data: &mut IndexData,
+        position: usize,
+        meeting: &mut Meeting,
+    ) -> Result<(), Error> {
+        let path = Self::meeting_path(root, &meeting.id);
+        let before = read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable)?;
+        meeting.folder = index_data.meetings[position].folder.clone();
+        meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
+        if !meeting.content.valid() {
+            return Err(Error::Invalid);
+        }
+        let (bytes, outcome) = Self::render_meeting(meeting)?;
+        let file = PreparedWrite::new(&path, &bytes).map_err(|_| Error::Write)?;
+        index_data.meetings[position] = meeting.summary();
+        let index = Self::prepare_index_data(root, index_data)?;
+        file.commit().map_err(|_| Error::Write)?;
+        if index.commit().is_err() && Self::put_back(&path, &before) {
+            return Err(Error::Write);
+        }
+        self.record_cue_history_outcome(outcome);
+        Ok(())
+    }
+
     fn put_back(path: &Path, before: &[u8]) -> bool {
         #[cfg(test)]
         if recovery_guard::refuse_undo() {
