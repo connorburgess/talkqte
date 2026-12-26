@@ -20,10 +20,7 @@
 //! unless the list was emptied meanwhile, and then it stays empty.
 
 use super::commitments::{CommitmentId, CommitmentRecord, ConfirmedCommitment};
-use super::{
-    read_bounded, read_meeting, Error, Found, LineCommitment, Meeting, PreparedWrite, Store,
-    MAX_MEETING_BYTES,
-};
+use super::{read_meeting, Error, Found, LineCommitment, Meeting, Store, Unlisted};
 use serde::Serialize;
 
 /// The last removed commitment and where it was in its meeting's list.
@@ -131,37 +128,27 @@ impl Store {
             .iter()
             .position(|entry| &entry.id == id)
             .ok_or(Error::Missing)?;
-        let path = Self::meeting_path(&root, id);
-        let before = read_bounded(&path, MAX_MEETING_BYTES).ok_or(Error::Unreadable)?;
-        let mut meeting = match read_meeting(&path, id) {
+        let mut meeting = match read_meeting(&Self::meeting_path(&root, id), id) {
             Found::Meeting(meeting) => *meeting,
             Found::Newer => return Err(Error::Newer),
             Found::Unreadable => return Err(Error::Unreadable),
         };
-        meeting.folder = index_data.meetings[position].folder.clone();
         match &removed.record {
             // As for the removal: the revision and the list stay as they are.
             RemovedRecord::FromLine(item) => {
                 meeting.put_line_commitment_back(removed.at, item)?;
+                meeting.folder = index_data.meetings[position].folder.clone();
                 Self::write_meeting(&root, &mut meeting)?;
             }
             RemovedRecord::FromNotes(item) => {
                 meeting.put_commitment_back(removed.at, item)?;
-                meeting.revision = meeting.revision.checked_add(1).ok_or(Error::Invalid)?;
-                if !meeting.content.valid() {
-                    return Err(Error::Invalid);
-                }
-                let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
-                let file = PreparedWrite::new(&path, &bytes).map_err(|_| Error::Write)?;
-                index_data.meetings[position] = meeting.summary();
-                let index = Self::prepare_index_data(&root, &index_data)?;
-                file.commit().map_err(|_| Error::Write)?;
-                // A disk that refuses to take the file back too leaves the
-                // commitment saved, and the list catches up later.
-                if index.commit().is_err() && Self::put_back(&path, &before) {
-                    return Err(Error::Write);
-                }
-                self.record_cue_history_outcome(outcome);
+                self.write_meeting_change(
+                    &root,
+                    &mut index_data,
+                    position,
+                    &mut meeting,
+                    Unlisted::Undo,
+                )?;
             }
         }
         meeting
