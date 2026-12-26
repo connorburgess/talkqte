@@ -4038,6 +4038,14 @@ impl Engine {
         Ok(prepared)
     }
 
+    /// Names one session's first request: the same words in another meeting
+    /// are another request.
+    fn notes_fingerprint(&self, prepared: &crate::meeting_notes::Prepared) -> String {
+        use sha2::{Digest, Sha256};
+        let value = format!("notes:{}:{}", self.session(), prepared.fingerprint());
+        format!("{:x}", Sha256::digest(value.as_bytes()))
+    }
+
     fn notes_retry_fingerprint(&self, prepared: &crate::meeting_notes::Prepared) -> String {
         use sha2::{Digest, Sha256};
         let value = format!(
@@ -4068,6 +4076,7 @@ impl Engine {
         if self.notes_retry_fingerprint(&prepared) != fingerprint {
             return Err(crate::meeting_notes::Refusal::Changed);
         }
+        crate::meeting_notes::check_model_answered()?;
         self.meeting_notes.begin(&prepared)?;
         self.state.meeting_notes = crate::meeting_notes::Phase::Writing;
         self.changed();
@@ -4079,7 +4088,10 @@ impl Engine {
         &self,
         include_notes: bool,
     ) -> Result<crate::meeting_notes::Plan, crate::meeting_notes::Refusal> {
-        Ok(self.meeting_notes_input(include_notes)?.plan())
+        let prepared = self.meeting_notes_input(include_notes)?;
+        let mut plan = prepared.plan();
+        plan.fingerprint = self.notes_fingerprint(&prepared);
+        Ok(plan)
     }
 
     /// Multi-provider confirmation facts, with honest `None` cost fields for custom model IDs.
@@ -4087,7 +4099,10 @@ impl Engine {
         &self,
         include_notes: bool,
     ) -> Result<crate::meeting_notes::PlanView, crate::meeting_notes::Refusal> {
-        Ok(self.meeting_notes_input(include_notes)?.plan_view())
+        let prepared = self.meeting_notes_input(include_notes)?;
+        let mut plan = prepared.plan_view();
+        plan.fingerprint = self.notes_fingerprint(&prepared);
+        Ok(plan)
     }
 
     /// Marks this session's one notes request as being written and returns
@@ -4100,9 +4115,10 @@ impl Engine {
         fingerprint: &str,
     ) -> Result<crate::meeting_notes::Prepared, crate::meeting_notes::Refusal> {
         let prepared = self.meeting_notes_input(include_notes)?;
-        if prepared.fingerprint() != fingerprint {
+        if self.notes_fingerprint(&prepared) != fingerprint {
             return Err(crate::meeting_notes::Refusal::Changed);
         }
+        crate::meeting_notes::check_model_answered()?;
         self.meeting_notes.begin(&prepared)?;
         self.state.meeting_notes = crate::meeting_notes::Phase::Writing;
         self.changed();

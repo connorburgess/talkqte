@@ -53,6 +53,9 @@ const issues: Record<string, string> = {
   // Only in history saved before the fixed session spend cap was removed.
   spendLimit: 'The session estimated-spend limit was reached.',
   requestLimit: 'The session request limit was reached.',
+  modelUnavailable: 'The provider did not offer the chosen model.',
+  otherModel:
+    'The provider answered with a different model. The request may be billed.',
 };
 
 /** Allowlisted projection: malformed/unsafe counts are unknown, never zero. */

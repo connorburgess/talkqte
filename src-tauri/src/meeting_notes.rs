@@ -148,7 +148,37 @@ pub fn set_notes_model(id: &str) -> Result<&'static str, String> {
 
 /// Active resolved model (provider, model ID, optional pricing) from settings.
 pub fn active_target() -> ResolvedModel {
-    llm_provider::resolved_notes_model()
+    preferences().resolved_notes_model()
+}
+
+/// Set while the chosen notes model is a retired one and the person has not
+/// said whether to use the model that replaces it.
+pub fn model_notice() -> Option<String> {
+    preferences().notes_model_notice()
+}
+
+/// Refuses a notes request while [`model_notice`] is unanswered: the person
+/// chose another model, at another price.
+pub fn check_model_answered() -> Result<(), Refusal> {
+    match model_notice() {
+        Some(_) => Err(Refusal::ModelRetired),
+        None => Ok(()),
+    }
+}
+
+fn preferences() -> llm_provider::Preferences {
+    #[cfg(test)]
+    if let Some(chosen) = TEST_PREFERENCES.with(|chosen| chosen.borrow().clone()) {
+        return chosen;
+    }
+    llm_provider::preferences()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// One test's own choices, so tests running beside it keep the defaults.
+    pub(crate) static TEST_PREFERENCES: std::cell::RefCell<Option<llm_provider::Preferences>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// One line the reply may cite: a transcript line (`L…`) or a line of the
@@ -189,6 +219,8 @@ pub enum Refusal {
     KeyUnreadable,
     /// What would be sent differs from the plan the person confirmed.
     Changed,
+    /// The chosen model was retired and its replacement not yet accepted.
+    ModelRetired,
     /// The person chose Stop waiting before anything was sent.
     Cancelled,
 }
@@ -208,6 +240,7 @@ impl Refusal {
             Self::KeyRejected => "keyRejected",
             Self::KeyUnreadable => "keyUnreadable",
             Self::Changed => "changed",
+            Self::ModelRetired => "modelRetired",
             Self::Cancelled => "cancelled",
         }
     }
@@ -235,7 +268,8 @@ impl Refusal {
             (Self::KeyUnreadable, CueProvider::Anthropic) => concat!("Your Anthropic key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
             (Self::KeyUnreadable, CueProvider::OpenAi) => concat!("Your OpenAI key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
             (Self::KeyUnreadable, CueProvider::Gemini) => concat!("Your Gemini key could not be read from ", crate::platform::key_store!(), ". Nothing was sent."),
-            (Self::Changed, _) => "What would be sent has changed since you looked (the transcript, your notes or the notes setting). Review it again. Nothing was sent.",
+            (Self::Changed, _) => "What would be sent has changed since you looked (the transcript, your notes, or the notes model or its price). Review it again. Nothing was sent.",
+            (Self::ModelRetired, _) => "The meeting notes model you chose was retired. Keep the model that replaces it, or choose another in Settings. Nothing was sent.",
             (Self::Cancelled, _) => "Stopped before anything was sent. Nothing was sent.",
         }
     }
@@ -327,6 +361,10 @@ pub enum Failure {
     Refused,
     OutputLimit,
     Unavailable,
+    /// The provider says the model is shut down or not available.
+    ModelUnavailable,
+    /// The reply names a different model than the one confirmed.
+    OtherModel,
     Invalid(Invalid),
 }
 
@@ -340,6 +378,8 @@ impl Failure {
             Self::Refused => "refused",
             Self::OutputLimit => "outputLimit",
             Self::Unavailable => "unavailable",
+            Self::ModelUnavailable => "modelUnavailable",
+            Self::OtherModel => "otherModel",
             Self::Invalid(invalid) => invalid.code(),
         }
     }
@@ -367,6 +407,8 @@ impl Failure {
             Self::Unavailable => {
                 format!("The reply did not come back in the expected way. {after}")
             }
+            Self::ModelUnavailable => format!("{name} says the chosen model is shut down or not available to your account. Before your next notes request, choose another meeting notes model in Settings. {after}"),
+            Self::OtherModel => format!("{name} answered with a different model than the one you confirmed, so its reply is not shown. The request may be billed. Before your next notes request, choose another meeting notes model in Settings. {after}"),
             Self::Invalid(invalid) => format!(
                 "None of the notes that came back passed the checks ({}), so none are shown. {after}",
                 invalid.reason()
@@ -411,6 +453,9 @@ pub struct PlanView {
     pub spend_cap_micro_usd: Option<u64>,
     pub destination: &'static str,
     pub fingerprint: String,
+    /// See [`model_notice`]: shown with its answer before anything is sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_notice: Option<String>,
 }
 
 /// The confirmation's facts. Content-free apart from counts.
@@ -463,6 +508,7 @@ pub fn prepare(
         id: model.id.to_string(),
         price: Some(model.price),
         thinking: None,
+        least_effort: None,
         custom: false,
     };
     prepare_inner(
@@ -645,7 +691,7 @@ impl Prepared {
     }
 
     pub fn body(&self) -> Value {
-        match self.target.provider {
+        let body = match self.target.provider {
             CueProvider::Anthropic => json!({
                 "model": self.target.id,
                 "max_tokens": MAX_TOKENS,
@@ -670,7 +716,20 @@ impl Prepared {
                 &provider_schema(self.target.provider),
                 MAX_TOKENS,
             ),
-        }
+        };
+        // Medium for every provider, as `EFFORT` asks of Anthropic.
+        llm_provider::with_effort(&self.target, body, llm_provider::Effort::Medium)
+    }
+
+    /// The input and output rates for a request of this many input tokens.
+    /// Anthropic caches only what a request marks, and this one marks nothing.
+    /// OpenAI and Gemini may write any prompt to their cache, at its rate.
+    fn rates(&self, tokens: f64) -> Option<(f64, f64)> {
+        let [input, write, _, output] = self.target.price?.rates_for(tokens);
+        Some(match self.target.provider {
+            CueProvider::Anthropic => (input, output),
+            CueProvider::OpenAi | CueProvider::Gemini => (input.max(write), output),
+        })
     }
 
     fn sent_bytes(&self) -> usize {
@@ -679,21 +738,26 @@ impl Prepared {
 
     /// An estimated worst case: one token per serialized provider-body byte (text
     /// rarely uses more) plus 1,500 tokens for the structured-output prompt,
-    /// at the input price (nothing is cached), plus the whole output bound.
+    /// at the input rate (see [`Self::rates`]), plus the whole output bound.
     pub fn worst_micro_usd(&self) -> u64 {
         self.worst_micro_usd_opt().unwrap_or(0)
     }
 
     pub fn worst_micro_usd_opt(&self) -> Option<u64> {
-        let [input, _, _, output] = self.target.price?;
         let tokens = self.sent_bytes() as f64 + 1_500.0;
+        let (input, output) = self.rates(tokens)?;
         Some((tokens * input + MAX_TOKENS as f64 * output).ceil() as u64)
     }
 
-    /// A digest of the provider, model, prompt, schema and input.
+    /// A digest of the provider, model, its price, prompt, schema and input.
     pub fn fingerprint(&self) -> String {
         use sha2::{Digest, Sha256};
-        let payload = format!("{}:{}", self.target.provider.id(), self.body());
+        let payload = format!(
+            "{}:{:?}:{}",
+            self.target.provider.id(),
+            self.target.price,
+            self.body()
+        );
         let digest = Sha256::digest(payload.as_bytes());
         digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
@@ -710,8 +774,8 @@ impl Prepared {
     }
 
     pub fn likely_micro_usd_opt(&self) -> Option<u64> {
-        let [input, _, _, output] = self.target.price?;
         let tokens = self.sent_bytes().div_ceil(4) as f64 + 1_500.0;
+        let (input, output) = self.rates(tokens)?;
         Some((tokens * input + LIKELY_OUTPUT_TOKENS * output).ceil() as u64)
     }
 
@@ -745,6 +809,7 @@ impl Prepared {
             spend_cap_micro_usd: (!self.target.custom).then_some(SPEND_CAP_MICRO_USD),
             destination: self.target.provider.notes_destination(),
             fingerprint: self.fingerprint(),
+            model_notice: model_notice(),
         }
     }
 
@@ -1556,6 +1621,17 @@ pub(crate) fn write_provider(
             on_rejected();
             return failed(Failure::SignIn, Some(0));
         }
+        404 => {
+            let unavailable = llm_provider::model_unavailable(prepared.target.provider, reply.body);
+            let failure = if cancelled() {
+                Failure::Cancelled
+            } else if unavailable {
+                Failure::ModelUnavailable
+            } else {
+                Failure::Unreachable
+            };
+            return failed(failure, None);
+        }
         400 if prepared.target.provider == CueProvider::Gemini
             && crate::gemini_api::is_invalid_api_key_400(reply.body) =>
         {
@@ -1586,7 +1662,8 @@ pub(crate) fn write_provider(
         Outcome::Cancelled => Err(Failure::Cancelled),
         Outcome::Refusal => Err(Failure::Refused),
         Outcome::OutputLimit => Err(Failure::OutputLimit),
-        Outcome::ConfigurationMismatch | Outcome::Protocol => Err(Failure::Unavailable),
+        Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
+        Outcome::Protocol => Err(Failure::Unavailable),
         Outcome::Provider => Err(Failure::Unreachable),
     };
     Written {

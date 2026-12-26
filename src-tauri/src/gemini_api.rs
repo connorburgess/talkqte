@@ -9,9 +9,9 @@
 use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request};
 use crate::llm_provider::{
     cue_schema, cue_worst_case, finish_no_reply, model_echo_matches, read_refusal_prefix,
-    register_cue_engine, register_usage, token_cost_micro_usd, CueProvider, CueUsageTracker,
-    DecisionValidator, NoReply, OnScreen, Outcome, Reply, ResolvedModel, MAX_LINE_BYTES,
-    MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_BYTES,
+    register_cue_engine, register_usage, token_cost_micro_usd, with_effort, CueProvider,
+    CueUsageTracker, DecisionValidator, Effort, NoReply, OnScreen, Outcome, Price, Reply,
+    ResolvedModel, MAX_LINE_BYTES, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_BYTES,
 };
 use crate::provider_keys::{KeyError, Provider, Secret};
 use serde_json::{json, Value};
@@ -95,8 +95,8 @@ impl Transport for Network {
 }
 
 /// Builds a Gemini `streamGenerateContent` request body for cue evaluation.
-pub fn cue_body(input: &str, on_screen: OnScreen) -> Value {
-    json!({
+pub fn cue_body(model: &ResolvedModel, input: &str, on_screen: OnScreen) -> Value {
+    let body = json!({
         "systemInstruction": {
             "parts": [{"text": crate::llm_provider::cue_system_prompt_for_input(input)}]
         },
@@ -109,7 +109,8 @@ pub fn cue_body(input: &str, on_screen: OnScreen) -> Value {
             "responseMimeType": "application/json",
             "responseJsonSchema": cue_schema(on_screen),
         },
-    })
+    });
+    with_effort(model, body, Effort::Least)
 }
 
 /// Builds a Gemini `streamGenerateContent` request body for post-session meeting notes.
@@ -160,14 +161,25 @@ impl TokenUsage {
         }
     }
 
-    pub fn cost_micro_usd(self, price: [f64; 4]) -> u64 {
-        token_cost_micro_usd(price, self.input, None, self.cache_read, self.output)
+    /// Gemini does not report which input it wrote to its cache, so all input
+    /// not read from there is priced at the write rate, the higher one.
+    pub fn cost_micro_usd(self, price: Price) -> u64 {
+        token_cost_micro_usd(price, None, self.input, self.cache_read, self.output)
     }
 }
 
 pub(crate) fn is_invalid_api_key_400(body: Box<dyn std::io::Read + Send>) -> bool {
     let lower = read_refusal_prefix(body).to_ascii_lowercase();
     lower.contains("api_key_invalid") || lower.contains("api key not valid")
+}
+
+/// Whether a 404 says the model is shut down or unknown. The model is the only
+/// resource in the request's URL. Google documents `model_not_found` and
+/// `not_found` for its newer API and only the status `NOT_FOUND` for this one.
+pub(crate) fn is_model_unavailable(body: Box<dyn std::io::Read + Send>) -> bool {
+    read_refusal_prefix(body)
+        .to_ascii_lowercase()
+        .contains("not_found")
 }
 
 /// Reads a Gemini `streamGenerateContent?alt=sse` stream within `max_text_bytes`.
@@ -267,7 +279,8 @@ pub fn read_bounded_stream(
     let complete = finish_reason.as_deref() == Some("STOP")
         && usage.input.is_some()
         && usage.output.is_some()
-        && outcome != Outcome::OutputLimit;
+        // Another model's usage cannot be priced at this one's rates.
+        && !matches!(outcome, Outcome::OutputLimit | Outcome::ConfigurationMismatch);
     (outcome, usage, complete)
 }
 
@@ -313,7 +326,7 @@ impl<T: Transport> Evaluator for GeminiApi<T> {
         }
         let input = request.own_key_prompt_input()?;
         let on_screen = OnScreen::of(request);
-        let body = cue_body(&input, on_screen).to_string();
+        let body = cue_body(&self.model, &input, on_screen).to_string();
         if body.len() > MAX_REQUEST_BYTES {
             return Err(Failure::InvalidInput);
         }
@@ -356,6 +369,14 @@ impl<T: Transport> Evaluator for GeminiApi<T> {
                 (self.on_rejected)();
                 return Err(Failure::SignIn);
             }
+            404 => {
+                self.usage.charge(worst);
+                return Err(if is_model_unavailable(reply.body) {
+                    Failure::ModelUnavailable
+                } else {
+                    Failure::Unreachable
+                });
+            }
             400 if is_invalid_api_key_400(reply.body) => {
                 // The error-body read can cross withdrawal after headers.
                 // Recheck before changing shared provider readiness.
@@ -391,9 +412,8 @@ impl<T: Transport> Evaluator for GeminiApi<T> {
             Outcome::Cancelled => Err(Failure::Cancelled),
             Outcome::Refusal => Err(Failure::Refused),
             Outcome::OutputLimit => Err(Failure::OutputLimit),
-            Outcome::ConfigurationMismatch | Outcome::Protocol => {
-                Err(Failure::EvaluatorUnavailable)
-            }
+            Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
+            Outcome::Protocol => Err(Failure::EvaluatorUnavailable),
             Outcome::Provider => Err(Failure::Unreachable),
         }
     }

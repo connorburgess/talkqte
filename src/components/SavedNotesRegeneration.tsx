@@ -9,6 +9,7 @@ import {
   type SavedNotesDraft,
   type SavedNotesPlan,
 } from '../lib/savedMeetingNotes';
+import { NotesModelNotice } from './NotesModelNotice';
 import './saved-meeting-notes.css';
 
 const money = (value?: number | null) =>
@@ -39,6 +40,7 @@ export function SavedNotesRegeneration({
   const ticket = useRef<string | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
@@ -98,7 +100,9 @@ export function SavedNotesRegeneration({
       }
       ticket.current = next.ticket;
       setPlan(next);
-      requestAnimationFrame(() => sendButton.current?.focus());
+      requestAnimationFrame(() =>
+        (keepButton.current ?? sendButton.current)?.focus(),
+      );
     } catch (cause) {
       if (current(operation)) {
         setError(failure(cause, 'The saved notes operation could not finish.'));
@@ -271,12 +275,32 @@ export function SavedNotesRegeneration({
             Reopening or clearing a draft does not reset this app run’s
             allowance. Estimates are not a billing guarantee.
           </p>
+          {plan.plan.modelNotice && (
+            <NotesModelNotice
+              id={`${id}-retired`}
+              notice={plan.plan.modelNotice}
+              model={plan.plan.model}
+              disabled={!!busy}
+              buttonRef={keepButton}
+              onKept={() => {
+                // The same model at the same price: only the answer was missing.
+                setPlan({
+                  ...plan,
+                  plan: { ...plan.plan, modelNotice: undefined },
+                });
+                requestAnimationFrame(() => sendButton.current?.focus());
+              }}
+            />
+          )}
           <div className="saved-notes-actions">
             <button
               type="button"
               ref={sendButton}
               className="primary-button"
-              disabled={!!busy}
+              aria-describedby={
+                plan.plan.modelNotice ? `${id}-retired` : undefined
+              }
+              disabled={!!busy || !!plan.plan.modelNotice}
               onClick={() => void send()}
             >
               {busy === 'send' ? 'Generating…' : 'Send reviewed request'}

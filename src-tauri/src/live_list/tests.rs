@@ -574,6 +574,8 @@ fn a_refused_key_or_a_limit_stops_at_once_and_a_good_reply_resets_the_count() {
         (F::Credentials, StopReason::KeyUnavailable),
         (F::UsageLimit, StopReason::RateLimited),
         (F::Billing, StopReason::Billing),
+        (F::ModelUnavailable, StopReason::ModelUnavailable),
+        (F::OtherModel, StopReason::OtherModel),
     ] {
         let mut list = LiveList::new(0).all_sections();
         list.fail(Failure::of(failure));

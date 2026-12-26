@@ -62,15 +62,17 @@ Only the ID is replaced. Everything else the model wrote stays, so the wording c
 
 An answer can be up to 1,200 output tokens, and a model’s own thinking counts toward that. Questions of both kinds ask for low effort where the provider documents a setting for the model:
 
-| Models offered                      | Setting sent                  | Why                                                                                                                                                                                          |
-| ----------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Opus, Sonnet and Haiku 5.5   | `output_config.effort: "low"` | All three [take it](https://platform.claude.com/docs/en/build-with-claude/effort)                                                                                                            |
-| GPT-5 and GPT-5 mini                | `reasoning.effort: "low"`     | Both [take it](https://openai.com/index/introducing-gpt-5-for-developers/), but OpenAI [lists them as shut down](https://developers.openai.com/api/docs/deprecations) since 11 December 2026 |
-| GPT-4.1 and GPT-4.1 mini            | None                          | They don’t reason                                                                                                                                                                            |
-| Gemini 2.5 Flash-Lite               | None                          | [Thinking is off](https://aistudio.google.com/docs/thinking) unless asked for                                                                                                                |
-| Gemini 2.5 Flash and Gemini 2.5 Pro | None                          | Google [routes them](https://aistudio.google.com/docs/deprecations) to newer models and doesn’t say which setting a routed request accepts                                                   |
+| Model                                                                   | Setting sent                          | Why                                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude Opus, Sonnet and Haiku 5.5                                       | `output_config.effort: "low"`         | All three [take it](https://platform.claude.com/docs/en/build-with-claude/effort) |
+| GPT-6 Luna, GPT-6.2 Sol and GPT-6.3 Astra                               | `reasoning.effort: "low"`             | All three [take it](https://developers.openai.com/api/docs/guides/reasoning)      |
+| Gemini 3.5 Flash-Lite, Gemini Helium and Gemini 4 Carbon                | `thinkingConfig.thinkingLevel: "LOW"` | All three [take it](https://aistudio.google.com/docs/thinking)                    |
+| Gemini 2.5 Flash-Lite (no longer offered; kept for people who chose it) | None                                  | It takes no level, and thinking is off unless asked for                           |
+| A custom model ID                                                       | None                                  | The model may refuse the setting                                                  |
 
 Low effort makes a cut-off answer less likely. It doesn’t rule one out. If it happens, the page says that no answer came and that the request may still be billed. For a follow-up drafted from marks, the message says that no draft came. The output limit and the spending limits are unchanged, and the cost shown before **Send** counts the setting’s few bytes. A follow-up drafted from marks sends no such setting.
+
+If the provider answers with a different model than the one you chose, the answer isn’t shown. The page says so, and that the request may be billed. If the provider says the model is shut down or not available to your account, the page asks you to choose another one in Settings.
 
 ### What the two commands do
 

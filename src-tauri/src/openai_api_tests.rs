@@ -273,14 +273,14 @@ fn decision(action: &str, cue: Option<&str>, ids: &[&str]) -> String {
 }
 
 fn built_in_model() -> ResolvedModel {
-    ResolvedModel::from_curated(curated_model(CueProvider::OpenAi, "gpt-5-mini").unwrap())
+    ResolvedModel::from_curated(curated_model(CueProvider::OpenAi, "gpt-6-luna").unwrap())
 }
 
 fn custom_model() -> ResolvedModel {
     ResolvedModel::resolve(
         CueProvider::OpenAi,
         Some("gpt-5.4-codex"),
-        curated_model(CueProvider::OpenAi, "gpt-5-mini").unwrap(),
+        curated_model(CueProvider::OpenAi, "gpt-6-luna").unwrap(),
     )
 }
 
@@ -368,8 +368,8 @@ impl Run {
 
 #[test]
 fn request_body_matches_responses_api_and_same_cue_contract() {
-    let body = cue_body("gpt-5-mini", "{\"events\":[]}", OnScreen::Nothing);
-    assert_eq!(body["model"], "gpt-5-mini");
+    let body = cue_body(&built_in_model(), "{\"events\":[]}", OnScreen::Nothing);
+    assert_eq!(body["model"], "gpt-6-luna");
     assert_eq!(body["instructions"], cue_system_prompt());
     assert_eq!(body["input"], "{\"events\":[]}");
     assert_eq!(body["max_output_tokens"], MAX_OUTPUT_TOKENS);
@@ -381,13 +381,28 @@ fn request_body_matches_responses_api_and_same_cue_contract() {
         body["text"]["format"]["schema"],
         cue_schema(OnScreen::Nothing)
     );
-    assert!(body.get("reasoning").is_none());
+    // The least each model takes: a cue has seconds to be useful.
+    let effort = |model: &ResolvedModel| {
+        cue_body(model, "{}", OnScreen::Nothing)
+            .get("reasoning")
+            .cloned()
+    };
+    for (id, least) in [
+        ("gpt-6-luna", "none"),
+        ("gpt-6.2-sol", "low"),
+        ("gpt-6.3-astra", "low"),
+    ] {
+        let model = ResolvedModel::from_curated(curated_model(CueProvider::OpenAi, id).unwrap());
+        assert_eq!(effort(&model), Some(json!({"effort": least})), "{id}");
+    }
+    // A custom model may refuse the setting, so it is never sent one.
+    assert_eq!(effort(&custom_model()), None);
 }
 
 #[test]
 fn streamed_decision_including_snapshot_echo_applies_and_charges_usage() {
     let body = sse(
-        "gpt-5-mini-2025-08-07",
+        "gpt-6-luna-2026-10-01",
         &decision(
             "show",
             Some("Who owns the Atlas checklist?"),
@@ -403,8 +418,8 @@ fn streamed_decision_including_snapshot_echo_applies_and_charges_usage() {
     assert_eq!(snap.requests, 1);
     assert_eq!(snap.request_cap, None);
     assert!(!snap.custom_model);
-    // 600 uncached * 0.25 + 400 cached * 0.025 + 50 output * 2.0 = 150 + 10 + 100 = 260
-    assert_eq!(snap.spent_micro_usd, Some(260));
+    // 600 uncached * 0.10 + 400 cached * 0.01 + 50 output * 0.50 = 60 + 4 + 25 = 89
+    assert_eq!(snap.spent_micro_usd, Some(89));
     assert_eq!(transport.sent()[0].0, KEY);
 }
 
@@ -438,7 +453,7 @@ fn error_statuses_and_refusals_map_truthfully() {
             200,
             format!(
                 "data: {}\n\n",
-                json!({"type":"response.incomplete","response":{"model":"gpt-5-mini","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}})
+                json!({"type":"response.incomplete","response":{"model":"gpt-6-luna","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}})
             ),
         )))
         .answer(Ok((
@@ -457,10 +472,43 @@ fn error_statuses_and_refusals_map_truthfully() {
     assert_eq!(r.evaluate(&request(None)), Err(Failure::Billing));
     assert_eq!(r.evaluate(&request(None)), Err(Failure::UsageLimit));
     assert_eq!(r.evaluate(&request(None)), Err(Failure::OutputLimit));
-    assert_eq!(
-        r.evaluate(&request(None)),
-        Err(Failure::EvaluatorUnavailable)
+    assert_eq!(r.evaluate(&request(None)), Err(Failure::OtherModel));
+}
+
+#[test]
+fn a_shut_down_model_and_another_models_reply_say_so_and_count_the_worst_case() {
+    let missing = r#"{"error":{"message":"The model does not exist.","code":"model_not_found"}}"#;
+    // The luna name with something other than a date is another model.
+    let other = sse(
+        "gpt-6-luna-pro",
+        &decision("quiet", None, &["transcript:line-2"]),
     );
+    let transport = Scripted::default()
+        .answer(Ok((404, missing.into())))
+        .answer(Ok((404, "{}".into())))
+        .answer(Ok((200, other)));
+    let mut r = run(built_in_model(), transport, None, Some(KEY));
+    let mut spent = 0;
+    for failure in [
+        Failure::ModelUnavailable,
+        Failure::Unreachable,
+        Failure::OtherModel,
+    ] {
+        assert_eq!(r.evaluate(&request(None)), Err(failure));
+        let now = r.usage.snapshot().spent_micro_usd.unwrap();
+        // The other model's usage would have come to 89.
+        assert!(now - spent > 1_000, "{failure:?}: {}", now - spent);
+        spent = now;
+    }
+}
+
+#[test]
+fn cache_writes_are_priced_apart_from_other_input() {
+    let mut usage = TokenUsage::default();
+    usage.merge(&json!({"input_tokens": 10_000, "output_tokens": 100, "input_tokens_details": {"cached_tokens": 2_000, "cache_write_tokens": 6_000}}));
+    let price = built_in_model().price.unwrap();
+    // 2,000 * 0.10 + 6,000 * 0.125 + 2,000 * 0.01 + 100 * 0.50
+    assert_eq!(usage.cost_micro_usd(price), 200 + 750 + 20 + 50);
 }
 
 #[test]
@@ -468,7 +516,7 @@ fn a_session_past_fifty_cents_keeps_sending_and_counting() {
     // No fixed spend cap: an estimate past $0.50 sends as before, and each
     // reply's reported usage is still added to the estimate.
     let reply = sse(
-        "gpt-5-mini",
+        "gpt-6-luna",
         &decision("quiet", None, &["transcript:line-2"]),
     );
     let transport = Scripted::default()
@@ -481,17 +529,17 @@ fn a_session_past_fifty_cents_keeps_sending_and_counting() {
         Some(KEY),
     );
     assert_eq!(r.evaluate(&request(None)).unwrap().action, Action::Quiet);
-    assert_eq!(r.usage.snapshot().spent_micro_usd, Some(600_000 + 260));
+    assert_eq!(r.usage.snapshot().spent_micro_usd, Some(600_000 + 89));
     assert_eq!(r.evaluate(&request(None)).unwrap().action, Action::Quiet);
     assert_eq!(transport.sent().len(), 2);
     let snap = r.usage.snapshot();
     assert_eq!(snap.requests, 2);
-    assert_eq!(snap.spent_micro_usd, Some(600_000 + 2 * 260));
+    assert_eq!(snap.spent_micro_usd, Some(600_000 + 2 * 89));
 }
 
 #[test]
 fn three_invalid_replies_stop_cues() {
-    let bad = sse("gpt-5-mini", "{\"not\":\"schema\"}");
+    let bad = sse("gpt-6-luna", "{\"not\":\"schema\"}");
     let transport = Scripted::default()
         .answer(Ok((200, bad.clone())))
         .answer(Ok((200, bad.clone())))

@@ -321,7 +321,8 @@ mod tests {
             let model = llm_provider::ResolvedModel {
                 provider: llm_provider::CueProvider::Anthropic,
                 id: "fictional-priced-model".into(),
-                price: Some([0.001; 4]),
+                price: Some([0.001; 4].into()),
+                least_effort: None,
                 thinking: None,
                 custom: false,
             };
@@ -417,7 +418,8 @@ mod tests {
             let model = llm_provider::ResolvedModel {
                 provider: llm_provider::CueProvider::Anthropic,
                 id: "fictional-priced-model".into(),
-                price: Some([0.001; 4]),
+                price: Some([0.001; 4].into()),
+                least_effort: None,
                 thinking: None,
                 custom: false,
             };

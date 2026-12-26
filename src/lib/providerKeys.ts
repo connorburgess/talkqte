@@ -34,20 +34,19 @@ export const CURATED_CUE_MODELS: Record<
   readonly { id: string; label: string }[]
 > = {
   anthropic: [
-    { id: 'claude-haiku-5-5', label: 'claude-haiku-5-5 (tested default)' },
+    { id: 'claude-haiku-5-5', label: 'claude-haiku-5-5 (default)' },
     { id: 'claude-sonnet-5-5', label: 'claude-sonnet-5-5' },
     { id: 'claude-opus-5-5', label: 'claude-opus-5-5' },
   ],
   openai: [
-    { id: 'gpt-5-mini', label: 'gpt-5-mini (tested default)' },
-    { id: 'gpt-4.1-mini', label: 'gpt-4.1-mini' },
-    { id: 'gpt-4.1', label: 'gpt-4.1' },
-    { id: 'gpt-5', label: 'gpt-5' },
+    { id: 'gpt-6-luna', label: 'gpt-6-luna (default)' },
+    { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol' },
+    { id: 'gpt-6.3-astra', label: 'gpt-6.3-astra' },
   ],
   gemini: [
-    { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (tested default)' },
-    { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite' },
-    { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+    { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (default)' },
+    { id: 'gemini-helium', label: 'gemini-helium' },
+    { id: 'gemini-4-carbon', label: 'gemini-4-carbon' },
   ],
 };
 
@@ -58,9 +57,9 @@ export function defaultCueModel(provider: CueProvider): string {
 export function defaultNotesModelFor(provider: CueProvider): string {
   switch (provider) {
     case 'openai':
-      return 'gpt-5';
+      return 'gpt-6.2-sol';
     case 'gemini':
-      return 'gemini-2.5-pro';
+      return 'gemini-helium';
     default:
       return 'claude-opus-5-5';
   }
@@ -146,6 +145,11 @@ export interface ProviderPreferences {
   effectiveCueCustom: boolean;
   effectiveNotesModel: string;
   effectiveNotesCustom: boolean;
+  /** The saved cue model was retired: what happened and what is used instead,
+   * until the person chooses again. */
+  cueModelNotice?: string;
+  /** The same for the saved meeting notes model. */
+  notesModelNotice?: string;
   /** On by default: older key session lines join cue requests unless turned off. */
   cueRunningList: boolean;
   /** On by default: the quiet live list for the next live session. */
@@ -185,17 +189,9 @@ let previewPrefs: {
   cueUtterances: true,
 };
 
-function isCuratedCue(provider: CueProvider, id: string) {
+// Cues and notes offer the same models.
+function isCurated(provider: CueProvider, id: string) {
   return CURATED_CUE_MODELS[provider].some((m) => m.id === id);
-}
-
-function isCuratedNotes(provider: CueProvider, id: string) {
-  const curated: Record<CueProvider, string[]> = {
-    anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-    openai: ['gpt-5', 'gpt-4.1', 'gpt-5-mini', 'gpt-4.1-mini'],
-    gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-  };
-  return curated[provider].includes(id);
 }
 
 function currentPreviewPrefs(): ProviderPreferences {
@@ -213,9 +209,9 @@ function currentPreviewPrefs(): ProviderPreferences {
     notesModel: effectiveNotesModel,
     notesModelOverride: previewPrefs.notesModelOverride,
     effectiveCueModel,
-    effectiveCueCustom: !isCuratedCue(provider, effectiveCueModel),
+    effectiveCueCustom: !isCurated(provider, effectiveCueModel),
     effectiveNotesModel,
-    effectiveNotesCustom: !isCuratedNotes(provider, effectiveNotesModel),
+    effectiveNotesCustom: !isCurated(provider, effectiveNotesModel),
     cueRunningList: previewPrefs.cueRunningList,
     liveList: previewPrefs.liveList,
     cueUtterances: previewPrefs.cueUtterances,

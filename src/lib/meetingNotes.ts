@@ -25,6 +25,9 @@ export interface MeetingNotesPlan {
   cueSpentMicroUsd?: number;
   /** Names exactly what would be sent; the request must match it. */
   fingerprint: string;
+  /** Set while the chosen model is a retired one: what it was, what is used
+   * instead and its price. Rust sends nothing until it is answered. */
+  modelNotice?: string;
   retry?: boolean;
   priorReservedMicroUsd?: number;
 }
@@ -98,21 +101,24 @@ export const notesModelsByProvider: Record<
 > = {
   anthropic: notesModels,
   openai: [
-    { id: 'gpt-5', label: 'Most careful (default)', cost: 'highest cost' },
-    { id: 'gpt-4.1', label: 'Balanced', cost: 'standard cost' },
-    { id: 'gpt-5-mini', label: 'Quickest', cost: 'lower cost' },
-    { id: 'gpt-4.1-mini', label: 'Lowest cost', cost: 'least careful' },
+    { id: 'gpt-6.2-sol', label: 'Balanced (default)', cost: 'medium cost' },
+    { id: 'gpt-6.3-astra', label: 'Most careful', cost: 'highest cost' },
+    {
+      id: 'gpt-6-luna',
+      label: 'Quickest',
+      cost: 'lowest cost, least careful',
+    },
   ],
   gemini: [
     {
-      id: 'gemini-2.5-pro',
-      label: 'Most careful (default)',
-      cost: 'highest cost',
+      id: 'gemini-helium',
+      label: 'Balanced (default)',
+      cost: 'medium cost',
     },
-    { id: 'gemini-2.5-flash', label: 'Quickest', cost: 'lower cost' },
+    { id: 'gemini-4-carbon', label: 'Most careful', cost: 'highest cost' },
     {
-      id: 'gemini-2.5-flash-lite',
-      label: 'Lowest cost',
+      id: 'gemini-3.5-flash-lite',
+      label: 'Quickest',
       cost: 'lowest cost, least careful',
     },
   ],
@@ -195,3 +201,18 @@ export function setMeetingNotesModel(model: string): Promise<string> {
 
 export const dollars = (microUsd: number) =>
   `$${(microUsd / 1_000_000).toFixed(2)}`;
+
+/** An estimate too small to round to a cent says so instead of $0.00. */
+export const likelyDollars = (microUsd: number) =>
+  microUsd > 0 && microUsd < 5_000 ? 'under $0.01' : dollars(microUsd);
+
+/** The highest cost, rounded up so the figure is never below it. */
+export const mostDollars = (microUsd: number) =>
+  dollars(Math.ceil(microUsd / 10_000) * 10_000);
+
+/** The model and cost shown beside Generate notes, before anything is sent. */
+export function notesCostLine(plan: MeetingNotesPlan): string {
+  return plan.likelyMicroUsd == null || plan.worstMicroUsd == null
+    ? `Uses ${plan.model}. Cost unknown: TalkQTE has no price for this model.`
+    : `Uses ${plan.model}. Likely ${likelyDollars(plan.likelyMicroUsd)}, at most ${mostDollars(plan.worstMicroUsd)} (estimates).`;
+}

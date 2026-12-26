@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   meetingNotesModel,
   notesModelsFor,
@@ -25,7 +25,7 @@ export function MeetingNotesModel({
 }) {
   const id = useId();
   const options = notesModelsFor(provider);
-  const testedDefault = defaultNotesModelFor(provider);
+  const defaultModel = defaultNotesModelFor(provider);
   const [model, setModel] = useState<string>();
   const [customDraft, setCustomDraft] = useState(
     prefs?.effectiveNotesCustom ? (prefs.notesModelOverride ?? '') : '',
@@ -66,9 +66,10 @@ export function MeetingNotesModel({
         onChange({
           ...prefs,
           notesModel: saved,
-          notesModelOverride: saved === testedDefault ? null : saved,
+          notesModelOverride: saved === defaultModel ? null : saved,
           effectiveNotesModel: saved,
           effectiveNotesCustom: false,
+          notesModelNotice: undefined,
         });
       }
       setCustomDraft('');
@@ -78,6 +79,20 @@ export function MeetingNotesModel({
     } finally {
       setBusy(false);
     }
+  };
+
+  // Keep's own button goes away with the notice, so focus moves to the menu
+  // it answered for, once that can take it.
+  const menu = useRef<HTMLSelectElement>(null);
+  const focusMenu = useRef(false);
+  useEffect(() => {
+    if (busy || !focusMenu.current) return;
+    focusMenu.current = false;
+    menu.current?.focus();
+  });
+  const keep = () => {
+    focusMenu.current = true;
+    return selectCurated(effective);
   };
 
   const saveCustom = async (event: FormEvent) => {
@@ -93,7 +108,7 @@ export function MeetingNotesModel({
       setNote(
         updated.effectiveNotesCustom
           ? `Custom meeting notes model saved: ${updated.effectiveNotesModel}.`
-          : `Using tested default meeting notes model: ${updated.effectiveNotesModel}.`,
+          : `Using the default meeting notes model: ${updated.effectiveNotesModel}.`,
       );
     } catch (failure) {
       setError(
@@ -111,9 +126,10 @@ export function MeetingNotesModel({
       <label htmlFor={`${id}-model`}>Model for meeting notes</label>
       <select
         id={`${id}-model`}
+        ref={menu}
         value={isCurated ? effective : '__custom__'}
         disabled={model === undefined || busy}
-        aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
+        aria-describedby={`${id}-help${prefs?.notesModelNotice ? ` ${id}-retired` : ''}${error ? ` ${id}-error` : ''}`}
         onChange={(event) => {
           if (event.target.value !== '__custom__') {
             void selectCurated(event.target.value);
@@ -125,8 +141,42 @@ export function MeetingNotesModel({
             {option.label} · {option.cost}
           </option>
         ))}
-        {!isCurated && <option value="__custom__">Custom: {effective}</option>}
+        {!isCurated && (
+          <option value="__custom__">
+            {prefs && !prefs.effectiveNotesCustom
+              ? `${effective} (your earlier choice)`
+              : `Custom: ${effective}`}
+          </option>
+        )}
       </select>
+      {prefs?.notesModelNotice && (
+        <>
+          <p id={`${id}-retired`} className="provider-key-note">
+            {prefs.notesModelNotice}
+          </p>
+          <div className="provider-key-actions">
+            <button
+              type="button"
+              className="secondary-button provider-key-btn"
+              disabled={busy}
+              onClick={() => void keep()}
+            >
+              Keep {effective}
+            </button>
+          </div>
+        </>
+      )}
+      {error ? (
+        <p id={`${id}-error`} className="provider-keys-error" role="alert">
+          {error}
+        </p>
+      ) : (
+        note && (
+          <p className="provider-key-note" role="status">
+            {note}
+          </p>
+        )
+      )}
       <label htmlFor={`${id}-custom-model`}>
         Custom meeting notes model ID (optional)
       </label>
@@ -139,7 +189,7 @@ export function MeetingNotesModel({
         autoCapitalize="off"
         spellCheck={false}
         disabled={model === undefined || busy}
-        placeholder={`Leave blank for tested default (${testedDefault})`}
+        placeholder={`Leave blank for the default (${defaultModel})`}
         aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
         onChange={(event) => setCustomDraft(event.target.value)}
       />
@@ -151,17 +201,17 @@ export function MeetingNotesModel({
         >
           Save notes model
         </button>
-        {prefs?.notesModelOverride && (
+        {prefs?.notesModelOverride && !prefs.notesModelNotice && (
           <button
             type="button"
             className="secondary-button provider-key-btn"
             disabled={busy}
             onClick={() => {
               setCustomDraft('');
-              void selectCurated(testedDefault);
+              void selectCurated(defaultModel);
             }}
           >
-            Use tested default
+            Use the default
           </button>
         )}
       </div>
@@ -170,17 +220,6 @@ export function MeetingNotesModel({
         one reviewed retry after failed validation). Leave custom blank for the
         curated model; cost estimates are unavailable for custom IDs.
       </p>
-      {error ? (
-        <p id={`${id}-error`} className="provider-keys-error" role="alert">
-          {error}
-        </p>
-      ) : (
-        note && (
-          <p className="provider-key-note" role="status">
-            {note}
-          </p>
-        )
-      )}
     </form>
   );
 }

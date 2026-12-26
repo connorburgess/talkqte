@@ -496,8 +496,8 @@ fn request_scoped_non_decisions_continue_and_terminal_failures_stop() {
         ),
         (
             Ok((200, sse("claude-opus-5-5", "{}", "end_turn"))),
-            Failure::EvaluatorUnavailable,
-            165,
+            Failure::OtherModel,
+            worst,
         ),
         (
             Ok((
@@ -949,6 +949,7 @@ fn a_refused_key_provider_limits_and_the_lab_call_limit_stop_cues_with_their_own
             r#"{"type":"error","error":{"message":"Your credit balance is too low"}}"#.to_string(),
             "billing",
         ),
+        (200, sse("claude-opus-5-5", "{}", "end_turn"), "otherModel"),
     ] {
         let mut s = session(Scripted::default().answer(Ok((status, body))));
         s.approve();
@@ -1951,4 +1952,46 @@ fn auth_401_and_403_stop_cue_dispatch_with_clear_reason_without_stopping_transcr
             "Fictional transcript keeps arriving after auth refusal."
         );
     }
+}
+
+#[test]
+fn haiku_charges_its_long_prompt_rates_only_over_a_hundred_thousand_tokens() {
+    let usage = |input, cache_write, cache_read| TokenUsage {
+        input: Some(input),
+        cache_write: Some(cache_write),
+        cache_read: Some(cache_read),
+        output: Some(1_000),
+    };
+    // Cached and written tokens count toward the length, and at exactly
+    // 100,000 the ordinary rates still apply: 1,000 + 1,250 + 800 + 500.
+    let at = usage(10_000, 10_000, 80_000);
+    assert_eq!(at.cost_micro_usd(haiku()), 3_550);
+    // One more cached token moves the whole request:
+    // 5,000 + 6,250 + 4,000.05 + 2,500.
+    let over = usage(10_000, 10_000, 80_001);
+    assert_eq!(over.cost_micro_usd(haiku()), 17_751);
+    // Opus and Sonnet have one price at any length.
+    for (id, cost) in [
+        ("claude-opus-5-5", 4_020_000),
+        ("claude-sonnet-5-5", 2_010_000),
+    ] {
+        let usage = usage(1_000_000, 0, 0);
+        assert_eq!(usage.cost_micro_usd(model(id).unwrap()), cost, "{id}");
+    }
+
+    // A cue reply that reports a long prompt is settled at those rates.
+    let quiet = decision("quiet", None, &["transcript:line-1"]);
+    let transport = Scripted::default().answer(Ok((
+        200,
+        sse_with_usage(
+            MODEL,
+            &quiet,
+            "end_turn",
+            json!({"input_tokens": 1_000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 100_000, "output_tokens": 1}),
+        ),
+    )));
+    let mut run = run(transport, None, Some(KEY));
+    run.evaluate(&request(None)).unwrap();
+    // 500 + 5,000 + 100
+    assert_eq!(run.usage.snapshot(haiku()).spent_micro_usd, 5_600);
 }

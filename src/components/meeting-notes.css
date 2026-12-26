@@ -92,6 +92,31 @@
   padding: 5px 14px;
   font-size: var(--text-sm);
 }
+.meeting-notes-cost {
+  flex: 1 1 100%;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.notes-model-notice {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-8);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.notes-model-notice p {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.notes-model-notice p[role='alert'] {
+  color: var(--danger);
+}
 .meeting-notes-result,
 .meeting-notes-writing,
 .meeting-notes-retry {

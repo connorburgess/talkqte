@@ -532,6 +532,11 @@ pub enum Failure {
     Billing,
     /// The model could not be reached, or the backend reported an error.
     Unreachable,
+    /// The provider says the model is shut down or not available.
+    ModelUnavailable,
+    /// The reply names a different model than the one asked for. It is not
+    /// used, and the request may be billed.
+    OtherModel,
     /// The provider declined to answer this one request. A recorded
     /// non-decision for the lab; never a cue.
     Refused,
@@ -935,6 +940,8 @@ impl Worker {
                                 | Failure::UsageLimit
                                 | Failure::Billing
                                 | Failure::Unreachable
+                                | Failure::ModelUnavailable
+                                | Failure::OtherModel
                                 | Failure::InvalidDecision
                                 | Failure::Refused
                                 | Failure::OutputLimit => failure,
