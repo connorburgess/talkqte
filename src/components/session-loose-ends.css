@@ -12,6 +12,11 @@
   min-width: 0;
 }
 
+/* Under the cues, as far as the sections after Stop are. */
+.companion .loose-ends-panel {
+  margin-top: var(--space-24);
+}
+
 .loose-ends-head {
   display: flex;
   flex-wrap: wrap;

@@ -151,6 +151,9 @@
 }
 
 .commitment-meta-label {
+  /* Beside a long name the label keeps its word whole. */
+  flex-shrink: 0;
+  overflow-wrap: normal;
   color: var(--muted);
   text-transform: uppercase;
   font-size: var(--text-micro);

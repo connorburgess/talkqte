@@ -562,3 +562,14 @@ test('a double click removes one row, and Clear and Dismiss leave focus on the p
     page.getByRole('button', { name: 'Notebook', exact: true }).first(),
   ).toBeFocused();
 });
+
+test('the checklist stands clear of the line under the cues', async ({
+  page,
+}) => {
+  await open(page);
+  await startLive(page);
+  await chooseAndReturn(page, PRICING);
+  const above = (await page.locator('.companion-footnote').boundingBox())!;
+  const box = (await panel(page).boundingBox())!;
+  expect(box.y - (above.y + above.height)).toBeGreaterThanOrEqual(24);
+});

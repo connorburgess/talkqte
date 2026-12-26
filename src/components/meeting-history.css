@@ -615,6 +615,18 @@
   gap: var(--space-8);
   padding: var(--space-4) 0 var(--space-8);
 }
+/* A long series name wraps inside its button; nothing scrolls sideways. */
+.history-detail-bar .secondary-button,
+.history-detail-head .secondary-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.history-detail-bar .secondary-button svg,
+.history-detail-head .secondary-button svg {
+  flex-shrink: 0;
+}
 .history-detail-head h1 {
   margin: 0;
   font-size: var(--text-h1);
