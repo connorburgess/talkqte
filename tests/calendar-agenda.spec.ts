@@ -485,6 +485,8 @@ test('Live session keeps Stop/consent primary, shows paused-while-live Schedule 
   // Permission revoked mid-session: reopening Schedule glance synchronously rechecks,
   // clears cached events, and never interrupts the live session.
   await page.evaluate(() => window.calendarTest.setGrantResult('denied'));
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await glanceBtn.click();
   await expect(glance).toContainText(
     'macOS is not letting TalkQTE read Apple Calendar, so cached events are cleared. Your live session continues unaffected.',
