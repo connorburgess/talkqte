@@ -488,3 +488,9 @@
   color: var(--danger);
   font-weight: 600;
 }
+
+/* Focused when the card before it has left the list. */
+.commitment-card:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}

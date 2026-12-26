@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { audioCoversMs } from '../src/lib/transcriptTurns';
+import { doubleClickInPlace, holdKey } from './fixtures/held-keys';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-history';
 
@@ -97,6 +98,9 @@ const play = (page: Page, time: string) =>
   section(page).getByRole('button', { name: `Play from ${time}` });
 const undo = (page: Page) =>
   section(page).getByRole('button', { name: 'Undo' });
+/** Waits out the half second in which a press in one place, or of one key,
+ * is one press. */
+const pause = (page: Page) => page.waitForTimeout(650);
 const marked = (page: Page) =>
   page.evaluate(() =>
     window.historyTest
@@ -187,6 +191,7 @@ test('a mark can be removed and brought back from the keyboard', async ({
   await expect(section(page).getByRole('heading')).toHaveText('Marks (2)');
   expect(await marked(page)).toEqual([1_000, 1_292_000]);
 
+  await pause(page);
   await page.keyboard.press('Enter');
   const line = section(page).getByRole('button', { name: /Friday/ });
   await expect(line).toBeFocused();
@@ -202,12 +207,16 @@ test('Undo is for the last mark removed and ends when the meeting is left', asyn
     lines: transcript.filter((line) => line.text !== long),
   });
   await remove(page, '11:38').click();
+  await expect(section(page).getByRole('heading')).toHaveText('Marks (1)');
+  await pause(page);
   await remove(page, '0:01').click();
   // The last mark is gone, but it can still be brought back.
   await expect(section(page).getByRole('heading')).toHaveText('Marks (0)');
   await expect(section(page).getByRole('status')).toContainText('0:01');
+  await pause(page);
   await undo(page).click();
   await expect(section(page).getByRole('listitem')).toHaveCount(1);
+  await pause(page);
   await remove(page, '0:01').click();
   await expect(undo(page)).toBeFocused();
 
@@ -490,3 +499,28 @@ test('a search result still opens after a removal', async ({ page }) => {
   await expect(page.locator('.transcript-line.is-cited')).toHaveText(long);
   await expect(section(page).getByRole('listitem')).toHaveCount(2);
 });
+
+for (const press of ['double click', 'held Enter', 'double Enter'] as const)
+  test(`a ${press} on Remove mark takes off that one mark`, async ({
+    page,
+  }) => {
+    const three = transcript.filter(({ text }) =>
+      [fee, friday, long].includes(text),
+    );
+    await open(page, { audio: false, lines: three });
+    const button = remove(page, '0:01');
+    if (press === 'double click') await doubleClickInPlace(page, button);
+    else {
+      await button.focus();
+      if (press === 'held Enter') await holdKey(page);
+      else {
+        await page.keyboard.press('Enter');
+        await expect(undo(page)).toBeFocused();
+        await page.keyboard.press('Enter');
+      }
+    }
+    await pause(page);
+    await expect(section(page).getByRole('heading')).toHaveText('Marks (2)');
+    await expect(undo(page)).toBeFocused();
+    expect(await marked(page)).toEqual([698_000, 1_292_000]);
+  });

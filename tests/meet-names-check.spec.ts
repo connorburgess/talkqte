@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { doubleClickInPlace, holdKey } from './fixtures/held-keys';
 import type { MeetNamesConfig } from './fixtures/native-meet-names';
 
 // Settings → Check what Google Meet shows, against a fictional native
@@ -38,6 +39,9 @@ const section = (page: Page) =>
 const calls = (page: Page) => page.evaluate(() => window.meetNamesTest.calls());
 /** The one element a screen reader is told through. */
 const status = (page: Page) => section(page).getByRole('status');
+
+/** Waits out the half second in which a press in one place is one press. */
+const pause = (page: Page) => page.waitForTimeout(650);
 
 async function check(page: Page, name = 'Ada Park') {
   const meet = section(page);
@@ -176,6 +180,7 @@ test('without the permission nothing is read, the wording is shown, and macOS is
   ]);
 
   // Denied, or not turned on yet: checking again reads nothing.
+  await pause(page);
   await meet.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(permission).toBeVisible();
   await expect(meet.getByRole('list')).toHaveCount(0);
@@ -186,6 +191,7 @@ test('without the permission nothing is read, the wording is shown, and macOS is
   await expect(status(page)).toContainText(hint);
 
   // Turned on in System Settings: the next press reads.
+  await pause(page);
   await page.evaluate(() => window.meetNamesTest.allow());
   await meet.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(
@@ -253,6 +259,7 @@ test('a check says which step it is on and can be stopped', async ({
     'Now change who is talking. Reading again in 8 seconds.',
   );
   await expect(meet.getByLabel('A name shown in the call')).not.toBeEditable();
+  await pause(page);
   await meet.getByRole('button', { name: 'Stop check' }).click();
   await expect(status(page)).toHaveText('Check stopped. Nothing was kept.');
   await expect(meet.locator('[data-meet-names-outcome]')).toHaveText(
@@ -401,3 +408,32 @@ test('at 390px the check fits without sideways scrolling', async ({ page }) => {
     ),
   ).toBeLessThanOrEqual(0);
 });
+
+for (const press of ['double click', 'held Enter', 'double Enter'] as const)
+  test(`a ${press} on Check starts one check and does not stop it`, async ({
+    page,
+  }) => {
+    await open(page, { mode: 'hold' });
+    const meet = section(page);
+    await meet.getByLabel('A name shown in the call').fill('Ada Park');
+    const button = meet.getByRole('button', { name: 'Check', exact: true });
+    if (press === 'double click') await doubleClickInPlace(page, button);
+    else {
+      await button.focus();
+      if (press === 'held Enter') await holdKey(page);
+      else {
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Enter');
+      }
+    }
+    const stop = meet.getByRole('button', { name: 'Stop check' });
+    await expect(stop).toBeVisible();
+    await pause(page);
+    await expect(stop).toBeVisible();
+    expect(await calls(page)).toEqual([
+      { cmd: 'meet_names_check', args: { name: 'Ada Park' } },
+    ]);
+    // A press of its own stops it.
+    await stop.press('Enter');
+    await expect(meet).toContainText('Check stopped. Nothing was kept.');
+  });

@@ -5,6 +5,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeptMeeting } from '../src/lib/meetingHistory';
 import type { LiveList, Segment } from '../src/lib/types';
+import { heldArrowIsLeftAlone } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-microphone';
@@ -836,4 +837,11 @@ test('a carried question is read again and shown on the checklist', async ({
     checklist(page).getByRole('checkbox', { name: new RegExp('pier signage') }),
   ).toBeVisible();
   await expect(unticked(page)).toHaveCount(0);
+});
+
+test('a held arrow key still scrolls from Carry to next call', async ({
+  page,
+}) => {
+  await twoRows(page);
+  await heldArrowIsLeftAlone(page, [carry(page, PRICING)]);
 });

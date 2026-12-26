@@ -4,7 +4,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeptMeeting } from '../src/lib/meetingHistory';
-import { heldArrowIsLeftAlone } from './fixtures/held-keys';
+import { heldArrowIsLeftAlone, holdKey } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -550,4 +550,15 @@ test('during a live call the tray works as search does', async ({ page }) => {
   await page.getByRole('button', { name: 'Back to tray' }).click();
   await expect(texts(page)).toHaveText(WORDS);
   await shot(page, 'live-1320');
+});
+
+test('Enter held on Hide lines hides them once', async ({ page }) => {
+  await open(page);
+  await search(page, 'deposit');
+  await add(page, APRIL);
+  await tray(page).getByRole('button', { name: 'Hide lines' }).focus();
+  await holdKey(page);
+  await expect(
+    tray(page).getByRole('button', { name: 'Show lines' }),
+  ).toBeFocused();
 });

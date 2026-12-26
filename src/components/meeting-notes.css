@@ -374,3 +374,9 @@
     align-items: flex-start;
   }
 }
+
+/* Focused when the pressed button has gone with its step. */
+.meeting-notes:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}

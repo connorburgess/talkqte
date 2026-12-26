@@ -19,3 +19,26 @@ export async function heldArrowIsLeftAlone(page: Page, buttons: Locator[]) {
   }
   await expect(page.locator('body')).not.toHaveAttribute('data-stopped');
 }
+
+/** Holds a key on what has focus, for longer than a second press is ignored:
+ * after that only the repeat itself can be why nothing more happens. */
+export async function holdKey(page: Page, key = 'Enter') {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(650);
+  // A second down without an up is the key repeating.
+  for (let count = 0; count < 5; count++) {
+    await page.keyboard.down(key);
+    await page.waitForTimeout(60);
+  }
+  await page.keyboard.up(key);
+}
+
+/** Two clicks a double click apart, wherever the first one leaves the page. */
+export async function doubleClickInPlace(page: Page, button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await page.mouse.click(...at);
+  await page.waitForTimeout(150);
+  await page.mouse.click(...at, { clickCount: 2 });
+}

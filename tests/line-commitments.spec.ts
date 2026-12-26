@@ -9,7 +9,7 @@ import {
   LINE_COMMITMENT_TWIN_MESSAGE,
   type KeptMeeting,
 } from '../src/lib/meetingHistory';
-import { heldArrowIsLeftAlone } from './fixtures/held-keys';
+import { heldArrowIsLeftAlone, holdKey } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-microphone';
@@ -1221,4 +1221,17 @@ test('after Stop a row made from a marked line leaves when its line changes, wit
   );
   await expect(unticked.locator('.wrap-up-unticked')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(METER);
+});
+
+test('Enter held on Keep as commitment opens the form and does not send it empty', async ({
+  page,
+}) => {
+  await open(page);
+  await action(page, '12:04').focus();
+  await holdKey(page);
+  await expect(who(page)).toBeFocused();
+  await expect(form(page)).not.toContainText('Type who this is for.');
+  // A held Space still types.
+  await holdKey(page, 'Space');
+  expect((await who(page).inputValue()).length).toBeGreaterThan(1);
 });

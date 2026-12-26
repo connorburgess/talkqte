@@ -71,6 +71,7 @@ export function LineTray({
               className="text-button"
               aria-expanded={open}
               aria-controls="line-tray-lines"
+              onKeyDown={dropHeldPress}
               onClick={() => tray.setOpen(!open)}
             >
               {open ? 'Hide lines' : 'Show lines'}

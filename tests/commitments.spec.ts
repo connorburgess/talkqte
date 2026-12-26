@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
+import { holdKey } from './fixtures/held-keys';
 import { standIn } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -590,4 +591,63 @@ test('unavailable saved history closes the open meeting', async ({ page }) => {
     page.getByText('Meetings are not available in this launch.'),
   ).toBeVisible();
   await expect(heading).toHaveCount(0);
+});
+
+test('a commitment that leaves the list hands focus to the next one, and a held Edit saves nothing', async ({
+  page,
+}) => {
+  await standIn(page);
+  await page.evaluate(() => {
+    window.historyTest.add({
+      title: 'Fictional orchard call',
+      startedAtMs: 1_750_300_000_000,
+      durationMs: 1_800_000,
+      sources: 'microphone',
+      notes: '',
+      meetingNotes: '## Action items\n- Prune.\n- Water.\n- Mulch.',
+      notesRevision: 1,
+      commitments: ['Prune.', 'Water.', 'Mulch.'].map((text, index) => ({
+        actionId: `o${index}`,
+        notesRevision: 1,
+        sources: [
+          {
+            kind: 'note' as const,
+            lineNumber: index + 2,
+            sectionHeading: 'Action items',
+            lineText: `- ${text}`,
+          },
+        ],
+        quotedText: text,
+        status: 'open' as const,
+        confirmedAtMs: 1_750_400_000_000 - index,
+        updatedAtMs: 1_750_400_000_000 - index,
+      })),
+      cues: [],
+      transcript: [{ atMs: 8_000, text: 'Fictional: the trees.' }],
+    });
+  });
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await page.getByRole('tab', { name: /Commitments/ }).click();
+  const cards = page.locator('.commitment-card');
+  await expect(cards).toHaveCount(3);
+  const press = (at: number, name: string) =>
+    cards.nth(at).getByRole('button', { name, exact: true });
+
+  await press(0, 'Edit correction').focus();
+  await holdKey(page);
+  await expect(page.getByLabel('Owner (optional)')).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await press(0, 'Close').focus();
+  await holdKey(page);
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toBeFocused();
+  await press(1, 'Remove').press('Enter');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.nth(0)).toBeFocused();
+  await press(0, 'Close').press('Enter');
+  await expect(cards).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Open', exact: true }),
+  ).toBeFocused();
 });

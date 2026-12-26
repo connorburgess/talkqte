@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { holdKey } from './fixtures/held-keys';
 import type {} from './fixtures/native-microphone';
 import { firstLine, standIn, startLive } from './fixtures/stand-in';
 
@@ -240,3 +241,25 @@ for (const size of ['standard', 'large'] as const) {
     );
   });
 }
+
+test('Enter held on Stop asks once and stays on the safe answer', async ({
+  page,
+}) => {
+  await notebook(page);
+  await stop(page).focus();
+  // Each repeat used to answer the question or ask it again.
+  await page.evaluate(() => {
+    const asked = () => !!document.querySelector('#end-session-confirm');
+    let last = asked();
+    let count = 0;
+    new MutationObserver(() => {
+      if (asked() === last) return;
+      last = !last;
+      document.body.dataset.changes = String(++count);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await holdKey(page);
+  await expect(keep(page)).toBeFocused();
+  await expect(page.locator('body')).toHaveAttribute('data-changes', '1');
+  expect(await calls(page)).not.toContain('stop_capture');
+});

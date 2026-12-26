@@ -24,7 +24,7 @@ import {
   MAX_COMMITMENT_OWNER_CHARS,
   normalizeCorrection,
 } from '../lib/commitments';
-import { dropHeldPress, dropSecondPress } from '../lib/secondPress';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { lineSpeaker } from '../lib/speakerMerges';
 import { clockTime } from '../lib/types';
 import './meeting-commitments.css';
@@ -299,7 +299,7 @@ export function SavedMarks({
     if (press) dropSecondPress(press);
   };
 
-  const set = async (index: number, marked: boolean) => {
+  const set = async (index: number, marked: boolean, press: Event) => {
     if (!idle()) return;
     setRefused(null);
     const message = await change(index, marked);
@@ -322,6 +322,8 @@ export function SavedMarks({
           },
     );
     if (form?.index === index) setForm(null);
+    // The next row, or Undo, is now where this one's button was.
+    settled(press);
     focusNext.current = marked
       ? `${row(index)} .saved-mark-line`
       : '.saved-marks-undo';
@@ -506,6 +508,7 @@ export function SavedMarks({
       onBlur={(event) => {
         if (event.relatedTarget) wanted.current = null;
       }}
+      onKeyDown={dropHeldPresses}
       className="history-section saved-marks"
       aria-labelledby={`${id}-heading`}
     >
@@ -523,7 +526,9 @@ export function SavedMarks({
             className="text-button saved-marks-undo"
             aria-describedby={`${id}-said`}
             aria-disabled={off}
-            onClick={() => void set(undo.index, true)}
+            onClick={(event) => {
+              if (meant(event)) void set(undo.index, true, event.nativeEvent);
+            }}
           >
             Undo
           </button>
@@ -540,7 +545,6 @@ export function SavedMarks({
             className="text-button saved-marks-undo"
             aria-describedby={`${id}-said`}
             aria-disabled={off}
-            onKeyDown={dropHeldPress}
             onClick={(event) => {
               if (!meant(event)) return;
               const index = lineOf(keptNow, transcript);
@@ -601,7 +605,6 @@ export function SavedMarks({
                   <button
                     type="button"
                     className="saved-mark-line"
-                    onKeyDown={dropHeldPress}
                     onClick={(event) => {
                       if (meant(event)) jump(index);
                     }}
@@ -627,7 +630,6 @@ export function SavedMarks({
                           aria-label={`Keep as commitment: line at ${time}`}
                           aria-expanded={!!forming}
                           aria-disabled={off}
-                          onKeyDown={dropHeldPress}
                           onClick={(event) => {
                             if (meant(event)) openForm(index, line);
                           }}
@@ -642,7 +644,10 @@ export function SavedMarks({
                       aria-label={`Remove mark at ${time}`}
                       title="Remove mark"
                       aria-disabled={off}
-                      onClick={() => void set(index, false)}
+                      onClick={(event) => {
+                        if (meant(event))
+                          void set(index, false, event.nativeEvent);
+                      }}
                     >
                       <X size={16} aria-hidden="true" />
                     </button>
@@ -772,7 +777,6 @@ export function SavedMarks({
                   className="secondary-button"
                   aria-label={`Remove commitment for ${owner}`}
                   aria-disabled={off}
-                  onKeyDown={dropHeldPress}
                   onClick={(event) => {
                     if (!meant(event)) return;
                     // The next such row comes under the pointer.

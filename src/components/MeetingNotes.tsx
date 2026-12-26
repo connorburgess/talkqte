@@ -15,10 +15,14 @@ import {
   type MeetingNotesPlan,
   type MeetingNotesResult,
 } from '../lib/meetingNotes';
+import { dropHeldPresses } from '../lib/secondPress';
 import type { Snapshot } from '../lib/types';
 import { NotesModelNotice } from './NotesModelNotice';
 import { ActionFollowUp, type FollowUp } from './ActionFollowUp';
 import './meeting-notes.css';
+
+/** How long a key pressed twice counts as one press. */
+const SETTLE_MS = 500;
 
 const sectionNames: Record<CheckItem['section'], string> = {
   summary: 'Summary',
@@ -205,8 +209,13 @@ export function MeetingNotes({
     if (!focusOffer.current || busy || phase === 'writing') return;
     if (offered && isReading) return;
     focusOffer.current = false;
+    keysQuietUntil.current = performance.now() + SETTLE_MS;
     (notice ? keepButton : writeButton).current?.focus();
   }, [isReading, notice, offered, busy, phase]);
+
+  // Keep hands its focus to Generate notes, which sends and is billed. For
+  // this long after that, a key does nothing there.
+  const keysQuietUntil = useRef(0);
 
   const readAgain = () => {
     focusOffer.current = true;
@@ -233,10 +242,21 @@ export function MeetingNotes({
     }
   });
 
+  // The pressed button goes with its step. Focus stays in this section, so
+  // that Tab goes on from here.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement === document.body)
+      sectionRef.current?.focus({ preventScroll: true });
+  }, [phase]);
+
   const generate = async () => {
     // Without a plan on screen a press only reads it again.
     if (!plan) return readAgain();
     if (notice) return;
+    pressed.current = true;
     setBusy(true);
     setError('');
     const sessionId = snapshot.session;
@@ -321,12 +341,14 @@ export function MeetingNotes({
   };
 
   const act = async (work: () => Promise<void>, fallback: string) => {
+    pressed.current = true;
     setBusy(true);
     setError('');
     setCopyStatus('');
     try {
       await work();
     } catch (failure) {
+      pressed.current = false;
       setError(message(failure, fallback));
       requestAnimationFrame(() => failureMessage.current?.focus());
     } finally {
@@ -382,6 +404,7 @@ export function MeetingNotes({
     <section
       ref={sectionRef}
       className={`meeting-notes${phase === 'none' ? ' is-prompt' : ''}`}
+      onKeyDown={dropHeldPresses}
       tabIndex={-1}
       aria-labelledby={`${id}-title`}
     >
@@ -409,7 +432,12 @@ export function MeetingNotes({
               className="primary-button"
               disabled={busy || isReading || !!notice}
               aria-describedby={`${id}-cost${notice ? ` ${id}-retired` : ''}`}
-              onClick={() => void generate()}
+              onClick={(event) => {
+                // A key press reports no click count.
+                if (!event.detail && performance.now() < keysQuietUntil.current)
+                  return;
+                void generate();
+              }}
             >
               Generate notes
             </button>
