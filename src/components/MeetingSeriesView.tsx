@@ -215,7 +215,9 @@ export function MeetingSeriesView({
 
   /** Drops the second click of a double click, whatever is under it now, and
    * a key pressed twice. A press elsewhere is meant, so it always counts: a
-   * key has no place, so there the row's box says which it was. */
+   * key has no place, so there the row's box says which it was. What the
+   * browser counts as one double click is dropped however late it is
+   * handled; the clock is for presses it counts apart. */
   const dropSecondPress = (event: MouseEvent) => {
     const { at, pick: before } = press.current;
     const pick = (event.target as Element).closest<HTMLElement>('[data-pick]')
@@ -228,7 +230,7 @@ export function MeetingSeriesView({
       at && here
         ? Math.hypot(at[0] - here[0], at[1] - here[1]) <= SAME_SPOT_PX
         : at === here && !(pick && before && pick !== before);
-    if (same && performance.now() < settledAt.current) {
+    if (same && (event.detail > 1 || performance.now() < settledAt.current)) {
       event.preventDefault();
       event.stopPropagation();
     } else if (!busy) {
@@ -406,6 +408,9 @@ export function MeetingSeriesView({
     if (busy) return;
     press.current.paired = true;
     focusNext.current = '.series-pairing-prompt';
+    // The pairing bar takes the place where a refused tick is said.
+    if (refused) setNotice('');
+    setRefused(false);
     setPairStatus('');
     setPairing((now) => ({ ...now, choosing: {}, refused: '' }));
   };
@@ -414,6 +419,7 @@ export function MeetingSeriesView({
   const cancelPairing = (clicked = false) => {
     if (busy || !pairing.choosing) return false;
     press.current.paired = clicked;
+    if (!clicked) press.current.at = null;
     settledAt.current = 0;
     focusNext.current = '.series-pair-start';
     setPairStatus('');

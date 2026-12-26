@@ -37,8 +37,7 @@ export function WrapUp({
   /** Says that a row left, without a title, name or quote. */
   notice: string;
   onOpenMark: (index: number) => void;
-  /** `last` when no row is left here, so focus can follow it. */
-  onCarry: (key: string, last: boolean) => void;
+  onCarry: (key: string) => void;
 }) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
@@ -58,7 +57,8 @@ export function WrapUp({
     if (!move || of(move.from)) return;
     focusNext.current = null;
     // Focus the person has moved elsewhere meanwhile is theirs.
-    if (document.activeElement === document.body) of(move.to)?.focus();
+    if (document.activeElement === document.body)
+      (of(move.to) ?? buttons[0])?.focus();
   });
   const rows = unticked
     ? [
@@ -166,7 +166,7 @@ export function WrapUp({
                         from: row.key,
                         to: next.key,
                       };
-                      onCarry(row.key, !next);
+                      onCarry(row.key);
                     }}
                   >
                     Carry to next call

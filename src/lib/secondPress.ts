@@ -5,7 +5,9 @@ let spot: [number, number] | null = null;
 let until = 0;
 
 function drop(event: MouseEvent) {
-  if (performance.now() >= until) {
+  // What the browser counts as one double click is dropped however late the
+  // page handles it. The clock is for presses it counts apart.
+  if (event.detail < 2 && performance.now() >= until) {
     window.removeEventListener('mousedown', drop, true);
     window.removeEventListener('click', drop, true);
     return;

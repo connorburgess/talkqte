@@ -462,7 +462,16 @@ export function CommitmentsView({
                       )}
                     </div>
                     {call && record.status === 'open' && (
-                      <label className="commitment-bring">
+                      <label
+                        className="commitment-bring"
+                        onClickCapture={(event) => {
+                          // A double click ticks once, however late its
+                          // second click is handled.
+                          if (event.detail < 2) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                        }}
+                      >
                         <input
                           type="checkbox"
                           checked={call.chosen.has(key)}

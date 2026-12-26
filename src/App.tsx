@@ -6508,7 +6508,7 @@ function Notebook() {
                           },
                         });
                     }}
-                    onCarry={(key, last) => {
+                    onCarry={(key) => {
                       // The same choice "Bring to next call" makes: Rust
                       // checks the row against its source and stores its
                       // IDs. The row leaves this page once that is done.
@@ -6524,9 +6524,8 @@ function Notebook() {
                       nextCall.set(choice, true).then(
                         (written) => {
                           if (written !== 'done') return;
-                          unticked.take(key);
                           // Focus follows the last row to the checklist.
-                          if (last) setLooseEndsFocus({});
+                          if (unticked.take(key)) setLooseEndsFocus({});
                         },
                         (message: string) => unticked.refuse(message),
                       );

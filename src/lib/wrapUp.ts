@@ -285,17 +285,20 @@ export function useUntickedChecklist({
     };
   }, []);
   /** Takes a row off this list once its choice is stored: the checklist
-   * shows it from here on. */
+   * shows it from here on. True when that leaves none here. */
   const take = useCallback((key: string) => {
-    setHeld(
-      (held) =>
-        held &&
-        none({
-          ...held,
-          questions: held.questions.filter((item) => item.key !== key),
-          commitments: held.commitments.filter((item) => item.key !== key),
-        }),
-    );
+    const without = (held: UntickedChecklist | null) =>
+      held &&
+      none({
+        ...held,
+        questions: held.questions.filter((item) => item.key !== key),
+        commitments: held.commitments.filter((item) => item.key !== key),
+      });
+    const had = !!heldRef.current;
+    // At once, so a carry that ends before the next render counts too.
+    heldRef.current = without(heldRef.current);
+    setHeld(without);
+    return had && !heldRef.current;
   }, []);
   /** A carry was not stored: says why, and reads the rows again. */
   const refuse = useCallback((message: string) => {

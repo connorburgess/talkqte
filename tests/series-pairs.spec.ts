@@ -347,13 +347,27 @@ test('a refusal that leaves nothing to pair keeps keyboard focus on the message'
 });
 
 /** Two presses in one place, 180 ms apart, whatever is there by then. */
-async function doubleClick(page: Page, target: ReturnType<typeof button>) {
+/** Two clicks the browser counts as one double click, as it does for a
+ * person. With `late`, the page is too busy to handle the second in time. */
+async function doubleClick(
+  page: Page,
+  target: ReturnType<typeof button>,
+  late?: () => Promise<void>,
+) {
   await target.scrollIntoViewIfNeeded();
   const box = (await target.boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.click(x, y);
   await page.waitForTimeout(180);
-  await page.mouse.click(x, y);
+  if (late) {
+    await late();
+    await page.evaluate(() => {
+      const end = performance.now() + 700;
+      while (performance.now() < end);
+    });
+  }
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
   // Long enough for a wrong second press to show.
   await page.waitForTimeout(250);
 }
@@ -419,6 +433,62 @@ for (const [width, height] of [
     await expect(pair(page)).toHaveCount(0);
   });
 }
+
+test('a double click does one thing however late the page handles its second click', async ({
+  page,
+}) => {
+  await open(page);
+  await doubleClick(page, start(page), () => expect(bar(page)).toBeVisible());
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await choose(page, ALDER, QUAYSIDE);
+  await expect(pair(page)).toHaveCount(1);
+  await settled(page);
+  await choose(page, DOORS, KEYS);
+  await expect(pair(page)).toHaveCount(2);
+  await settled(page);
+  await doubleClick(
+    page,
+    page.getByRole('button', { name: /^Remove pair/ }).first(),
+    () => expect(pair(page)).toHaveCount(1),
+  );
+  await expect(pair(page)).toHaveCount(1);
+  await expect(button(page, 'Undo')).toBeVisible();
+});
+
+test('two clicks the browser counts apart are one within half a second, and two after it', async ({
+  page,
+}) => {
+  await open(page);
+  await start(page).scrollIntoViewIfNeeded();
+  // A clock that stands still, so a slow machine cannot run it out.
+  await page.evaluate(() => {
+    const still = performance.now();
+    let on = 0;
+    performance.now = () => still + on;
+    Object.assign(window, { later: () => (on += 501) });
+  });
+  const box = (await start(page).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await expect(bar(page)).toBeVisible();
+  const cancel = (await button(page, 'Cancel').boundingBox())!;
+  const at = [cancel.x + cancel.width / 2, cancel.y + cancel.height / 2];
+  await page.mouse.click(x, y);
+  await expect(bar(page)).toBeVisible();
+  // Cancel, then what is there now: the second counts only later.
+  await page.mouse.click(at[0], at[1]);
+  await expect(bar(page)).toHaveCount(0);
+  await page.mouse.click(x, y);
+  await expect(bar(page)).toBeVisible();
+  await button(page, `Choose: ${ALDER}`).click();
+  const chosen = button(page, `Chosen: ${ALDER} Press again to clear.`);
+  await chosen.click();
+  await expect(chosen).toBeVisible();
+  await page.evaluate(() => (window as unknown as { later(): void }).later());
+  await chosen.click();
+  await expect(chosen).toHaveCount(0);
+});
 
 test('after a double press, Escape and a press elsewhere count at once', async ({
   page,

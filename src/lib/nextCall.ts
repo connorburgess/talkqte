@@ -377,6 +377,9 @@ export function useNextCall({
         return is ? !sameRow(is, row) : !takenOff.current.has(key);
       });
       takenOff.current.clear();
+      // With no row left, on screen or off, none stays for the next call.
+      if (!answer.rows.length)
+        setNotice((now) => (now.startsWith(NEXT_CALL_KEPT) ? '' : now));
       if (at.place === null) {
         // Nobody can see the checklist, so nothing is said and nothing is
         // removed: what left is held, and the read on opening tells it all.

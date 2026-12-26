@@ -1665,6 +1665,132 @@ test('a call that ends while the rows cannot be read keeps them, says so, and of
   await expect(unticked(page).getByRole('listitem')).toHaveCount(2);
 });
 
+for (const next of ['Clear', 'Notebook', 'another page'])
+  test(`the sentence that the rows were kept goes with the last of them: ${next}`, async ({
+    page,
+  }) => {
+    await open(page);
+    await openSeries(page, PLANNING);
+    await tick(page, STAGE, LICENCE);
+    await notebook(page);
+    await call(page);
+    await expect(rows(page)).toHaveCount(2);
+    await page.evaluate(() => {
+      window.historyTest.setAvailability('unavailable');
+      window.historyTest.changeLine('Harbour Fair planning · week 1', 0, {});
+    });
+    await expect(rows(page)).toHaveCount(0);
+    await page.evaluate(() => window.historyTest.setAvailability('on'));
+    await stop(page);
+    await expect(said(page)).toHaveText(
+      'Loose ends couldn’t be read when the call ended, so they stay for your next call.',
+    );
+    await expect(rows(page)).toHaveCount(2);
+
+    if (next === 'Clear')
+      await checklist(page).getByRole('button', { name: 'Clear' }).click();
+    else {
+      await call(page);
+      await expect(rows(page)).toHaveCount(2);
+      if (next === 'Notebook') await stop(page);
+      else {
+        await meetingsPage(page);
+        await page.evaluate(() =>
+          window.liveTest.publish({ status: 'ended' } as never),
+        );
+      }
+    }
+    await expect.poll(() => stored(page)).toEqual([]);
+    await painted(page);
+    if (next === 'another page') await notebook(page);
+    await painted(page);
+    await expect(checklist(page)).toHaveCount(0);
+  });
+
+test('choosing two entries to pair clears why a tick was refused', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await page.evaluate(() =>
+    window.historyTest.failNextChoice('That could not be saved. Try again.'),
+  );
+  await bring(page, TENT).click();
+  const status = view(page).getByRole('status').first();
+  await expect(status).toHaveText('That could not be saved. Try again.');
+  await page.getByRole('button', { name: 'Pair two entries' }).click();
+  await expect(page.locator('.series-pairing-bar')).toBeVisible();
+  await expect(status).toHaveText('');
+});
+
+test('two rows carried while the first write is still out end with focus on the checklist', async ({
+  page,
+}) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await stop(page);
+  await expect.poll(() => stored(page)).toEqual([]);
+  await page.evaluate(() => window.historyTest.holdNextChoice());
+  await carry(page, STAGE).focus();
+  await page.keyboard.press('Enter');
+  await held(page, 'choiceHeld');
+  await page.waitForTimeout(650);
+  await carry(page, LICENCE).focus();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.historyTest.releaseChoice());
+  await expect(rows(page)).toHaveCount(2);
+  await expect(
+    checklist(page).getByRole('heading', { name: 'Loose ends' }),
+  ).toBeFocused();
+});
+
+test('a double click carries one row and ticks one box, however late its second click is handled', async ({
+  page,
+}) => {
+  const late = async (x: number, y: number, done: () => Promise<void>) => {
+    await page.mouse.click(x, y);
+    await done();
+    // The page is busy past the time that a clock would allow.
+    await page.evaluate(() => {
+      const end = performance.now() + 700;
+      while (performance.now() < end);
+    });
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await painted(page);
+  };
+  await open(page);
+  await meetingsPage(page);
+  await page.getByRole('tab', { name: /Commitments/ }).click();
+  const box = page
+    .locator('.commitment-card', { hasText: MAP })
+    .getByRole('checkbox', { name: 'Bring to next call' });
+  await box.scrollIntoViewIfNeeded();
+  const at = (await box.boundingBox())!;
+  await late(at.x + 5, at.y + 5, () => expect(box).toBeChecked());
+  await expect(box).toBeChecked();
+  expect(await sent(page, 'set_next_call_choice')).toHaveLength(1);
+
+  await page.getByRole('tab', { name: 'All meetings' }).click();
+  await openSeries(page, PLANNING);
+  await tick(page, STAGE, LICENCE);
+  await notebook(page);
+  await call(page);
+  await stop(page);
+  await expect.poll(() => stored(page)).toEqual([]);
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(3);
+  await carry(page, STAGE).scrollIntoViewIfNeeded();
+  const button = (await carry(page, STAGE).boundingBox())!;
+  await late(button.x + 10, button.y + 10, () =>
+    expect(rows(page)).toHaveCount(1),
+  );
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(2);
+  expect(await stored(page)).toHaveLength(1);
+});
+
 test('a key press on another row straight after a tick counts', async ({
   page,
 }) => {
