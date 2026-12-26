@@ -298,7 +298,16 @@ export function CommitmentsView({
           : `${commitments.length} commitments`;
 
   return (
-    <div className="commitments-view">
+    <div
+      className="commitments-view"
+      onClickCapture={(event) => {
+        // A double click acts once, however late its second click is handled
+        // and whatever the first put under the pointer.
+        if (event.detail < 2) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
       <p className="visually-hidden" role="status">
         {notice}
       </p>
@@ -462,16 +471,7 @@ export function CommitmentsView({
                       )}
                     </div>
                     {call && record.status === 'open' && (
-                      <label
-                        className="commitment-bring"
-                        onClickCapture={(event) => {
-                          // A double click ticks once, however late its
-                          // second click is handled.
-                          if (event.detail < 2) return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                        }}
-                      >
+                      <label className="commitment-bring">
                         <input
                           type="checkbox"
                           checked={call.chosen.has(key)}

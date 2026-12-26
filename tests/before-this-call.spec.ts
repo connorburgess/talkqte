@@ -1765,14 +1765,20 @@ test('a double click carries one row and ticks one box, however late its second 
   await open(page);
   await meetingsPage(page);
   await page.getByRole('tab', { name: /Commitments/ }).click();
-  const box = page
-    .locator('.commitment-card', { hasText: MAP })
-    .getByRole('checkbox', { name: 'Bring to next call' });
-  await box.scrollIntoViewIfNeeded();
-  const at = (await box.boundingBox())!;
-  await late(at.x + 5, at.y + 5, () => expect(box).toBeChecked());
-  await expect(box).toBeChecked();
-  expect(await sent(page, 'set_next_call_choice')).toHaveLength(1);
+  const box = (text: string) =>
+    page
+      .locator('.commitment-card', { hasText: text })
+      .getByRole('checkbox', { name: 'Bring to next call' });
+  // The first tick adds a button above the list, which can move the rows.
+  await box(CRATES).click();
+  await expect(box(CRATES)).toBeChecked();
+  await box(MAP).scrollIntoViewIfNeeded();
+  const at = (await box(MAP).boundingBox())!;
+  await late(at.x + 5, at.y + 5, () => expect(box(MAP)).toBeChecked());
+  // The second click was on the same box.
+  expect((await box(MAP).boundingBox())!.y).toBe(at.y);
+  await expect(box(MAP)).toBeChecked();
+  expect(await sent(page, 'set_next_call_choice')).toHaveLength(2);
 
   await page.getByRole('tab', { name: 'All meetings' }).click();
   await openSeries(page, PLANNING);
@@ -1781,13 +1787,13 @@ test('a double click carries one row and ticks one box, however late its second 
   await call(page);
   await stop(page);
   await expect.poll(() => stored(page)).toEqual([]);
-  await expect(unticked(page).getByRole('listitem')).toHaveCount(3);
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(4);
   await carry(page, STAGE).scrollIntoViewIfNeeded();
   const button = (await carry(page, STAGE).boundingBox())!;
   await late(button.x + 10, button.y + 10, () =>
     expect(rows(page)).toHaveCount(1),
   );
-  await expect(unticked(page).getByRole('listitem')).toHaveCount(2);
+  await expect(unticked(page).getByRole('listitem')).toHaveCount(3);
   expect(await stored(page)).toHaveLength(1);
 });
 
