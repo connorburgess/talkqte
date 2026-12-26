@@ -20,9 +20,9 @@ Speaker names/roles, imported context, saved notes, cues and other meetings are 
 
 ## Text from a shared screen
 
-**Nothing reads the screen yet.** TalkQTE takes no picture of the screen, asks for no Screen Recording permission and has no setting for this. No ordinary build contains code that adds a screen to a meeting, so today every question is sent exactly as described above and no page mentions screens. The [Rust engine](../src-tauri/src/meeting_qa/screens.rs) and the pages are ready for a later reader. Whether it would be on by default is not decided.
+**Nothing reads the screen.** There is no capture, no Screen Recording permission and no setting for it, and no ordinary build can add a screen to a meeting. So today every question is sent exactly as described above, and no page mentions screens. The [Rust rules](../src-tauri/src/meeting_qa/screens.rs) and the pages below run only in tests with made-up text.
 
-When a meeting does have [kept screens](meeting-history.md#text-from-a-shared-screen), a whole-meeting question carries them:
+If a meeting had [kept screens](meeting-history.md#text-from-a-shared-screen), a whole-meeting question would carry them:
 
 - **Beside the transcript.** Each screen goes with an ID and its time. The whole transcript still goes, or no request does.
 - **Room.** The 512 KiB request limit and the cost limits stay as they are. If the screens don't fit, the oldest are left out first. Before **Send**, one line says how many screens go with the question and how many older ones were left out. The estimate shown includes them.

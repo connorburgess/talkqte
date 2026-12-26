@@ -4,9 +4,7 @@ Built 24 November 2026 (distilled UI copy updated 25 November 2026). The noteboo
 
 ## Capture disclosure and transcript retention
 
-Transcript saving is independent of cue processing. New meetings with content save by default. **Ask each time** can write an unencrypted recovery file before you choose **Keep meeting**. Even with **Don’t save** or **Ask each time**, explicit save actions and automatic stops after unanswered prompts can save a meeting. Check the ended-session status to confirm the result. Lab runs do not save meetings.
-
-Kept meetings and recovery files can include the live question count. [Ask](live-questions.md#follow-ups-and-retention) keeps question and answer text in memory only.
+Transcript saving is independent of cue processing: turning cues off doesn't change what is saved. [Keeping a meeting](#keeping-a-meeting) says when a meeting or a recovery file is written, also under **Ask each time** and **Don’t save**. Kept meetings and recovery files can include the live question count, but [Ask](live-questions.md#follow-ups-and-retention) keeps question and answer text in memory only.
 
 ### Local saved-summary edits
 
@@ -143,7 +141,7 @@ Ask count and microphone diagnostics.
 
 ## Text from a shared screen
 
-**Nothing reads the screen yet**, so no meeting has one. A saved meeting has a place for text from a shared screen (`screens` in `meeting.json`), written and tested ahead of any capture. The only function that adds one is compiled for tests alone. A picture has no place in it at all.
+**Nothing reads the screen**, so no meeting has any of this text. The saved meeting only has a place for it (`screens` in `meeting.json`), and the one function that adds a screen is compiled for tests alone. A picture has no place in it at all.
 
 - **What it holds.** An ID, the time in the meeting, and up to 2,000 characters of text. It is kept at most every 15 seconds and 120 times an hour. A meeting holds up to 480 screens or 256 KiB of them. After that the oldest go. If a very long meeting's file would be over 16 MiB, its oldest screens go first, before the record of cue outcomes and before the save is refused ([bounds](../src-tauri/src/screen_text.rs)).
 - **Where it goes.** Into the saved meeting and its recovery copy, through **Resume**, **Update saved meeting**, **Keep meeting** and **Discard**. Only [Ask](live-questions.md#text-from-a-shared-screen) uses it. It is left out of the Markdown export, search, meeting notes, prior context, series pages, cues, the live list and lab runs. **Keep new transcript only** leaves it out too.
@@ -269,12 +267,10 @@ Keeping a queued copy has its own mark (`.keep-intent`) and is finished in the
 same way. If that Keep crashed before the mark, the offer returns and the
 unfinished file goes, once it can be read.
 
-**Going back to an older build.** A build that doesn't know the mark offers the
-recovery copy. After **Keep in Meetings** there, the interrupted save is not
-listed beside it. Its file stays, not shown, because it can hold later notes
-than the copy, and goes when you delete that meeting. A **Discard** there leaves
-nothing on disk that says so: the next launch of a newer build lists the
-meeting, and you can delete it.
+[An older build](release-path.md#going-back-to-an-older-build) doesn't know the mark
+and offers the recovery copy. After **Keep in Meetings** there, the unfinished file
+stays, not shown, because it can hold later notes than the copy, and goes when you
+delete that meeting.
 
 **A recovery copy that never got its place.** `recovery.json` is replaced by
 writing `.recovery.json.<process>.tmp` first. A crash in between leaves that

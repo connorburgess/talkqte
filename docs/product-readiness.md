@@ -6,24 +6,36 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Settings, one press and shared-screen text — 27 December 2026
+
+Reviewed the diffs and source of [#1016 to #1019](https://github.com/connorburgess/talkqte/compare/c61435f5...01abdd72) (P3, U6, U7, U10). Neither this entry nor any of 26 December closes a roadmap item.
+
+- **Settings (#1017).** The keyboard focus returns to a control after its change is saved, and a question takes it on the safe answer. The keys section says every use of a key. **Glance view** is now **Cue text size**, **Question timing** is **Cue timing**, and **Floating question window** is **Show the companion**.
+- **One press during a call (#1018).** A held key, a second Enter or a double click no longer acts on what takes the button's place. A button that stops something always works, except for the second click of the double click that started it.
+- **Text from a shared screen (#1016, #1019).** The [store](meeting-history.md#text-from-a-shared-screen), the [Ask rules](live-questions.md#text-from-a-shared-screen) and the pages exist. **Nothing reads the screen:** there is no capture, permission or setting, so nobody using the app sees any of it.
+
+**Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. No provider was asked a question with screen text.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with this source. Corrected: which features use each key, and the names of three settings.
+
+**Next readiness blocker (U6, U7, U16, U17), for this entry and those of 26 December:** nobody has used these changes in a built app. **Acceptance check:** checks 23, 24 and 32 to 41 [below](#native-mac-checks-still-open) pass, with the build and macOS version recorded. For 34 and 35, record the `nextCall` entries too.
+
 ## Held keys, Undo and refused changes — 26 December 2026
 
-Reviewed the diffs and source of [#1009](https://github.com/connorburgess/talkqte/pull/1009), [#1010](https://github.com/connorburgess/talkqte/pull/1010), [#1011](https://github.com/connorburgess/talkqte/pull/1011), [#1012](https://github.com/connorburgess/talkqte/pull/1012) and the change of refused writes that follows it (P3, U6, U7). Nothing here closes a roadmap item.
+Reviewed the diffs and source of [#1009](https://github.com/connorburgess/talkqte/pull/1009), [#1010](https://github.com/connorburgess/talkqte/pull/1010), [#1011](https://github.com/connorburgess/talkqte/pull/1011), [#1012](https://github.com/connorburgess/talkqte/pull/1012) and [#1013](https://github.com/connorburgess/talkqte/pull/1013) (P3, U6, U7).
 
 - **One press does one thing (#1009 to #1011).** A held key or a double click no longer acts on what moves into its place, such as the next commitment or mark. Held arrow and Tab keys work. When the pressed button goes, the focus stays on the page.
 - **The same words everywhere (#1011).** The row action after Stop is **Bring to next call**, like the tick. The person a commitment is for is the **Owner**, and its button is **Edit**. **Since last time** heads its questions **Open questions**.
 - **Undo for a removed commitment (#1012).** The last removal [can be undone](meeting-history.md#undo-after-removing-a-commitment) until the page is left. Nothing about it is stored.
-- **A refused change is told as it is.** When the disk refuses a change of a saved meeting or a folder, the message no longer says that nothing changed [after a change was saved](meeting-history.md#write-failure-acceptance-and-remaining-recovery-work).
+- **A refused change is told as it is (#1013).** When the disk refuses a change of a saved meeting or a folder, the message no longer says that nothing changed [after a change was saved](meeting-history.md#write-failure-acceptance-and-remaining-recovery-work).
 
 **Evidence.** Fictional Rust tests that refuse writes in temporary folders, and Chromium and WebKit tests with a stand-in for the native side.
 
-**Installed.** On 26 December 2026 the build from `d8f719cf` (#1010, so without #1011 and #1012) was installed on one Mac. It launched, and its saved files were the same before and after. No session, capture or provider request was started in it, so nothing in it was tried in use.
-
-**Next readiness blocker (U6):** nobody has undone a removal in a built app. **Acceptance check:** check 40 below passes, with the build and macOS version recorded.
+**Installed.** On 26 December 2026 the build from `d8f719cf` (#1010, and nothing merged after it) was installed on one Mac. It launched, and its saved files were the same before and after. No session, capture or provider request was started in it, so nothing in it was tried in use.
 
 ## Models, notes cost and Stop — 26 December 2026
 
-Reviewed the diffs and source of [#1000 to #1004](https://github.com/connorburgess/talkqte/compare/d2d55515...acc292ef), which are merged. Nothing here closes a roadmap item, and none of it has been tried in an installed app.
+Reviewed the diffs and source of [#1000 to #1004](https://github.com/connorburgess/talkqte/compare/d2d55515...acc292ef), which are merged.
 
 - **Current models (#1002).** OpenAI and Gemini models that were retired are [replaced](provider-keys.md#models-and-prices), and a saved retired choice [says so](provider-keys.md#if-you-chose-a-model-that-was-retired). No real OpenAI or Gemini request has confirmed the new ones.
 - **Notes cost (#1002).** The model and its likely and highest cost are [shown before **Generate notes** is pressed](meeting-notes.md). If either changed since, nothing is sent.
@@ -34,31 +46,25 @@ Reviewed the diffs and source of [#1000 to #1004](https://github.com/connorburge
 
 **Evidence.** Fictional Rust tests with authored replies, and Chromium and WebKit tests with a stand-in for the native side.
 
-**Next readiness blocker:** nobody has used these in a built app. **Acceptance check:** checks 38 and 39 below pass, with the build and macOS version recorded.
-
 ## Lines from several meetings — 26 December 2026
 
-Reviewed the source of the tray in **Meetings** (**U6**), merged in [#1007](https://github.com/connorburgess/talkqte/pull/1007). Nothing here closes a roadmap item, and none of it has been tried in an installed app.
+Reviewed the source of the tray in **Meetings** (**U6**), merged in [#1007](https://github.com/connorburgess/talkqte/pull/1007).
 
 - **What the person can do.** Add search result lines from several meetings to a tray and read them oldest first, open each at its place, take one off or empty the tray. [The tray](meeting-history.md#keeping-a-meeting) has the rules. Asking about only those lines is on hold and not built.
 - **Evidence.** Fictional Chromium and WebKit tests in `tests/line-tray.spec.ts`: date order whatever order they were added in, words held back until read again, each departure said once by reason, one line for one press, the limit, and no command argument or browser storage holding a row's words.
 - **Remaining gaps.** The stand-in is not Rust: no test runs the tray against the real commands. A reload stands in for a quit. VoiceOver has not read the rows or messages. Search offers one line per place in a meeting, so another line there needs a narrower search. Whether anyone uses it is unknown.
 
-**Next readiness blocker (U6):** nobody has used the tray in a built app. **Acceptance check:** check 37 below passes, with the build and macOS version recorded.
-
 ## Before this call — 26 December 2026
 
-Reviewed the source of the stored choices for the next call and of the pages that use them (**U16**), merged in [#998](https://github.com/connorburgess/talkqte/pull/998) and [#1005](https://github.com/connorburgess/talkqte/pull/1005). Nothing here closes a roadmap item, and none of it has been tried in an installed app.
+Reviewed the source of the stored choices for the next call and of the pages that use them (**U16**), merged in [#998](https://github.com/connorburgess/talkqte/pull/998) and [#1005](https://github.com/connorburgess/talkqte/pull/1005).
 
 - **What the person can do.** On a series' **Since last time** page: see the linked meetings' open commitments at the top and the last meeting's marks in its card, and tick commitments and open questions for the next call. The ticks are there after a quit and on the **Loose ends** checklist beside the next live session. Stop empties the list, and what was not ticked is offered once with **Bring to next call**. [Before this call](loose-ends.md#before-this-call) has the rules.
-- **Evidence.** Fictional Rust tests for the stored list and its three commands ([Choices for the next call](meeting-history.md#choices-for-the-next-call)). Fictional Chromium and WebKit tests in `tests/before-this-call.spec.ts`, on a stand-in that mirrors those commands and keeps its stored choices across a reload: rows shown only from the newest read, never another series' rows, no command or storage holding a row's words, one write for one press, each departure said once and only when the checklist is on screen, Stop clearing in a command of its own, and nothing cleared when the rows could not be read.
+- **Evidence.** Fictional Rust tests for the [stored list and its three commands](meeting-history.md#choices-for-the-next-call), and Chromium and WebKit tests of the pages in `tests/before-this-call.spec.ts`, on a stand-in that keeps its stored choices across a reload.
 - **Remaining gaps.** The stand-in is not Rust: no test runs the pages against the real commands. A reload stands in for a quit. VoiceOver has not read the new rows or messages. The next session takes every choice, from any series, because nothing connects a call to a series. A choice whose meeting cannot be read is said once in each launch for as long as that lasts. Whether anyone uses it is unknown.
-
-**Next readiness blocker (U16):** no built app has shown that a tick survives a quit and reaches the next call. **Acceptance check:** checks 34 and 35 below pass on a built app, with the build, macOS version and the `nextCall` entries recorded.
 
 ## After Stop, commitments from marks, suggested series and refused commands — 26 December 2026
 
-Reviewed the descriptions, diffs and source of [#986 to #998](https://github.com/connorburgess/talkqte/compare/af51e196...ff2955f6). All are merged. None has been checked in an installed app. This review ran no app tests. Nothing here closes a roadmap item.
+Reviewed the descriptions, diffs and source of [#986 to #998](https://github.com/connorburgess/talkqte/compare/af51e196...ff2955f6). All are merged. This review ran no app tests.
 
 What changed for the person (P3, U6, U9, U16, U17):
 
@@ -72,8 +78,6 @@ What changed for the person (P3, U6, U9, U16, U17):
 **In Rust only, with nothing on screen:** a [follow-up drafted from marks](live-questions.md#the-deciding-test) (#996), since judged and not offered. The stored choices of #998 are used by [Before this call](#before-this-call--26-december-2026).
 
 **Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. No real calendar account was connected.
-
-**Next readiness blocker (U6, U17):** nobody has used these in a built app. **Acceptance check:** checks 23, 24, 32 and 33 below pass, with the build and macOS version recorded.
 
 ## Google Meet names check — 25 December 2026
 
@@ -144,7 +148,7 @@ The only list, also for the entries of 21 to 24 December. Use a built app in an 
 21. **Open from the companion.** Choose **Open** from **Meeting saved**, and in another session from **Kept**. Each must show its own meeting.
 22. **VoiceOver,** one screen at a time: Select lines, Marks, search results, pairs, Loose ends notices, Ask cancellation, errors and following a citation, the audio and recovery notices, and the reason that fields are read-only during a slow switch. Also the ticks, **Open commitments**, **Marks** and messages on a **Since last time** page.
 23. **After Stop.** With two rows on the checklist and one ticked, mark two lines and stop. The ended session must list both marks and only the row not ticked, and each mark must open its line. Before leaving the page, search the app's data folder and WebKit's website data for the row's words: no file may hold them apart from the earlier meeting they came from. Open Settings and return: the row must be gone.
-24. **A marked line kept as a commitment.** In a saved meeting, keep a marked line as a commitment by keyboard, quit and relaunch: it must be under **Open** in **Commitments** with its line, and its tag in the meeting. Resume that meeting and stop: it must still be there. Open `meeting.json`: `lineCommitments` must hold no words of the line. Read the form, its messages and the row for a line no longer found with VoiceOver. Then, with a session of that meeting ended and still in the Notebook, mark the kept line as a likely echo there and choose **Update saved meeting** while **Commitments** is open: its card must lose the line's words at once and then leave, with nothing read out from the old line. Only the stand-in sends this signal in tests; Rust's own is not run by any.
+24. **A marked line kept as a commitment.** In a saved meeting, keep a marked line as a commitment by keyboard, quit and relaunch: it must be under **Open** in **Commitments** with its line, and its tag in the meeting. Resume that meeting and stop: it must still be there. Open `meeting.json`: `lineCommitments` must hold no words of the line. Read the form, its messages and the row for a line no longer found with VoiceOver. A line that changes later can't be tried by hand: no button marks a line as an echo. Only the stand-in sends that signal in tests; Rust's own is not run by any.
 
 These need a way to refuse or delay one step, so prepare it first:
 
@@ -182,6 +186,10 @@ These came with [the models, notes cost and Stop](#models-notes-cost-and-stop--2
 This came with [Undo for a removed commitment](meeting-history.md#undo-after-removing-a-commitment):
 
 40. **Undo a removal.** In a fictional saved meeting with kept notes, confirm an action item, correct it and close it. In **Meetings → Commitments**, choose **Closed**, then **Remove** by keyboard with VoiceOver on. The line that it was removed must be read and the focus be on **Undo**. Press it: the commitment must be back, closed, with its correction and the focus. Do the same under **Confirm commitments** in the meeting. Remove it again, then quit and relaunch: it must stay removed, with no **Undo**.
+
+This came with [one press during a call](#settings-one-press-and-shared-screen-text--27-december-2026):
+
+41. **Double presses in the companion.** With **Companion position** at **Bottom right**, start a session and double-click the live transcript button in the companion's bar. The window must grow under the still pointer and the transcript stay open, with nothing else pressed. Click another button at once: it must act. Close the transcript and repeat with **Top right**, where the window grows the other way. Then double-click **Start live session** in the notebook: the session must start and not be cancelled.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

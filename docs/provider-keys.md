@@ -6,9 +6,9 @@ key for the chosen cue provider (`Anthropic`, `OpenAI`, or `Gemini`). This page
 describes how the keys are stored and the commands the notebook uses. Live
 sessions use the chosen transcription provider's key for
 [transcription](cloud-transcription.md) and the selected cue provider's key for
-[cue decisions](own-key-cues.md). After a session, that same selected provider's
-key can also write [meeting notes](meeting-notes.md), one confirmed request per
-meeting.
+[cues and the live list](own-key-cues.md). The transcription key is also used for
+dictation. The cue provider's key also answers [Ask](live-questions.md) questions
+and writes [meeting notes](meeting-notes.md), each only when the person sends it.
 
 ## In Settings
 
