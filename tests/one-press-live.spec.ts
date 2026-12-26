@@ -284,6 +284,73 @@ for (const [kind, between, shown] of [
     expect(await count(page, 'set_live_cues_paused')).toBe(3);
   });
 
+/** The place on the screen that every mouse event reports: always the same, as
+ * in WebKit on Linux, or that of a companion whose window keeps its bottom or
+ * its top edge while it grows. */
+const screenPlace = (page: Page, place: 'constant' | 'bottom' | 'top') =>
+  page.addInitScript((place) => {
+    const report = (name: string, get: (this: MouseEvent) => number) =>
+      Object.defineProperty(MouseEvent.prototype, name, { get });
+    report('screenX', function () {
+      return place === 'constant' ? 0 : this.clientX + 900;
+    });
+    report('screenY', function () {
+      if (place === 'constant') return 0;
+      return this.clientY + (place === 'bottom' ? 1000 - innerHeight : 100);
+    });
+  }, place);
+
+test('Where the screen gives no place, a press elsewhere acts and a double click acts once', async ({
+  page,
+}) => {
+  await screenPlace(page, 'constant');
+  await live(page, '/?live');
+  await button(page, 'Pause cues').click();
+  await button(page, 'Start turn').click();
+  await expect(button(page, 'Restart turn')).toBeVisible();
+  await settled(page);
+  expect(await count(page, 'set_live_cues_paused')).toBe(1);
+  await realDoubleClick(page, button(page, 'Resume cues'));
+  await settled(page);
+  expect(await count(page, 'set_live_cues_paused')).toBe(2);
+});
+
+for (const edge of ['bottom', 'top'] as const)
+  test(`A double click acts once while the companion grows from its ${edge} edge`, async ({
+    page,
+  }) => {
+    await screenPlace(page, edge);
+    await dock(page);
+    await page.setViewportSize({ width: 320, height: 76 });
+    const notes = button(page, 'Prepared notes');
+    const box = (await notes.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const press = async (y: number, clickCount: number) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount });
+      await page.mouse.up({ clickCount });
+    };
+    await press(y, 1);
+    await expect.poll(() => count(page, 'set_companion_notes_peek')).toBe(1);
+    // The window grows, and the pointer stays where it is on the screen.
+    await page.setViewportSize({ width: 320, height: 232 });
+    const under = edge === 'bottom' ? y + 232 - 76 : y;
+    await page.evaluate(() => {
+      const seen = { through: 0 };
+      document.addEventListener('click', () => seen.through++);
+      (window as unknown as { seen: typeof seen }).seen = seen;
+    });
+    const through = () =>
+      page.evaluate(
+        () => (window as unknown as { seen: { through: number } }).seen.through,
+      );
+    await press(under, 2);
+    expect(await through()).toBe(0);
+    // Elsewhere in the grown window a press goes through at once.
+    await press(under > 116 ? 40 : 190, 1);
+    expect(await through()).toBe(1);
+  });
+
 test('Stop asks its question right after Pause, and a double click on Stop does not answer it', async ({
   page,
 }) => {
