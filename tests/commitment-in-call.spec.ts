@@ -165,9 +165,7 @@ test('ticking covers it for this call only, and Stop empties the list for the ne
   await page.getByRole('button', { name: /^Open Loose ends/ }).click();
   const before = await page.evaluate(() => window.historyTest.meetings());
 
-  await expect(panel(page)).toContainText(
-    'It never closes a commitment or edits the earlier meeting.',
-  );
+  await expect(panel(page)).toContainText('A tick doesn’t close a commitment.');
   await panel(page).getByRole('checkbox').check();
   await expect(panel(page)).toContainText('1/1 covered');
   // Speech and a cue change nothing.
@@ -397,7 +395,7 @@ test('a corrected name reaches the list and keeps the tick', async ({
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await page.getByRole('tab', { name: /Commitments/ }).click();
   await card(page, PALLETS)
-    .getByRole('button', { name: 'Edit correction' })
+    .getByRole('button', { name: 'Edit', exact: true })
     .click();
   await page.getByLabel('Owner (optional)').fill('Alexa Moreno');
   await page.getByRole('button', { name: 'Save correction' }).click();
@@ -573,3 +571,28 @@ test('the checklist stands clear of the line under the cues', async ({
   const box = (await panel(page).boundingBox())!;
   expect(box.y - (above.y + above.height)).toBeGreaterThanOrEqual(24);
 });
+
+for (const width of [390, 1320])
+  test(`at ${width} px a loose end shows its meeting's date alone, on one line, and one line of help`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page);
+    await startLive(page);
+    await chooseAndReturn(page, PRICING);
+    await expect(rows(page).locator('.loose-ends-source')).toHaveText(
+      /^Meridian supplier call · Jun (18|19), 2025$/,
+    );
+    const lines = (selector: string) =>
+      panel(page)
+        .locator(selector)
+        .evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return new Set(
+            [...range.getClientRects()].map(({ top }) => Math.round(top)),
+          ).size;
+        });
+    expect(await lines('.loose-ends-day')).toBe(1);
+    expect(await lines('.loose-ends-help')).toBe(1);
+  });

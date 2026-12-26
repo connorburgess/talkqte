@@ -156,11 +156,11 @@ Proposed on 25 December 2026. Until then, everything across meetings started fro
 
 ### 12. Wrap-up page
 
-Stop a supplier call. The ended session shows the lines you marked, the checklist rows you never ticked and the topics. Open a mark at its line, or choose **Carry to next call** on a row.
+Stop a supplier call. The ended session shows the lines you marked, the checklist rows you never ticked and the topics. Open a mark at its line, or choose **Bring to next call** on a row.
 
 **Why open it?** The call ends with what you flagged and what you left unticked, instead of only a saved file.
 
-**First version built** · Local, in the ended session's Focus column; no provider request, stored format, permission or prompt. Marks are read from the saved meeting. Unticked rows are held in memory only while that page is on screen. **Carry to next call** stores the row's choice again, as [item 14](#14-before-this-call) does, so it is there after a quit. See [After Stop](loose-ends.md#after-stop-what-was-not-ticked). Covered by fictional Chromium and WebKit tests; the installed app, VoiceOver and real calls remain open.
+**First version built** · Local, in the ended session's Focus column; no provider request, stored format, permission or prompt. Marks are read from the saved meeting. Unticked rows are held in memory only while that page is on screen. **Bring to next call** stores the row's choice again, as [item 14](#14-before-this-call) does, so it is there after a quit. See [After Stop](loose-ends.md#after-stop-what-was-not-ticked). Covered by fictional Chromium and WebKit tests; the installed app, VoiceOver and real calls remain open.
 
 **Proof and stop** · Fictional session: two marks, one of two rows ticked. The page shows exactly those; a window that closes before it opens shows no checklist. Stop if any checklist text reaches a saved file or a request.
 

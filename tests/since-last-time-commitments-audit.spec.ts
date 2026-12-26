@@ -208,7 +208,7 @@ test('keyboard tab navigation, inline editor focus return, separate correction l
     'Quoted from notes',
   );
   await expect(
-    firstRow.getByRole('button', { name: 'Edit correction' }),
+    firstRow.getByRole('button', { name: 'Edit', exact: true }),
   ).toBeFocused();
 
   // Edit notes to trigger stale "Needs reconfirmation" and verify Direction C warm surface + uniform border + axe.

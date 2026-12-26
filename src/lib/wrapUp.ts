@@ -96,7 +96,7 @@ function questionDeparture(gone: QuestionDeparture[]): string {
  * Strictly in-memory in React: never persisted, never sent to Rust,
  * providers, prior context, recovery, exports or the companion. Stop empties
  * the stored list of choices, so a reload, crash or quit leaves nothing of
- * these rows. **Carry to next call** stores a row's choice again, as IDs. */
+ * these rows. **Bring to next call** stores a row's choice again, as IDs. */
 export interface UntickedChecklist {
   session: string;
   questions: ChecklistQuestion[];

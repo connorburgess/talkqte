@@ -633,7 +633,7 @@ test('a commitment that leaves the list hands focus to the next one, and a held 
   const press = (at: number, name: string) =>
     cards.nth(at).getByRole('button', { name, exact: true });
 
-  await press(0, 'Edit correction').focus();
+  await press(0, 'Edit').focus();
   await holdKey(page);
   await expect(page.getByLabel('Owner (optional)')).toBeFocused();
   await page.keyboard.press('Escape');

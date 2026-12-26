@@ -46,7 +46,7 @@ import './saved-marks.css';
 
 const SECTION_ORDER: { key: LooseEndSection; heading: string }[] = [
   { key: 'decisions', heading: 'Decisions' },
-  { key: 'openQuestions', heading: 'Open at this meeting' },
+  { key: 'openQuestions', heading: 'Open questions' },
   { key: 'actionItems', heading: 'Action items' },
 ];
 
@@ -709,6 +709,7 @@ export function MeetingSeriesView({
               <h2 id={`${id}-commitments`}>
                 Open commitments ({data.commitments.length})
               </h2>
+              {call && <p className="series-pick-heading">{bring}</p>}
               <ul className="series-item-list">
                 {data.commitments.map((record) => {
                   const key = commitmentKey(record);
@@ -905,6 +906,9 @@ export function MeetingSeriesView({
                       <h3 className="series-section-heading">
                         {group.heading}
                       </h3>
+                      {group.key === 'openQuestions' && call && (
+                        <p className="series-pick-heading">{bring}</p>
+                      )}
                       <ul className="series-item-list">
                         {group.items.map((item) => {
                           const itemKey = entryKey(item);

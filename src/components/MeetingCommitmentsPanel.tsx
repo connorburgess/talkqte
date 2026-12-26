@@ -621,7 +621,7 @@ export function MeetingCommitmentsPanel({
                             setEditingActionId(confirmed.actionId);
                           }}
                         >
-                          Edit correction
+                          Edit
                         </button>
                         <button
                           key="toggle-status"

@@ -142,11 +142,9 @@ test('two similarly titled series stay separate, newest-first, with saved note-l
     'Harbor rollout sync · North W1',
   ]);
 
-  // Open questions are labelled "Open at this meeting".
+  // Named as the notes name them.
   await expect(
-    page
-      .getByRole('heading', { level: 3, name: 'Open at this meeting' })
-      .first(),
+    page.getByRole('heading', { level: 3, name: 'Open questions' }).first(),
   ).toBeVisible();
 
   // Typed timestamp "(0:09)" in Decisions stays plain text, never a transcript link.

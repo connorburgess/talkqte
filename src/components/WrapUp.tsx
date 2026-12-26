@@ -146,8 +146,8 @@ export function WrapUp({
                     className="text-button wrap-up-carry"
                     aria-label={
                       row.held
-                        ? 'Carry to next call'
-                        : `Carry to next call: ${row.text}`
+                        ? 'Bring to next call'
+                        : `Bring to next call: ${row.text}`
                     }
                     data-carry-key={row.key}
                     // A held key repeats onto the row that takes focus.
@@ -167,7 +167,7 @@ export function WrapUp({
                       onCarry(row.key);
                     }}
                   >
-                    Carry to next call
+                    Bring to next call
                   </button>
                 </li>
               ))}

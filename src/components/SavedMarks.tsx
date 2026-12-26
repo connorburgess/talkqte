@@ -672,7 +672,7 @@ export function SavedMarks({
                   >
                     <div className="commitment-form-grid">
                       <label className="history-field">
-                        Who
+                        Owner
                         <input
                           type="text"
                           value={forming.owner}

@@ -292,7 +292,7 @@ for (const width of [390, 1320]) {
     ]);
     // Quiet: one action, and no words about how it works.
     await expect(unticked(page).getByRole('button')).toHaveText([
-      'Carry to next call',
+      'Bring to next call',
     ]);
     await expect(unticked(page).locator('p')).toHaveCount(0);
     await expect(marks(page).locator('p')).toHaveCount(0);
@@ -433,7 +433,7 @@ test('the checklist words reach no command, request, saved meeting, export or st
 
   // The page holds the rows; carry one, so that path is searched too.
   await unticked(page)
-    .getByRole('button', { name: `Carry to next call: ${PERMIT}` })
+    .getByRole('button', { name: `Bring to next call: ${PERMIT}` })
     .click();
   await expect(checklist(page)).toContainText(PERMIT);
   // An export of the ended session, and one of its saved meeting.
@@ -471,12 +471,12 @@ test('the checklist words reach no command, request, saved meeting, export or st
   ).toEqual([]);
 });
 
-test('Carry to next call puts the row on the checklist for the next session', async ({
+test('Bring to next call puts the row on the checklist for the next session', async ({
   page,
 }) => {
   await proofSession(page);
   const carry = unticked(page).getByRole('button', {
-    name: `Carry to next call: ${PERMIT}`,
+    name: `Bring to next call: ${PERMIT}`,
   });
   await carry.focus();
   await page.keyboard.press('Enter');
@@ -658,12 +658,12 @@ test('Stop asks as before and the page neither ends nor starts anything', async 
   // The Stop above is among them, so the count can tell a new one.
   expect(sentBefore).toBeGreaterThan(0);
   await unticked(page)
-    .getByRole('button', { name: `Carry to next call: ${PRICING}` })
+    .getByRole('button', { name: `Bring to next call: ${PRICING}` })
     .press('Enter');
   // With a row left, focus stays in the list, on that row's action.
   await expect(
     unticked(page).getByRole('button', {
-      name: `Carry to next call: ${PERMIT}`,
+      name: `Bring to next call: ${PERMIT}`,
     }),
   ).toBeFocused();
   await page.waitForTimeout(SETTLED_MS);
@@ -687,7 +687,7 @@ async function twoRows(page: Page) {
   await expect(unticked(page).getByRole('listitem')).toHaveCount(2);
 }
 const carry = (page: Page, text: string) =>
-  unticked(page).getByRole('button', { name: `Carry to next call: ${text}` });
+  unticked(page).getByRole('button', { name: `Bring to next call: ${text}` });
 
 test('a double click carries one row, and a click a moment later carries the next', async ({
   page,
@@ -839,7 +839,7 @@ test('a carried question is read again and shown on the checklist', async ({
   await expect(unticked(page)).toHaveCount(0);
 });
 
-test('a held arrow key still scrolls from Carry to next call', async ({
+test('a held arrow key still scrolls from Bring to next call', async ({
   page,
 }) => {
   await twoRows(page);
