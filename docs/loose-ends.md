@@ -92,7 +92,6 @@ Open a series' **Since last time** page before a call ([proposal 14](feature-pro
 
 Fictional Chromium and WebKit checks are in `tests/before-this-call.spec.ts`, with two similarly named series of three meetings each; the stand-in records every command with its arguments and keeps its stored choices across a reload. The installed app, VoiceOver, a real quit and relaunch, and real meetings have not been tried.
 
-
 ## After Stop: what was not ticked
 
 Stop a call with the Notebook page selected. The ended session lists, in its Focus column under the topics the Live list already shows there, the lines you marked and the checklist rows you never ticked ([proposal 12](feature-proposals.md#12-wrap-up-page)). It asks nothing, nothing new shows during the call, and Stop itself is unchanged.
@@ -131,7 +130,7 @@ Unlink removes membership and any dependent selections without changing the orig
 
 At the start of each read or generation, capture the deletion counter, source IDs and revisions. Carry them through selection, display, copy, export and save. Every successful single or bulk deletion advances the counter under the runtime lock. Check the counter under that lock before accepting a result. If it changed, proceed only when every source still exists at the expected revision with the same series membership. A surviving source cannot vouch for a missing one.
 
-If any source is unknown, missing or deleted, discard the whole pending result, the selections and checklist questions from that series, and queued copies. Say “A source could not be verified after deletion. Open the series again.” Keep titles and excerpts out of the message. Rebuild from surviving records. A cancelled deletion or a failed deletion with the source intact preserves pending work.
+If any source is unknown, missing or deleted, discard the whole pending result, the selections from that series, and queued copies. Checklist questions [leave by their own rule](#when-an-open-question-leaves). Say “A source could not be verified after deletion. Open the series again.” Keep titles and excerpts out of the message. Rebuild from surviving records. A cancelled deletion or a failed deletion with the source intact preserves pending work.
 
 Extend the shared Rust Store deletion path, including companion deletion. Under the same lock, prepare an index without the ID in any series before removing the meeting directory and committing the index. Revoke pending reads and invalidate visible pages, citations and pending checklists across windows. Ignore late results by request generation and revalidate membership and revision before display. Preserve the current refusal to delete during a live session.
 

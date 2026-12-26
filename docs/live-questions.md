@@ -68,7 +68,7 @@ An answer can be up to 1,200 output tokens, and a model’s own thinking counts 
 | GPT-6 Luna, GPT-6.2 Sol and GPT-6.3 Astra                               | `reasoning.effort: "low"`             | All three [take it](https://developers.openai.com/api/docs/guides/reasoning)      |
 | Gemini 3.5 Flash-Lite, Gemini Helium and Gemini 4 Carbon                | `thinkingConfig.thinkingLevel: "LOW"` | All three [take it](https://aistudio.google.com/docs/thinking)                    |
 | Gemini 2.5 Flash-Lite (no longer offered; kept for people who chose it) | None                                  | It takes no level, and thinking is off unless asked for                           |
-| A custom model ID                                                       | None                                  | The model may refuse the setting                                                  |
+| A custom model ID                                                       | No request                            | Ask needs a model it has a price for                                              |
 
 Low effort makes a cut-off answer less likely. It doesn’t rule one out. If it happens, the page says that no answer came and that the request may still be billed. For a follow-up drafted from marks, the message says that no draft came. The output limit and the spending limits are unchanged, and the cost shown before **Send** counts the setting’s few bytes. A follow-up drafted from marks sends no such setting.
 
@@ -88,9 +88,23 @@ Likely echoes can’t be selected. As in ordinary Ask, a line kept with **It was
 
 ## A follow-up drafted from marks: the Rust commands
 
-**Nothing on screen uses this yet.** Two Rust commands exist, `marks_draft_scope` and `draft_from_marks`, and no window is allowed to call them. The screens come in a later change. Until then no mark and no line reaches a provider this way, and what [PRIVACY.md](../PRIVACY.md) and the README say about marks still holds.
+**Not offered.** It failed the test below, and no more tuning of this design is planned. `main` has only its Rust part: two commands, `marks_draft_scope` and `draft_from_marks`, which no window may call. The app sends no mark and no line to a provider this way, so what [PRIVACY.md](../PRIVACY.md) and the README say about marks holds.
 
-What the commands do, for a saved meeting only:
+### The deciding test
+
+On 26 December 2026 a model's drafts were judged blind on fictional meetings.
+
+| Version | Meetings | Items that stated more than their cited lines |
+| --- | --- | --- |
+| First | The first set | 15 of 49 |
+| After changes | The same set | 1 of 49 |
+| After changes | Twelve it had not seen | 7 of 48, where 4 were allowed |
+
+One of the 7 was a verdict that could not be used. The twelve unseen meetings also gave 2 wrong dates, where none was allowed. Two patterns stood out: a draft names what “it” or “them” means without a source for it, and gives an event's date as the task's date. The changes tested are not in `main`.
+
+### What its commands do
+
+For a saved meeting only:
 
 **Review.** `marks_draft_scope` takes the saved meeting’s ID and revision and the IDs of marked lines, in transcript order, at most 20. For each it takes the marked line and the two lines before and after it, counted among the lines Ask can send, so a likely echo is never sent and never counts as a neighbour. Windows that overlap or touch become one excerpt, with each line once. It returns those lines, the length of each excerpt, which lines are the named marks, the provider, the model, the most the request could cost and a ticket. It sends and spends nothing. A line that is not marked now, an echo, marks out of order or named twice, no marks, more than 20, a request over 512 KiB or over the cost limit, an unpriced model, or another request still out is an error, never a shorter request.
 
@@ -171,7 +185,7 @@ In the other direction, a good item is left out when the transcript writes a nam
 
 **Kept nowhere.** Rust keeps the reviewed lines only until Send and the draft not at all: it is returned to the caller. Nothing is written to the meeting’s file, the list, a recovery copy or an export, and ordinary Ask and questions about selected lines can’t see it. The three kinds wait for each other while one is out, and none can cancel another’s request. Removing or restoring a mark withdraws a draft on its way and no question.
 
-Checked with a fictional meeting and authored replies in the three provider formats. No provider has received such a request, so how often a real model’s items pass these checks, and how good the ones that pass are, is not known.
+The repository's tests use a fictional meeting and authored replies in the three provider formats. What a model wrote is in [the deciding test](#the-deciding-test).
 
 ## Follow-ups and retention
 

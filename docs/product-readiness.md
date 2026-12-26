@@ -6,9 +6,24 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Models, notes cost and Stop — 26 December 2026
+
+Reviewed the diffs and source of [#1000 to #1004](https://github.com/connorburgess/talkqte/compare/d2d55515...acc292ef), which are merged. Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
+
+- **Current models (#1002).** OpenAI and Gemini models that were retired are [replaced](provider-keys.md#models-and-prices), and a saved retired choice [says so](provider-keys.md#if-you-chose-a-model-that-was-retired). No real OpenAI or Gemini request has confirmed the new ones.
+- **Notes cost (#1002).** The model and its likely and highest cost are [shown before **Generate notes** is pressed](meeting-notes.md). If either changed since, nothing is sent.
+- **Stop from the menu bar (#1003).** **Stop session…** now asks **End this meeting?** also when another page is open. Before, it only opened the notebook.
+- **Ask (#1001).** Line IDs [stay out of answers](live-questions.md#line-labels-in-an-answer), and questions [ask for low effort](live-questions.md#thinking-and-the-answer-limit).
+- **Microphone prompt (#1000).** It says when audio is sent and to whom. Nobody has seen the new text on a Mac.
+- **Tests only (#1004).** The Rust tests that need the mock app can build on Linux.
+
+**Evidence.** Fictional Rust tests with authored replies, and Chromium and WebKit tests with a stand-in for the native side.
+
+**Next readiness blocker:** nobody has used these in a built app. **Acceptance check:** checks 38 and 39 below pass, with the build and macOS version recorded.
+
 ## Lines from several meetings — 26 December 2026
 
-Reviewed the source of the tray in **Meetings** (**U6**), which is not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
+Reviewed the source of the tray in **Meetings** (**U6**), merged in [#1007](https://github.com/connorburgess/talkqte/pull/1007). Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
 
 - **What the person can do.** Add search result lines from several meetings to a tray and read them oldest first, open each at its place, take one off or empty the tray. [The tray](meeting-history.md#keeping-a-meeting) has the rules. Asking about only those lines is on hold and not built.
 - **Evidence.** Fictional Chromium and WebKit tests in `tests/line-tray.spec.ts`: date order whatever order they were added in, words held back until read again, each departure said once by reason, one line for one press, the limit, and no command argument or browser storage holding a row's words.
@@ -19,7 +34,7 @@ Reviewed the source of the tray in **Meetings** (**U6**), which is not merged wh
 
 ## Before this call — 26 December 2026
 
-Reviewed the source of the stored choices for the next call and of the pages that use them (**U16**), which are not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
+Reviewed the source of the stored choices for the next call and of the pages that use them (**U16**), merged in [#998](https://github.com/connorburgess/talkqte/pull/998) and [#1005](https://github.com/connorburgess/talkqte/pull/1005). Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
 
 - **What the person can do.** On a series' **Since last time** page: see the linked meetings' open commitments at the top and the last meeting's marks in its card, and tick commitments and open questions for the next call. The ticks are there after a quit and on the **Loose ends** checklist beside the next live session. Stop empties the list, and what was not ticked is offered once with **Carry to next call**. [Before this call](loose-ends.md#before-this-call) has the rules.
 - **Evidence.** Fictional Rust tests for the stored list and its three commands ([Choices for the next call](meeting-history.md#choices-for-the-next-call)). Fictional Chromium and WebKit tests in `tests/before-this-call.spec.ts`, on a stand-in that mirrors those commands and keeps its stored choices across a reload: rows shown only from the newest read, never another series' rows, no command or storage holding a row's words, one write for one press, each departure said once and only when the checklist is on screen, Stop clearing in a command of its own, and nothing cleared when the rows could not be read.
@@ -30,7 +45,7 @@ Reviewed the source of the stored choices for the next call and of the pages tha
 
 ## After Stop, commitments from marks, suggested series and refused commands — 26 December 2026
 
-Reviewed the descriptions, diffs and source of [#986 to #997](https://github.com/connorburgess/talkqte/compare/af51e196...b7c6beac), which are merged, and of [#998](https://github.com/connorburgess/talkqte/pull/998). None has been checked in an installed app. This review ran no app tests. Nothing here closes a roadmap item.
+Reviewed the descriptions, diffs and source of [#986 to #998](https://github.com/connorburgess/talkqte/compare/af51e196...ff2955f6). All are merged. None has been checked in an installed app. This review ran no app tests. Nothing here closes a roadmap item.
 
 What changed for the person (P3, U6, U9, U16, U17):
 
@@ -41,7 +56,7 @@ What changed for the person (P3, U6, U9, U16, U17):
 - **Recovery.** A resumed meeting's confirmed commitments [stay out of the recovery copy](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui) (#989). On Windows, what a crashed process left is settled at the next launch, not a later one (#988; CI only).
 - **The Meet names check (#994)** has [its own entry](#google-meet-names-check--25-december-2026).
 
-**In Rust only, with nothing on screen:** a [follow-up drafted from marks](live-questions.md) (#996), whose commands no window may call, and stored [choices for the next call](meeting-history.md#choices-for-the-next-call) (#998), which no page used then; [Before this call](#before-this-call--26-december-2026) does.
+**In Rust only, with nothing on screen:** a [follow-up drafted from marks](live-questions.md#the-deciding-test) (#996), since judged and not offered. The stored choices of #998 are used by [Before this call](#before-this-call--26-december-2026).
 
 **Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. No real calendar account was connected.
 
@@ -147,6 +162,11 @@ This came with [the tray](meeting-history.md#keeping-a-meeting):
 
 37. **Lines from several meetings.** With three fictional saved meetings, search a word they share and add one line from each, newest first, by keyboard with VoiceOver on. They must be read oldest first, each with its meeting, date and speaker. Open one and choose **Back to tray**. Edit the notes line of one and delete another meeting: the tray must say both once, without a title, name or quote, and keep the third. Quit and relaunch: the tray must be gone, and no file in the app data folder may have been written by adding or removing a line.
 
+These came with [the models, notes cost and Stop](#models-notes-cost-and-stop--26-december-2026) changes:
+
+38. **Stop from the menu bar.** During a session open **Settings**, then choose **Stop session…** in the menu bar. The notebook must ask **End this meeting?** with the session still running. Choose **Keep the meeting going**, open **Settings** and return: it must not ask again.
+39. **A retired notes model.** With OpenAI chosen and TalkQTE quit, set `notesModelOverride` to `gpt-5` in `settings.json`. Launch, then start and stop a short session. **Generate notes** must stay off, with the reason and the new price, until **Keep gpt-6.2-sol** is pressed. The line below the button must then name that model and its likely and highest cost. Don't press **Generate notes**. Quit and relaunch: Settings must show `gpt-6.2-sol` for notes, with no notice.
+
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 
 ## Interrupted saves and waiting audio — 24 December 2026
@@ -182,7 +202,7 @@ Reviewed the descriptions, diffs and source of [#954 to #960](https://github.com
 - **Ended sessions (U6, #962).** An unsaved session's status line says [when it can be lost](meeting-history.md#keeping-a-meeting) and no longer promises that a quit clears it. Notes and Focus emptied around a resume in which nothing is heard are now emptied in the saved meeting too. If the disk refuses that write, the old notes stay and nothing says so.
 - **Meetings that cannot be saved (P3, U6, #965).** With a history from a newer TalkQTE, or no data folder, a session saves nothing. The notebook now [says so before, during and after it](meeting-history.md#keeping-a-meeting), and the companion's stop prompts no longer offer a save. [Rust tests](../src-tauri/src/meeting_history_commands.rs) check that such a session leaves the folder unchanged under every after-session setting and can still be exported. [Browser tests](../tests/cannot-save-notice.spec.ts) use a stand-in for the native side.
 - **Resizing (V4, #954)** is recorded under [window resizing](#reading-stop-and-recovery--22-december-2026) below.
-- **CI (#955).** Browser tests run in [three parts per engine](repository-setup.md#automated-checks). The change also corrects an action pin in the release workflow; no release has been published with it. #963 and #964 change tests only: a stand-in that miscounted meeting reads, and [WebKit traces on a Mac](../CONTRIBUTING.md#run-and-check-the-prototype) that could fill its memory.
+- **CI (#955).** Browser tests were split into three parts per engine; [there are four now](repository-setup.md#automated-checks). The change also corrects an action pin in the release workflow; no release has been published with it. #963 and #964 change tests only: a stand-in that miscounted meeting reads, and [WebKit traces on a Mac](../CONTRIBUTING.md#run-and-check-the-prototype) that could fill its memory.
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md), [kept meetings](meeting-history.md) and [prepared meetings](prepared-meetings.md) with source at `127477e7`. Confirmed what deletes a recovery copy and its audio, that waiting copies have no time limit, what launch cleanup leaves, and what **Don’t save** deletes. Corrected: PRIVACY.md said that later notes reach a saved meeting only through **Update saved meeting**, that a start always keeps the notes on screen, and, in one place, that **Don’t save** deletes every part even after an earlier part's save failed. Rechecked at `bd28021c` for sessions that cannot be saved. Corrected: PRIVACY.md, kept meetings and the [release path](release-path.md) called a newer history read-only, but an older app does not show it and saves no new meetings.
 

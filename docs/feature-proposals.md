@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Until then, everything across meetings started from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are built, and the local half of 16. One more has only a Rust part, which no page uses: [drafting a follow-up from marks](live-questions.md).
+Proposed on 25 December 2026. Until then, everything across meetings started from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are built, and the local half of 16. Drafting a follow-up from marks is not offered: it [failed its deciding test](live-questions.md#the-deciding-test) on 26 December 2026, no more tuning of that design is planned, and only a Rust part that no page uses is in `main`.
 
 ### 12. Wrap-up page
 
