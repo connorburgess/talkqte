@@ -695,3 +695,43 @@ test('in a saved meeting a held Confirm does not open its form, and removing kee
     page.getByRole('heading', { level: 1, name: 'Harbor planning call' }),
   ).toBeFocused();
 });
+
+test('a double click on Remove under Needs reconfirmation removes one commitment', async ({
+  page,
+}) => {
+  await seedThreeCalls(page);
+  await openMeetingRow(page, 'Harbor planning call');
+  const panel = page.locator('.meeting-commitments');
+  const rows = panel.locator('.commitment-row');
+  for (const at of [0, 1])
+    await rows
+      .nth(at)
+      .getByRole('button', { name: 'Confirm', exact: true })
+      .click();
+  await page.getByRole('button', { name: 'Edit meeting notes' }).click();
+  await page
+    .getByLabel('Edit saved meeting notes')
+    .fill('## Decisions\n- Keep the north dock closed until Tuesday.');
+  await page.getByRole('button', { name: 'Save edit' }).click();
+  await expect(rows).toHaveCount(2);
+
+  // The second click comes when the next row is already under the pointer.
+  const remove = rows.first().getByRole('button', { name: 'Remove' });
+  await remove.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await remove.boundingBox())!;
+  const spot = [x + width / 2, y + height / 2] as const;
+  await page.mouse.click(...spot);
+  await expect(rows).toHaveCount(1);
+  const next = (await remove.boundingBox())!;
+  expect(spot[1]).toBeGreaterThan(next.y);
+  expect(spot[1]).toBeLessThan(next.y + next.height);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.waitForTimeout(300);
+  await expect(rows).toHaveCount(1);
+
+  // A press of its own removes the other.
+  await page.waitForTimeout(650);
+  await remove.click();
+  await expect(panel).toHaveCount(0);
+});

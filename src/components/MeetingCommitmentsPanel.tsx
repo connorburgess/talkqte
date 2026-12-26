@@ -20,7 +20,7 @@ import {
   transcriptSources,
   type ConfirmableActionItem,
 } from '../lib/commitments';
-import { dropHeldPresses } from '../lib/secondPress';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { clockTime } from '../lib/types';
 import './meeting-commitments.css';
 
@@ -669,9 +669,10 @@ export function MeetingCommitmentsPanel({
                           type="button"
                           className="secondary-button"
                           disabled={busy}
-                          onClick={() =>
-                            void removeCommitment(confirmed, 'fresh', at)
-                          }
+                          onClick={(event) => {
+                            dropSecondPress(event.nativeEvent);
+                            void removeCommitment(confirmed, 'fresh', at);
+                          }}
                         >
                           Remove
                         </button>
@@ -746,7 +747,11 @@ export function MeetingCommitmentsPanel({
                     type="button"
                     className="secondary-button"
                     disabled={busy}
-                    onClick={() => void removeCommitment(item, 'stale', at)}
+                    onClick={(event) => {
+                      // The next row's button comes under the pointer.
+                      dropSecondPress(event.nativeEvent);
+                      void removeCommitment(item, 'stale', at);
+                    }}
                   >
                     Remove
                   </button>
