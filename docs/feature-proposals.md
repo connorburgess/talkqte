@@ -100,7 +100,7 @@ Accept 11 only as a fictional offline test. Someone who has never seen the match
 
 Before a weekly planning call, choose **Link meetings** and select two or more kept records in order. See cited decisions, open questions and actions immediately, newest meeting first, and follow any line back to the words behind it.
 
-**Why open it?** See why the venue changed without rereading two transcripts. No pairing is required. Optionally link two entries to mark a change and show both sources. Never infer a change or resolution. Label an old question “Open at last meeting” until someone updates it.
+**Why open it?** See why the venue changed without rereading two transcripts. No pairing is required. Optionally link two entries to mark a change and show both sources. Never infer a change or resolution. The page lists old questions under **Open questions**, as the notes had them.
 
 **First version** · 5 days · Local. A named series works without a calendar. A repeating calendar event can now suggest the series after a call, with no added permission ([proposal 18](#18-a-series-suggested-by-the-calendar)). A repeated title alone never links meetings.
 
@@ -125,6 +125,8 @@ During wrap-up, review an action beside its quote, correct who promised what and
 **Delete** · Delete the source meeting to remove its commitments, including edits, closed history and search entries. Recheck after restart. Keep independently confirmed items from other calls separate.
 
 **First version built** (PR #886, PR #889; Rust co-located storage and Notebook wrap-up + Meetings **Commitments** UI, with exact-match person filtering, separate immutable quotes, stale reconfirmation on notes edits, saved note-line jumps, and atomic single/bulk deletion cleanup; covered by fictional Rust and Chromium/WebKit browser tests). Native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open. See [Confirmed commitments](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui).
+
+**Undo.** The last removed commitment [can be brought back](meeting-history.md#undo-after-removing-a-commitment) until the page is left. Fictional Rust, Chromium and WebKit checks only.
 
 **Brought into a call.** Approved on 25 December 2026. Choose an open commitment before or during a call and it joins the private **Loose ends** checklist, checked against its source before it shows. Ticking it covers it for that call only. Fictional Chromium and WebKit checks only. See [Bring a confirmed commitment](loose-ends.md#bring-a-confirmed-commitment).
 
