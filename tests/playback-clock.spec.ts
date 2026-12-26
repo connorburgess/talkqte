@@ -194,7 +194,24 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
           plays: 0,
           moves: [],
         } as ClockProbe);
+        // A press once never returned and left no sign of where it stopped.
+        // The failure trace keeps these; the last one names the step.
+        const mark = (step: string) =>
+          console.debug('Audio step', step, Math.round(performance.now()));
         const instrument = async (ctx: AudioContext) => {
+          for (const name of ['resume', 'suspend'] as const) {
+            const call = ctx[name].bind(ctx);
+            ctx[name] = () => {
+              mark(name + ' called');
+              const done = call();
+              mark(name + ' returned');
+              void done.then(
+                () => mark(name + ' settled'),
+                () => mark(name + ' refused'),
+              );
+              return done;
+            };
+          }
           ctx.addEventListener('statechange', () => {
             if (probe.ctx === ctx && probe.states.length < 8)
               probe.states.push(ctx.state);
@@ -427,8 +444,10 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
                 .closest('button')
                 ?.textContent?.trim() === 'Play'
             ) {
+              mark('Play pressed');
               probe.plays++;
               arm();
+              mark('Play handed to the player');
             }
           },
           true,
