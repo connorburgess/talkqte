@@ -313,6 +313,11 @@ test('includes edited notes when Include my notes is checked', async ({
       notes: 'Fictional first line\nFictional second line',
     }),
   );
+  // Notes that arrive later turn Generate notes off while the cost is read
+  // again, and a click at that moment is lost.
+  await expect(
+    page.getByRole('textbox', { name: 'Meeting notes', exact: true }),
+  ).toHaveValue('Fictional first line\nFictional second line');
   await notesSection(page)
     .getByRole('checkbox', { name: 'Include my notes' })
     .check();
