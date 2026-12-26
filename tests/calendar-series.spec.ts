@@ -7,6 +7,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeptMeeting } from '../src/lib/meetingHistory';
+import { heldArrowIsLeftAlone } from './fixtures/held-keys';
 import { startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-calendar-series';
 import type {} from './fixtures/native-meeting-history';
@@ -418,6 +419,18 @@ for (const width of [390, 1320]) {
     await shot(page, 'refused', width);
   });
 }
+
+test('a held arrow key still scrolls from the answers to the offer', async ({
+  page,
+}) => {
+  await open(page);
+  await earlier(page, 1);
+  await callAndStop(page);
+  await heldArrowIsLeftAlone(page, [
+    row(page).getByRole('button', { name: 'Link meetings' }),
+    row(page).getByRole('button', { name: 'Not a series' }),
+  ]);
+});
 
 test('no row for a first occurrence, a session that was not from the event, a look-alike title, or during a call', async ({
   page,

@@ -9,6 +9,7 @@ import {
   LINE_COMMITMENT_TWIN_MESSAGE,
   type KeptMeeting,
 } from '../src/lib/meetingHistory';
+import { heldArrowIsLeftAlone } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-microphone';
@@ -440,6 +441,16 @@ test('one intent makes one commitment: a double click, a held Enter, a slow writ
   await expect(form(page)).toHaveAccessibleName(
     'Keep the line at 1:00 as a commitment',
   );
+});
+
+test('a held arrow key still scrolls from the buttons of Marks', async ({
+  page,
+}) => {
+  await open(page);
+  await heldArrowIsLeftAlone(page, [
+    action(page, '0:04'),
+    section(page).locator('.saved-mark-line').first(),
+  ]);
 });
 
 test('a read that began before a commitment was kept does not take its tag away', async ({

@@ -308,6 +308,18 @@ async function call(page: Page) {
   );
 }
 
+/** Resolves with the number of commands sent once none was for half a second:
+ * a call that has just started is still sending its own. */
+const sentWhenQuiet = (page: Page) =>
+  page.evaluate(async () => {
+    let count = -1;
+    while (count !== window.sentToNative.length) {
+      count = window.sentToNative.length;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return count;
+  });
+
 const shot = async (page: Page, name: string) => {
   if (!process.env.BEFORE_CALL_SHOTS) return;
   await page.screenshot({
@@ -890,11 +902,11 @@ test('Stop empties the stored list in a command of its own, and Carry to next ca
   await call(page);
   await expect(rows(page)).toHaveCount(5);
   // Covered in this call: memory only.
-  const before = (await page.evaluate(() => window.sentToNative)).length;
+  const before = await sentWhenQuiet(page);
   await checklist(page).getByRole('checkbox', { name: TENT }).check();
   await checklist(page).getByRole('checkbox', { name: STAGE }).check();
   await expect(checklist(page)).toContainText('2/5 covered');
-  expect((await page.evaluate(() => window.sentToNative)).length).toBe(before);
+  expect(await sentWhenQuiet(page)).toBe(before);
   expect(await stored(page)).toHaveLength(5);
 
   await stop(page);
