@@ -5,6 +5,7 @@ import type {
   SearchPlace,
 } from '../lib/meetingHistory';
 import { traySupports } from '../lib/lineTray';
+import { dropHeldPress } from '../lib/secondPress';
 import { splitWordMatches } from '../lib/transcriptSearch';
 import { clockTime } from '../lib/types';
 
@@ -104,10 +105,8 @@ export function MeetingSearchHits({
                 type="button"
                 className={`text-button history-hit-tray${inTray(hit) ? ' is-in-tray' : ''}`}
                 aria-label={`${inTray(hit) ? 'Take off tray' : 'Add to tray'}: ${hit.excerpt}`}
-                onKeyDown={(event) => {
-                  // A held key would add the line and take it off again.
-                  if (event.repeat) event.preventDefault();
-                }}
+                // A held key would add the line and take it off again.
+                onKeyDown={dropHeldPress}
                 onClick={(event) => onTray(hit, event)}
               >
                 {inTray(hit) ? 'Take off tray' : 'Add to tray'}

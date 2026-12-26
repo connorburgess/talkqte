@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { TRAY_LIMIT, type LineTrayState, type TrayLine } from '../lib/lineTray';
 import { meetingDate } from '../lib/meetingHistory';
 import { clockTime } from '../lib/types';
+import { dropHeldPress } from '../lib/secondPress';
 import { PLACES } from './MeetingSearchHits';
 import './line-tray.css';
 
@@ -133,10 +134,8 @@ export function LineTray({
                 checking ? 'Take off tray' : `Take off tray: ${row.text}`
               }
               title="Take off tray"
-              onKeyDown={(event) => {
-                // A held key repeats onto the row that takes focus.
-                if (event.repeat) event.preventDefault();
-              }}
+              // A held key would repeat onto the row that takes focus.
+              onKeyDown={dropHeldPress}
               onClick={(event) => onTakeOff(row, event)}
             >
               <X size={15} aria-hidden="true" />

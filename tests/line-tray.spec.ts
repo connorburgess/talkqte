@@ -413,6 +413,33 @@ test('one press adds one line: double clicks, slow reads and repeated keys', asy
   await expect(rows(page).nth(0).getByRole('button').last()).toBeFocused();
 });
 
+test('a held arrow key still scrolls from the buttons of the tray', async ({
+  page,
+}) => {
+  await open(page);
+  await search(page, 'deposit');
+  await add(page, APRIL);
+  await page.evaluate(() => {
+    window.addEventListener('keydown', (event) => {
+      if (event.repeat && event.defaultPrevented)
+        document.body.dataset.stopped = event.key;
+    });
+  });
+  for (const button of [
+    action(page, APRIL),
+    rows(page)
+      .first()
+      .getByRole('button', { name: /^Take off tray/ }),
+  ]) {
+    await button.focus();
+    await page.keyboard.down('ArrowDown');
+    await page.keyboard.down('ArrowDown');
+    await page.keyboard.up('ArrowDown');
+    await expect(button).toBeFocused();
+  }
+  await expect(page.locator('body')).not.toHaveAttribute('data-stopped');
+});
+
 test('the same line is one line, whatever search found it, and its result takes it off', async ({
   page,
 }) => {
