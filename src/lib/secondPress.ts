@@ -1,4 +1,5 @@
-const SETTLE_MS = 500;
+/** How long a press is taken for the one before it. */
+export const SETTLE_MS = 500;
 const SAME_SPOT_PX = 24;
 
 let spot: [number, number] | null = null;

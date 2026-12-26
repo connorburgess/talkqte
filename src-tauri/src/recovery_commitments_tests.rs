@@ -513,3 +513,21 @@ fn commitments_made_during_and_after_a_resumed_call_are_kept_as_before() {
     assert_eq!(all[0].status, CommitmentStatus::Open);
     assert_eq!(call.store.list(None).open_commitments, 1);
 }
+
+#[test]
+fn undo_during_a_resumed_call_is_kept_by_stop_and_never_in_the_recovery_file() {
+    let call = ResumedCall::new("undo-during");
+    let before = saved_list(&call.store, &call.id);
+    let id = &call.confirmed.id;
+    let revision = call.store.open_meeting(&call.id).unwrap().revision;
+    call.store.remove_commitment(id, revision).unwrap();
+    // Held for Undo now, and in no file.
+    let file = call.checkpoint();
+    assert_holds_no_commitment("while removed", &file, &call.confirmed);
+    call.store.undo_remove_commitment(id).unwrap();
+    let file = call.checkpoint();
+    assert_holds_no_commitment("after Undo", &file, &call.confirmed);
+    assert_eq!(saved_list(&call.store, &call.id), before);
+    assert_eq!(call.stop(), StopOutcome::Kept);
+    assert_eq!(saved_list(&call.store, &call.id), before);
+}

@@ -5,6 +5,7 @@ import {
   listMeetingCommitments,
   meetingDate,
   removeMeetingCommitment,
+  undoRemoveMeetingCommitment,
   updateMeetingCommitment,
   type CommitmentRecord,
   type CommitmentsListing,
@@ -23,8 +24,9 @@ import {
   commitmentKey,
   type NextCall,
 } from '../lib/nextCall';
-import { dropHeldPresses } from '../lib/secondPress';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { clockTime } from '../lib/types';
+import { RemovedCommitment, useRemoved } from './RemovedCommitment';
 import './meeting-commitments.css';
 
 export interface CommitmentJumpTarget {
@@ -86,6 +88,11 @@ export function CommitmentsView({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [undo, setRemoved] = useRemoved();
+  /** Brought back by Undo; takes the focus once the list has been read. */
+  const [restored, setRestored] = useState<CommitmentRecord | null>(null);
+  /** Why what Undo brought back is not in this list. */
+  const [said, setSaid] = useState('');
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft>({
     owner: '',
@@ -108,17 +115,23 @@ export function CommitmentsView({
     requestAnimationFrame(() => editButtonRefs.current.get(key)?.focus());
   };
   const view = useRef<HTMLDivElement>(null);
-  /** A card that left takes the pressed button with it. Focus goes to the
-   * card now in its place, where a key does nothing, or to the filter. */
-  const focusPlace = (at: number) =>
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return;
-      const cards =
-        view.current?.querySelectorAll<HTMLElement>('.commitment-card');
-      (
-        cards?.[Math.min(at, cards.length - 1)] ?? statusButton.current
-      )?.focus();
-    });
+  /** Closed or reopened from this button. A card that left takes the button
+   * with it. Focus goes to the card now in its place, where a key does
+   * nothing, or to the filter, once the list has been read. */
+  const [moved, setMoved] = useState<{ at: number; from: Element } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!moved || loading || busyKey) return;
+    setMoved(null);
+    const now = document.activeElement;
+    if (now !== document.body && now !== moved.from) return;
+    const cards =
+      view.current?.querySelectorAll<HTMLElement>('.commitment-card');
+    (
+      cards?.[Math.min(moved.at, cards.length - 1)] ?? statusButton.current
+    )?.focus();
+  }, [moved, loading, busyKey]);
   const requestRef = useRef(0);
 
   const load = async (nextStatus: StatusFilter, nextOwner: string) => {
@@ -167,7 +180,33 @@ export function CommitmentsView({
     }
   }, [editingKey]);
 
+  useEffect(() => {
+    if (!restored || loading || busyKey) return;
+    setRestored(null);
+    const card = view.current?.querySelector<HTMLElement>(
+      `[data-commitment="${restored.id.actionId}"]`,
+    );
+    if (card) setNotice('Commitment restored.');
+    else if (!error)
+      setSaid(
+        `Commitment restored. ${
+          !restored.needsReconfirmation
+            ? 'This filter leaves it out.'
+            : fromMarkedLine(restored)
+              ? 'Its line changed, so it is shown only in its meeting.'
+              : 'Its notes changed, so it needs reconfirmation in its meeting.'
+        }`,
+      );
+    if (document.activeElement === document.body)
+      (card ?? statusButton.current)?.focus();
+  }, [restored, loading, busyKey, error]);
+
   const busy = busyKey !== null;
+  const hush = () => {
+    setError('');
+    setNotice('');
+    setSaid('');
+  };
 
   const recordKey = commitmentKey;
 
@@ -176,8 +215,7 @@ export function CommitmentsView({
   const bring = async (record: CommitmentRecord) => {
     // A second press while this row's write is out is dropped by `call.set`.
     if (!call || busy) return;
-    setError('');
-    setNotice('');
+    hush();
     try {
       await call.set(
         commitmentChoice(record),
@@ -200,8 +238,7 @@ export function CommitmentsView({
       return;
     }
     setBusyKey(`edit-${key}`);
-    setError('');
-    setNotice('');
+    hush();
     try {
       await updateMeetingCommitment({
         id: record.id,
@@ -220,14 +257,14 @@ export function CommitmentsView({
     }
   };
 
-  const toggleStatus = async (record: CommitmentRecord) => {
+  const toggleStatus = async (record: CommitmentRecord, from: Element) => {
+    if (busy) return;
     const key = recordKey(record);
     const nextStatus: CommitmentStatus =
       record.status === 'open' ? 'closed' : 'open';
     const at = commitments.indexOf(record);
     setBusyKey(`status-${key}`);
-    setError('');
-    setNotice('');
+    hush();
     try {
       await updateMeetingCommitment({
         id: record.id,
@@ -239,7 +276,7 @@ export function CommitmentsView({
       );
       onChanged?.();
       await load(statusFilter, ownerFilter);
-      focusPlace(at);
+      setMoved({ at, from });
     } catch (problem) {
       setError(
         failure(
@@ -265,21 +302,46 @@ export function CommitmentsView({
       );
     });
 
-  const removeRecord = async (record: CommitmentRecord) => {
+  const removeRecord = async (record: CommitmentRecord, press: Event) => {
+    if (busy) return;
     const key = recordKey(record);
-    const at = commitments.indexOf(record);
+    const from = document.activeElement;
     setBusyKey(`remove-${key}`);
-    setError('');
-    setNotice('');
+    hush();
     try {
       await removeMeetingCommitment(record.id, record.meetingRevision);
       if (editingKey === key) setEditingKey(null);
-      setNotice('Commitment removed.');
       onChanged?.();
       await load(statusFilter, ownerFilter);
-      focusPlace(at);
+      setRemoved({ id: record.id, owner: record.correction.owner, from });
+      dropSecondPress(press);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be removed.'));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const undoRemoval = async (press: Event) => {
+    if (!undo) return;
+    setBusyKey('undo');
+    hush();
+    try {
+      const answer = await undoRemoveMeetingCommitment(undo.id);
+      if (answer.kind === 'restored') onChanged?.();
+      await load(statusFilter, ownerFilter);
+      setRemoved(null);
+      if (answer.kind === 'restored') setRestored(answer.record);
+      else {
+        setError(answer.message);
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body)
+            statusButton.current?.focus();
+        });
+      }
+      dropSecondPress(press);
+    } catch (problem) {
+      setError(failure(problem, 'That commitment could not be restored.'));
     } finally {
       setBusyKey(null);
     }
@@ -345,7 +407,10 @@ export function CommitmentsView({
               className="commitments-status-btn"
               aria-pressed={statusFilter === status}
               disabled={busy}
-              onClick={() => setStatusFilter(status)}
+              onClick={() => {
+                setSaid('');
+                setStatusFilter(status);
+              }}
             >
               {status === 'open'
                 ? 'Open'
@@ -366,7 +431,10 @@ export function CommitmentsView({
             className="commitments-person-select"
             value={ownerFilter}
             disabled={busy}
-            onChange={(event) => setOwnerFilter(event.target.value)}
+            onChange={(event) => {
+              setSaid('');
+              setOwnerFilter(event.target.value);
+            }}
           >
             <option value="">All people</option>
             {owners.map((owner) => (
@@ -381,6 +449,19 @@ export function CommitmentsView({
       {error && (
         <p className="commitment-error" role="alert">
           {error}
+        </p>
+      )}
+
+      {undo && (
+        <RemovedCommitment
+          removed={undo}
+          busy={busy}
+          onUndo={(press) => void undoRemoval(press)}
+        />
+      )}
+      {said && (
+        <p role="status" className="history-help">
+          {said}
         </p>
       )}
 
@@ -466,6 +547,7 @@ export function CommitmentsView({
               <li key={key}>
                 <article
                   tabIndex={-1}
+                  data-commitment={record.id.actionId}
                   className={`commitment-card${record.status === 'closed' ? ' is-closed' : ''}`}
                 >
                   <div className="commitment-head">
@@ -756,16 +838,22 @@ export function CommitmentsView({
                       <button
                         type="button"
                         className="secondary-button"
-                        disabled={busy}
-                        onClick={() => void toggleStatus(record)}
+                        // Not `disabled`: the button keeps the focus while
+                        // its write is out, and after one that failed.
+                        aria-disabled={busy}
+                        onClick={(event) =>
+                          void toggleStatus(record, event.currentTarget)
+                        }
                       >
                         {record.status === 'open' ? 'Close' : 'Reopen'}
                       </button>
                       <button
                         type="button"
                         className="secondary-button"
-                        disabled={busy}
-                        onClick={() => void removeRecord(record)}
+                        aria-disabled={busy}
+                        onClick={(event) =>
+                          void removeRecord(record, event.nativeEvent)
+                        }
                       >
                         Remove
                       </button>

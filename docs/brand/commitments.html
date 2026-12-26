@@ -232,6 +232,17 @@
         font-weight: 600;
       }
 
+      .undo {
+        min-width: 44px;
+        min-height: 44px;
+        border: 0;
+        background: transparent;
+        color: var(--accent-ink);
+        font: inherit;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
       .btn-primary {
         background: var(--btn-primary-bg);
         border-color: var(--btn-primary-bg);
@@ -382,6 +393,53 @@
             exact line. If the commitment left with the change, focus moves to
             the status filter.
           </p>
+        </section>
+
+        <section class="card" aria-label="After removing a commitment">
+          <p class="kicker">Commitments tab · Confirm commitments</p>
+          <h2>After removing a commitment</h2>
+          <p class="muted">
+            One line above the list, for the last removal. Focus is on Undo,
+            then on the commitment once it is back. Leaving the page ends it.
+          </p>
+          <div class="subcard">
+            <p class="muted">
+              Commitment for Priya removed.
+              <button type="button" class="undo">Undo</button>
+            </p>
+            <p class="muted">
+              With no owner: Commitment removed.
+              <button type="button" class="undo">Undo</button>
+            </p>
+          </div>
+          <div class="subcard">
+            <span class="quote-label">Could not be written: Undo stays</span>
+            <p role="alert">
+              The meeting could not be saved. Nothing was changed.
+            </p>
+            <p class="muted">
+              Commitment for Priya removed.
+              <button type="button" class="undo">Undo</button>
+            </p>
+          </div>
+          <div class="subcard">
+            <span class="quote-label">Can no longer be done: Undo goes</span>
+            <p role="alert">
+              That line has another commitment now, so nothing was changed.
+            </p>
+          </div>
+          <div class="subcard">
+            <span class="quote-label">Back, but not in this list</span>
+            <p class="muted">
+              Commitment restored. Its notes changed, so it needs reconfirmation
+              in its meeting.
+            </p>
+            <p class="muted">
+              Commitment restored. Its line changed, so it is shown only in its
+              meeting.
+            </p>
+            <p class="muted">Commitment restored. This filter leaves it out.</p>
+          </div>
         </section>
 
         <section class="card" aria-label="Commitment made from a marked line">

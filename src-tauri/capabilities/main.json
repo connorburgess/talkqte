@@ -93,6 +93,7 @@
     "allow-keep-line-commitment",
     "allow-update-meeting-commitment",
     "allow-remove-meeting-commitment",
+    "allow-undo-remove-meeting-commitment",
     "allow-list-meeting-commitments",
     "allow-discard-meeting-notes",
     "allow-meeting-notes-model",

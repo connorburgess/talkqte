@@ -1923,6 +1923,7 @@ export function MeetingHistory({
         />
 
         <MeetingCommitmentsPanel
+          key={`commitments-${selected.id}`}
           meeting={selected}
           onCiteTranscript={focusTranscriptLine}
           onJumpToNoteLine={(lineNumber) => {

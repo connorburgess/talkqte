@@ -1262,6 +1262,13 @@ pub enum Error {
     CommitmentMissing,
     CommitmentExists,
     CommitmentsFull,
+    /// Undo of a removed commitment: it is not the one held.
+    UndoGone,
+    /// The same commitment is in its meeting.
+    UndoThere,
+    /// Its note line or marked line has another commitment now.
+    UndoTaken,
+    UndoFull,
     /// The line to keep is not there as the page showed it.
     LineCommitmentLine,
     /// A commitment from a marked line names no person.
@@ -1320,6 +1327,10 @@ impl Error {
             Error::CommitmentMissing => "That confirmed commitment no longer exists.",
             Error::CommitmentExists => "That action item is already confirmed for this revision of the meeting notes.",
             Error::CommitmentsFull => "You can confirm up to 200 commitments per meeting. Remove one to confirm another.",
+            Error::UndoGone => "That removal can no longer be undone.",
+            Error::UndoThere => "That commitment is already there. Nothing was changed.",
+            Error::UndoTaken => "That line has another commitment now, so nothing was changed.",
+            Error::UndoFull => "This meeting already has 200 commitments, so nothing was changed.",
             Error::LineCommitmentLine => "That line changed since this page was read. Open the meeting again.",
             Error::LineCommitmentOwner => "Type who this is for.",
             Error::LineCommitmentTwin => "This meeting already has a commitment made from a line with the same time and words. Remove that one to keep this line.",
@@ -1822,6 +1833,7 @@ mod ownership;
 pub(crate) use ownership::LetGo;
 mod recording_lock;
 mod recovery_guard;
+mod removed_commitment;
 mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
 mod calendar_series;
@@ -1841,6 +1853,7 @@ pub use commitments::{
 use deletions::{Deleted, DeletionEpoch, DeletionState};
 pub use line_commitments::KeepLineCommitmentInput;
 use line_commitments::LineCommitment;
+pub use removed_commitment::CommitmentUndo;
 mod playback;
 use next_call::StoredChoice;
 pub use next_call::{
@@ -1893,6 +1906,8 @@ pub struct Store {
     captures: Mutex<ownership::Captures>,
     recording_locks: recording_lock::Held,
     refused_saves: Mutex<Vec<first_save::Refused>>,
+    /// The last commitment removed, for Undo. In memory only.
+    removed_commitment: Mutex<Option<removed_commitment::Removed>>,
     /// Serializes every change, so two writes never interleave.
     lock: Mutex<()>,
     question_withdrawal: Mutex<Option<(String, Arc<AtomicBool>)>>,
@@ -1939,6 +1954,7 @@ impl Store {
             captures: Mutex::default(),
             recording_locks: recording_lock::Held::default(),
             refused_saves: Mutex::default(),
+            removed_commitment: Mutex::default(),
             lock: Mutex::new(()),
             question_withdrawal: Mutex::new(None),
             draft_withdrawal: Mutex::new(None),
@@ -3399,6 +3415,7 @@ impl Store {
             };
         ids.push(id.to_owned());
         let deleted = Deleted::remove(&root, &self.deletion_epoch, Some(id), ids)?;
+        self.drop_removed(Some(id));
         self.deletion_counter.fetch_add(1, Ordering::AcqRel);
         self.retire_capture(&deleted);
         self.withdraw_question(Some(id));
@@ -3786,6 +3803,7 @@ impl Store {
         }
         self.release_every_recording();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
+        self.drop_removed(None);
         if let Ok(mut refused) = self.refused_saves.lock() {
             refused.clear();
         }

@@ -4,6 +4,7 @@ import {
   failure,
   openKeptMeeting,
   removeMeetingCommitment,
+  undoRemoveMeetingCommitment,
   updateMeetingCommitment,
   type ConfirmedCommitment,
   type KeptMeeting,
@@ -22,6 +23,7 @@ import {
 } from '../lib/commitments';
 import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { clockTime } from '../lib/types';
+import { RemovedCommitment, useRemoved } from './RemovedCommitment';
 import './meeting-commitments.css';
 
 interface DraftFields {
@@ -64,25 +66,23 @@ export function MeetingCommitmentsPanel({
   };
 
   const panel = useRef<HTMLElement>(null);
-  /** A removed commitment takes the pressed button with it. Focus goes to
-   * the row now in its place, where a key does nothing, or to the heading. */
-  const focusPlace = (list: 'fresh' | 'stale', at: number) =>
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return;
-      const rows = [
-        ...(panel.current?.querySelectorAll<HTMLElement>('.commitment-row') ??
-          []),
-      ].filter(
-        (row) => row.classList.contains('is-stale') === (list === 'stale'),
-      );
-      (
-        rows[Math.min(at, rows.length - 1)] ??
-        panel.current?.querySelector('h2') ??
-        // The last one of a meeting with no action items left: this section
-        // is gone too.
-        document.getElementById('saved-meeting-title')
-      )?.focus();
-    });
+  /** Focus goes to this commitment's row, where a key does nothing, or to the
+   * heading, once the write is over and the page shows it. */
+  const [goTo, setGoTo] = useState<{ actionId: string; from?: Element } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!goTo || busyKey) return;
+    setGoTo(null);
+    const now = document.activeElement;
+    // The person has moved on.
+    if (now !== document.body && now !== goTo.from) return;
+    (
+      panel.current?.querySelector<HTMLElement>(
+        `[data-commitment="${goTo.actionId}"]`,
+      ) ?? panel.current?.querySelector('h2')
+    )?.focus();
+  }, [goTo, busyKey]);
 
   const notesRevision = effectiveNotesRevision(meeting);
 
@@ -105,6 +105,19 @@ export function MeetingCommitmentsPanel({
     return { freshByLine: byLine, staleCommitments: stale };
   }, [meeting, actionItems]);
 
+  const [removed, setRemoved] = useRemoved();
+  // Undo ends once the commitment, or another for its line, is there.
+  const undo =
+    removed &&
+    !(meeting.commitments ?? []).some(
+      (item) =>
+        item.actionId === removed.id.actionId ||
+        (item.notesRevision === removed.id.notesRevision &&
+          primaryNoteSource(item.sources)?.lineNumber === removed.noteLine),
+    )
+      ? removed
+      : null;
+
   // Reset inline editors when switching meetings or notes revision.
   useEffect(() => {
     setConfirmingLine(null);
@@ -119,7 +132,7 @@ export function MeetingCommitmentsPanel({
     }
   }, [confirmingLine, editingActionId]);
 
-  if (actionItems.length === 0 && staleCommitments.length === 0) {
+  if (!actionItems.length && !staleCommitments.length && !undo && !error) {
     return null;
   }
 
@@ -180,7 +193,11 @@ export function MeetingCommitmentsPanel({
     }
   };
 
-  const toggleStatus = async (commitment: ConfirmedCommitment) => {
+  const toggleStatus = async (
+    commitment: ConfirmedCommitment,
+    from: Element,
+  ) => {
+    if (busy) return;
     const nextStatus = commitment.status === 'open' ? 'closed' : 'open';
     setBusyKey(`status-${commitment.actionId}`);
     setError('');
@@ -199,6 +216,7 @@ export function MeetingCommitmentsPanel({
         updated,
         nextStatus === 'closed' ? 'Commitment closed.' : 'Commitment reopened.',
       );
+      setGoTo({ actionId: commitment.actionId, from });
     } catch (problem) {
       setError(
         failure(
@@ -215,30 +233,58 @@ export function MeetingCommitmentsPanel({
 
   const removeCommitment = async (
     commitment: ConfirmedCommitment,
-    list: 'fresh' | 'stale',
-    at: number,
+    press: Event,
   ) => {
+    if (busy) return;
+    const from = document.activeElement;
+    const id = {
+      meetingId: meeting.id,
+      notesRevision: commitment.notesRevision,
+      actionId: commitment.actionId,
+    };
     setBusyKey(`remove-${commitment.actionId}`);
     setError('');
     try {
-      await removeMeetingCommitment(
-        {
-          meetingId: meeting.id,
-          notesRevision: commitment.notesRevision,
-          actionId: commitment.actionId,
-        },
-        meeting.revision,
-      );
+      await removeMeetingCommitment(id, meeting.revision);
+      // Shown once the meeting is read again without it.
+      setRemoved({
+        id,
+        owner: commitment.correction?.owner,
+        noteLine: primaryNoteSource(commitment.sources)?.lineNumber,
+        from,
+      });
       const updated = await openKeptMeeting(meeting.id);
       if (editingActionId === commitment.actionId) {
         setEditingActionId(null);
         setDraft(EMPTY_DRAFT);
       }
-      onUpdated(updated, 'Commitment removed.');
-      focusPlace(list, at);
+      // The line with Undo says it.
+      onUpdated(updated, '');
+      dropSecondPress(press);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be removed.'));
     } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const undoRemoval = async (press: Event) => {
+    if (!undo) return;
+    setBusyKey('undo');
+    setError('');
+    let answered = false;
+    try {
+      const answer = await undoRemoveMeetingCommitment(undo.id);
+      answered = true;
+      if (answer.kind === 'restored')
+        onUpdated(await openKeptMeeting(meeting.id), 'Commitment restored.');
+      else setError(answer.message);
+      setGoTo({ actionId: undo.id.actionId });
+      dropSecondPress(press);
+    } catch (problem) {
+      setError(failure(problem, 'That commitment could not be restored.'));
+    } finally {
+      if (answered) setRemoved(null);
       setBusyKey(null);
     }
   };
@@ -266,12 +312,20 @@ export function MeetingCommitmentsPanel({
         </p>
       )}
 
+      {undo && (
+        <RemovedCommitment
+          removed={undo}
+          busy={busy}
+          onUndo={(press) => void undoRemoval(press)}
+        />
+      )}
+
       {actionItems.length > 0 && (
         <ul
           className="meeting-commitments-list"
           aria-label="Action items from kept notes"
         >
-          {actionItems.map((action, at) => {
+          {actionItems.map((action) => {
             const confirmed = freshByLine.get(action.lineNumber);
             const isConfirmFormOpen = confirmingLine === action.lineNumber;
             const isEditFormOpen =
@@ -284,6 +338,7 @@ export function MeetingCommitmentsPanel({
               <li
                 key={`line-${action.lineNumber}`}
                 tabIndex={-1}
+                data-commitment={confirmed?.actionId}
                 className={`commitment-row${confirmed?.status === 'closed' ? ' is-closed' : ''}`}
               >
                 <div className="commitment-head">
@@ -659,8 +714,12 @@ export function MeetingCommitmentsPanel({
                           key="toggle-status"
                           type="button"
                           className="secondary-button"
-                          disabled={busy}
-                          onClick={() => void toggleStatus(confirmed)}
+                          // Not `disabled`: the button keeps the focus while
+                          // its write is out, and after one that failed.
+                          aria-disabled={busy}
+                          onClick={(event) =>
+                            void toggleStatus(confirmed, event.currentTarget)
+                          }
                         >
                           {confirmed.status === 'open' ? 'Close' : 'Reopen'}
                         </button>
@@ -668,10 +727,10 @@ export function MeetingCommitmentsPanel({
                           key="remove"
                           type="button"
                           className="secondary-button"
-                          disabled={busy}
+                          aria-disabled={busy}
                           onClick={(event) => {
                             dropSecondPress(event.nativeEvent);
-                            void removeCommitment(confirmed, 'fresh', at);
+                            void removeCommitment(confirmed, event.nativeEvent);
                           }}
                         >
                           Remove
@@ -701,10 +760,11 @@ export function MeetingCommitmentsPanel({
             updated action items above.
           </p>
           <ul className="meeting-commitments-list">
-            {staleCommitments.map((item, at) => (
+            {staleCommitments.map((item) => (
               <li
                 key={`stale-${item.notesRevision}-${item.actionId}`}
                 tabIndex={-1}
+                data-commitment={item.actionId}
                 className="commitment-row is-stale"
               >
                 <div className="commitment-head">
@@ -746,11 +806,11 @@ export function MeetingCommitmentsPanel({
                   <button
                     type="button"
                     className="secondary-button"
-                    disabled={busy}
+                    aria-disabled={busy}
                     onClick={(event) => {
                       // The next row's button comes under the pointer.
                       dropSecondPress(event.nativeEvent);
-                      void removeCommitment(item, 'stale', at);
+                      void removeCommitment(item, event.nativeEvent);
                     }}
                   >
                     Remove

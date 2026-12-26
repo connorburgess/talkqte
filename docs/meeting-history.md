@@ -681,6 +681,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `keep_line_commitment`           | Keeps a marked line as a [commitment](#commitments-from-a-marked-line) for the person named, from the saved meeting's Marks           |
 | `update_meeting_commitment`      | Updates a commitment's correction or open/closed status (refusing stale `notesRevision`, or a marked line no longer found)            |
 | `remove_meeting_commitment`      | Removes one commitment, of either kind, from its source `meeting.json`                                                                |
+| `undo_remove_meeting_commitment` | [Puts the last removed commitment back](#undo-after-removing-a-commitment) as it was, from memory; takes only its ID                  |
 | `list_meeting_commitments`       | Lists surviving commitments of both kinds newest-first across kept meetings with exact-match person filter options                    |
 
 ## Evidence
@@ -856,6 +857,19 @@ Newly kept meetings retain fixed-size, content-free [cue outcome counts](cue-out
 - **Bring to a call.** An open commitment can be ticked **Bring to this call** or **Bring to next call**. Its choice is [stored for the next call](#choices-for-the-next-call), and it joins the [**Loose ends** checklist](loose-ends.md#bring-a-confirmed-commitment) for one session. Ticking it there changes nothing in the saved meeting.
 - **Resumed calls and recovery copies.** The saved meeting is the only holder of its commitments. A session resumed from it takes no copy (`merge` in `src-tauri/src/engine/history.rs`), so `recovery.json` holds no commitment's ID, quote, owner, due date, wording or status. It does hold the meeting notes, and so the note line a commitment was confirmed from. Stop, a later update of the saved meeting, and **Keep** of a recovery into the same meeting leave the saved list exactly as it is, including changes made in Meetings during the call. A recovery kept as a separate meeting has no commitments, so none appears twice in **Commitments**. That also holds when the saved meeting's file can't be read: the recovery brings back its transcript and notes, not its commitments. Builds from #886 until #989 copied the resumed meeting's commitments into the recovery copy, and a recovery kept there as a separate meeting repeated each one as a second open commitment with the same `actionId` under the new meeting. A file such a build left in `recovery.json` or `meetings/undecided` still holds them until it is answered, its meeting is deleted or, for `recovery.json`, a later copy replaces it. Builds since then read the file without them, whichever answer follows.
 - **Deletion, exclusions, and remaining gates.** Single **Delete** and **Delete all meetings** remove the source meeting's commitments, corrections, closed history, and person-filter entries along with its directory while keeping independent confirmations from other meetings intact, preserving live-session delete refusal and deletion tombstones/epoch guards. Confirmed commitments are excluded from Markdown exports, Prior context, provider cue/notes requests, and lab runs. Older version-1 meetings without `notesRevision` or `commitments` read cleanly with empty commitments. Automated evidence covers offline fictional Rust tests and Chromium/WebKit Playwright suites (`tests/commitments.spec.ts`); native macOS relaunch/deletion checks, VoiceOver verification, and real-meeting usefulness remain open.
+
+### Undo after removing a commitment
+
+After **Remove** in **Meetings → Commitments**, or in either list of a saved meeting's **Confirm commitments**, a line says "Commitment for Priya removed." with **Undo** (`src/components/RemovedCommitment.tsx`). `src-tauri/src/meeting_history/removed_commitment.rs` does the work.
+
+- **The same record.** ID, sources, quote, correction, status, times and place in the meeting's list are as they were. The page sends only the ID; what goes back is what Rust took out.
+- **One, in memory.** Rust holds the last removal only, never on disk. The next removal of any commitment replaces it, quitting ends it, and deleting its meeting or every meeting drops it.
+- **On the page.** Focus goes to **Undo**, as after removing a mark, and after Undo to the commitment. A held key, or a second press within 500 ms, does nothing. Undo ends when the page is left, after another removal, and when the same note line is confirmed again.
+- **If the source changed.** Undo follows the rules a commitment already has. One whose notes changed comes back as **Needs reconfirmation**. One from a marked line does not need the mark; if the line itself changed it comes back in its meeting's Marks without the line's words. **Commitments** lists neither, so it says where the commitment is.
+- **Refused, with nothing changed,** when the meeting is gone, the commitment is there, its line has another by now, or the meeting has 200. Undo then goes. After a failed write it stays and can be tried again.
+- **Next call.** Removing a commitment leaves its [choice](#choices-for-the-next-call) stored without a row, so Undo brings the tick back. If the list was emptied meanwhile, for example because a call stopped, it stays empty.
+
+Fictional tests are in `removed_commitment_tests.rs` and `tests/undo-commitment.spec.ts`. The installed app and VoiceOver have not been tried.
 
 ### Commitments from a marked line
 
