@@ -80,6 +80,7 @@ fn fictional_content(
         questions_asked: None,
         notes_revision: None,
         commitments: Vec::new(),
+        screens: Vec::new(),
     }
 }
 

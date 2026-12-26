@@ -614,7 +614,7 @@ impl Store {
             return;
         }
         let keeps_audio = saved && self.checkpoint_keeps_audio(&copy);
-        if !keeps_audio && &copy.into_offer() == offer {
+        if !keeps_audio && copy.is_offered_as(offer) {
             let _ = fs::remove_file(root.join(RECOVERY));
         }
     }
@@ -744,7 +744,7 @@ impl Store {
         };
         self.pending_copies()
             .into_iter()
-            .any(|(_, r)| &r.into_offer() == copy)
+            .any(|(_, r)| r.is_offered_as(copy))
     }
 
     pub(crate) fn decide_copy(
@@ -759,7 +759,7 @@ impl Store {
             self.shelve_uncertain(root)?;
             self.pending_copies()
                 .into_iter()
-                .find(|(_, r)| &r.clone().into_offer() == copy)
+                .find(|(_, r)| r.is_offered_as(copy))
                 .ok_or(Error::Revision)?
         };
         let id = path
@@ -785,10 +785,11 @@ impl Store {
                     content.recording_ids = vec![id.to_owned()];
                 }
                 // A separate meeting repeats the saved one's lines. A mark
-                // removed from those stays removed here too.
+                // or a screen removed from it stays removed here too.
                 let parent = original.kept_id.as_deref();
                 if let Some(saved) = parent.and_then(|id| self.open_meeting(id).ok()) {
                     content.take_saved_marks(&saved.content);
+                    content.take_saved_screens(&saved.content);
                 }
                 let summary = self.publish_copy(
                     original.title.as_deref().unwrap_or("Recovered meeting"),

@@ -334,6 +334,22 @@ mod tests {
             "transcript":[{"atMs":0,"text":"  "},{"atMs":10,"text":"The amber fixture failed because the seed changed."}], "cues":[]
         })).unwrap()
     }
+    #[test]
+    fn a_screen_is_not_part_of_a_saved_notes_request() {
+        let plain = meeting();
+        let mut shown = plain.clone();
+        shown.content.screens = vec![crate::screen_text::Screen {
+            id: "a".repeat(32),
+            at_ms: 1_000,
+            text: "Quillhaven slide".into(),
+        }];
+        let body = |meeting: &Meeting| {
+            let prepared = input(meeting, true, target(CueProvider::Anthropic)).unwrap();
+            prepared.body().to_string()
+        };
+        assert!(!body(&shown).contains("Quillhaven"));
+        assert_eq!(body(&shown), body(&plain));
+    }
     fn target(provider: CueProvider) -> ResolvedModel {
         ResolvedModel {
             provider,

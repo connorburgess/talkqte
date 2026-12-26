@@ -50,6 +50,18 @@ struct KeepingState {
 }
 
 impl KeepingState {
+    /// They are gone from the disk. A recovery offer needs no change. One that
+    /// continues a saved meeting, is uncertain or is queued is answered from
+    /// its copy on disk, which is found whichever screens it has. Any other is
+    /// saved from memory (`decided_in_queue`): it is of no session or saved
+    /// meeting here, and only the screens of those can be removed.
+    fn forget_screens(&mut self, ids: &[String]) {
+        if let Some(kept) = &mut self.kept {
+            let screens = &mut kept.content.screens;
+            screens.retain(|screen| !ids.contains(&screen.id));
+        }
+    }
+
     fn recovery_offer(&self, store: &Store) -> Option<RecoveryOffer> {
         self.recovery
             .as_ref()
@@ -692,7 +704,7 @@ fn publish_session(
     session: u64,
     title: &str,
     include_application: bool,
-    content: Content,
+    mut content: Content,
     allowance: crate::notes_allowance::Allowance,
     attach: impl FnOnce(&str, &Content) -> Option<&'static str>,
 ) -> Result<(Summary, Option<&'static str>), Error> {
@@ -704,6 +716,8 @@ fn publish_session(
     {
         return Err(Error::Revision);
     }
+    // The caller let go of the runtime lock after it copied `content`.
+    runtime.engine.drop_removed_screens(&mut content);
     let mut current = keeping.0.lock().map_err(|_| Error::Unreadable)?;
     if current.kept.as_ref().is_some_and(|k| k.session == session) {
         return Err(Error::Revision);
@@ -982,6 +996,41 @@ pub(crate) async fn keep_meeting_in_history(
     Ok(summary)
 }
 
+/// Saved meeting `id` now holds the notes and focus of `content`, and all of
+/// it if the update succeeded, with `updated`.
+fn update_held(
+    state: &AppState,
+    keeping: &Keeping,
+    session: u64,
+    id: &str,
+    mut content: Content,
+    updated: Option<&Summary>,
+) {
+    // Both locks, in their usual order, so no screen is removed in between.
+    let mut runtime = state.0.lock().ok();
+    if let Some(runtime) = &mut runtime {
+        if runtime.engine.history_session() == session {
+            text_stored(&mut runtime.engine, id, &content);
+            // One can have been removed since `content` was copied. The saved
+            // meeting's own list decided what the update wrote.
+            runtime.engine.drop_removed_screens(&mut content);
+        }
+    }
+    let Ok(mut keeping) = keeping.0.lock() else {
+        return;
+    };
+    if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
+        match updated {
+            Some(summary) => {
+                kept.title = summary.title.clone();
+                kept.content = content;
+            }
+            // It holds this text all the same: a retry must know it.
+            None => (kept.content.notes, kept.content.focus) = own_text(&content),
+        }
+    }
+}
+
 /// Adds the session's later changes (notes, meeting notes kept after it
 /// ended, echo answers) to the meeting it was kept as.
 #[tauri::command]
@@ -1027,23 +1076,15 @@ pub(crate) async fn update_kept_session_meeting(
     })
     .await?;
     if held {
-        if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
-            if runtime.engine.history_session() == session {
-                text_stored(&mut runtime.engine, &id, &content);
-            }
-        }
-        if let Ok(mut keeping) = app.state::<Keeping>().0.lock() {
-            if let Some(kept) = keeping.kept.as_mut().filter(|kept| kept.id == id) {
-                match &result {
-                    Ok(summary) => {
-                        kept.title = summary.title.clone();
-                        kept.content = content;
-                    }
-                    // It holds this text all the same: a retry must know it.
-                    Err(_) => (kept.content.notes, kept.content.focus) = own_text(&content),
-                }
-            }
-        }
+        let (state, keeping) = (app.state::<AppState>(), app.state::<Keeping>());
+        update_held(
+            &state,
+            &keeping,
+            session,
+            &id,
+            content,
+            result.as_ref().ok(),
+        );
     }
     // The saved meeting's lines may have changed (an echo answer does that),
     // so every page that holds words from it must read it again. Said here
@@ -1242,6 +1283,143 @@ pub(crate) async fn set_kept_line_mark(
     })
     .await?
     .map_err(message)
+}
+
+/// Removes one screen of a saved meeting, or all of them without `screen`,
+/// scoped to the revision on screen. Returns the meeting as it is now.
+#[tauri::command]
+pub(crate) async fn remove_kept_screens(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    revision: u64,
+    screen: Option<String>,
+) -> Result<Meeting, String> {
+    main_only(&window)?;
+    let work = app.clone();
+    let meeting = blocking(&app, move |store| {
+        let (state, keeping) = (work.state::<AppState>(), work.state::<Keeping>());
+        remove_kept_screens_in(store, &state, &keeping, &id, revision, screen.as_deref())
+    })
+    .await?
+    .map_err(message)?;
+    publish_now(&app);
+    Ok(meeting)
+}
+
+/// The screens kept with the meeting on screen, to read and remove.
+#[tauri::command]
+pub(crate) fn session_screens(
+    window: tauri::WebviewWindow,
+    state: tauri::State<AppState>,
+    session: String,
+) -> Result<crate::engine::SessionScreens, String> {
+    main_only(&window)?;
+    let runtime = state.0.lock().map_err(|_| "Notebook unavailable.")?;
+    if runtime.engine.state.session != session {
+        return Err(message(Error::Revision));
+    }
+    Ok(runtime.engine.session_screens())
+}
+
+/// Removes one screen of the meeting on screen, or all of them without
+/// `screen`: from the session, its recovery copy and the saved meeting.
+#[tauri::command]
+pub(crate) async fn remove_session_screens(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    session: String,
+    screen: Option<String>,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let work = app.clone();
+    blocking(&app, move |store| {
+        let (state, keeping) = (work.state::<AppState>(), work.state::<Keeping>());
+        remove_session_screens_in(store, &state, &keeping, &session, screen.as_deref())
+    })
+    .await?
+    .map_err(message)?;
+    publish_now(&app);
+    Ok(())
+}
+
+fn publish_now(app: &tauri::AppHandle) {
+    if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
+        crate::publish(app, &mut runtime);
+    }
+}
+
+/// Both locks are held through the write, in their usual order, so no
+/// checkpoint overtakes a removal. A Keep, the save at Stop, an update and a
+/// resume can copy the meeting before a removal and use that copy after it.
+/// The first two and the resume drop what the engine says was removed since
+/// (`Engine::drop_removed_screens`), and an update takes the list of the saved
+/// meeting (`Content::take_saved_screens`). Memory follows the disk: after an
+/// error the screen is still shown.
+fn remove_kept_screens_in(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    id: &str,
+    revision: u64,
+    screen: Option<&str>,
+) -> Result<Meeting, Error> {
+    let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+    let mut keeping = keeping.0.lock().map_err(|_| Error::Unreadable)?;
+    let (meeting, gone) = store.remove_screens(id, revision, screen)?;
+    keeping.forget_screens(&gone);
+    runtime.engine.forget_screens(&gone);
+    Ok(meeting)
+}
+
+fn remove_session_screens_in(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    session: &str,
+    screen: Option<&str>,
+) -> Result<(), Error> {
+    let mut runtime = state.0.lock().map_err(|_| Error::Unreadable)?;
+    let engine = &mut runtime.engine;
+    if engine.state.session != session {
+        return Err(Error::Revision);
+    }
+    let held = engine.session_screens();
+    let mut ids: Vec<String> = held
+        .screens
+        .into_iter()
+        .chain(held.earlier)
+        .map(|held| held.id)
+        .collect();
+    ids.retain(|id| screen.is_none_or(|screen| screen == id));
+    if ids.is_empty() && screen.is_some() {
+        return Ok(());
+    }
+    let mut keeping = keeping.0.lock().map_err(|_| Error::Unreadable)?;
+    // This session's saved meeting, or the one it continues.
+    let kept = keeping.kept.as_ref();
+    let saved = kept
+        .filter(|kept| kept.session == engine.history_session())
+        .map(|kept| kept.id.clone())
+        .or_else(|| engine.resumed_kept().map(|(id, _)| id.to_owned()));
+    if let Some(id) = saved {
+        match store.open_meeting(&id) {
+            // All of them: also what the reader skipped, so nothing shows it.
+            Ok(saved) => {
+                let (_, gone) = store.remove_screens(&id, saved.revision, screen)?;
+                ids.extend(gone);
+            }
+            // Deleted: nothing of it is left to remove.
+            Err(Error::Missing) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let own = || vec![engine.recording_id().to_owned()];
+    let recordings = engine.capture_ids().unwrap_or_else(own);
+    store.remove_unsaved_screens(&recordings, &ids, screen.is_none())?;
+    keeping.forget_screens(&ids);
+    engine.forget_screens(&ids);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2332,6 +2510,7 @@ struct CheckpointMark {
     lines_heard: u64,
     speaker_edits: u64,
     mark_edits: u64,
+    screen_edits: u64,
     focus_edits: u64,
     questions_asked: u32,
     notes: String,
@@ -2353,6 +2532,7 @@ impl CheckpointMark {
             lines_heard: engine.lines_heard(),
             speaker_edits: engine.speaker_edits(),
             mark_edits: engine.mark_edits(),
+            screen_edits: engine.screen_edits(),
             focus_edits: engine.focus_edits(),
             questions_asked: engine.questions_asked(),
             notes: engine.state.notes.clone(),
@@ -2411,7 +2591,7 @@ impl RecoveryCheckpoints {
     }
 }
 
-/// Checks for new speech, speaker edits, marks, notes, Focus, Ask counts or echo decisions.
+/// Checks for new speech, speaker edits, marks, screens, notes, Focus, Ask counts or echo decisions.
 /// A crash can lose changes since the last successful write; the notebook says
 /// so once the disk keeps refusing. Skips lab runs, unavailable history stores
 /// and Don't save. Releases the runtime lock before writing.
@@ -5743,6 +5923,7 @@ mod stop_path_privacy_tests {
             questions_asked: None,
             notes_revision: None,
             commitments: Vec::new(),
+            screens: Vec::new(),
         };
         let m1 = store
             .keep("Beacon 1", make(1_796_000_000_000, "Beacon 1 decision."))

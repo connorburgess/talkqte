@@ -873,6 +873,43 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_is_not_part_of_a_live_list_or_meeting_notes_request() {
+        let mut h = Harness::new();
+        h.say(
+            LineOrigin::Application,
+            Some(0),
+            "Shall we pilot the compost rota with two plots?",
+        );
+        let notes = |engine: &Engine| engine.meeting_notes_plan_view(true).unwrap();
+        h.engine.show_screen_for_test("Quillhaven");
+        assert_eq!(h.engine.session_screens().screens.len(), 1);
+        h.say(
+            LineOrigin::Microphone,
+            None,
+            "Yes, I'll draft the rota by Friday.",
+        );
+        h.until(60_000);
+        let sent = h.sent();
+        assert_eq!(sent["events"].as_array().unwrap().len(), 2);
+        assert!(!sent.to_string().contains("Quillhaven"));
+        assert!(!sent.to_string().contains("fourteenth"));
+        h.answer(Ok(r#"{"ops":[]}"#.into()));
+        h.engine.end();
+        // The same meeting without its screen would send the same notes request.
+        let with_screen = notes(&h.engine).fingerprint;
+        let ids: Vec<String> = h
+            .engine
+            .session_screens()
+            .screens
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        h.engine.forget_screens(&ids);
+        assert!(h.engine.session_screens().screens.is_empty());
+        assert_eq!(notes(&h.engine).fingerprint, with_screen);
+    }
+
+    #[test]
     fn the_list_sends_speaker_labelled_lines_and_nothing_else_of_the_meeting() {
         let mut h = Harness::new();
         h.engine

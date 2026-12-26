@@ -30,6 +30,23 @@ const CLOSED: &[(&str, &str)] = &[
         "sends the lines around marks to a provider; its screen is not \
          built, so no window may call it until that change allows it",
     ),
+    (
+        "remove_kept_screens",
+        "removes text from a shared screen from a saved meeting; nothing \
+         reads the screen yet and its page is not built, so no window may \
+         call it until that change allows it",
+    ),
+    (
+        "session_screens",
+        "lists the running session's text from a shared screen; its page is \
+         not built, so no window may call it until that change allows it",
+    ),
+    (
+        "remove_session_screens",
+        "removes text from a shared screen from the running session; its \
+         page is not built, so no window may call it until that change \
+         allows it",
+    ),
 ];
 
 /// Commands allowed outside the capability files. Each needs its reason.
