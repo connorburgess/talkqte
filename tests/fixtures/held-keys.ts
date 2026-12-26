@@ -42,3 +42,16 @@ export async function doubleClickInPlace(page: Page, button: Locator) {
   await page.waitForTimeout(150);
   await page.mouse.click(...at, { clickCount: 2 });
 }
+
+/** One double click as a mouse makes it: the browser counts the second click
+ * as 2, with no third one between. */
+export async function realDoubleClick(page: Page, button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (const clickCount of [1, 2]) {
+    await page.mouse.down({ clickCount });
+    await page.mouse.up({ clickCount });
+    await page.waitForTimeout(150);
+  }
+}

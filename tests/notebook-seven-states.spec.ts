@@ -289,6 +289,8 @@ for (const viewport of [
       (msg) => window.captureTest.failStart(msg),
       failureText,
     );
+    // Long enough after the last press there that this one is a new one.
+    await page.waitForTimeout(650);
     await startBtn(page).focus();
     await page.keyboard.press('Enter');
     const alert = page.getByRole('alert').filter({ hasText: failureText });

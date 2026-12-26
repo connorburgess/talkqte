@@ -194,6 +194,8 @@ test('the bar never shows capture that is not happening, and spells out any stat
   await expect(
     bar.getByRole('button', { name: 'Stop live session' }),
   ).toHaveCount(0);
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await bar.getByRole('button', { name: 'Resume cues', exact: true }).click();
   await expect(bar.getByText('Cues off', { exact: true })).toHaveCount(0);
 

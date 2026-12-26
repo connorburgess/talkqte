@@ -9,6 +9,8 @@ import {
 import type { Snapshot } from '../lib/types';
 import './meeting-history.css';
 import { thisDevice, usePlatform } from '../lib/platform';
+import { dropHeldPresses } from '../lib/secondPress';
+import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
 
 /** After a non-empty live session has ended: keeps session history status in
  * sync and offers to keep the meeting when `afterSessionKeep` is `"ask"`.
@@ -18,6 +20,7 @@ export function KeepInHistory({
   historyRevision = 0,
   onKept,
   onJustKept,
+  onDeclined,
   onStatus,
 }: {
   snapshot: Snapshot;
@@ -25,6 +28,8 @@ export function KeepInHistory({
   onKept?: () => void;
   /** Called right after the user manually keeps a meeting from Ask mode. */
   onJustKept?: () => void;
+  /** Not this one: the offer went with the button pressed on it. */
+  onDeclined?: () => void;
   onStatus?: (status: HistoryStatus | null) => void;
 }) {
   const platform = usePlatform();
@@ -44,6 +49,7 @@ export function KeepInHistory({
   // The session the person answered Not this one for.
   const [declined, setDeclined] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const rememberFocus = useFocusAfterBusy(busy);
   const [error, setError] = useState('');
 
   // Each session starts with a fresh offer and a title from its own date.
@@ -92,6 +98,7 @@ export function KeepInHistory({
     return null;
 
   const act = async (work: () => Promise<unknown>, fallback: string) => {
+    rememberFocus();
     setBusy(true);
     setError('');
     try {
@@ -141,7 +148,11 @@ export function KeepInHistory({
   }
 
   return (
-    <section className="keep-history" aria-labelledby={`${id}-title`}>
+    <section
+      className="keep-history"
+      aria-labelledby={`${id}-title`}
+      onKeyDown={dropHeldPresses}
+    >
       <h2 id={`${id}-title`}>Keep this meeting?</h2>
       <p className="keep-history-help" id={`${id}-help`}>
         {snapshot.recording?.captured
@@ -187,7 +198,10 @@ export function KeepInHistory({
         <button
           className="secondary-button"
           disabled={busy}
-          onClick={() => setDeclined(status.session)}
+          onClick={() => {
+            setDeclined(status.session);
+            onDeclined?.();
+          }}
         >
           Not this one
         </button>

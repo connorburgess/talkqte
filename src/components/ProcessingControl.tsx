@@ -11,6 +11,7 @@ import {
   type ProcessingSnapshot,
 } from '../lib/processing';
 import { useBodyEscape } from '../lib/useBodyEscape';
+import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
 import './processing.css';
 
 /** Present to assistive technology, absent from the visual layout. */
@@ -230,6 +231,7 @@ export function ProcessingControl({
   const [selected, setSelected] = useState<string[]>([]);
   const [review, setReview] = useState<ProcessingReview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const rememberFocus = useFocusAfterBusy(!!busy);
   const [error, setError] = useState('');
   const serial = useRef(0);
   const alive = useRef(false);
@@ -424,6 +426,7 @@ export function ProcessingControl({
   }
   async function act(kind: string, action: () => Promise<void>) {
     const ticket = ++serial.current;
+    rememberFocus();
     setBusy(kind);
     if (kind === 'stop') stopRequested.current = true;
     setError('');
@@ -612,6 +615,7 @@ export function ProcessingControl({
         <div className="processing-actions">
           <button
             className="secondary-button"
+            data-stops
             disabled={busy === 'source'}
             onClick={() =>
               void act('source', async () => {
@@ -815,6 +819,7 @@ export function ProcessingControl({
         {!status && (microphone !== 'off' || startup !== 'idle') && (
           <button
             className="secondary-button"
+            data-stops
             disabled={
               busy === 'stop' ||
               microphone === 'stopping' ||

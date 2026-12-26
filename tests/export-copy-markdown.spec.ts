@@ -158,6 +158,8 @@ test('ended-session export Copy Markdown copies filtered preview and clears stat
   // Closing and reopening clears the status note.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  // Long enough after the last press there that this one is a new one.
+  await page.waitForTimeout(650);
   await page
     .getByRole('button', { name: 'Export Markdown…', exact: true })
     .click();

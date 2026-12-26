@@ -29,8 +29,10 @@ const native = (page: Page) =>
     const { notes, focus } = window.liveTest.session();
     return { notes, focus };
   });
-const end = (page: Page) =>
-  page.evaluate(async () => {
+const end = async (page: Page) => {
+  // A meeting is longer than a double click: the next Start is a new press.
+  await page.waitForTimeout(650);
+  await page.evaluate(async () => {
     await window.liveTest.publish({
       status: 'ended',
       elapsedMs: 600_000,
@@ -38,6 +40,7 @@ const end = (page: Page) =>
     });
     await window.microphoneTest.send({ status: 'off', canStart: true });
   });
+};
 const unsaved = (field: 'notes' | 'focus') =>
   field === 'notes'
     ? `These notes are from ${NORTHWIND} and were not saved. This session has its own notes.`
@@ -155,6 +158,7 @@ test('Notes and Focus are read-only while that Start is pending, and free if it 
   await expect(notes(page)).toHaveJSProperty('readOnly', false);
   await expect(notes(page)).toHaveValue(MEETING);
   // Nothing typed meanwhile reaches the next session either.
+  await page.waitForTimeout(650);
   await page.evaluate(() => window.captureTest.holdStart());
   await start(page).click();
   await notes(page).focus();

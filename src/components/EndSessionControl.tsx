@@ -72,6 +72,7 @@ export function EndSessionControl({
         ref={attachStop}
         type="button"
         className="secondary-button"
+        data-stops
         disabled={disabled}
         onClick={() => setConfirming(true)}
       >
@@ -111,6 +112,7 @@ export function EndSessionControl({
             <button
               type="button"
               className="secondary-button end-session-end"
+              data-stops
               disabled={disabled}
               onClick={() => {
                 setConfirming(false);

@@ -341,6 +341,7 @@ export function MicrophoneControl({
             <button
               ref={stopActionRef}
               className="secondary-button"
+              data-stops
               disabled={
                 !desktop || busy || stopping || (!canStop && !state?.canStart)
               }
