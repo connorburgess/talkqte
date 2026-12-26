@@ -152,7 +152,7 @@ Require all three conditions. At most 5% of displayed items may be wrong, at mos
 
 ## Round three · Make the pieces add up
 
-Proposed on 25 December 2026. Until then, everything across meetings started from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are built. One more has only a Rust part, which no page uses: [drafting a follow-up from marks](live-questions.md).
+Proposed on 25 December 2026. Until then, everything across meetings started from notes a provider writes on request, and the one cheap thing a person does during a call, pressing **Mark**, could be seen afterwards only by opening the saved meeting. Items 12, 13, 14 and 18 are built, and the local half of 16. One more has only a Rust part, which no page uses: [drafting a follow-up from marks](live-questions.md).
 
 ### 12. Wrap-up page
 
@@ -189,6 +189,18 @@ Before the weekly supplier call, open the series' **Since last time** page. At t
 **Proof and stop** · Two fictional series with similar names, three meetings each. Tick five on one and two on the other, reopen: the first page shows exactly its five, the checklist all seven with their meetings. Stop if a row ever shows words its meeting no longer holds, if a row of one series shows on the other's page, or if a row's words reach a command or a stored file.
 
 **Delete** · Untick, **Clear** on the checklist, or Stop. Deleting or unlinking a meeting removes its choices.
+
+### 16. Lines from several meetings
+
+Search “deposit” across Meetings. Add one line from each of three calls to a tray and read them in date order.
+
+**Why open it?** Search finds a line; this answers a question that spans calls. It needs no notes and no pairing.
+
+**First version built** · The local half only, on the existing page: no new page, tab, command, stored format, provider request, spend or permission. The tray is in memory, holds 12 lines and is empty after a quit. Every row is read again from its meeting, and a line leaves when its meeting no longer holds it. Asking about only those lines is on hold and not built. See [the tray](meeting-history.md#keeping-a-meeting). Covered by fictional Chromium and WebKit tests; the installed app, VoiceOver and whether anyone uses it remain open.
+
+**Proof and stop** · Three fictional calls, one line from each, added in another order: exactly those three in date order. Edit one line and delete one meeting: both rows leave, each said once, and the third stays. Stop if a row ever shows words its meeting no longer holds, or if a row's words reach a file, storage or a provider.
+
+**Delete** · Take a line off, **Empty tray**, or quit. Deleting a meeting removes its lines.
 
 ### 18. A series suggested by the calendar
 

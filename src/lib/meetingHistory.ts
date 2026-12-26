@@ -216,6 +216,10 @@ export interface HistoryStatus {
   };
 }
 
+/** What Rust answers for a meeting that is not in the list any more
+ * (`Error::Missing`). Every other refusal means it could not be read. */
+export const MEETING_NOT_KEPT_MESSAGE = 'That meeting is no longer kept.';
+
 const browserOnly = () =>
   Promise.reject(new Error('Kept meetings are available in the desktop app.'));
 

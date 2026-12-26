@@ -6,6 +6,17 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Lines from several meetings — 26 December 2026
+
+Reviewed the source of the tray in **Meetings** (**U6**), which is not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
+
+- **What the person can do.** Add search result lines from several meetings to a tray and read them oldest first, open each at its place, take one off or empty the tray. [The tray](meeting-history.md#keeping-a-meeting) has the rules. Asking about only those lines is on hold and not built.
+- **Evidence.** Fictional Chromium and WebKit tests in `tests/line-tray.spec.ts`: date order whatever order they were added in, words held back until read again, each departure said once by reason, one line for one press, the limit, and no command argument or browser storage holding a row's words.
+- **README and guidance.** [README](../README.md), [PRIVACY.md](../PRIVACY.md), [the proposals](feature-proposals.md#16-lines-from-several-meetings) and the [roadmap](../ROADMAP.md) say what is built and what is open.
+- **Remaining gaps.** The stand-in is not Rust: no test runs the tray against the real commands. A reload stands in for a quit. VoiceOver has not read the rows or messages. Search offers one line per place in a meeting, so another line there needs a narrower search. Whether anyone uses it is unknown.
+
+**Next readiness blocker (U6):** nobody has used the tray in a built app. **Acceptance check:** check 37 below passes, with the build and macOS version recorded.
+
 ## Before this call — 26 December 2026
 
 Reviewed the source of the stored choices for the next call and of the pages that use them (**U16**), which are not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
@@ -131,6 +142,10 @@ These came with [Before this call](loose-ends.md#before-this-call):
 34. **Ticks after a quit.** On a series' **Since last time** page, tick two open commitments and one open question by keyboard, then quit and relaunch. The same three must be ticked on the page and be on the checklist, unticked, each with its meeting. `meetings/index.json` must hold three `nextCall` entries of IDs and numbers and none of the rows' words.
 35. **The next call, then Stop.** Start a session from the companion or a call prompt: the three must show after "Checking…". Tick one and stop. The checklist must be empty, `index.json` must hold no `nextCall`, the meeting must be saved, and the ended session must offer the two not ticked. Choose **Carry to next call** on one, quit and relaunch: it must be alone on the checklist.
 36. **A choice that left.** Tick a question and a commitment. In **Meetings**, edit the question's line in the notes and close the commitment, then open the checklist: it must say one line for each, without a title, name or quote. Quit and relaunch: it must say nothing more, and `index.json` must hold no `nextCall`.
+
+This came with [the tray](meeting-history.md#keeping-a-meeting):
+
+37. **Lines from several meetings.** With three fictional saved meetings, search a word they share and add one line from each, newest first, by keyboard with VoiceOver on. They must be read oldest first, each with its meeting, date and speaker. Open one and choose **Back to tray**. Edit the notes line of one and delete another meeting: the tray must say both once, without a title, name or quote, and keep the third. Quit and relaunch: the tray must be gone, and no file in the app data folder may have been written by adding or removing a line.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

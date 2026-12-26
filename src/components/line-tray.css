@@ -1,0 +1,125 @@
+/* Chosen search lines, above the results they came from. */
+.line-tray {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-12);
+  background: var(--band);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.line-tray p {
+  margin: 0;
+}
+.line-tray-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-16);
+}
+.line-tray-head h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.line-tray-head h2:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+.line-tray-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-16);
+}
+.line-tray .text-button {
+  min-height: var(--control-h-sm);
+}
+.line-tray-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-12);
+  font-size: var(--text-sm);
+}
+/* Kept in the page, so that what it says later is announced. */
+.line-tray-left:empty {
+  position: absolute;
+}
+.line-tray-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.line-tray-lines[hidden] {
+  display: none;
+}
+.line-tray-lines li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.line-tray-lines .history-hit {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.line-tray-meeting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-12);
+}
+.line-tray-title {
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.line-tray-off {
+  flex: none;
+  color: var(--muted);
+}
+/* Being read again: nothing that may be out of date is shown. */
+.line-tray.is-checking .history-hit > * {
+  visibility: hidden;
+}
+
+/* The action beside a search result. */
+.history-hits li.has-tray {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-12);
+}
+.history-hits .text-button.history-hit-tray {
+  /* As wide for either label, so the line beside it keeps its width. */
+  min-width: 90px;
+  min-height: var(--control-h-sm);
+  justify-content: flex-start;
+  color: var(--muted);
+}
+.history-hits .text-button.history-hit-tray:hover,
+.history-hits .text-button.history-hit-tray.is-in-tray {
+  color: var(--ink);
+}
+.history-hit-full {
+  grid-column: 1 / -1;
+}
+.history-hits .history-hit-full {
+  margin: 0;
+  padding: 2px var(--space-4);
+}
+@media (max-width: 520px) {
+  .history-hits li.has-tray {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .history-hits .text-button.history-hit-tray {
+    justify-self: start;
+    padding-inline: var(--space-4);
+  }
+}
