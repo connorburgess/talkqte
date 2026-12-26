@@ -37,24 +37,28 @@ export function WrapUp({
   /** Says that a row left, without a title, name or quote. */
   notice: string;
   onOpenMark: (index: number) => void;
-  /** `last` when no row is left here, so focus can follow it. */
-  onCarry: (key: string, last: boolean) => void;
+  onCarry: (key: string) => void;
 }) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
-  // The pressed button goes with its row; focus moves to a neighbour's.
-  const focusNext = useRef<string | null>(null);
+  // The pressed button goes with its row; focus then moves to a neighbour's.
+  // A row whose carry was refused stays, and so does focus.
+  const focusNext = useRef<{ from: string; to: string } | null>(null);
   // Carrying a row puts the next row's action under the pointer and under
   // the keyboard focus, so one intent could carry two. For this long after
   // a carry, a second click in the same place and any key press do nothing;
   // a click elsewhere, and a press after it, are meant.
   const keysQuietUntil = useRef(0);
   useLayoutEffect(() => {
-    const key = focusNext.current;
-    if (key === null) return;
+    const move = focusNext.current;
+    const buttons = [...(list.current?.querySelectorAll('button') ?? [])];
+    const of = (key?: string) =>
+      buttons.find((button) => button.dataset.carryKey === key);
+    if (!move || of(move.from)) return;
     focusNext.current = null;
-    for (const button of list.current?.querySelectorAll('button') ?? [])
-      if (button.dataset.carryKey === key) button.focus();
+    // Focus the person has moved elsewhere meanwhile is theirs.
+    if (document.activeElement === document.body)
+      (of(move.to) ?? buttons[0])?.focus();
   });
   const rows = unticked
     ? [
@@ -158,8 +162,11 @@ export function WrapUp({
                       } else dropSecondPress(event.nativeEvent);
                       keysQuietUntil.current = now + CARRY_SETTLE_MS;
                       const next = rows[index + 1] ?? rows[index - 1];
-                      focusNext.current = next?.key ?? null;
-                      onCarry(row.key, !next);
+                      focusNext.current = next && {
+                        from: row.key,
+                        to: next.key,
+                      };
+                      onCarry(row.key);
                     }}
                   >
                     Carry to next call

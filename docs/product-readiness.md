@@ -6,6 +6,17 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Before this call — 26 December 2026
+
+Reviewed the source of the stored choices for the next call and of the pages that use them (**U16**), which are not merged when this is written. Nothing here closes a roadmap item, and none of it has been run in the native Mac app.
+
+- **What the person can do.** On a series' **Since last time** page: see the linked meetings' open commitments at the top and the last meeting's marks in its card, and tick commitments and open questions for the next call. The ticks are there after a quit and on the **Loose ends** checklist beside the next live session. Stop empties the list, and what was not ticked is offered once with **Carry to next call**. [Before this call](loose-ends.md#before-this-call) has the rules.
+- **Evidence.** Fictional Rust tests for the stored list and its three commands ([Choices for the next call](meeting-history.md#choices-for-the-next-call)). Fictional Chromium and WebKit tests in `tests/before-this-call.spec.ts`, on a stand-in that mirrors those commands and keeps its stored choices across a reload: rows shown only from the newest read, never another series' rows, no command or storage holding a row's words, one write for one press, each departure said once and only when the checklist is on screen, Stop clearing in a command of its own, and nothing cleared when the rows could not be read.
+- **README and guidance.** [README](../README.md) says that ticks last until the next call. [PRIVACY.md](../PRIVACY.md) says what is stored, that it holds no words, and when it goes. [The proposals](feature-proposals.md#14-before-this-call) and the [roadmap](../ROADMAP.md) say what is built and what is open.
+- **Remaining gaps.** The stand-in is not Rust: no test runs the pages against the real commands. A reload stands in for a quit. VoiceOver has not read the new rows or messages. The next session takes every choice, from any series, because nothing connects a call to a series. A choice whose meeting cannot be read is said once in each launch for as long as that lasts. Whether anyone uses it is unknown.
+
+**Next readiness blocker (U16):** no built app has shown that a tick survives a quit and reaches the next call. **Acceptance check:** checks 34 and 35 below pass on a built app, with the build, macOS version and the `nextCall` entries recorded.
+
 ## After Stop, commitments from marks, suggested series and refused commands — 26 December 2026
 
 Reviewed the descriptions, diffs and source of [#986 to #997](https://github.com/connorburgess/talkqte/compare/af51e196...b7c6beac), which are merged, and of [#998](https://github.com/connorburgess/talkqte/pull/998). None has been checked in an installed app. This review ran no app tests. Nothing here closes a roadmap item.
@@ -19,7 +30,7 @@ What changed for the person (P3, U6, U9, U16, U17):
 - **Recovery.** A resumed meeting's confirmed commitments [stay out of the recovery copy](meeting-history.md#confirmed-commitments-rust-backend-and-notebook-ui) (#989). On Windows, what a crashed process left is settled at the next launch, not a later one (#988; CI only).
 - **The Meet names check (#994)** has [its own entry](#google-meet-names-check--25-december-2026).
 
-**In Rust only, with nothing on screen:** a [follow-up drafted from marks](live-questions.md) (#996), whose commands no window may call, and stored [choices for the next call](meeting-history.md#choices-for-the-next-call) (#998), which no page uses.
+**In Rust only, with nothing on screen:** a [follow-up drafted from marks](live-questions.md) (#996), whose commands no window may call, and stored [choices for the next call](meeting-history.md#choices-for-the-next-call) (#998), which no page used then; [Before this call](#before-this-call--26-december-2026) does.
 
 **Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. No real calendar account was connected.
 
@@ -93,7 +104,7 @@ The only list; it replaces those of 21 to 24 December. Use a built app in an iso
 19. **Switching meetings.** With a test calendar of fictional events, type in Notes and Focus, select another meeting and keep typing. Each must keep its own text. Narrow the window quickly and look for a frame wider than it.
 20. **Keyboard.** Delete a meeting in Meetings, leave the page and return: check the list and the focus. During a call, open **Last two minutes** while speech goes on and return to live speech.
 21. **Open from the companion.** Choose **Open** from **Meeting saved**, and in another session from **Kept**. Each must show its own meeting.
-22. **VoiceOver,** one screen at a time: Select lines, Marks, search results, pairs, Loose ends notices, Ask cancellation, errors and following a citation, the audio and recovery notices, and the reason that fields are read-only during a slow switch.
+22. **VoiceOver,** one screen at a time: Select lines, Marks, search results, pairs, Loose ends notices, Ask cancellation, errors and following a citation, the audio and recovery notices, and the reason that fields are read-only during a slow switch. Also the ticks, **Open commitments**, **Marks** and messages on a **Since last time** page.
 23. **After Stop.** With two rows on the checklist and one ticked, mark two lines and stop. The ended session must list both marks and only the row not ticked, and each mark must open its line. Before leaving the page, search the app's data folder and WebKit's website data for the row's words: no file may hold them apart from the earlier meeting they came from. Open Settings and return: the row must be gone.
 24. **A marked line kept as a commitment.** In a saved meeting, keep a marked line as a commitment by keyboard, quit and relaunch: it must be under **Open** in **Commitments** with its line, and its tag in the meeting. Resume that meeting and stop: it must still be there. Open `meeting.json`: `lineCommitments` must hold no words of the line. Read the form, its messages and the row for a line no longer found with VoiceOver. Then, with a session of that meeting ended and still in the Notebook, mark the kept line as a likely echo there and choose **Update saved meeting** while **Commitments** is open: its card must lose the line's words at once and then leave, with nothing read out from the old line. Only the stand-in sends this signal in tests; Rust's own is not run by any.
 
@@ -114,6 +125,12 @@ These need no preparation beyond an account or two:
 
 32. **Commands the built app refused.** In **Settings → Your API keys**, turn **Send a running list of earlier key lines** and **Join each speaker's split lines** off, quit and relaunch: both must still be off. With a test Google account, do the same with **Suggest speaker sides from attendees**. In a saved meeting with two remote speakers, mark them as the same person and undo it. No step may show an error.
 33. **Suggested series.** With a test Google account and a fictional repeating event, prepare and save two occurrences. After the second Stop the offer must appear once. Choose **Link meetings**: both must be in one series. Repeat with another repeating event of the same title: it must not join the first.
+
+These came with [Before this call](loose-ends.md#before-this-call):
+
+34. **Ticks after a quit.** On a series' **Since last time** page, tick two open commitments and one open question by keyboard, then quit and relaunch. The same three must be ticked on the page and be on the checklist, unticked, each with its meeting. `meetings/index.json` must hold three `nextCall` entries of IDs and numbers and none of the rows' words.
+35. **The next call, then Stop.** Start a session from the companion or a call prompt: the three must show after "Checking…". Tick one and stop. The checklist must be empty, `index.json` must hold no `nextCall`, the meeting must be saved, and the ended session must offer the two not ticked. Choose **Carry to next call** on one, quit and relaunch: it must be alone on the checklist.
+36. **A choice that left.** Tick a question and a commitment. In **Meetings**, edit the question's line in the notes and close the commitment, then open the checklist: it must say one line for each, without a title, name or quote. Quit and relaunch: it must say nothing more, and `index.json` must hold no `nextCall`.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

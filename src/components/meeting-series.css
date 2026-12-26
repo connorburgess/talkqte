@@ -359,6 +359,52 @@
   cursor: pointer;
 }
 
+/* The box keeps focus while its write is out, so it is not `disabled`. */
+.series-item-pick input[aria-disabled='true'] {
+  cursor: progress;
+}
+
+/* A refused tick can be far down the page: its reason stays in view, and a
+   control reached by keyboard stays clear of it. */
+.series-refused {
+  position: sticky;
+  top: var(--space-8);
+  z-index: 2;
+  padding: var(--space-8) var(--space-12);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.series-view:has(.series-refused) :is(button, input) {
+  scroll-margin-top: 72px;
+}
+
+/* Open commitments of the linked meetings, above the pairs. */
+.series-commitments h2 {
+  margin: 0;
+}
+
+.series-commitment-text {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.series-commitment-source {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The last meeting's marks: read-only lines that open the saved meeting. */
+.series-meeting-card .saved-mark-line {
+  width: 100%;
+  cursor: pointer;
+}
+
 .series-item-pick input {
   width: 18px;
   height: 18px;

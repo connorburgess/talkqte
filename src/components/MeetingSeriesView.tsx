@@ -11,6 +11,7 @@ import { ArrowLeft, FileText, Unlink } from 'lucide-react';
 import {
   addSeriesChange,
   failure,
+  fromMarkedLine,
   meetingDate,
   PAIRED_ENTRY_CHANGED_MESSAGE,
   readMeetingSeriesLooseEnds,
@@ -21,17 +22,26 @@ import {
   type LooseEndCitation,
   type LooseEndItem,
   type LooseEndSection,
+  type NextCallChoice,
   type SeriesChange,
   type SeriesLooseEnds,
   type SeriesMeetingEntry,
 } from '../lib/meetingHistory';
+import { primaryNoteSource, transcriptSources } from '../lib/commitments';
 import {
-  looseEndItemKey,
-  type SessionLooseEndInput,
-} from '../lib/sessionLooseEnds';
+  commitmentChoice,
+  commitmentKey,
+  NEXT_CALL_NOT_SAVED,
+} from '../lib/nextCall';
+import { lineSpeaker } from '../lib/speakerMerges';
+import { clockTime } from '../lib/types';
 import { useBodyEscape } from '../lib/useBodyEscape';
+import { useSavedMarks } from '../lib/wrapUp';
+import type { CallChoice } from './CommitmentsView';
 import { PairingBar, SeriesPairs } from './SeriesPairs';
+import './meeting-commitments.css';
 import './meeting-series.css';
+import './saved-marks.css';
 
 const SECTION_ORDER: { key: LooseEndSection; heading: string }[] = [
   { key: 'decisions', heading: 'Decisions' },
@@ -43,7 +53,14 @@ export interface NoteJumpTarget {
   meetingId: string;
   revision: number;
   lineNumber?: number;
+  /** A line of the saved transcript, by its place. */
+  transcriptLineIndex?: number;
 }
+
+const entryKey = ({ citation }: LooseEndItem) =>
+  `${citation.meetingId}:${citation.revision}:${citation.lineNumber}`;
+const questionPlace = (meetingId: string, lineNumber: number) =>
+  `${meetingId}:${lineNumber}`;
 
 function sameEntry(a: LooseEndCitation, b: LooseEndCitation) {
   return (
@@ -97,6 +114,26 @@ function pairingAfter(pairing: Pairing, fresh: SeriesLooseEnds): Pairing {
   return next;
 }
 
+/** A commitment's words. While a marked line's are held back they are not in
+ * the page, and their space stays, so nothing below moves. */
+function Wording({ held, children }: { held: boolean; children: string }) {
+  const text = useRef<HTMLSpanElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    if (!held && text.current)
+      height.current = text.current.getBoundingClientRect().height;
+  });
+  return (
+    <span
+      ref={text}
+      className="series-item-text"
+      style={held ? { minHeight: height.current } : undefined}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function MeetingSeriesView({
   seriesId,
   refreshKey,
@@ -104,11 +141,7 @@ export function MeetingSeriesView({
   onOpenMeetingNotes,
   onSeriesDissolved,
   onSeriesInvalidated,
-  checklistKeys,
-  onToggleChecklistItem,
-  checklistTargetLabel,
-  checklistCount,
-  onGoToNotebook,
+  call,
 }: {
   seriesId: string;
   refreshKey?: number;
@@ -116,11 +149,8 @@ export function MeetingSeriesView({
   onOpenMeetingNotes: (target: NoteJumpTarget) => void;
   onSeriesDissolved: (seriesId: string, notice: string) => void;
   onSeriesInvalidated: (seriesId: string, message: string) => void;
-  checklistKeys: Set<string>;
-  onToggleChecklistItem: (input: SessionLooseEndInput) => void;
-  checklistTargetLabel: string;
-  checklistCount: number;
-  onGoToNotebook: () => void;
+  /** What is chosen for the next call, and the one way to change it. */
+  call?: CallChoice;
 }) {
   const id = useId();
   const [data, setData] = useState<SeriesLooseEnds | null>(null);
@@ -129,18 +159,29 @@ export function MeetingSeriesView({
   const [error, setError] = useState('');
   const [invalidatedMessage, setInvalidatedMessage] = useState('');
   const [notice, setNotice] = useState('');
+  /** `notice` says why a tick was refused; it stays in view. */
+  const [refused, setRefused] = useState(false);
   const [pairing, setPairing] = useState(NOT_PAIRING);
   const [pairStatus, setPairStatus] = useState('');
   const page = useRef<HTMLDivElement>(null);
   /** Where focus goes once a render shows it, whichever read brings it. */
   const focusNext = useRef<string | null>(null);
-  /** The last press, where it was (no place for a key) and what it did. */
-  const press = useRef<{ at: [number, number] | null; paired: boolean }>({
-    at: null,
-    paired: false,
-  });
+  /** The last press: where it was (no place for a key), the row's box it was
+   * on, if any, and what it did. */
+  const press = useRef<{
+    at: [number, number] | null;
+    pick?: string;
+    paired: boolean;
+  }>({ at: null, paired: false });
   const settledAt = useRef(0);
   const readGenRef = useRef(0);
+  // The saved history this page was read for. A marked line's words are held
+  // back from the moment history changes until the series has been read
+  // again: if the line changed, its commitment leaves, and its old words are
+  // never shown as the line's.
+  const [readFor, setReadFor] = useState<number | undefined>(refreshKey);
+  const asked = useRef(refreshKey);
+  asked.current = refreshKey;
   const dataRef = useRef<SeriesLooseEnds | null>(null);
   dataRef.current = data;
   const onSeriesInvalidatedRef = useRef(onSeriesInvalidated);
@@ -172,10 +213,15 @@ export function MeetingSeriesView({
     }
   }, [data, pairing]);
 
-  /** Drops the second click of a double click, whatever is under it now. A
-   * press elsewhere is meant, so it always counts. */
+  /** Drops the second click of a double click, whatever is under it now, and
+   * a key pressed twice. A press elsewhere is meant, so it always counts: a
+   * key has no place, so there the row's box says which it was. What the
+   * browser counts as one double click is dropped however late it is
+   * handled; the clock is for presses it counts apart. */
   const dropSecondPress = (event: MouseEvent) => {
-    const { at } = press.current;
+    const { at, pick: before } = press.current;
+    const pick = (event.target as Element).closest<HTMLElement>('[data-pick]')
+      ?.dataset.pick;
     // A key press reports no click count.
     const here: [number, number] | null = event.detail
       ? [event.clientX, event.clientY]
@@ -183,18 +229,19 @@ export function MeetingSeriesView({
     const same =
       at && here
         ? Math.hypot(at[0] - here[0], at[1] - here[1]) <= SAME_SPOT_PX
-        : at === here;
-    if (same && performance.now() < settledAt.current) {
+        : at === here && !(pick && before && pick !== before);
+    if (same && (event.detail > 1 || performance.now() < settledAt.current)) {
       event.preventDefault();
       event.stopPropagation();
     } else if (!busy) {
-      press.current = { at: here, paired: false };
+      press.current = { at: here, pick, paired: false };
       settledAt.current = 0;
     }
   };
 
-  const accept = useCallback((fresh: SeriesLooseEnds) => {
+  const accept = useCallback((fresh: SeriesLooseEnds, history?: number) => {
     setData(fresh);
+    setReadFor(history);
     setLoading(false);
     setPairing((now) => pairingAfter(now, fresh));
   }, []);
@@ -222,13 +269,14 @@ export function MeetingSeriesView({
   const loadSeries = useCallback(
     async (focusBack: boolean) => {
       const gen = ++readGenRef.current;
+      const history = asked.current;
       setLoading(true);
       setError('');
       setInvalidatedMessage('');
       try {
         const result = await readMeetingSeriesLooseEnds(seriesId);
         if (gen !== readGenRef.current) return;
-        accept(result);
+        accept(result, history);
         if (focusBack) {
           requestAnimationFrame(() => backButton.current?.focus());
         }
@@ -243,9 +291,10 @@ export function MeetingSeriesView({
   /** Reads again without taking the page away. False when it was dropped. */
   const refresh = async () => {
     const gen = ++readGenRef.current;
+    const history = asked.current;
     try {
       const fresh = await readMeetingSeriesLooseEnds(seriesId);
-      if (gen === readGenRef.current) accept(fresh);
+      if (gen === readGenRef.current) accept(fresh, history);
       return true;
     } catch (problem) {
       if (gen !== readGenRef.current) return true;
@@ -272,13 +321,14 @@ export function MeetingSeriesView({
     const current = dataRef.current;
     if (!current) return;
     const gen = ++readGenRef.current;
+    const history = asked.current;
     void (async () => {
       try {
         await verifyMeetingSeriesSources(current.provenance);
         if (gen !== readGenRef.current) return;
         const fresh = await readMeetingSeriesLooseEnds(seriesId);
         if (gen !== readGenRef.current) return;
-        accept(fresh);
+        accept(fresh, history);
       } catch (problem) {
         if (gen !== readGenRef.current) return;
         discard(failure(problem, SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE));
@@ -299,8 +349,9 @@ export function MeetingSeriesView({
   };
 
   const handleOpenNoteLine = async (
-    entry: SeriesMeetingEntry,
+    entry: Pick<SeriesMeetingEntry, 'meetingId' | 'revision'>,
     lineNumber?: number,
+    transcriptLineIndex?: number,
   ) => {
     if (busy) return;
     setBusy(true);
@@ -311,35 +362,55 @@ export function MeetingSeriesView({
         meetingId: entry.meetingId,
         revision: entry.revision,
         lineNumber,
+        transcriptLineIndex,
       });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleToggleQuestion = async (
-    entry: SeriesMeetingEntry,
-    item: LooseEndItem,
-  ) => {
-    const current = dataRef.current;
-    if (!current || busy) return;
-    const ok = await verifyBeforeAction();
-    if (!ok) return;
-    onToggleChecklistItem({
-      seriesId: current.series.id,
-      seriesName: current.series.name,
-      meetingTitle: entry.title,
-      meetingStartedAtMs: entry.startedAtMs,
-      text: item.text,
-      citation: item.citation,
-      provenance: current.provenance,
-    });
+  /** Ticks or unticks one row for the next call. The box changes when Rust
+   * has stored it and this page has read the series again; nothing is shown
+   * as ticked before that. A refusal reads the page again and says what
+   * happened. One press makes one write: while it is out every other press
+   * is dropped, and for a moment after it a second click in the same place,
+   * or a repeated key, is dropped too. */
+  const tick = async (choice: NextCallChoice, on: boolean, pick: string) => {
+    if (busy || !call) return;
+    press.current.paired = true;
+    setBusy(true);
+    setNotice('');
+    setRefused(false);
+    try {
+      if ((await call.set(choice, on)) === 'done') await refresh();
+    } catch (problem) {
+      const message = failure(problem, NEXT_CALL_NOT_SAVED);
+      if (await refresh()) {
+        setNotice(message);
+        setRefused(true);
+        // What was read again can be another revision of the same row, drawn
+        // as a new box: focus stays on it, or goes back if the row left.
+        requestAnimationFrame(() => {
+          if (document.activeElement !== document.body) return;
+          (
+            page.current?.querySelector<HTMLElement>(
+              `[data-pick="${CSS.escape(pick)}"]`,
+            ) ?? backButton.current
+          )?.focus();
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const startPairing = () => {
     if (busy) return;
     press.current.paired = true;
     focusNext.current = '.series-pairing-prompt';
+    // The pairing bar takes the place where a refused tick is said.
+    if (refused) setNotice('');
+    setRefused(false);
     setPairStatus('');
     setPairing((now) => ({ ...now, choosing: {}, refused: '' }));
   };
@@ -348,6 +419,7 @@ export function MeetingSeriesView({
   const cancelPairing = (clicked = false) => {
     if (busy || !pairing.choosing) return false;
     press.current.paired = clicked;
+    if (!clicked) press.current.at = null;
     settledAt.current = 0;
     focusNext.current = '.series-pair-start';
     setPairStatus('');
@@ -445,12 +517,21 @@ export function MeetingSeriesView({
     setBusy(true);
     setError('');
     setNotice('');
+    setRefused(false);
     setPairing(NOT_PAIRING);
     setPairStatus('');
     const pairs = dataRef.current?.changes ?? [];
     const lost = pairs.filter(({ sides }) =>
       sides.some(({ meetingId }) => meetingId === entry.meetingId),
     ).length;
+    // Rust removes what was ticked under this link in the unlink's own
+    // write and counts none of it, so the count is taken here, before.
+    const went = (count: number) =>
+      count
+        ? ` ${count} chosen for ${call?.live ? 'this call' : 'your next call'} went with it.`
+        : '';
+    const chosenHere = call?.under(seriesId, entry.meetingId) ?? 0;
+    const chosenInSeries = call?.under(seriesId) ?? 0;
     try {
       const surviving = await unlinkMeetingFromSeries(
         seriesId,
@@ -465,7 +546,7 @@ export function MeetingSeriesView({
               : pairs.length
                 ? ' Its pairs were removed.'
                 : ''
-          } The meeting was not changed.`,
+          }${went(chosenInSeries)} The meeting was not changed.`,
         );
         return;
       }
@@ -476,7 +557,7 @@ export function MeetingSeriesView({
             : lost
               ? ` ${lost} pairs that used it were removed.`
               : ''
-        } The meeting was not changed.`,
+        }${went(chosenHere)} The meeting was not changed.`,
       );
       await loadSeries(false);
     } catch (problem) {
@@ -494,6 +575,35 @@ export function MeetingSeriesView({
 
   const { choosing } = pairing;
   const first = choosing?.first;
+
+  const bring = call?.live ? 'Bring to this call' : 'Bring to next call';
+  const chosenQuestions = new Set(
+    data?.chosen.questions.map(({ meetingId, lineNumber }) =>
+      questionPlace(meetingId, lineNumber),
+    ),
+  );
+  const chosenCommitments = new Set(
+    data?.chosen.commitments.map((id) => commitmentKey({ id })),
+  );
+  // The last meeting is the first of the series read: the latest start.
+  const last = data?.meetings[0];
+  const [marksAsked, setMarksAsked] = useState(0);
+  const saved = useSavedMarks(last?.meetingId, (refreshKey ?? 0) + marksAsked);
+  // Marks are another read. They show only beside the revision the series
+  // was read at; when the two differ, the older of the two is read again,
+  // once.
+  const marksCurrent =
+    !!last && !!saved.meeting && saved.meeting.revision === last.revision;
+  const rereadFor = useRef('');
+  useEffect(() => {
+    if (!last || !saved.meeting || saved.meeting.id !== last.meetingId) return;
+    if (saved.meeting.revision === last.revision) return;
+    const pair = `${last.meetingId}:${last.revision}:${saved.meeting.revision}`;
+    if (rereadFor.current === pair) return;
+    rereadFor.current = pair;
+    if (saved.meeting.revision < last.revision) setMarksAsked((n) => n + 1);
+    else void refresh();
+  });
 
   return (
     <div
@@ -516,18 +626,25 @@ export function MeetingSeriesView({
           <ArrowLeft size={16} aria-hidden="true" />
           Back to meetings
         </button>
-        {checklistCount > 0 && !invalidatedMessage && (
+        {!!call?.count && !invalidatedMessage && (
           <button
             type="button"
             className="secondary-button"
-            onClick={onGoToNotebook}
+            onClick={call.onOpen}
           >
-            Open Loose ends in notebook ({checklistCount})
+            Open Loose ends in notebook ({call.count})
           </button>
         )}
       </div>
 
-      <p className={notice ? 'history-help' : 'visually-hidden'} role="status">
+      <p
+        className={
+          !notice
+            ? 'visually-hidden'
+            : `history-help${refused ? ' series-refused' : ''}`
+        }
+        role="status"
+      >
         {notice}
       </p>
       <p className="visually-hidden" role="status">
@@ -575,13 +692,123 @@ export function MeetingSeriesView({
           <header className="history-detail-head">
             <p className="series-kicker">Since last time</p>
             <h1>{data.series.name}</h1>
-            <p className="history-help">
-              Grouped by meeting, newest first. Entries are read directly from
-              each meeting’s saved notes with no automatic pairing. Pick open
-              questions to carry into your private checklist for{' '}
-              {checklistTargetLabel}.
-            </p>
           </header>
+
+          {data.commitments.length > 0 && (
+            <section
+              className="history-section series-commitments"
+              aria-labelledby={`${id}-commitments`}
+            >
+              <h2 id={`${id}-commitments`}>
+                Open commitments ({data.commitments.length})
+              </h2>
+              <ul className="series-item-list">
+                {data.commitments.map((record) => {
+                  const key = commitmentKey(record);
+                  const { owner, due, text } = record.correction;
+                  // Held back while the series is read again; see
+                  // `readFor`. The words are not in the page at all
+                  // meanwhile, so nothing can name a control by them.
+                  const held = fromMarkedLine(record) && readFor !== refreshKey;
+                  const wording = text ?? (held ? '' : record.quotedText);
+                  const line = primaryNoteSource(record.sources)?.lineNumber;
+                  const [spoken] = fromMarkedLine(record)
+                    ? transcriptSources(record.sources)
+                    : [];
+                  const meeting = {
+                    meetingId: record.id.meetingId,
+                    revision: record.meetingRevision,
+                  };
+                  return (
+                    <li key={key} className="series-item-row">
+                      <div className="series-item-main">
+                        {call && (
+                          <label className="series-item-pick">
+                            <input
+                              type="checkbox"
+                              checked={chosenCommitments.has(key)}
+                              data-pick={key}
+                              aria-disabled={busy}
+                              aria-label={
+                                wording ? `${bring}: ${wording}` : bring
+                              }
+                              onChange={() =>
+                                void tick(
+                                  commitmentChoice(record, seriesId),
+                                  !chosenCommitments.has(key),
+                                  key,
+                                )
+                              }
+                            />
+                            <span className="visually-hidden">{bring}</span>
+                          </label>
+                        )}
+                        <div className="series-commitment-text">
+                          <Wording held={!wording}>{wording}</Wording>
+                          {(owner || due) && (
+                            <span className="commitment-badges">
+                              {owner && (
+                                <span className="commitment-meta-chip">
+                                  <span className="commitment-meta-label">
+                                    Owner
+                                  </span>{' '}
+                                  <span>{owner}</span>
+                                </span>
+                              )}
+                              {due && (
+                                <span className="commitment-meta-chip">
+                                  <span className="commitment-meta-label">
+                                    Due
+                                  </span>{' '}
+                                  <span>{due}</span>
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          <span className="series-commitment-source">
+                            {record.meetingTitle} ·{' '}
+                            {meetingDate(record.meetingStartedAtMs)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="series-item-controls">
+                        {line !== undefined && (
+                          <button
+                            type="button"
+                            className="series-note-cite"
+                            disabled={busy}
+                            aria-label={`Open saved note line ${line} in ${record.meetingTitle}`}
+                            onClick={() =>
+                              void handleOpenNoteLine(meeting, line)
+                            }
+                          >
+                            Saved note · line {line}
+                          </button>
+                        )}
+                        {spoken && (
+                          <button
+                            type="button"
+                            className="series-note-cite"
+                            disabled={busy}
+                            aria-label={`Transcript ${clockTime(spoken.atMs)}, ${record.meetingTitle}`}
+                            onClick={() =>
+                              void handleOpenNoteLine(
+                                meeting,
+                                undefined,
+                                spoken.lineIndex,
+                              )
+                            }
+                          >
+                            Transcript {clockTime(spoken.atMs)}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
           {choosing ? (
             <PairingBar
@@ -632,6 +859,9 @@ export function MeetingSeriesView({
                       </h2>
                       <p className="history-meta">
                         <span>{meetingDate(entry.startedAtMs)}</span>
+                        {entry === last && (
+                          <span className="history-tag">Last meeting</span>
+                        )}
                         {entry.notesEdited && (
                           <span className="history-tag">Edited locally</span>
                         )}
@@ -670,10 +900,15 @@ export function MeetingSeriesView({
                       </h3>
                       <ul className="series-item-list">
                         {group.items.map((item) => {
-                          const itemKey = looseEndItemKey(item.citation);
+                          const itemKey = entryKey(item);
                           const isOpenQuestion =
                             item.section === 'openQuestions';
-                          const selected = checklistKeys.has(itemKey);
+                          const selected = chosenQuestions.has(
+                            questionPlace(
+                              entry.meetingId,
+                              item.citation.lineNumber,
+                            ),
+                          );
                           const chosen =
                             !!first && sameEntry(first.citation, item.citation);
                           const choice = !choosing
@@ -691,19 +926,33 @@ export function MeetingSeriesView({
                               className={`series-item-row${chosen ? ' is-chosen' : ''}`}
                             >
                               <div className="series-item-main">
-                                {isOpenQuestion && (
+                                {isOpenQuestion && call && (
                                   <label className="series-item-pick">
                                     <input
                                       type="checkbox"
                                       checked={selected}
-                                      disabled={busy}
-                                      aria-label={`Carry to session checklist: ${item.text}`}
+                                      data-pick={`${entry.meetingId}:${item.citation.lineNumber}`}
+                                      // Not `disabled`: the box keeps focus
+                                      // while its write is out.
+                                      aria-disabled={busy}
+                                      aria-label={`${bring}: ${item.text}`}
                                       onChange={() =>
-                                        void handleToggleQuestion(entry, item)
+                                        void tick(
+                                          {
+                                            kind: 'question',
+                                            seriesId,
+                                            meetingId: entry.meetingId,
+                                            meetingRevision: entry.revision,
+                                            lineNumber:
+                                              item.citation.lineNumber,
+                                          },
+                                          !selected,
+                                          `${entry.meetingId}:${item.citation.lineNumber}`,
+                                        )
                                       }
                                     />
                                     <span className="visually-hidden">
-                                      Carry to session checklist
+                                      {bring}
                                     </span>
                                   </label>
                                 )}
@@ -746,6 +995,44 @@ export function MeetingSeriesView({
                       </ul>
                     </div>
                   ))}
+
+                  {entry === last && marksCurrent && saved.marks.length > 0 && (
+                    <div className="series-section-group saved-marks">
+                      <h3 className="series-section-heading">
+                        Marks ({saved.marks.length})
+                      </h3>
+                      <ul>
+                        {saved.marks.map(({ line, index }) => {
+                          const speaker = lineSpeaker(
+                            line,
+                            saved.meeting!.speakerNames,
+                            saved.meeting!.speakerMerges,
+                          );
+                          return (
+                            <li key={index}>
+                              <button
+                                type="button"
+                                className="saved-mark-line"
+                                onClick={() =>
+                                  void handleOpenNoteLine(
+                                    entry,
+                                    undefined,
+                                    index,
+                                  )
+                                }
+                              >
+                                <time>{clockTime(line.atMs)}</time>
+                                <span>
+                                  {speaker && <strong>{speaker}</strong>}{' '}
+                                  {line.text}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
 
                   {entry.openNotesFallback && (
                     <div className="series-fallback">

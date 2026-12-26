@@ -255,12 +255,14 @@
     <main class="wrap">
       <header class="sheet-head">
         <p class="kicker">Direction C · Proposals 4 &amp; 9 (First Slice)</p>
-        <h1>Since last time &amp; session-only Loose ends</h1>
+        <h1>Since last time &amp; Loose ends for the next call</h1>
         <p class="muted">
           Explicit series linking, newest-first kept-note extraction with saved
-          note-line citations, fail-closed deletion invalidation, and the
-          private manual-only checklist beside the live notebook. All content is
-          fictional.
+          note-line citations, open commitments and the last meeting’s marks,
+          ticks that last until the next call, fail-closed deletion
+          invalidation, and the private manual-only checklist beside the live
+          notebook. The cards are one column at 390 px and three at 1320 px. All
+          content is fictional.
         </p>
       </header>
 
@@ -296,23 +298,72 @@
 
         <section class="card" aria-label="Since last time series view">
           <p class="kicker">Since last time · Newest first</p>
-          <h2>Harbor rollout (North)</h2>
+          <h2>Harbour Fair planning</h2>
+          <p class="muted">
+            No paragraph under the title. Open commitments come first, then one
+            card per meeting, newest first.
+          </p>
+          <div class="subcard">
+            <p class="kicker">Open commitments (3)</p>
+            <span>[x] Book the first-aid tent.</span>
+            <span class="meta">Owner Priya · Due Fri 20 Jun</span>
+            <div class="row">
+              <span class="meta"
+                >Harbour Fair planning · week 3 · Thu, 19 Jun 2025</span
+              >
+              <span class="cite">Saved note · line 9</span>
+            </div>
+            <span>[ ] Send the stall map to traders.</span>
+            <div class="row">
+              <span class="meta"
+                >Harbour Fair planning · week 3 · Thu, 19 Jun 2025</span
+              >
+              <span class="cite">Saved note · line 10</span>
+            </div>
+            <span>[ ] Fictional: the lanterns arrive on Thursday.</span>
+            <span class="meta">Owner Tomas</span>
+            <div class="row">
+              <span class="meta"
+                >Harbour Fair planning · week 3 · Thu, 19 Jun 2025</span
+              >
+              <span class="cite">Transcript 12:04</span>
+            </div>
+          </div>
           <div class="subcard">
             <div class="row">
-              <strong>Harbor rollout sync · Week 2</strong>
-              <span class="meta">Thu, 14 May 2026</span>
+              <strong>Harbour Fair planning · week 3</strong>
+              <span class="meta"
+                >Thu, 19 Jun 2025 <span class="tag">Last meeting</span></span
+              >
             </div>
             <p class="kicker">Open at this meeting</p>
             <div class="row">
-              <span>[x] Will the pier signage ship before Friday?</span>
+              <span>[x] Who signs off the stage plan?</span>
+              <span class="cite">Saved note · line 5</span>
+            </div>
+            <div class="row">
+              <span>[ ] Is the ferry timetable confirmed?</span>
               <span class="cite">Saved note · line 6</span>
             </div>
             <p class="kicker">Decisions</p>
             <div class="row">
-              <span>Keep the north dock closed until Tuesday.</span>
-              <span class="cite">Saved note · line 3</span>
+              <span>Stalls open at nine.</span>
+              <span class="cite">Saved note · line 2</span>
             </div>
+            <p class="kicker">Marks (2)</p>
+            <span class="link"
+              >1:01 Fictional: we still need a first-aider on each gate.</span
+            >
+            <span class="link"
+              >12:04 Fictional: the lanterns arrive on Thursday.</span
+            >
           </div>
+          <p class="muted">
+            A box is named “Bring to next call”, or “Bring to this call” during
+            a live session, with the row’s words. A mark opens its line and has
+            no box. Only the newest meeting is tagged and lists marks. With no
+            open commitment the section is absent; with no mark, the group is.
+          </p>
           <div class="band-box">
             <p class="muted">
               No recognized Decisions, Open questions, or Action items sections
@@ -320,6 +371,87 @@
             </p>
             <button type="button" class="btn">Open notes</button>
           </div>
+        </section>
+
+        <section class="card" aria-label="Ticking a row for the next call">
+          <p class="kicker">One press, one write</p>
+          <h2>Ticked, waiting and refused</h2>
+          <div class="subcard">
+            <span>[x] Book the first-aid tent.</span>
+            <span class="muted"
+              >Ticked: stored, and the page read again. Focus stays on the box
+              and the rows keep their order.</span
+            >
+          </div>
+          <div class="subcard">
+            <span>[ ] Send the stall map to traders.</span>
+            <span class="muted"
+              >Write still out: the box is unchanged and dimmed, keeps focus,
+              and every other press is dropped.</span
+            >
+          </div>
+          <div class="band-box" role="status">
+            That changed since this page was read.
+          </div>
+          <div class="band-box" role="status">
+            The list for your next call is full. Untick something first.
+          </div>
+          <div class="band-box" role="status">
+            That could not be saved. Try again.
+          </div>
+          <div class="band-box" role="status">
+            Unlinked from series. 4 chosen for your next call went with it. The
+            meeting was not changed.
+          </div>
+          <div class="row">
+            <button type="button" class="btn">
+              Open Loose ends in notebook (2)
+            </button>
+          </div>
+          <p class="muted">
+            After a refusal the page is read again, the box stays as it was, and
+            the sentence stays in view at the top while the page scrolls. A
+            marked line’s words are held back, and its box named without
+            them, from the moment saved history changes until the page has been
+            read again. Their space stays, so nothing below moves.
+          </p>
+        </section>
+
+        <section class="card" aria-label="Loose ends before a call">
+          <p class="kicker">Private · Your next live session</p>
+          <h2>Loose ends, after a quit</h2>
+          <div class="row">
+            <span class="meta">0/3 covered</span>
+            <button type="button" class="btn">Clear</button>
+          </div>
+          <div class="subcard">
+            <span>[ ] Who signs off the stage plan?</span>
+            <span class="meta"
+              >Harbour Fair planning · week 3 · Saved note · line 5</span
+            >
+          </div>
+          <div class="subcard">
+            <span>[ ] Can the baker deliver by seven?</span>
+            <span class="meta"
+              >Harbour Fair suppliers · week 3 · Saved note · line 2</span
+            >
+          </div>
+          <div class="subcard">
+            <span>[ ] Book the first-aid tent.</span>
+            <span class="meta">Owner Priya · Due Fri 20 Jun</span>
+            <div class="row">
+              <span class="meta"
+                >Harbour Fair planning · week 3 · Thu, 19 Jun 2025</span
+              >
+              <span class="cite">Saved note · line 9</span>
+            </div>
+          </div>
+          <p class="muted">
+            What was ticked is back, unticked, each row naming its meeting. The
+            rows are read again at launch, when the checklist opens and when a
+            session starts, and stay hidden under “Checking…” until that read
+            answers. Stop empties the list.
+          </p>
         </section>
 
         <section class="card" aria-label="Entries you paired">
@@ -507,11 +639,25 @@
             A commitment left this list. It or its meeting was deleted.
           </div>
           <div class="alert-box" role="alert">
-            2 commitments left this list. They were closed, changed or deleted.
+            A commitment left this list. Its line changed, so its words are no
+            longer shown. It is in its meeting, where it can be removed.
           </div>
           <div class="alert-box" role="alert">
-            Commitments couldn’t be checked, so they left this list. Choose them
-            again in Meetings.
+            A commitment left this list. Its meeting was deleted or its series
+            changed.
+          </div>
+          <div class="alert-box" role="alert">
+            2 commitments left this list. They were closed.
+          </div>
+          <div class="alert-box" role="alert">
+            Loose ends couldn’t be read, so none are shown.
+          </div>
+          <div class="alert-box" role="alert">
+            Loose ends couldn’t be read when the call ended, so they stay for
+            your next call. What you covered is not ticked any more.
+          </div>
+          <div class="alert-box" role="alert">
+            A choice is not shown because its meeting couldn’t be read.
           </div>
         </section>
 
@@ -519,22 +665,23 @@
           <p class="kicker">Checked before shown</p>
           <h2>Open questions changed and gone</h2>
           <p class="muted">
-            A question stays, with its tick, while its saved line is unchanged.
-            Only the affected series’ questions leave. Rows keep their space but
-            stay hidden while checking, as commitments do.
+            A question stays while its meeting’s kept notes are unchanged and
+            the meeting is linked in its series. Only that meeting’s questions
+            leave. Each line is said once, with Dismiss, and never names a
+            title, person or quote.
           </p>
           <div class="alert-box" role="alert">
             An open question left this list. Its notes changed.
           </div>
           <div class="alert-box" role="alert">
-            2 open questions left this list. Their series changed.
+            2 open questions left this list. Their notes changed.
           </div>
           <div class="alert-box" role="alert">
-            2 open questions left this list. Their notes or series changed.
+            An open question left this list. Its meeting was deleted or its
+            series changed.
           </div>
           <div class="alert-box" role="alert">
-            An open question couldn’t be checked, so it left this list. Choose
-            it again in Meetings.
+            A choice left this list. Its notes changed.
           </div>
           <div class="alert-box" role="alert">
             An open question left this list. Its notes changed. A commitment

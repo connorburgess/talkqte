@@ -18,7 +18,11 @@ import {
   primaryNoteSource,
   transcriptSources,
 } from '../lib/commitments';
-import { commitmentKey } from '../lib/sessionCommitments';
+import {
+  commitmentChoice,
+  commitmentKey,
+  type NextCall,
+} from '../lib/nextCall';
 import { clockTime } from '../lib/types';
 import './meeting-commitments.css';
 
@@ -31,13 +35,21 @@ export interface CommitmentJumpTarget {
 
 type StatusFilter = 'open' | 'closed' | 'all';
 
-/** The commitments chosen for a call, and the way to its checklist. */
+/** What is chosen for a call, as Rust last read it, and the way to its
+ * checklist. */
 export interface CallChoice {
   live: boolean;
+  /** The key of every chosen row. */
   chosen: ReadonlySet<string>;
   /** Everything on the checklist, questions included. */
   count: number;
-  onToggle: (record: CommitmentRecord) => void;
+  /** The rows whose write is still out. */
+  busy: ReadonlySet<string>;
+  /** How many choices were ticked on this series' page, for one meeting or
+   * for all of them: what an unlink takes with it. */
+  under: (seriesId: string, meetingId?: string) => number;
+  /** Stores or removes one choice. Rejects with what to say. */
+  set: NextCall['set'];
   onOpen: () => void;
 }
 
@@ -145,6 +157,26 @@ export function CommitmentsView({
   const busy = busyKey !== null;
 
   const recordKey = commitmentKey;
+
+  /** Ticks or unticks "Bring to next call". The box changes when Rust has
+   * stored it; a refusal reads the list again and says what happened. */
+  const bring = async (record: CommitmentRecord) => {
+    // A second press while this row's write is out is dropped by `call.set`.
+    if (!call || busy) return;
+    setError('');
+    setNotice('');
+    try {
+      await call.set(
+        commitmentChoice(record),
+        !call.chosen.has(recordKey(record)),
+      );
+    } catch (problem) {
+      // The list is read again first; that read clears what was said.
+      const message = failure(problem, 'That could not be saved. Try again.');
+      await load(statusFilter, ownerFilter);
+      setError(message);
+    }
+  };
 
   const saveCorrection = async (record: CommitmentRecord) => {
     const key = recordKey(record);
@@ -266,7 +298,16 @@ export function CommitmentsView({
           : `${commitments.length} commitments`;
 
   return (
-    <div className="commitments-view">
+    <div
+      className="commitments-view"
+      onClickCapture={(event) => {
+        // A double click acts once, however late its second click is handled
+        // and whatever the first put under the pointer.
+        if (event.detail < 2) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
       <p className="visually-hidden" role="status">
         {notice}
       </p>
@@ -434,13 +475,15 @@ export function CommitmentsView({
                         <input
                           type="checkbox"
                           checked={call.chosen.has(key)}
-                          disabled={busy}
+                          // Not `disabled`: the box keeps focus while its
+                          // write is out.
+                          aria-disabled={busy || call.busy.has(key)}
                           aria-describedby={
                             held && !record.correction.text
                               ? undefined
                               : `${id}-wording-${record.id.actionId}`
                           }
-                          onChange={() => call.onToggle(record)}
+                          onChange={() => void bring(record)}
                         />
                         {call.live
                           ? 'Bring to this call'

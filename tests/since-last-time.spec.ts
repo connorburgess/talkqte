@@ -247,12 +247,12 @@ async function pickNorthQuestions(page: Page) {
   // Pick two open questions into the session-only checklist.
   await page
     .getByRole('checkbox', {
-      name: 'Carry to session checklist: Will the pier signage ship before Friday?',
+      name: 'Bring to next call: Will the pier signage ship before Friday?',
     })
     .check();
   await page
     .getByRole('checkbox', {
-      name: 'Carry to session checklist: Who confirms the loading-bay key handoff?',
+      name: 'Bring to next call: Who confirms the loading-bay key handoff?',
     })
     .check();
 
@@ -268,10 +268,10 @@ async function delayNorthFailure(page: Page) {
     const source = history
       .meetings()
       .find((m) => m.title.endsWith('North W1'))!;
-    history.holdNextVerification();
+    history.holdNextCall();
     await history.deleteExternal(source.id);
   });
-  await page.waitForFunction(() => window.historyTest.verificationHeld());
+  await page.waitForFunction(() => window.historyTest.nextCallHeld());
 }
 
 test('delayed verification of removed North questions leaves a new South selection intact', async ({
@@ -280,12 +280,18 @@ test('delayed verification of removed North questions leaves a new South selecti
   await delayNorthFailure(page);
   const panel = page.getByRole('region', { name: 'Loose ends' });
   await panel.getByRole('button', { name: /Remove loose end: Will/ }).click();
-  await panel.getByRole('button', { name: /Remove loose end: Who/ }).click();
+  // That write is read back, and the read finds the other row gone with its
+  // deleted meeting: it leaves with its line, which is dismissed.
+  await expect(panel.getByRole('alert')).toContainText(
+    'An open question left this list. Its meeting was deleted or its series changed.',
+  );
+  await expect(panel.locator('.loose-ends-item')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Dismiss' }).click();
   await page.getByRole('button', { name: 'Meetings', exact: true }).click();
   await linkSeries(page, 'South');
   await page
     .getByRole('checkbox', {
-      name: /Carry to session checklist: Is the south lighting/,
+      name: /Bring to next call: Is the south lighting/,
     })
     .check();
   await page
@@ -294,8 +300,8 @@ test('delayed verification of removed North questions leaves a new South selecti
   const south = panel.getByRole('checkbox', { name: /south lighting/ });
   await expect(south).toBeVisible();
   await page.evaluate(async () => {
-    window.historyTest.releaseVerification();
-    // Give the rejected command and React's resulting render time to settle.
+    window.historyTest.releaseNextCall();
+    // Give the late answer and React's resulting render time to settle.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
@@ -312,9 +318,9 @@ test('delayed verification still clears all North questions after a manual tick'
   const panel = page.getByRole('region', { name: 'Loose ends' });
   await panel.getByRole('checkbox', { name: /pier signage/ }).check();
   await expect(panel).toContainText('1/2 covered');
-  await page.evaluate(() => window.historyTest.releaseVerification());
+  await page.evaluate(() => window.historyTest.releaseNextCall());
   await expect(panel.getByRole('alert')).toContainText(
-    'A source could not be verified after deletion. Open the series again.',
+    '2 open questions left this list. Their meeting was deleted or their series changed.',
   );
   await expect(panel.locator('.loose-ends-item')).toHaveCount(0);
   await expect(panel).not.toContainText('North');
@@ -458,7 +464,7 @@ test('unlink dissolves series below 2 members without modifying meeting; deletio
 
   await page
     .getByRole('checkbox', {
-      name: 'Carry to session checklist: Will the pier signage ship before Friday?',
+      name: 'Bring to next call: Will the pier signage ship before Friday?',
     })
     .check();
 
@@ -483,7 +489,7 @@ test('unlink dissolves series below 2 members without modifying meeting; deletio
   await page.getByRole('button', { name: 'Notebook', exact: true }).click();
   const notebookPanel = page.getByRole('region', { name: 'Loose ends' });
   await expect(notebookPanel.getByRole('alert')).toContainText(
-    'A source could not be verified after deletion. Open the series again.',
+    'An open question left this list. Its meeting was deleted or its series changed.',
   );
   await expect(notebookPanel.locator('.loose-ends-item')).toHaveCount(0);
 });
@@ -526,7 +532,7 @@ test('desktop and narrow layout (420px) touch targets and axe-core checks pass',
   // Pick a question and check axe-core on the Notebook Loose ends checklist.
   await page
     .getByRole('checkbox', {
-      name: 'Carry to session checklist: Will the pier signage ship before Friday?',
+      name: 'Bring to next call: Will the pier signage ship before Friday?',
     })
     .check();
   await page

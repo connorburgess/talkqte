@@ -206,7 +206,7 @@ async function chooseQuestions(
   await dialog.getByRole('button', { name: 'Save links', exact: true }).click();
   for (const text of texts)
     await page
-      .getByRole('checkbox', { name: `Carry to session checklist: ${text}` })
+      .getByRole('checkbox', { name: `Bring to next call: ${text}` })
       .check();
   await page
     .getByRole('button', {
@@ -374,7 +374,7 @@ test('a session stopped while another page is open keeps no row', async ({
   await expect(checklist(page)).toHaveCount(0);
 });
 
-test('a window that closes during the call shows no checklist when it opens again', async ({
+test('a window that closes during the call reads its choices back, unticked, and stored none of their words', async ({
   page,
 }) => {
   await open(page);
@@ -382,7 +382,7 @@ test('a window that closes during the call shows no checklist when it opens agai
   await call(page);
   await expect(checklist(page)).toContainText(PERMIT);
 
-  // The page's memory is all that held it; nothing was stored to read back.
+  // What is stored is the choice, as IDs: none of the rows' words.
   const stored = await page.evaluate(() =>
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
   );
@@ -391,9 +391,15 @@ test('a window that closes during the call shows no checklist when it opens agai
   await page.reload();
   await page.waitForFunction(() => !!window.liveTest);
 
-  await expect(checklist(page)).toHaveCount(0);
+  // The call is gone with the window. Its choices were not cleared by a
+  // Stop, so they are read again for the next session, and nothing is
+  // offered as not ticked.
+  await expect(checklist(page)).toContainText(
+    'Private · your next live session',
+  );
+  await expect(checklist(page)).toContainText('0/2 covered');
+  await expect(checklist(page)).toContainText(PERMIT);
   await expect(unticked(page)).toHaveCount(0);
-  await expect(page.locator('.companion')).not.toContainText(PERMIT);
 });
 
 test('the checklist words reach no command, request, saved meeting, export or storage', async ({
@@ -816,12 +822,12 @@ test('a carried question is read again and shown on the checklist', async ({
   await call(page);
   // The checklist's own read at Stop is still waiting when the save is
   // announced, which ends it unanswered: nothing has vouched for this place.
-  await page.evaluate(() => window.historyTest.holdNextVerification());
+  await page.evaluate(() => window.historyTest.holdNextCall());
   await stop(page);
   await expect
-    .poll(() => page.evaluate(() => window.historyTest.verificationHeld()))
+    .poll(() => page.evaluate(() => window.historyTest.nextCallHeld()))
     .toBe(true);
-  await page.evaluate(() => window.historyTest.releaseVerification());
+  await page.evaluate(() => window.historyTest.releaseNextCall());
   await carry(page, SIGNAGE).click();
 
   // Not left at "Checking…" with its row hidden.

@@ -244,6 +244,18 @@
     min-height: var(--control-h-sm);
   }
 
+  /* A commitment with one line of words is shorter than its target: the
+     spare height goes above and below, not all above its meeting. */
+  .loose-ends-commitment {
+    gap: var(--space-4);
+  }
+
+  .loose-ends-commitment .loose-ends-check {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: center;
+  }
+
   .loose-ends-remove {
     min-width: var(--icon-btn);
     min-height: var(--icon-btn);

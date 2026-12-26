@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -134,31 +133,16 @@ import { openMeetingPanel } from './lib/meetingQa';
 import { SessionMode } from './components/SessionMode';
 import type { HistoryStatus } from './lib/meetingHistory';
 import { leaveQuestion } from './lib/leaveSession';
-import {
-  failure,
-  SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE,
-  updateKeptSessionMeeting,
-} from './lib/meetingHistory';
+import { failure, updateKeptSessionMeeting } from './lib/meetingHistory';
 import { SessionLooseEndsChecklist } from './components/SessionLooseEndsChecklist';
 import { WrapUp } from './components/WrapUp';
 import { CalendarSeriesOffer } from './components/CalendarSeriesOffer';
 import { useSavedMarks, useUntickedChecklist } from './lib/wrapUp';
-import { useSessionCommitments } from './lib/sessionCommitments';
+import { commitmentChoice, questionChoice, useNextCall } from './lib/nextCall';
 import {
   LiveReadingPosition,
   type ReadingPosition,
 } from './components/LiveReadingPosition';
-import {
-  checkSeriesQuestions,
-  questionDeparture,
-  removeChecklistItem,
-  toggleChecklistChecked,
-  toggleChecklistSelection,
-  uniqueChecklistProvenances,
-  type QuestionDeparture,
-  type SessionLooseEndInput,
-  type SessionLooseEndItem,
-} from './lib/sessionLooseEnds';
 import {
   PanelDivider,
   boundWidth,
@@ -2738,94 +2722,10 @@ function Notebook() {
       ? state.session
       : undefined,
   );
-  // Session-only private Loose ends checklist (Proposal 4). Strictly in-memory
-  // in React: never persisted, never sent to Rust, providers, exports, or companion.
-  const [looseEnds, setLooseEnds] = useState<SessionLooseEndItem[]>([]);
-  const [looseEndsBoundSession, setLooseEndsBoundSession] = useState<
-    string | null
-  >(null);
-  // Kept apart, so neither kind's departure hides the other's.
-  const [looseEndsNotice, setLooseEndsNotice] = useState('');
-  // Counts the questions carried over after Stop, each of which is checked
-  // again as one chosen in Meetings is.
-  const [looseEndsCarried, setLooseEndsCarried] = useState(0);
-  const [commitmentsNotice, setCommitmentsNotice] = useState('');
-  const looseEndsRef = useRef(looseEnds);
-  looseEndsRef.current = looseEnds;
   const looseEndsTargetLabel =
     state?.live && (state.status === 'running' || state.status === 'paused')
       ? 'this live session'
       : 'your next live session';
-  const looseEndsKeys = useMemo(
-    () => new Set(looseEnds.map((item) => item.key)),
-    [looseEnds],
-  );
-
-  useEffect(() => {
-    const isLiveRunning =
-      Boolean(state?.live) &&
-      (state?.status === 'running' || state?.status === 'paused');
-    if (isLiveRunning && state) {
-      if (looseEndsBoundSession === null && looseEndsRef.current.length > 0) {
-        setLooseEndsBoundSession(state.session);
-      } else if (
-        looseEndsBoundSession !== null &&
-        looseEndsBoundSession !== state.session
-      ) {
-        setLooseEnds([]);
-        setLooseEndsBoundSession(null);
-      }
-      return;
-    }
-    if (
-      state?.status === 'ended' ||
-      (looseEndsBoundSession !== null &&
-        (!state?.live || state.status === 'ready'))
-    ) {
-      if (looseEndsRef.current.length > 0 || looseEndsBoundSession !== null) {
-        setLooseEnds([]);
-        setLooseEndsBoundSession(null);
-      }
-    }
-  }, [state?.live, state?.status, state?.session, looseEndsBoundSession]);
-
-  const updateLooseEnds = (
-    change: (now: SessionLooseEndItem[]) => SessionLooseEndItem[],
-  ) =>
-    setLooseEnds((prev) => {
-      const next = change(prev);
-      if (next.length === 0) setLooseEndsBoundSession(null);
-      return next;
-    });
-  const dropLooseEnds = (
-    reason: QuestionDeparture,
-    leaves: (item: SessionLooseEndItem) => boolean,
-  ) => {
-    const gone = looseEndsRef.current.filter(leaves);
-    if (gone.length === 0) return;
-    updateLooseEnds((now) => now.filter((item) => !leaves(item)));
-    setLooseEndsNotice(questionDeparture(gone.map(() => reason)));
-  };
-
-  const handleToggleLooseEndSelection = (input: SessionLooseEndInput) => {
-    // Choosing again answers a deletion; other news waits to be read.
-    setLooseEndsNotice((now) =>
-      now === SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE ? '' : now,
-    );
-    setLooseEnds((prev) => {
-      const next = toggleChecklistSelection(prev, input);
-      if (
-        next.length > 0 &&
-        state?.live &&
-        (state.status === 'running' || state.status === 'paused')
-      ) {
-        setLooseEndsBoundSession(state.session);
-      } else if (next.length === 0) {
-        setLooseEndsBoundSession(null);
-      }
-      return next;
-    });
-  };
   const [looseEndsFocus, setLooseEndsFocus] = useState<{
     key?: string;
   } | null>(null);
@@ -3441,67 +3341,15 @@ function Notebook() {
     (onboardingMode === 'manual' ||
       (onboardingMode === 'auto' && !state?.live && !preparing && !finishing));
   const looseEndsShown = view === 'notebook' && !showOnboarding;
-  const commitments = useSessionCommitments({
+  // The private Loose ends checklist: what the person chose to bring to
+  // their next call, held as the last answer Rust gave. The choices are
+  // stored as IDs in the meetings index; the rows and their words are read
+  // again by Rust every time, and the "covered" ticks stay in memory.
+  const nextCall = useNextCall({
     state,
     historyRevision,
     shown: looseEndsShown,
-    onNotice: setCommitmentsNotice,
   });
-  // The open questions are checked when the commitments are: whenever saved
-  // history changes, the checklist opens or a session starts. Rust does not
-  // announce every edit, so the last two matter.
-  const looseEndsPlace = looseEndsShown
-    ? `shown:${state?.live && (state.status === 'running' || state.status === 'paused') ? state.session : ''}`
-    : null;
-  const [looseEndsCheckedFor, setLooseEndsCheckedFor] = useState<string | null>(
-    null,
-  );
-  useLayoutEffect(() => {
-    if (looseEndsPlace === null) setLooseEndsCheckedFor(null);
-  }, [looseEndsPlace]);
-  useEffect(() => {
-    if (looseEndsRef.current.length === 0) return;
-    let current = true;
-    void Promise.all(
-      uniqueChecklistProvenances(looseEndsRef.current).map(
-        async (provenance) =>
-          [
-            provenance.seriesId,
-            await checkSeriesQuestions(provenance),
-          ] as const,
-      ),
-    ).then((answers) => {
-      if (!current) return;
-      const checks = new Map(answers);
-      const settle = (item: SessionLooseEndItem) =>
-        checks.get(item.seriesId)?.(item) ?? item;
-      const gone = looseEndsRef.current
-        .map(settle)
-        .filter((answer) => typeof answer === 'string');
-      updateLooseEnds((now) => {
-        const kept = new Map<string, SessionLooseEndItem>();
-        for (const answer of now.map(settle)) {
-          if (typeof answer === 'string') continue;
-          // The same line picked before and after the change is one question.
-          const checked = answer.checked || !!kept.get(answer.key)?.checked;
-          kept.set(answer.key, { ...answer, checked });
-        }
-        return [...kept.values()];
-      });
-      if (gone.length) setLooseEndsNotice(questionDeparture(gone));
-      setLooseEndsCheckedFor(looseEndsPlace);
-    });
-    return () => {
-      current = false;
-    };
-  }, [historyRevision, looseEndsPlace, looseEndsCarried]);
-  const looseEndsReady =
-    looseEnds.length === 0 ||
-    (looseEndsPlace !== null && looseEndsCheckedFor === looseEndsPlace);
-  const commitmentKeys = useMemo(
-    () => new Set(commitments.items.map((item) => item.key)),
-    [commitments.items],
-  );
   useEffect(() => {
     if (
       !bridge.desktop ||
@@ -3948,8 +3796,8 @@ function Notebook() {
   const unticked = useUntickedChecklist({
     state,
     onPage: wrapUpPage,
-    questions: looseEnds,
-    commitments: commitments.items,
+    questions: nextCall.questions,
+    commitments: nextCall.commitments,
     historyRevision,
   });
   const wrapUpMarks = useSavedMarks(
@@ -6667,30 +6515,47 @@ function Notebook() {
                           },
                         });
                     }}
-                    onCarry={(key, last) => {
-                      // The same choice "Bring to next call" makes: held in
-                      // memory for the next live session, nowhere else.
-                      const { question, commitment } = unticked.take(key);
-                      if (question && !looseEndsKeys.has(question.key)) {
-                        handleToggleLooseEndSelection(question);
-                        setLooseEndsCarried((count) => count + 1);
-                      }
-                      if (commitment && !commitmentKeys.has(commitment.key))
-                        commitments.toggle(commitment.record);
-                      // Focus follows the last row to the checklist.
-                      if (last) setLooseEndsFocus({});
+                    onCarry={(key) => {
+                      // The same choice "Bring to next call" makes: Rust
+                      // checks the row against its source and stores its
+                      // IDs. The row leaves this page once that is done.
+                      const { question, commitment } = unticked.find(key);
+                      const choice = question
+                        ? questionChoice(question)
+                        : commitment &&
+                          commitmentChoice(
+                            commitment.record,
+                            commitment.seriesId,
+                          );
+                      if (!choice) return;
+                      nextCall.set(choice, true).then(
+                        (written) => {
+                          if (written !== 'done') return;
+                          // Focus follows the last row to the checklist.
+                          if (unticked.take(key)) setLooseEndsFocus({});
+                        },
+                        (message: string) => unticked.refuse(message),
+                      );
                     }}
                   />
                 )}
                 <SessionLooseEndsChecklist
-                  items={looseEnds}
-                  commitments={commitments.items}
-                  checking={!commitments.ready || !looseEndsReady}
+                  items={nextCall.questions}
+                  commitments={nextCall.commitments}
+                  checking={!nextCall.ready}
                   focusTarget={looseEndsFocus}
                   onFocusSettled={settleLooseEndsFocus}
-                  onToggleCommitment={commitments.tick}
-                  onRemoveCommitment={commitments.remove}
-                  unread={commitments.unread}
+                  onToggleCommitment={nextCall.cover}
+                  onRemoveCommitment={(key) => {
+                    const item = nextCall.commitments.find(
+                      (item) => item.key === key,
+                    );
+                    if (item)
+                      nextCall.remove(
+                        commitmentChoice(item.record, item.seriesId),
+                      );
+                  }}
+                  unread={nextCall.unread}
                   onOpenCommitmentSource={(looseEnd, record, source) =>
                     openKeptMeeting(record.id.meetingId, {
                       target: { revision: record.meetingRevision, ...source },
@@ -6698,24 +6563,16 @@ function Notebook() {
                     })
                   }
                   targetLabel={looseEndsTargetLabel}
-                  invalidationNotice={[looseEndsNotice, commitmentsNotice]
-                    .filter(Boolean)
-                    .join(' ')}
-                  onToggleChecked={(key) =>
-                    setLooseEnds((prev) => toggleChecklistChecked(prev, key))
-                  }
-                  onRemoveItem={(key) =>
-                    updateLooseEnds((now) => removeChecklistItem(now, key))
-                  }
-                  onClearAll={() => {
-                    commitments.clear();
-                    setLooseEnds([]);
-                    setLooseEndsBoundSession(null);
+                  invalidationNotice={nextCall.notice}
+                  onToggleChecked={nextCall.cover}
+                  onRemoveItem={(key) => {
+                    const item = nextCall.questions.find(
+                      (item) => item.key === key,
+                    );
+                    if (item) nextCall.remove(questionChoice(item));
                   }}
-                  onDismissNotice={() => {
-                    setLooseEndsNotice('');
-                    setCommitmentsNotice('');
-                  }}
+                  onClearAll={nextCall.clear}
+                  onDismissNotice={nextCall.dismiss}
                 />
               </aside>
               <div className="meeting-prep-group">
@@ -7103,34 +6960,32 @@ function Notebook() {
                   setUnsavedTexts((shown) =>
                     shown.filter(({ meeting }) => meeting !== id),
                   );
-                  dropLooseEnds(
-                    'deleted',
-                    (item) =>
-                      item.citation.meetingId === id ||
-                      item.provenance.sources.some((s) => s.id === id),
-                  );
+                  nextCall.reread();
                 }}
                 onChangedAfterLeaving={() =>
                   setHistoryRevision((count) => count + 1)
                 }
                 openRequest={openMeetingRequest}
                 deletionWaits={deletionWaits}
-                checklistKeys={looseEndsKeys}
-                onToggleChecklistItem={handleToggleLooseEndSelection}
-                onSeriesDissolved={(seriesId) =>
-                  dropLooseEnds('series', (item) => item.seriesId === seriesId)
-                }
-                onSeriesInvalidated={(seriesId) =>
-                  dropLooseEnds('deleted', (item) => item.seriesId === seriesId)
-                }
-                checklistTargetLabel={looseEndsTargetLabel}
-                checklistCount={looseEnds.length + commitments.items.length}
-                onGoToNotebook={() => openLooseEnds()}
+                onSeriesDissolved={nextCall.reread}
+                onSeriesInvalidated={nextCall.reread}
                 callChoice={{
                   live: looseEndsTargetLabel === 'this live session',
-                  chosen: commitmentKeys,
-                  count: looseEnds.length + commitments.items.length,
-                  onToggle: commitments.toggle,
+                  chosen: nextCall.chosen,
+                  count: nextCall.count,
+                  busy: nextCall.busy,
+                  under: (seriesId, meetingId) =>
+                    nextCall.questions.filter(
+                      (item) =>
+                        item.seriesId === seriesId &&
+                        (!meetingId || item.citation.meetingId === meetingId),
+                    ).length +
+                    nextCall.commitments.filter(
+                      (item) =>
+                        item.seriesId === seriesId &&
+                        (!meetingId || item.record.id.meetingId === meetingId),
+                    ).length,
+                  set: nextCall.set,
                   onOpen: () => openLooseEnds(),
                 }}
               />

@@ -146,12 +146,19 @@ async function open(page: Page) {
     });
 }
 
+/** The box of an open question on its series page, live or not. */
+const bring = (page: Page, text: string) =>
+  page
+    .getByRole('checkbox', { name: `Bring to next call: ${text}` })
+    .or(page.getByRole('checkbox', { name: `Bring to this call: ${text}` }));
+
 async function pick(page: Page, side: string, ...texts: string[]) {
   await openSeries(page, side);
-  for (const text of texts)
-    await page
-      .getByRole('checkbox', { name: `Carry to session checklist: ${text}` })
-      .check();
+  // The box changes when the choice has been stored and the page read again.
+  for (const text of texts) {
+    await bring(page, text).click();
+    await expect(bring(page, text)).toBeChecked();
+  }
 }
 
 /** Both of North's latest questions and South's, on the checklist. */
@@ -190,11 +197,10 @@ test('closing a commitment leaves its meeting’s open questions and their ticks
 
   // The series shows them as chosen, and unticking still removes one.
   await openSeries(page, 'North');
-  const chosen = page.getByRole('checkbox', {
-    name: `Carry to session checklist: ${KEYS}`,
-  });
+  const chosen = bring(page, KEYS);
   await expect(chosen).toBeChecked();
-  await chosen.uncheck();
+  await chosen.click();
+  await expect(chosen).not.toBeChecked();
   await notebook(page);
   await expect(rows(page)).toHaveCount(2);
 });
@@ -216,27 +222,21 @@ test('a renamed meeting keeps its questions and shows the new title', async ({
   await expect(alert(page)).toHaveCount(0);
 });
 
-test('an edited line leaves with a word about it, and only that line', async ({
+test('edited notes take that meeting’s questions with a word about it, and only that meeting’s', async ({
   page,
 }) => {
   await pickBoth(page);
   await meetingsPage(page);
+  // A choice names the revision of its meeting's notes, so an edit of one
+  // line takes the other question of that meeting too.
   await editNotes(page, 'a', notes(['Will the signage ship at all?', KEYS]));
   await notebook(page);
   await expect(alert(page)).toContainText(
-    'An open question left this list. Its notes changed.',
+    '2 open questions left this list. Their notes changed.',
   );
-  await expect(rows(page)).toHaveCount(2);
-  await expect(row(page, KEYS)).toBeVisible();
-  await expect(row(page, LIGHTING)).toBeVisible();
-  await expect(alert(page)).not.toContainText(/pier|signage|Harbor|North/);
-
-  // A line that moved is no longer the line that was cited.
-  await meetingsPage(page);
-  await editNotes(page, 'a', notes([KEYS]));
-  await notebook(page);
   await expect(rows(page)).toHaveCount(1);
   await expect(row(page, LIGHTING)).toBeVisible();
+  await expect(alert(page)).not.toContainText(/pier|signage|Harbor|North/);
 });
 
 test('a question edited before the call is never shown when the session starts', async ({
@@ -247,12 +247,12 @@ test('a question edited before the call is never shown when the session starts',
   await notebook(page);
   await expect(row(page, SIGNAGE)).toBeVisible();
   await editNotes(page, 'a', notes(['Something else entirely?']));
-  await page.evaluate(() => window.historyTest.holdNextVerification());
+  await page.evaluate(() => window.historyTest.holdNextCalls());
   await startLive(page);
-  await page.waitForFunction(() => window.historyTest.verificationHeld());
+  await page.waitForFunction(() => window.historyTest.nextCallHeld());
   await expect(panel(page)).toContainText('Checking…');
   await expect(panel(page).getByText(SIGNAGE)).toBeHidden();
-  await page.evaluate(() => window.historyTest.releaseVerification());
+  await page.evaluate(() => window.historyTest.releaseNextCall());
   await expect(alert(page)).toContainText('Its notes changed.');
   await expect(rows(page)).toHaveCount(0);
 });
@@ -263,11 +263,11 @@ test('unlinking takes only that series’ questions', async ({ page }) => {
     seriesId: await seriesId(page, 'South'),
     meetingId: 'd'.repeat(32),
   });
-  // South fell below two meetings, so there is nothing left to read.
+  // South fell below two meetings, so its choice went with it.
   await meetingsPage(page);
   await notebook(page);
   await expect(alert(page)).toContainText(
-    'An open question couldn’t be checked, so it left this list. Choose it again in Meetings.',
+    'An open question left this list. Its meeting was deleted or its series changed.',
   );
   await expect(rows(page)).toHaveCount(2);
 
@@ -280,12 +280,12 @@ test('unlinking takes only that series’ questions', async ({ page }) => {
   ).toBeVisible();
   await notebook(page);
   await expect(alert(page)).toContainText(
-    '2 open questions left this list. Their series changed.',
+    '2 open questions left this list. Their meeting was deleted or their series changed.',
   );
   await expect(rows(page)).toHaveCount(0);
 });
 
-test('linking another meeting takes nothing; unlinking one of three says the series changed', async ({
+test('linking another meeting takes nothing, and neither does unlinking it', async ({
   page,
 }) => {
   await pickBoth(page);
@@ -305,11 +305,9 @@ test('linking another meeting takes nothing; unlinking one of three says the ser
   });
   await meetingsPage(page);
   await notebook(page);
-  await expect(alert(page)).toContainText(
-    '2 open questions left this list. Their series changed.',
-  );
-  await expect(rows(page)).toHaveCount(1);
-  await expect(row(page, LIGHTING)).toBeVisible();
+  // A choice goes with its own meeting only.
+  await expect(panel(page)).toContainText('0/3 covered');
+  await expect(alert(page)).toHaveCount(0);
 });
 
 test('deleting a meeting takes only its own series’ questions', async ({
@@ -321,7 +319,7 @@ test('deleting a meeting takes only its own series’ questions', async ({
     'b'.repeat(32),
   );
   await expect(alert(page)).toContainText(
-    'A source could not be verified after deletion. Open the series again.',
+    '2 open questions left this list. Their meeting was deleted or their series changed.',
   );
   await expect(rows(page)).toHaveCount(1);
   await expect(row(page, LIGHTING)).toBeVisible();
@@ -354,12 +352,14 @@ test('deleting from Meetings, before a session, also spares the other series', a
     page.getByRole('button', { name: /^Harbor sync North W1/ }),
   ).toHaveCount(0);
   await notebook(page);
-  await expect(alert(page)).toContainText('after deletion');
+  await expect(alert(page)).toContainText(
+    'An open question left this list. Its meeting was deleted or its series changed.',
+  );
   await expect(rows(page)).toHaveCount(1);
   await expect(row(page, LIGHTING)).toBeVisible();
 });
 
-test('saved history that cannot be read takes every question and says so', async ({
+test('saved history that cannot be read shows no row and says so', async ({
   page,
 }) => {
   await pickBoth(page);
@@ -367,7 +367,7 @@ test('saved history that cannot be read takes every question and says so', async
   await meetingsPage(page);
   await notebook(page);
   await expect(alert(page)).toContainText(
-    '3 open questions couldn’t be checked, so they left this list. Choose them again in Meetings.',
+    'Loose ends couldn’t be read, so none are shown.',
   );
   await expect(rows(page)).toHaveCount(0);
 });
@@ -379,7 +379,9 @@ test('a question and a commitment that leave together are both named', async ({
   await pick(page, 'North', SIGNAGE);
   await notebook(page);
   await commitments(page);
-  await page.getByRole('checkbox', { name: 'Bring to next call' }).check();
+  const box = page.getByRole('checkbox', { name: 'Bring to next call' });
+  await box.click();
+  await expect(box).toBeChecked();
   await editNotes(page, 'a', notes([KEYS]));
   await notebook(page);
   await expect(alert(page)).toContainText(
