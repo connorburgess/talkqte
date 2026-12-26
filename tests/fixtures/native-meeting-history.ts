@@ -1,6 +1,7 @@
 // Fictional kept meetings for browser tests: an in-memory stand-in for the
 // Rust history commands. It writes nothing; storage, permissions, versions
 // and bounds are tested in Rust.
+import { currentPreferences } from './native-provider-keys';
 import * as preparedFixture from './native-prepared-meetings';
 import { emit } from '@tauri-apps/api/event';
 import {
@@ -1381,11 +1382,14 @@ export function command(
           minutes: 1,
           kilobytes: 3,
           providerName: 'Anthropic',
-          model: 'fictional-model',
+          model: currentPreferences().notesModelNotice
+            ? currentPreferences().effectiveNotesModel
+            : 'fictional-model',
           destination: 'api.anthropic.com',
           likelyMicroUsd: 50_000,
           worstMicroUsd: 100_000,
           fingerprint: ticket,
+          modelNotice: currentPreferences().notesModelNotice,
         },
       };
     }
@@ -1400,6 +1404,8 @@ export function command(
       };
       if (!savedNotesPlans.has(ticket))
         throw 'The reviewed request changed. Review again.';
+      if (currentPreferences().notesModelNotice)
+        throw 'The meeting notes model you chose was retired. Nothing was sent.';
       const meeting = meetings.find(
         (item) => item.id === source.id && item.revision === source.revision,
       );

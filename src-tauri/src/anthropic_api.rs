@@ -56,31 +56,31 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const INVALID_REPLIES_IN_A_ROW: u32 = 3;
 
 /// One of the three models the lab measured at effort low, with its
-/// thinking setting and its price in dollars per million tokens: input,
-/// 5-minute cache write, cache read, output (the lab's table, read
-/// 2026-11-16). A dollar per million tokens is a micro-dollar per token.
+/// thinking setting and its price from [`crate::llm_provider::ANTHROPIC_MODELS`]
+/// (the 5-minute cache write). A dollar per million tokens is a micro-dollar
+/// per token.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Model {
     pub id: &'static str,
     thinking: Option<&'static str>,
-    pub(crate) price: [f64; 4],
+    pub(crate) price: crate::llm_provider::Price,
 }
 
 pub const MODELS: [Model; 3] = [
     Model {
         id: "claude-opus-5-5",
         thinking: None,
-        price: [4.0, 5.0, 0.2, 20.0],
+        price: crate::llm_provider::ANTHROPIC_MODELS[0].price,
     },
     Model {
         id: "claude-sonnet-5-5",
         thinking: Some("between_tools"),
-        price: [2.0, 2.5, 0.1, 10.0],
+        price: crate::llm_provider::ANTHROPIC_MODELS[1].price,
     },
     Model {
         id: "claude-haiku-5-5",
         thinking: None,
-        price: [0.1, 0.125, 0.01, 0.5],
+        price: crate::llm_provider::ANTHROPIC_MODELS[2].price,
     },
 ];
 
@@ -173,7 +173,11 @@ pub fn body(model: Model, input: &str, on_screen: OnScreen) -> Value {
     build_request_body(model.id, model.thinking, input, on_screen)
 }
 
-fn worst_case_for_price(price: [f64; 4], input: &str, on_screen: OnScreen) -> u64 {
+fn worst_case_for_price(
+    price: impl Into<crate::llm_provider::Price>,
+    input: &str,
+    on_screen: OnScreen,
+) -> u64 {
     let bytes = crate::llm_provider::cue_system_prompt_for_input(input).len()
         + input.len()
         + schema(on_screen).to_string().len();
@@ -207,8 +211,9 @@ impl TokenUsage {
     }
 
     pub fn cost_micro_usd(self, model: Model) -> u64 {
-        let [input, write, read, output] = model.price;
         let n = |v: Option<u64>| v.unwrap_or(0) as f64;
+        let prompt = n(self.input) + n(self.cache_write) + n(self.cache_read);
+        let [input, write, read, output] = model.price.rates_for(prompt);
         (n(self.input) * input
             + n(self.cache_write) * write
             + n(self.cache_read) * read
@@ -430,7 +435,7 @@ impl<T: Transport> AnthropicApi<T> {
             .map_or(self.model.id, |r| r.id.as_str())
     }
 
-    fn effective_price(&self) -> Option<[f64; 4]> {
+    fn effective_price(&self) -> Option<crate::llm_provider::Price> {
         match &self.resolved {
             Some(r) => r.price,
             None => Some(self.model.price),
@@ -573,9 +578,8 @@ impl<T: Transport> Evaluator for AnthropicApi<T> {
             Outcome::Cancelled => Err(Failure::Cancelled),
             Outcome::Refusal => Err(Failure::Refused),
             Outcome::OutputLimit => Err(Failure::OutputLimit),
-            Outcome::ConfigurationMismatch | Outcome::Protocol => {
-                Err(Failure::EvaluatorUnavailable)
-            }
+            Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
+            Outcome::Protocol => Err(Failure::EvaluatorUnavailable),
             Outcome::Provider => Err(Failure::Unreachable),
         }
     }
@@ -809,7 +813,9 @@ pub(crate) fn read_bounded_stream_for_id(
         } else {
             echo.as_deref() == Some(model_id)
         };
-        if !model_matches {
+        if echo.is_none() {
+            Outcome::Protocol
+        } else if !model_matches {
             Outcome::ConfigurationMismatch
         } else if stop_reason.as_deref() == Some("refusal") {
             Outcome::Refusal
@@ -823,8 +829,14 @@ pub(crate) fn read_bounded_stream_for_id(
     });
     let has_input =
         usage.input.is_some() || usage.cache_write.is_some() || usage.cache_read.is_some();
-    let complete =
-        stopped && has_input && usage.output.is_some() && outcome != Outcome::OutputLimit;
+    // Another model's usage says nothing about this model's price.
+    let complete = stopped
+        && has_input
+        && usage.output.is_some()
+        && !matches!(
+            outcome,
+            Outcome::OutputLimit | Outcome::ConfigurationMismatch
+        );
     (outcome, usage, complete)
 }
 

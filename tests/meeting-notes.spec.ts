@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type {} from './fixtures/native-microphone';
 import type {} from './fixtures/native-meeting-notes';
+import type {} from './fixtures/native-provider-keys';
 
 async function openNative(page: Page, path = '/') {
   await page.route('**/*', async (route) => {
@@ -891,5 +892,147 @@ for (const all of [false, true]) {
     expect(await page.evaluate(() => window.historyTest.meetings())).toEqual(
       [],
     );
+  });
+}
+
+const costLine = (page: Page) =>
+  notesSection(page).locator('.meeting-notes-cost');
+const writes = async (page: Page) =>
+  (await commands(page)).filter((c) => c === 'write_meeting_notes').length;
+const narrowAndWide = [
+  { width: 390, height: 780 },
+  { width: 1320, height: 900 },
+];
+
+test('the model and its likely and highest cost are shown before the first press', async ({
+  page,
+}) => {
+  await openNative(page);
+  await session(page, 'ended');
+  await expect(costLine(page)).toHaveText(
+    'Uses claude-opus-5-5. Likely $0.07, at most $0.34 (estimates).',
+  );
+  await expect(writeButton(page)).toHaveAccessibleDescription(
+    /Uses claude-opus-5-5\. Likely \$0\.07/,
+  );
+  expect(await writes(page)).toBe(0);
+
+  // The next notes request follows a choice made in Settings meanwhile, and a
+  // cost under a cent is not shown as nothing.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Cue & notes provider').selectOption('openai');
+  await page.getByText('Custom model ID & meeting notes model').click();
+  await page.getByLabel('Model for meeting notes').selectOption('gpt-6-luna');
+  await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+  await expect(costLine(page)).toHaveText(
+    'Uses gpt-6-luna. Likely under $0.01, at most $0.01 (estimates).',
+  );
+  // One press still sends.
+  await writeButton(page).click();
+  await expect(page.getByLabel('Notes to keep, editable')).toBeVisible();
+  expect(await writes(page)).toBe(1);
+});
+
+test('a model without a price and a plan that cannot be read say so plainly', async ({
+  page,
+}) => {
+  await openNative(page);
+  await page.evaluate(() => {
+    window.providerKeysTest.setSavedModels('openai', null, 'fictional-tuned-1');
+    window.meetingNotesTest.failPlan(
+      "This meeting's transcript is longer than one request can take. Nothing was sent.",
+    );
+  });
+  await session(page, 'ended');
+  await expect(costLine(page)).toHaveText(
+    "The model and cost could not be read, so nothing can be sent yet. This meeting's transcript is longer than one request can take. Nothing was sent.",
+  );
+  // A press without a line to go by reads it again and sends nothing.
+  const reads = async () =>
+    (await commands(page)).filter((c) => c === 'meeting_notes_plan').length;
+  const before = await reads();
+  await writeButton(page).click();
+  await expect.poll(reads).toBe(before + 1);
+  await expect(costLine(page)).toContainText('could not be read');
+  await expect(writeButton(page)).toBeFocused();
+  expect(await writes(page)).toBe(0);
+  await page.evaluate(() => window.meetingNotesTest.failPlan(null));
+  await writeButton(page).click();
+  await expect(costLine(page)).toHaveText(
+    'Uses fictional-tuned-1. Cost unknown: TalkQTE has no price for this model.',
+  );
+  await expect(writeButton(page)).toBeFocused();
+  expect(await writes(page)).toBe(0);
+  await writeButton(page).click();
+  await expect(page.getByLabel('Notes to keep, editable')).toBeVisible();
+});
+
+test('a price that changed since it was shown is not sent; the new line is shown', async ({
+  page,
+}) => {
+  await openNative(page);
+  await session(page, 'ended');
+  await expect(costLine(page)).toContainText('Likely $0.07');
+  await page.evaluate(() => window.meetingNotesTest.changePrice());
+  await writeButton(page).click();
+  await expect(notesSection(page).getByRole('alert')).toContainText(
+    'Nothing was sent. Check the new line, then press Generate notes again.',
+  );
+  await expect(costLine(page)).toContainText('Likely $0.15');
+  await expect(writeButton(page)).toBeFocused();
+  // Refused once, and never sent again without a press.
+  expect(await writes(page)).toBe(1);
+  await expect(page.getByLabel('Notes to keep, editable')).toHaveCount(0);
+  await writeButton(page).click();
+  await expect(page.getByLabel('Notes to keep, editable')).toBeVisible();
+  expect(await writes(page)).toBe(2);
+});
+
+test('changing what would be sent reads the model and cost again', async ({
+  page,
+}) => {
+  await openNative(page);
+  await session(page, 'ended');
+  await expect(writeButton(page)).toBeEnabled();
+  await page
+    .getByRole('checkbox', { name: 'Include my notes', exact: true })
+    .check();
+  await page.evaluate(() =>
+    window.liveTest.publish({ notes: 'A fictional reminder.' }),
+  );
+  await writeButton(page).click();
+  await expect(page.getByLabel('Notes to keep, editable')).toBeVisible();
+  expect(await writes(page)).toBe(1);
+});
+
+for (const viewport of narrowAndWide) {
+  test(`a retired notes model is answered beside Generate notes before anything is sent, ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await openNative(page);
+    await page.evaluate(() =>
+      window.providerKeysTest.setSavedModels('openai', null, 'gpt-4.1'),
+    );
+    await session(page, 'ended');
+    const notice = notesSection(page).getByText('You chose gpt-4.1.');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('now uses gpt-6-luna');
+    await expect(costLine(page)).toContainText('Uses gpt-6-luna.');
+    await expect(writeButton(page)).toBeDisabled();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      ),
+    ).toBe(false);
+
+    await page.getByRole('button', { name: 'Keep gpt-6-luna' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(writeButton(page)).toBeFocused();
+    await expect(costLine(page)).toContainText('Uses gpt-6-luna.');
+    expect(await writes(page)).toBe(0);
+    await writeButton(page).click();
+    await expect(page.getByLabel('Notes to keep, editable')).toBeVisible();
+    expect(await writes(page)).toBe(1);
   });
 }

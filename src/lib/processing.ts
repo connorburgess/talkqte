@@ -58,6 +58,8 @@ export type ProcessingIssue =
   | 'keyRejected'
   | 'keyUnavailable'
   | 'requestLimit'
+  | 'modelUnavailable'
+  | 'otherModel'
   | 'worker'
   | null;
 /** A stopping issue in saved cue outcomes. `spendLimit` is no longer produced

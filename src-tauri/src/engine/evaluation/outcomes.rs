@@ -31,6 +31,21 @@ pub struct CueOutcomes {
 }
 
 impl CueOutcomes {
+    /// The form a saved meeting keeps. A build from before the two model
+    /// issues existed cannot read their codes: it would call the whole count
+    /// history unreadable and lose it for good on its next save. The nearest
+    /// code it knows is written instead; the screen keeps the exact reason
+    /// while the session is open.
+    pub(crate) fn for_saving(mut self) -> Self {
+        self.last_issue = self.last_issue.map(|issue| match issue {
+            projection::Issue::ModelUnavailable | projection::Issue::OtherModel => {
+                projection::Issue::Unreachable
+            }
+            issue => issue,
+        });
+        self
+    }
+
     #[cfg(test)]
     pub(super) fn accepted(&self) -> u64 {
         self.quiet
@@ -108,7 +123,11 @@ impl Engine {
         } else {
             Finality::InProgress
         };
-        self.cue_evidence
-            .capture(self.cue_outcomes(), self.state.elapsed_ms, state, processor)
+        self.cue_evidence.capture(
+            self.cue_outcomes().for_saving(),
+            self.state.elapsed_ms,
+            state,
+            processor,
+        )
     }
 }

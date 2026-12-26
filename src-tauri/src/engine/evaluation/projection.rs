@@ -67,6 +67,8 @@ pub enum Issue {
     /// cue outcome history saved before then still loads.
     SpendLimit,
     RequestLimit,
+    ModelUnavailable,
+    OtherModel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -465,6 +467,12 @@ impl Engine {
             Some(EvaluationStatus::Unavailable(EvaluationIssue::Billing)) => Some(Issue::Billing),
             Some(EvaluationStatus::Unavailable(EvaluationIssue::RequestLimit)) => {
                 Some(Issue::RequestLimit)
+            }
+            Some(EvaluationStatus::Unavailable(EvaluationIssue::ModelUnavailable)) => {
+                Some(Issue::ModelUnavailable)
+            }
+            Some(EvaluationStatus::Unavailable(EvaluationIssue::OtherModel)) => {
+                Some(Issue::OtherModel)
             }
             Some(EvaluationStatus::Unavailable(_)) => Some(Issue::Worker),
             _ => None,

@@ -210,7 +210,9 @@ fn set_cue_model_override_when_closed(
         return Err("Change the cue model when no live session is running.".into());
     }
     let validated = match model {
-        Some(raw) => crate::llm_provider::validate_model_id(raw)?,
+        Some(raw) => {
+            crate::llm_provider::accept_model_id(crate::llm_provider::cue_provider(), raw)?
+        }
         None => None,
     };
     Ok(crate::llm_provider::set_cue_model_override(validated))
@@ -223,7 +225,9 @@ pub fn set_notes_model_override(
     model: Option<String>,
 ) -> Result<crate::llm_provider::ProviderPreferences, String> {
     let validated = match model.as_deref() {
-        Some(raw) => crate::llm_provider::validate_model_id(raw)?,
+        Some(raw) => {
+            crate::llm_provider::accept_model_id(crate::llm_provider::cue_provider(), raw)?
+        }
         None => None,
     };
     let prefs = crate::llm_provider::set_notes_model_override(validated);
@@ -384,7 +388,7 @@ mod tests {
         );
         let prefs = set_cue_provider_when_closed(false, CueProvider::OpenAi).unwrap();
         assert_eq!(prefs.cue_provider, CueProvider::OpenAi);
-        assert_eq!(prefs.effective_cue_model, "gpt-5-mini");
+        assert_eq!(prefs.effective_cue_model, "gpt-6-luna");
         assert!(!prefs.effective_cue_custom);
 
         let prefs = set_cue_model_override_when_closed(false, Some("gpt-5.4-codex")).unwrap();
@@ -392,6 +396,14 @@ mod tests {
         assert!(prefs.effective_cue_custom);
 
         assert!(set_cue_model_override_when_closed(false, Some("bad model!")).is_err());
+        // A retired model is refused with the reason, and nothing changes.
+        assert!(set_cue_model_override_when_closed(false, Some("gpt-5"))
+            .unwrap_err()
+            .contains("OpenAI shut it down"));
+        assert_eq!(
+            provider_preferences().cue_model_override.as_deref(),
+            Some("gpt-5.4-codex")
+        );
 
         let prefs = set_cue_provider_when_closed(false, CueProvider::Anthropic).unwrap();
         assert_eq!(prefs.cue_provider, CueProvider::Anthropic);

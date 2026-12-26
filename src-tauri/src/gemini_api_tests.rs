@@ -285,14 +285,16 @@ fn decision(action: &str, cue: Option<&str>, ids: &[&str]) -> String {
 }
 
 fn built_in_model() -> ResolvedModel {
-    ResolvedModel::from_curated(curated_model(CueProvider::Gemini, "gemini-2.5-flash").unwrap())
+    ResolvedModel::from_curated(
+        curated_model(CueProvider::Gemini, "gemini-3.5-flash-lite").unwrap(),
+    )
 }
 
 fn custom_model() -> ResolvedModel {
     ResolvedModel::resolve(
         CueProvider::Gemini,
         Some("gemini-3-flash-preview"),
-        curated_model(CueProvider::Gemini, "gemini-2.5-flash").unwrap(),
+        curated_model(CueProvider::Gemini, "gemini-3.5-flash-lite").unwrap(),
     )
 }
 
@@ -380,15 +382,15 @@ impl Run {
 
 #[test]
 fn stream_url_never_embeds_key_and_rejects_unsafe_model_paths() {
-    let url = stream_url("gemini-2.5-flash").unwrap();
+    let url = stream_url("gemini-3.5-flash-lite").unwrap();
     assert_eq!(
         url,
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse"
     );
     assert!(!url.contains("key="));
     assert_eq!(
-        stream_url("models/gemini-2.5-pro").unwrap(),
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+        stream_url("models/gemini-helium").unwrap(),
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:streamGenerateContent?alt=sse"
     );
     for bad in ["", "a/b", "../x", "gemini:other", "gemini?key=1", "a#b"] {
         assert_eq!(stream_url(bad), Err(Failure::EvaluatorUnavailable), "{bad}");
@@ -397,7 +399,7 @@ fn stream_url_never_embeds_key_and_rejects_unsafe_model_paths() {
 
 #[test]
 fn request_body_uses_system_instruction_and_json_schema() {
-    let body = cue_body("{\"events\":[]}", OnScreen::Nothing);
+    let body = cue_body(&built_in_model(), "{\"events\":[]}", OnScreen::Nothing);
     assert_eq!(
         body["systemInstruction"]["parts"][0]["text"],
         cue_system_prompt()
@@ -416,12 +418,38 @@ fn request_body_uses_system_instruction_and_json_schema() {
         body["generationConfig"]["responseJsonSchema"],
         cue_schema(OnScreen::Nothing)
     );
+    // The least each model takes: a cue has seconds to be useful.
+    let thinking = |model: &ResolvedModel| {
+        cue_body(model, "{}", OnScreen::Nothing)["generationConfig"]
+            .get("thinkingConfig")
+            .cloned()
+    };
+    for (id, least) in [
+        ("gemini-3.5-flash-lite", "MINIMAL"),
+        ("gemini-helium", "MINIMAL"),
+        ("gemini-4-carbon", "LOW"),
+    ] {
+        let model = ResolvedModel::from_curated(curated_model(CueProvider::Gemini, id).unwrap());
+        assert_eq!(
+            thinking(&model),
+            Some(json!({"thinkingLevel": least})),
+            "{id}"
+        );
+    }
+    // Gemini 2.5 fails on a level, and a custom model may.
+    let kept = ResolvedModel::resolve(
+        CueProvider::Gemini,
+        Some("gemini-2.5-flash-lite"),
+        curated_model(CueProvider::Gemini, "gemini-3.5-flash-lite").unwrap(),
+    );
+    assert_eq!(thinking(&kept), None);
+    assert_eq!(thinking(&custom_model()), None);
 }
 
 #[test]
 fn streamed_decision_ignores_thought_parts_and_charges_usage() {
     let body = sse(
-        "gemini-2.5-flash-001",
+        "gemini-3.5-flash-lite-001",
         &decision(
             "show",
             Some("Who owns the Atlas checklist?"),
@@ -438,8 +466,8 @@ fn streamed_decision_ignores_thought_parts_and_charges_usage() {
     assert_eq!(snap.requests, 1);
     assert_eq!(snap.request_cap, None);
     assert!(!snap.custom_model);
-    // 800 uncached * 0.30 + 200 cached * 0.075 + (40 + 10) * 2.50 = 240 + 15 + 125 = 380
-    assert_eq!(snap.spent_micro_usd, Some(380));
+    // 800 uncached * 0.30 + 200 cached * 0.03 + (40 + 10) * 2.50 = 240 + 6 + 125 = 371
+    assert_eq!(snap.spent_micro_usd, Some(371));
     assert_eq!(transport.sent()[0].1, KEY);
 }
 
@@ -471,7 +499,7 @@ fn error_statuses_safety_blocks_and_mismatches_map_truthfully() {
             200,
             format!(
                 "data: {}\n\n",
-                json!({"modelVersion":"gemini-2.5-flash","candidates":[{"content":{"parts":[{"text":"{\"act"}]},"finishReason":"MAX_TOKENS"}]})
+                json!({"modelVersion":"gemini-3.5-flash-lite","candidates":[{"content":{"parts":[{"text":"{\"act"}]},"finishReason":"MAX_TOKENS"}]})
             ),
         )))
         .answer(Ok((
@@ -495,10 +523,44 @@ fn error_statuses_safety_blocks_and_mismatches_map_truthfully() {
     assert_eq!(r.evaluate(&request(None)), Err(Failure::UsageLimit));
     assert_eq!(r.evaluate(&request(None)), Err(Failure::OutputLimit));
     assert_eq!(r.evaluate(&request(None)), Err(Failure::Refused));
-    assert_eq!(
-        r.evaluate(&request(None)),
-        Err(Failure::EvaluatorUnavailable)
+    assert_eq!(r.evaluate(&request(None)), Err(Failure::OtherModel));
+}
+
+#[test]
+fn a_shut_down_model_and_another_models_reply_say_so_and_count_the_worst_case() {
+    let missing =
+        r#"{"error":{"code":404,"message":"The model was not found.","status":"NOT_FOUND"}}"#;
+    let other = sse(
+        "gemini-3.8-flash",
+        &decision("quiet", None, &["transcript:line-2"]),
+        false,
     );
+    let transport = Scripted::default()
+        .answer(Ok((404, missing.into())))
+        .answer(Ok((404, "{}".into())))
+        .answer(Ok((200, other)));
+    let mut r = run(built_in_model(), transport, None, Some(KEY));
+    let mut spent = 0;
+    for failure in [
+        Failure::ModelUnavailable,
+        Failure::Unreachable,
+        Failure::OtherModel,
+    ] {
+        assert_eq!(r.evaluate(&request(None)), Err(failure));
+        let now = r.usage.snapshot().spent_micro_usd.unwrap();
+        // The other model's usage would have come to 371.
+        assert!(now - spent > 1_000, "{failure:?}: {}", now - spent);
+        spent = now;
+    }
+}
+
+#[test]
+fn input_not_read_from_the_cache_is_priced_as_written_to_it() {
+    let mut usage = TokenUsage::default();
+    usage.merge(&json!({"promptTokenCount": 10_000, "cachedContentTokenCount": 2_000, "candidatesTokenCount": 100}));
+    let helium = curated_model(CueProvider::Gemini, "gemini-helium").unwrap();
+    // 8,000 * 1.875 + 2,000 * 0.075 + 100 * 7.50
+    assert_eq!(usage.cost_micro_usd(helium.price), 15_000 + 150 + 750);
 }
 
 #[test]
@@ -506,7 +568,7 @@ fn a_session_past_fifty_cents_keeps_sending_and_counting() {
     // No fixed spend cap: an estimate past $0.50 sends as before, and each
     // reply's reported usage is still added to the estimate.
     let reply = sse(
-        "gemini-2.5-flash",
+        "gemini-3.5-flash-lite",
         &decision("quiet", None, &["transcript:line-2"]),
         false,
     );
@@ -520,17 +582,17 @@ fn a_session_past_fifty_cents_keeps_sending_and_counting() {
         Some(KEY),
     );
     assert_eq!(r.evaluate(&request(None)).unwrap().action, Action::Quiet);
-    assert_eq!(r.usage.snapshot().spent_micro_usd, Some(600_000 + 380));
+    assert_eq!(r.usage.snapshot().spent_micro_usd, Some(600_000 + 371));
     assert_eq!(r.evaluate(&request(None)).unwrap().action, Action::Quiet);
     assert_eq!(transport.sent().len(), 2);
     let snap = r.usage.snapshot();
     assert_eq!(snap.requests, 2);
-    assert_eq!(snap.spent_micro_usd, Some(600_000 + 2 * 380));
+    assert_eq!(snap.spent_micro_usd, Some(600_000 + 2 * 371));
 }
 
 #[test]
 fn three_invalid_replies_stop_cues() {
-    let bad = sse("gemini-2.5-flash", "{\"not\":\"schema\"}", false);
+    let bad = sse("gemini-3.5-flash-lite", "{\"not\":\"schema\"}", false);
     let transport = Scripted::default()
         .answer(Ok((200, bad.clone())))
         .answer(Ok((200, bad.clone())))

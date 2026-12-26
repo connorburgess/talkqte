@@ -351,8 +351,8 @@ fn every_failure_is_shown_as_failed_and_nothing_is_retried() {
         ),
         (
             Ok((200, sse("claude-haiku-5-5", &reply, "end_turn"))),
-            Failure::Unavailable,
-            Some(28_000),
+            Failure::OtherModel,
+            None,
             false,
         ),
         (
@@ -852,7 +852,7 @@ fn openai_and_gemini_meeting_notes_reuse_same_contract_and_custom_models_omit_co
 
     // OpenAI built-in model: body uses Responses API, plan includes estimate.
     let openai_built_in = ResolvedModel::from_curated(
-        llm_provider::curated_model(CueProvider::OpenAi, "gpt-5").unwrap(),
+        llm_provider::curated_model(CueProvider::OpenAi, "gpt-6.2-sol").unwrap(),
     );
     let prepared = prepare_for(openai_built_in, &transcript, None).unwrap();
     let plan = prepared.plan_view();
@@ -863,17 +863,18 @@ fn openai_and_gemini_meeting_notes_reuse_same_contract_and_custom_models_omit_co
     assert!(plan.worst_micro_usd.is_some());
     assert_eq!(plan.spend_cap_micro_usd, Some(SPEND_CAP_MICRO_USD));
     let body = prepared.body();
-    assert_eq!(body["model"], "gpt-5");
+    assert_eq!(body["model"], "gpt-6.2-sol");
     assert_eq!(body["instructions"], system_prompt());
     assert_eq!(body["store"], false);
     assert_eq!(body["text"]["format"]["schema"], *schema());
+    assert_eq!(body["reasoning"], json!({"effort": "medium"}));
 
     let (a, b) = reply_text.split_at(reply_text.len() / 2);
     let openai_sse: String = [
-        json!({"type": "response.created", "response": {"model": "gpt-5", "status": "in_progress"}}),
+        json!({"type": "response.created", "response": {"model": "gpt-6.2-sol", "status": "in_progress"}}),
         json!({"type": "response.output_text.delta", "delta": a}),
         json!({"type": "response.output_text.delta", "delta": b}),
-        json!({"type": "response.completed", "response": {"model": "gpt-5", "status": "completed", "usage": {"input_tokens": 1000, "output_tokens": 200}}}),
+        json!({"type": "response.completed", "response": {"model": "gpt-6.2-sol", "status": "completed", "usage": {"input_tokens": 1000, "output_tokens": 200}}}),
     ]
     .iter()
     .map(|e| format!("data: {e}\n\n"))
@@ -933,6 +934,24 @@ fn openai_and_gemini_meeting_notes_reuse_same_contract_and_custom_models_omit_co
         system_prompt()
     );
     assert_eq!(body["generationConfig"]["responseJsonSchema"], *schema());
+    // A typed model may refuse the setting; an offered one is asked for medium.
+    assert!(body["generationConfig"].get("thinkingConfig").is_none());
+    let offered = prepare_for(
+        ResolvedModel::from_curated(llm_provider::default_notes_model(CueProvider::Gemini)),
+        &transcript,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        offered.body()["generationConfig"]["thinkingConfig"],
+        json!({"thinkingLevel": "MEDIUM"})
+    );
+    // Its input may be written to the cache, at the higher rate.
+    let tokens = offered.body().to_string().len() as f64 + 1_500.0;
+    assert_eq!(
+        offered.plan_view().worst_micro_usd,
+        Some((tokens * 1.875 + MAX_TOKENS as f64 * 7.50).ceil() as u64)
+    );
     // Integer bounds survive the actual JSON serialization used by transport.
     let wire: Value = serde_json::from_slice(&serde_json::to_vec(&body).unwrap()).unwrap();
     assert_eq!(
@@ -1329,14 +1348,14 @@ fn recovery_reserves_worst_case_not_reported_usage_and_blocks_unknown_pricing() 
     record.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(0));
     let reserved = record.reserved_micro_usd();
     assert!(reserved > 0);
-    prepared.target.price = Some([100.0, 100.0, 100.0, 100.0]);
+    prepared.target.price = Some([100.0, 100.0, 100.0, 100.0].into());
     assert_eq!(record.check_retry(&prepared), Err(Refusal::SpendCap));
     prepared.target.price = None;
     assert_eq!(record.check_retry(&prepared), Err(Refusal::RetryUnpriced));
     let mut unpriced = Record::default();
     unpriced.begin(&prepared).unwrap();
     unpriced.finish(Err(Failure::Invalid(Invalid::Uncited)), None);
-    prepared.target.price = Some([0.1, 0.1, 0.1, 0.1]);
+    prepared.target.price = Some([0.1, 0.1, 0.1, 0.1].into());
     assert_eq!(unpriced.check_retry(&prepared), Err(Refusal::RetryUnpriced));
     // Any non-validation failure stays final, even with a known zero bill.
     for failure in [
@@ -1435,7 +1454,8 @@ fn provider_envelope_overflow_refuses_before_reservation_for_all_three_serialize
         let target = crate::llm_provider::ResolvedModel {
             provider,
             id: "fictional-priced-model".into(),
-            price: Some([0.001; 4]),
+            price: Some([0.001; 4].into()),
+            least_effort: None,
             thinking: None,
             custom: false,
         };
@@ -1994,7 +2014,7 @@ fn merged_renamed_speaker_validates_action_owner_and_excludes_likely_echo_and_un
         let bytes_plus_overhead = req.sent_bytes() as f64 + 1_500.0;
         // Price so worst_micro_usd is ~600_000 ($0.60): two attempts = $1.20 > $1.00.
         let unit = 600_000.0 / (bytes_plus_overhead + MAX_TOKENS as f64);
-        req.target.price = Some([unit, unit, unit, unit]);
+        req.target.price = Some([unit, unit, unit, unit].into());
         assert!(req.worst_micro_usd() > 500_000 && req.worst_micro_usd() <= SPEND_CAP_MICRO_USD);
         capped.begin(&req).unwrap();
         capped.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(1));
@@ -2004,7 +2024,7 @@ fn merged_renamed_speaker_validates_action_owner_and_excludes_likely_echo_and_un
         // but a third attempt is still refused as RetryUnavailable.
         let mut two_attempt = Record::default();
         let unit_small = 400_000.0 / (bytes_plus_overhead + MAX_TOKENS as f64);
-        req.target.price = Some([unit_small, unit_small, unit_small, unit_small]);
+        req.target.price = Some([unit_small, unit_small, unit_small, unit_small].into());
         two_attempt.begin(&req).unwrap();
         two_attempt.finish(Err(Failure::Invalid(Invalid::Uncited)), Some(1));
         assert!(two_attempt.check_retry(&req).is_ok());
@@ -2092,5 +2112,175 @@ fn merged_renamed_speaker_validates_action_owner_and_excludes_likely_echo_and_un
             .meeting_notes
             .as_deref(),
         Some(checked.markdown.trim_end())
+    );
+}
+
+#[test]
+fn notes_from_another_model_or_a_shut_down_one_say_which_and_that_it_may_be_billed() {
+    let case = &fixture()["cases"][0];
+    let transcript = segments(&case["transcript"]);
+    for (provider, missing) in [
+        (
+            CueProvider::OpenAi,
+            r#"{"error":{"code":"model_not_found"}}"#,
+        ),
+        (
+            CueProvider::Gemini,
+            r#"{"error":{"code":404,"status":"NOT_FOUND"}}"#,
+        ),
+    ] {
+        let target = ResolvedModel::from_curated(llm_provider::default_notes_model(provider));
+        let prepared = prepare_for(target, &transcript, None).unwrap();
+        let written = |status: u16, body: &str, outcome: Outcome| {
+            write_provider(
+                &prepared,
+                Secret::for_test("sk-proj-FICTIONALfictional0123456789abcdefghij-_XYZ"),
+                || {},
+                &|| false,
+                |_, _| {
+                    Ok(Reply {
+                        status,
+                        body: Box::new(std::io::Cursor::new(body.as_bytes().to_vec())),
+                    })
+                },
+                |_| (outcome, None),
+            )
+            .result
+            .unwrap_err()
+        };
+        assert_eq!(
+            written(404, missing, Outcome::Protocol),
+            Failure::ModelUnavailable
+        );
+        assert_eq!(written(404, "{}", Outcome::Protocol), Failure::Unreachable);
+        let other = written(200, "", Outcome::ConfigurationMismatch);
+        assert_eq!(other, Failure::OtherModel);
+        // This meeting's request is used up, so the advice is for the next.
+        for failure in [Failure::ModelUnavailable, Failure::OtherModel] {
+            let said = failure.message_for(provider);
+            let advice = "Before your next notes request, choose another meeting notes model";
+            assert!(said.contains(advice), "{said}");
+        }
+        let said = other.message_for(provider);
+        assert!(said.contains("a different model"), "{said}");
+        assert!(said.contains("may be billed"), "{said}");
+    }
+}
+
+#[test]
+fn long_haiku_notes_are_estimated_and_settled_at_the_long_prompt_rates() {
+    let haiku = || crate::anthropic_api::model("claude-haiku-5-5").unwrap();
+    let lines = vec![Segment {
+        end_ms: None,
+        id: "transcript:line-1".into(),
+        at_ms: 1_000,
+        speaker: String::new(),
+        speaker_id: None,
+        text: "a".repeat(130_000),
+    }];
+    let long = prepare(haiku(), &lines, None).unwrap();
+    let bytes = long.body().to_string().len() as u64;
+    assert!(bytes > 130_000, "{bytes}");
+    // One token per byte at $0.50, and the output limit at $2.50.
+    assert_eq!(
+        long.worst_micro_usd(),
+        ((bytes + 1_500) as f64 * 0.5 + MAX_TOKENS as f64 * 2.5).ceil() as u64
+    );
+    // The likely figure expects about a quarter of those tokens, which is
+    // under the threshold.
+    assert_eq!(
+        long.likely_micro_usd(),
+        ((bytes.div_ceil(4) + 1_500) as f64 * 0.1 + LIKELY_OUTPUT_TOKENS * 0.5).ceil() as u64
+    );
+
+    let case = &fixture()["cases"][0];
+    let prepared = prepare(haiku(), &segments(&case["transcript"]), None).unwrap();
+    for (tokens, spent) in [(100_000, 10_500), (100_001, 52_501)] {
+        let reply = sse("claude-haiku-5-5", &case["reply"].to_string(), "end_turn").replace(
+            "\"input_tokens\":2000",
+            &format!("\"input_tokens\":{tokens}"),
+        );
+        let (result, charged, _) = run(&mut Scripted::answer(Ok((200, reply))), &prepared);
+        assert!(result.is_ok());
+        assert_eq!(charged, Some(spent), "{tokens}");
+    }
+}
+
+/// This test's own provider and notes choice.
+fn choose(provider: CueProvider, notes: Option<&str>) {
+    TEST_PREFERENCES.with(|chosen| {
+        *chosen.borrow_mut() = Some(llm_provider::Preferences {
+            cue_provider: provider,
+            notes_model_override: notes.map(Into::into),
+            ..Default::default()
+        })
+    });
+}
+
+#[test]
+fn a_notes_request_waits_until_a_retired_model_is_answered() {
+    let mut engine = Engine::live();
+    ended_session(&mut engine);
+    engine.end();
+    choose(CueProvider::OpenAi, Some("gpt-4.1"));
+    let plan = engine.meeting_notes_plan_view(false).unwrap();
+    assert_eq!(plan.model, "gpt-6-luna");
+    assert!(plan.model_notice.unwrap().contains("gpt-4.1"));
+    assert_eq!(
+        engine
+            .begin_meeting_notes(false, &plan.fingerprint)
+            .unwrap_err(),
+        Refusal::ModelRetired
+    );
+    assert_eq!(engine.state.meeting_notes, Phase::None);
+
+    // Keeping the replacement answers it, and the same plan can be sent.
+    choose(CueProvider::OpenAi, Some("gpt-6-luna"));
+    let kept = engine.meeting_notes_plan_view(false).unwrap();
+    assert_eq!(kept.model_notice, None);
+    assert_eq!(kept.fingerprint, plan.fingerprint);
+    let prepared = engine
+        .begin_meeting_notes(false, &kept.fingerprint)
+        .unwrap();
+    assert_eq!(prepared.target().id, "gpt-6-luna");
+}
+
+#[test]
+fn a_model_price_or_meeting_other_than_the_one_shown_is_not_sent() {
+    let mut engine = Engine::live();
+    let session = ended_session(&mut engine);
+    engine.end();
+    choose(CueProvider::OpenAi, None);
+    let shown = engine.meeting_notes_plan_view(false).unwrap();
+    choose(CueProvider::OpenAi, Some("gpt-6.3-astra"));
+    assert_eq!(
+        engine
+            .begin_meeting_notes(false, &shown.fingerprint)
+            .unwrap_err(),
+        Refusal::Changed
+    );
+    assert_eq!(engine.state.meeting_notes, Phase::None);
+
+    // The same request at another price is another request.
+    choose(CueProvider::OpenAi, None);
+    let mut prepared = engine
+        .begin_meeting_notes(false, &shown.fingerprint)
+        .unwrap();
+    let before = prepared.fingerprint();
+    prepared.target.price = Some([3.0, 3.0, 3.0, 12.0].into());
+    assert_ne!(prepared.fingerprint(), before);
+
+    // So are the same words in another meeting.
+    let mut other = Engine::live();
+    ended_session(&mut other);
+    other.end();
+    let again = ended_session(&mut other);
+    other.end();
+    assert_ne!(session, again);
+    assert_eq!(
+        other
+            .begin_meeting_notes(false, &shown.fingerprint)
+            .unwrap_err(),
+        Refusal::Changed
     );
 }

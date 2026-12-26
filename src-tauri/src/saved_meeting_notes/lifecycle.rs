@@ -215,6 +215,8 @@ impl Lifecycle {
             .filter(|review| review.ticket == ticket && review.matches(meeting, target))
             .ok_or(CHANGED)?
             .clone();
+        meeting_notes::check_model_answered()
+            .map_err(|e| e.message_for(target.provider).to_string())?;
         let reservation = allowance
             .reserve(review.prepared.worst_micro_usd_opt())
             .map_err(|e| e.message_for(target.provider).to_string())?;
@@ -336,7 +338,8 @@ mod tests {
         ResolvedModel {
             provider,
             id: "fictional-priced-model".into(),
-            price: Some([0.001; 4]),
+            price: Some([0.001; 4].into()),
+            least_effort: None,
             thinking: None,
             custom: false,
         }
@@ -357,6 +360,39 @@ mod tests {
             sent,
             spent_micro_usd: None,
         }
+    }
+    #[test]
+    fn a_retired_model_is_answered_before_a_reviewed_request_is_sent() {
+        let choose = |notes: &str| {
+            meeting_notes::TEST_PREFERENCES.with(|chosen| {
+                *chosen.borrow_mut() = Some(crate::llm_provider::Preferences {
+                    cue_provider: CueProvider::Gemini,
+                    notes_model_override: Some(notes.into()),
+                    ..Default::default()
+                })
+            });
+        };
+        let meeting = meeting();
+        let allowance = Allowance::default();
+        let mut state = Lifecycle::default();
+        choose("gemini-2.5-pro");
+        let model = meeting_notes::active_target();
+        assert_eq!(model.id, "gemini-helium");
+        let review = state
+            .plan(&meeting, &allowance, false, model.clone())
+            .unwrap();
+        assert!(review.plan.model_notice.is_some());
+        let refused = state
+            .begin(&meeting, &allowance, &model, &review.ticket)
+            .err()
+            .unwrap();
+        assert!(refused.contains("was retired"), "{refused}");
+        assert_eq!(allowance.usage().unwrap().sent_attempts, 0);
+        // The answer leaves the reviewed request as it was.
+        choose("gemini-helium");
+        assert!(state
+            .begin(&meeting, &allowance, &model, &review.ticket)
+            .is_ok());
     }
     #[test]
     fn explicit_review_is_frozen_to_id_revision_provider_scope_and_ticket() {

@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { standIn } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
+import type {} from './fixtures/native-provider-keys';
 const original = 'Original kept fictional summary.';
 const region = (page: Page) =>
   page.getByRole('region', { name: 'Regenerate meeting notes', exact: true });
@@ -499,4 +500,27 @@ test('source disclosure and citation use visible keyboard focus and shared citat
   await expect(
     page.locator('[id^="saved-transcript-"][id$="saved-line-0"]'),
   ).toBeFocused();
+});
+
+test('a retired notes model is answered in the review before it can be sent', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() =>
+    window.providerKeysTest.setSavedModels('gemini', null, 'gemini-2.5-pro'),
+  );
+  await review(page);
+  const notice = region(page).getByText('You chose gemini-2.5-pro.');
+  const sendButton = region(page).getByRole('button', {
+    name: 'Send reviewed request',
+  });
+  const keep = region(page).getByRole('button', { name: 'Keep gemini-helium' });
+  await expect(notice).toContainText('now uses gemini-helium');
+  await expect(sendButton).toBeDisabled();
+  await expect(keep).toBeFocused();
+  await keep.click();
+  await expect(notice).toHaveCount(0);
+  await expect(sendButton).toBeFocused();
+  await send(page);
+  await expect(region(page).getByRole('textbox')).toBeVisible();
 });

@@ -9,9 +9,9 @@
 use crate::cue_evaluator::{Cancellation, Evaluator, Failure, Request};
 use crate::llm_provider::{
     cue_schema, cue_worst_case, finish_no_reply, model_echo_matches, read_refusal_prefix,
-    register_cue_engine, register_usage, token_cost_micro_usd, CueProvider, CueUsageTracker,
-    DecisionValidator, NoReply, OnScreen, Outcome, Reply, ResolvedModel, MAX_LINE_BYTES,
-    MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_BYTES,
+    register_cue_engine, register_usage, token_cost_micro_usd, with_effort, CueProvider,
+    CueUsageTracker, DecisionValidator, Effort, NoReply, OnScreen, Outcome, Price, Reply,
+    ResolvedModel, MAX_LINE_BYTES, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_TEXT_BYTES,
 };
 use crate::provider_keys::{KeyError, Provider, Secret};
 use serde_json::{json, Value};
@@ -63,9 +63,9 @@ impl Transport for Network {
 }
 
 /// Builds an OpenAI Responses API request body for cue evaluation.
-pub fn cue_body(model_id: &str, input: &str, on_screen: OnScreen) -> Value {
-    json!({
-        "model": model_id,
+pub fn cue_body(model: &ResolvedModel, input: &str, on_screen: OnScreen) -> Value {
+    let body = json!({
+        "model": model.id,
         "instructions": crate::llm_provider::cue_system_prompt_for_input(input),
         "input": input,
         "max_output_tokens": MAX_OUTPUT_TOKENS,
@@ -79,7 +79,8 @@ pub fn cue_body(model_id: &str, input: &str, on_screen: OnScreen) -> Value {
             }
         },
         "stream": true,
-    })
+    });
+    with_effort(model, body, Effort::Least)
 }
 
 /// Builds an OpenAI Responses API request body for post-session meeting notes.
@@ -111,6 +112,7 @@ pub fn notes_body(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TokenUsage {
     pub input: Option<u64>,
+    pub cache_write: Option<u64>,
     pub cache_read: Option<u64>,
     pub output: Option<u64>,
 }
@@ -118,14 +120,21 @@ pub struct TokenUsage {
 impl TokenUsage {
     fn merge(&mut self, usage: &Value) {
         let input = usage.get("input_tokens").and_then(Value::as_u64);
-        let cached = usage
-            .get("input_tokens_details")
-            .and_then(|d| d.get("cached_tokens"))
-            .and_then(Value::as_u64);
+        let detail = |name: &str| {
+            usage
+                .get("input_tokens_details")
+                .and_then(|d| d.get(name))
+                .and_then(Value::as_u64)
+        };
+        let cached = detail("cached_tokens");
+        let written = detail("cache_write_tokens");
         let output = usage.get("output_tokens").and_then(Value::as_u64);
         if let Some(total_in) = input {
             let cached_in = cached.unwrap_or(0).min(total_in);
-            self.input = Some(total_in - cached_in);
+            // `input_tokens` counts all three, each billed at its own rate.
+            let written_in = written.unwrap_or(0).min(total_in - cached_in);
+            self.input = Some(total_in - cached_in - written_in);
+            self.cache_write = written.map(|_| written_in).or(self.cache_write);
             self.cache_read = if cached.is_some() {
                 Some(cached_in)
             } else {
@@ -135,14 +144,26 @@ impl TokenUsage {
         self.output = output.or(self.output);
     }
 
-    pub fn cost_micro_usd(self, price: [f64; 4]) -> u64 {
-        token_cost_micro_usd(price, self.input, None, self.cache_read, self.output)
+    pub fn cost_micro_usd(self, price: Price) -> u64 {
+        token_cost_micro_usd(
+            price,
+            self.input,
+            self.cache_write,
+            self.cache_read,
+            self.output,
+        )
     }
 }
 
 fn refused_for_billing(body: Box<dyn std::io::Read + Send>) -> bool {
     let lower = read_refusal_prefix(body).to_ascii_lowercase();
     lower.contains("insufficient_quota") || lower.contains("billing")
+}
+
+/// Whether a 404 says the model is shut down or not available to this account.
+/// OpenAI documents one code for both, `model_not_found`.
+pub(crate) fn is_model_unavailable(body: Box<dyn std::io::Read + Send>) -> bool {
+    read_refusal_prefix(body).contains("model_not_found")
 }
 
 /// Reads an OpenAI Responses API SSE stream within `max_text_bytes`.
@@ -234,7 +255,9 @@ pub fn read_bounded_stream(
         }
     };
     let outcome = outcome.unwrap_or_else(|| {
-        if !model_echo_matches(model_id, echo.as_deref()) {
+        if echo.is_none() {
+            Outcome::Protocol
+        } else if !model_echo_matches(model_id, echo.as_deref()) {
             Outcome::ConfigurationMismatch
         } else if status.as_deref() == Some("incomplete") {
             match incomplete_reason.as_deref() {
@@ -251,7 +274,8 @@ pub fn read_bounded_stream(
     let has_usage = completed
         && usage.input.is_some()
         && usage.output.is_some()
-        && outcome != Outcome::OutputLimit;
+        // Another model's usage cannot be priced at this one's rates.
+        && !matches!(outcome, Outcome::OutputLimit | Outcome::ConfigurationMismatch);
     (outcome, usage, has_usage)
 }
 
@@ -294,7 +318,7 @@ impl<T: Transport> Evaluator for OpenAiApi<T> {
         }
         let input = request.own_key_prompt_input()?;
         let on_screen = OnScreen::of(request);
-        let body = cue_body(&self.model.id, &input, on_screen).to_string();
+        let body = cue_body(&self.model, &input, on_screen).to_string();
         if body.len() > MAX_REQUEST_BYTES {
             return Err(Failure::InvalidInput);
         }
@@ -343,6 +367,14 @@ impl<T: Transport> Evaluator for OpenAiApi<T> {
                 self.usage.charge(worst);
                 return Err(Failure::UsageLimit);
             }
+            404 => {
+                self.usage.charge(worst);
+                return Err(if is_model_unavailable(reply.body) {
+                    Failure::ModelUnavailable
+                } else {
+                    Failure::Unreachable
+                });
+            }
             _ => {
                 self.usage.charge(worst);
                 return Err(Failure::Unreachable);
@@ -364,9 +396,8 @@ impl<T: Transport> Evaluator for OpenAiApi<T> {
             Outcome::Cancelled => Err(Failure::Cancelled),
             Outcome::Refusal => Err(Failure::Refused),
             Outcome::OutputLimit => Err(Failure::OutputLimit),
-            Outcome::ConfigurationMismatch | Outcome::Protocol => {
-                Err(Failure::EvaluatorUnavailable)
-            }
+            Outcome::ConfigurationMismatch => Err(Failure::OtherModel),
+            Outcome::Protocol => Err(Failure::EvaluatorUnavailable),
             Outcome::Provider => Err(Failure::Unreachable),
         }
     }

@@ -3,7 +3,7 @@
 In **Meetings**, **Review regeneration** prepares a request without sending.
 Review its saved ID/revision, title, whole available transcript count, optional
 written notes, provider/model/destination, serialized request size and estimates.
-**Send reviewed request** sends only that frozen scope. There is no automatic
+**Send reviewed request** sends only that frozen scope. If the chosen notes model was retired, it stays off until you keep the model that replaces it. There is no automatic
 send, refreshed-plan resend, provider fallback or repair call.
 
 Generation leaves the existing summary unchanged. Inspect its cited sources,

@@ -29,7 +29,7 @@ pub struct Identity {
 }
 impl Identity {
     pub(super) fn of(config: &ProcessorConfiguration) -> Self {
-        use crate::llm_provider::{curated_model, CueProvider};
+        use crate::llm_provider::{priced_model, CueProvider};
         let provider = match config.id.as_str() {
             "anthropic-api" => Some(CueProvider::Anthropic),
             "openai-api" => Some(CueProvider::OpenAi),
@@ -45,7 +45,7 @@ impl Identity {
             },
             // Only catalog-owned static strings can cross this boundary.
             model: provider
-                .and_then(|p| curated_model(p, &config.model))
+                .and_then(|p| priced_model(p, &config.model))
                 .map_or("customRedacted", |m| m.id),
             effort: config.diagnostic_effort(),
         }
@@ -340,6 +340,25 @@ mod tests {
         assert_eq!(identity.effort, "unknown");
         let text = serde_json::to_string(&identity).unwrap();
         assert!(!text.contains("fictional-private"));
+    }
+    #[test]
+    fn a_model_kept_for_earlier_choices_is_named_and_a_retired_one_is_not() {
+        for (model, named) in [
+            ("gemini-2.5-flash-lite", "gemini-2.5-flash-lite"),
+            ("gemini-2.5-flash", "customRedacted"),
+        ] {
+            let config = ProcessorConfiguration::new(
+                "gemini-api".into(),
+                1,
+                model.into(),
+                ProcessingLocation::OnDevice,
+                "fictional-policy".into(),
+                ProcessorDisclosure::new("Fictional".into(), "Fictional approved data.".into())
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(Identity::of(&config).model, named);
+        }
     }
     #[test]
     fn frozen_request_input_does_not_follow_current_context_changes() {

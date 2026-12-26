@@ -178,6 +178,8 @@ pub enum StopReason {
     KeyUnavailable,
     RateLimited,
     Billing,
+    ModelUnavailable,
+    OtherModel,
 }
 
 impl StopReason {
@@ -194,6 +196,12 @@ impl StopReason {
             }
             Self::RateLimited => "the provider is limiting requests.",
             Self::Billing => "the provider account cannot pay for more requests.",
+            Self::ModelUnavailable => {
+                "the provider does not offer the chosen model. Choose another in Settings."
+            }
+            Self::OtherModel => {
+                "the provider answered with a different model. The request may be billed."
+            }
         }
     }
 }
@@ -218,6 +226,9 @@ impl Failure {
             F::Credentials => Self::Stop(StopReason::KeyUnavailable),
             F::UsageLimit => Self::Stop(StopReason::RateLimited),
             F::Billing => Self::Stop(StopReason::Billing),
+            F::ModelUnavailable => Self::Stop(StopReason::ModelUnavailable),
+            // Trying again would only be billed again.
+            F::OtherModel => Self::Stop(StopReason::OtherModel),
             F::Cancelled | F::Stale | F::Busy => Self::Cancelled,
             _ => Self::Skip,
         }

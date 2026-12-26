@@ -36,6 +36,14 @@ let release: (() => void) | undefined;
 let failNext: string | null = null;
 let partialNext: string | null = null;
 let refuseNext: string | null = null;
+let failPlan: string | null = null;
+/** Stands in for a changed built-in price. */
+let priceVersion = 1;
+/** Luna's figures for a short meeting, which would round to $0.00. */
+const costs = (model: string) =>
+  model === 'gpt-6-luna'
+    ? { likelyMicroUsd: 1_900, worstMicroUsd: 8_600 }
+    : { likelyMicroUsd: 74_000 * priceVersion, worstMicroUsd: 336_000 };
 let cancelled = false;
 let sentAttempts = 0;
 let validationFailed = false;
@@ -55,7 +63,7 @@ function notesDestination(provider: CueProvider): string {
 /** Stands in for Rust's digest of exactly what would be sent. */
 const fingerprint = (current: Snapshot, include: boolean, retry = false) => {
   const prefs = currentPreferences();
-  return `fictional-${retry ? `retry-${generation}-` : ''}${prefs.cueProvider}-${current.transcript.length}-${prefs.effectiveNotesModel}-${include ? current.notes : ''}`;
+  return `fictional-${retry ? `retry-${generation}-` : ''}${prefs.cueProvider}-${current.transcript.length}-${prefs.effectiveNotesModel}-${priceVersion}-${include ? current.notes : ''}`;
 };
 
 const baseFictionalDraft = {
@@ -106,6 +114,7 @@ export async function command(
 
   switch (name) {
     case 'meeting_notes_plan': {
+      if (failPlan) throw failPlan;
       if (!current.live || current.status !== 'ended')
         throw 'Meeting notes can be written once a live session has ended. Nothing was sent.';
       const retry = Boolean((args as { retry?: boolean }).retry);
@@ -124,12 +133,14 @@ export async function command(
         providerName,
         model: prefs.effectiveNotesModel,
         customModel,
-        likelyMicroUsd: customModel ? null : 74_000,
-        worstMicroUsd: customModel ? null : 336_000,
+        ...(customModel
+          ? { likelyMicroUsd: null, worstMicroUsd: null }
+          : costs(prefs.effectiveNotesModel)),
         spendCapMicroUsd: customModel ? null : 1_000_000,
         destination: notesDestination(provider),
         cueSpentMicroUsd: 12_000,
         fingerprint: fingerprint(current, include, retry),
+        modelNotice: prefs.notesModelNotice,
         retry,
         priorReservedMicroUsd: retry ? 336_000 : 0,
       };
@@ -155,7 +166,9 @@ export async function command(
         retry?: boolean;
       };
       if (confirmed !== fingerprint(current, includeNotes, retry))
-        throw 'What would be sent has changed since you looked (the transcript, your notes or the notes setting). Review it again. Nothing was sent.';
+        throw 'What would be sent has changed since you looked (the transcript, your notes, or the notes model or its price). Review it again. Nothing was sent.';
+      if (prefs.notesModelNotice)
+        throw 'The meeting notes model you chose was retired. Keep the model that replaces it, or choose another in Settings. Nothing was sent.';
       const priorPhase = phase;
       generation++;
       cancelled = false;
@@ -286,6 +299,13 @@ export const meetingNotesTest = {
   },
   refuseNext: (text: string) => {
     refuseNext = text;
+  },
+  /** Every plan read fails with this, until it is null again. */
+  failPlan: (text: string | null) => {
+    failPlan = text;
+  },
+  changePrice: () => {
+    priceVersion++;
   },
   /** The next notes come back with some items left out or shortened. */
   partialNext: (notice: string) => {
