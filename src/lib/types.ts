@@ -306,6 +306,9 @@ export interface Snapshot extends CueSnapshot {
   speakerMerges?: Record<number, number>;
   /** IDs of the lines marked in the running session, held by Rust. */
   markedLines?: string[];
+  /** How much text from a shared screen this meeting has, and a number that
+   * changes whenever that does. Absent without any. */
+  screens?: { kept: number; dropped: number; changes: number };
   /** The session's live list, when the session keeps one. */
   liveList?: LiveList;
   /** Conversation cues shown during this session, for choosing individual cues

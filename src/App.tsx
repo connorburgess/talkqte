@@ -110,7 +110,7 @@ import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSe
 import { ImportedContextView } from './components/ImportedContextView';
 import { useFollowUp } from './components/ActionFollowUp';
 import { MeetingNotes } from './components/MeetingNotes';
-import { MeetingAsk } from './components/MeetingAsk';
+import { SessionAsk } from './components/SessionAsk';
 import {
   SelectedLinesAsk,
   type Leaving,
@@ -5652,8 +5652,11 @@ function Notebook() {
                 )}
                 {tab === 'ask' ? (
                   <div id="ask-panel" role="tabpanel" aria-labelledby="ask-tab">
-                    <MeetingAsk
+                    <SessionAsk
                       snapshot={state}
+                      onScreensRemoved={() =>
+                        setHistoryRevision((count) => count + 1)
+                      }
                       onCitation={(id) => showCitation(id)}
                       onViewTranscript={() => {
                         setTab('transcript');

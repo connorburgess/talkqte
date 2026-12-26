@@ -344,15 +344,15 @@ fn removing_a_screen_withdraws_the_question_and_the_exchange_that_had_it() {
     let mut record = Record::default();
     let scope = review(&mut record, lines(3), &screens, &target);
     let p = record.begin(&scope.ticket, "When?", &target).unwrap();
-    record.forget_screens(&["f".repeat(32)]);
+    assert!(!record.forget_screens(&["f".repeat(32)]));
     assert!(record.accepts(&p), "another screen was removed");
-    record.forget_screens(&gone);
+    assert!(record.forget_screens(&gone), "the page says why");
     assert!(p.cancelled() && !record.accepts(&p));
 
     // Reviewed, and not yet sent.
     record.last = None;
     let scope = review(&mut record, lines(3), &screens, &target);
-    record.forget_screens(&gone);
+    assert!(!record.forget_screens(&gone), "nothing was out");
     assert!(record.begin(&scope.ticket, "When?", &target).is_err());
 
     // Answered: the answer may repeat the screen, so it is not sent again.

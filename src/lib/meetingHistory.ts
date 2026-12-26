@@ -51,7 +51,25 @@ export interface KeptCue {
   evidence: string;
 }
 
+/** Text read from a shared screen: other people's words, so never markup. */
+export interface KeptScreen {
+  id: string;
+  atMs: number;
+  text: string;
+}
+
+/** The current meeting's: this session's, on its own clock, and those of the
+ * parts it continues, on the whole meeting's. */
+export interface SessionScreens {
+  screens: KeptScreen[];
+  earlier: KeptScreen[];
+}
+
 export interface KeptMeeting {
+  /** Oldest first. Absent without any: nothing reads the screen yet. */
+  screens?: KeptScreen[];
+  /** The file also holds some that are damaged or over the bounds. */
+  screensSkipped?: boolean;
   /** Absent for older saved meetings; never infer quiet from absence. */
   cueOutcomes?: CueOutcomes;
   id: string;
@@ -375,6 +393,36 @@ export function setKeptLineMark(
 ) {
   if (!desktop) return browserOnly();
   return invoke<void>('set_kept_line_mark', { id, revision, index, marked });
+}
+
+/** Removes one screen of a saved meeting, or all of them. For good. */
+export function removeKeptScreens(
+  id: string,
+  revision: number,
+  screen?: string,
+) {
+  if (!desktop) return browserOnly();
+  return invoke<KeptMeeting>('remove_kept_screens', {
+    id,
+    revision,
+    screen: screen ?? null,
+  });
+}
+
+/** `session` is the snapshot's: another one by now is refused. */
+export function sessionScreens(session: string) {
+  if (!desktop) return browserOnly();
+  return invoke<SessionScreens>('session_screens', { session });
+}
+
+/** As `removeKeptScreens`, for the current meeting and what is saved of it.
+ * True if that withdrew a question that was out. */
+export function removeSessionScreens(session: string, screen?: string) {
+  if (!desktop) return browserOnly();
+  return invoke<boolean>('remove_session_screens', {
+    session,
+    screen: screen ?? null,
+  });
 }
 
 export function renameKeptMeetingSpeaker(

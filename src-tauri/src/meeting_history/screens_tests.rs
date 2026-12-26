@@ -62,6 +62,22 @@ fn screens_are_kept_with_the_meeting_and_older_files_load_without_them() {
 }
 
 #[test]
+fn a_meeting_with_nothing_skipped_is_opened_as_before() {
+    let folder = Folder::new("screens-opened");
+    let store = folder.store();
+    for (count, notes) in [(0, "The \"screens\" are booked."), (2, "")] {
+        let mut content = with_screens(1_000, count);
+        content.notes = notes.into();
+        let id = store.keep("Café works", content).unwrap().id;
+        assert_eq!(
+            serde_json::to_string(&store.open_for_page(&id).unwrap()).unwrap(),
+            serde_json::to_string(&store.open_meeting(&id).unwrap()).unwrap()
+        );
+    }
+    assert!(store.open_for_page("../x").is_err());
+}
+
+#[test]
 fn damaged_screens_never_cost_the_meeting() {
     let folder = Folder::new("screens-damaged");
     let store = folder.store();
@@ -227,10 +243,13 @@ fn removing_all_clears_what_the_reader_skipped_and_opening_clears_nothing() {
         let store = folder.store();
         let open = store.open_meeting(&id).unwrap();
         assert_eq!(open.content.screens.len(), shown);
+        let page = |store: &Store| serde_json::to_value(store.open_for_page(&id).unwrap()).unwrap();
+        assert_eq!(page(&store)["screensSkipped"], true);
         assert_eq!(fs::read(&path).unwrap(), bytes);
         let (now, gone) = store.remove_screens(&id, open.revision, None).unwrap();
         assert_eq!((gone.len(), now.revision), (shown, open.revision + 1));
         assert!(holding(&folder, SHOWN).is_empty());
+        assert!(page(&store).get("screensSkipped").is_none());
         assert_eq!(now.content.transcript, open.content.transcript);
         // With nothing left, nothing is written.
         let bytes = fs::read(&path).unwrap();

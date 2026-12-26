@@ -30,23 +30,6 @@ const CLOSED: &[(&str, &str)] = &[
         "sends the lines around marks to a provider; its screen is not \
          built, so no window may call it until that change allows it",
     ),
-    (
-        "remove_kept_screens",
-        "removes text from a shared screen from a saved meeting; nothing \
-         reads the screen yet and its page is not built, so no window may \
-         call it until that change allows it",
-    ),
-    (
-        "session_screens",
-        "lists the running session's text from a shared screen; its page is \
-         not built, so no window may call it until that change allows it",
-    ),
-    (
-        "remove_session_screens",
-        "removes text from a shared screen from the running session; its \
-         page is not built, so no window may call it until that change \
-         allows it",
-    ),
 ];
 
 /// Commands allowed outside the capability files. Each needs its reason.
@@ -351,6 +334,23 @@ fn every_command_the_page_calls_exists_and_is_allowed_for_a_window() {
         "the page names commands no window may call, so the built app \
          refuses them: {refused:?}"
     );
+}
+
+#[test]
+fn text_from_a_shared_screen_is_for_the_notebook_alone() {
+    let by_window = allowed_by_window();
+    for name in [
+        "remove_kept_screens",
+        "session_screens",
+        "remove_session_screens",
+    ] {
+        let windows: Vec<_> = by_window
+            .iter()
+            .filter(|(_, commands)| commands.contains(name))
+            .map(|(window, _)| window.as_str())
+            .collect();
+        assert_eq!(windows, ["main"], "{name}");
+    }
 }
 
 #[test]

@@ -7,8 +7,9 @@ import {
   useState,
 } from 'react';
 import * as qa from '../lib/meetingQa';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { clockTime, type Snapshot } from '../lib/types';
-import type { KeptMeeting } from '../lib/meetingHistory';
+import type { KeptMeeting, KeptScreen } from '../lib/meetingHistory';
 import './meeting-ask.css';
 
 type AskAnswerBlock =
@@ -252,6 +253,47 @@ function LiveCitation({
   );
 }
 
+/** A cited shared screen: opens its text here, as plain text. */
+function ScreenCitation({ screen }: { screen: KeptScreen }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      className="ask-source"
+      ref={keepAnswerFocus}
+      onKeyDown={dropHeldPresses}
+    >
+      <button
+        type="button"
+        className="text-button"
+        aria-expanded={open}
+        onClick={(event) => {
+          dropSecondPress(event.nativeEvent);
+          setOpen(!open);
+        }}
+      >
+        {open ? 'Hide screen' : 'Show screen'} {clockTime(screen.atMs)}
+      </button>
+      {open && <blockquote dir="auto">{screen.text}</blockquote>}
+    </div>
+  );
+}
+
+const SCREEN_WITHDRAWN =
+  'You removed a screen, so your question was withdrawn. It may already have been sent and billed.';
+
+/** What Send takes along from shared screens, or null without any. */
+function screensText({ screens = [], screensLeftOut = 0 }: qa.QaScope) {
+  const shared = (n: number) =>
+    `The text of ${n} shared ${n === 1 ? 'screen' : 'screens'}`;
+  if (!screens.length)
+    return screensLeftOut
+      ? `${shared(screensLeftOut)} is left out for room.`
+      : null;
+  return screensLeftOut
+    ? `${shared(screens.length)} goes with your question. ${screensLeftOut} older ${screensLeftOut === 1 ? 'one is' : 'ones are'} left out for room.`
+    : `${shared(screens.length)} goes with your question.`;
+}
+
 // History can arrive before or after Send resolves. A ticket identifies
 // one accepted exchange, even when the same question is asked twice.
 function acceptedEntries(older: qa.QaEntry[], newer: qa.QaEntry[]) {
@@ -265,12 +307,28 @@ function acceptedEntries(older: qa.QaEntry[], newer: qa.QaEntry[]) {
 export function MeetingAsk({
   snapshot,
   savedMeeting,
+  screens,
+  removal,
+  draft,
+  keepDraft = false,
   onCitation,
   onViewTranscript,
   onWriteNotes,
 }: {
   snapshot?: Snapshot;
   savedMeeting?: KeptMeeting;
+  /** The meeting's shared screens as they are now; null if they could not be
+   * read, and absent before they are or without any. */
+  screens?: KeptScreen[] | null;
+  /** A new object for each removal of screens from this session. */
+  removal?: { withdrew: boolean };
+  /** What is typed here, and whether it is out, for the page that takes this
+   * one's place when the saved meeting changes. */
+  draft?: {
+    current: { question: string; out: boolean; caret?: [number, number] };
+  };
+  /** Start from `draft`: the change was a screen removed on this page. */
+  keepDraft?: boolean;
   onCitation: (id: string) => void;
   onViewTranscript?: () => void;
   /** Where a whole-meeting summary is written, when that is available. */
@@ -294,7 +352,10 @@ export function MeetingAsk({
   const conversationTicket = useRef<string | null>(null);
   const [scope, setScope] = useState<qa.QaScope | null>(null);
   const [entries, setEntries] = useState<qa.QaEntry[]>([]);
-  const [question, setQuestion] = useState('');
+  const [carried] = useState(() =>
+    keepDraft && draft ? draft.current : { question: '', out: false },
+  );
+  const [question, setQuestion] = useState(carried.question);
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
@@ -433,11 +494,11 @@ export function MeetingAsk({
     generation.current++;
     const turn = generation.current;
     setBusy(false);
-    setQuestion('');
+    setQuestion(carried.question);
     setEntries([]);
     setScope(null);
     setError('');
-    setNotice('');
+    setNotice(carried.out ? SCREEN_WITHDRAWN : '');
     setAnnouncement('');
     void qa
       .questionHistory(saved)
@@ -490,6 +551,40 @@ export function MeetingAsk({
     }
     void refresh();
   }, [snapshot?.status, savedId, refresh]);
+  useEffect(() => {
+    if (draft) draft.current = { question, out: busy };
+  }, [draft, question, busy]);
+  // Someone typing here when the page is replaced goes on typing.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!draft || !field) return;
+    const { caret } = draft.current;
+    if (keepDraft && caret) {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(...caret);
+    }
+    return () => {
+      const { question, out } = draft.current;
+      draft.current = { question, out };
+      if (document.activeElement === field)
+        draft.current.caret = [field.selectionStart, field.selectionEnd];
+    };
+  }, []);
+  // Rust has let go of the reviewed question if it had the removed screen.
+  const handledRemoval = useRef(removal);
+  useEffect(() => {
+    if (!removal || handledRemoval.current === removal) return;
+    handledRemoval.current = removal;
+    if (removal.withdrew) {
+      generation.current++;
+      active.current = null;
+      setBusy(false);
+      setError('');
+      setAnnouncement('');
+      setNotice(SCREEN_WITHDRAWN);
+    } else if (active.current) return; // Reviewed again once it is answered.
+    void refresh();
+  }, [removal, refresh]);
   function showRequestError(turn: number, reason: unknown) {
     setError(String(reason));
     // The alert still announces the failure if the person has moved on.
@@ -675,6 +770,28 @@ export function MeetingAsk({
                   tabIndex={-1}
                 >
                   {entry.answer.citations.map((id) => {
+                    const shown = entry.scope.screens?.find(
+                      (screen) => screen.id === id,
+                    );
+                    if (shown) {
+                      const kept = screens?.find(
+                        (screen) => screen.id === shown.screenId,
+                      );
+                      return kept ? (
+                        <ScreenCitation key={id} screen={kept} />
+                      ) : (
+                        <button
+                          type="button"
+                          key={id}
+                          className="text-button"
+                          disabled
+                        >
+                          Screen {clockTime(shown.atMs)}
+                          {screens && ' · no longer kept'}
+                          {screens === null && ' · unavailable'}
+                        </button>
+                      );
+                    }
                     const line = entry.scope.lines.find(
                       (value) => value.id === id,
                     );
@@ -815,8 +932,11 @@ export function MeetingAsk({
             <p>{error}</p>
             {unchecked && (
               <p className="ask-error-help">
-                Only answers that point to lines of this transcript are shown.
-                Ask again, or ask about one part of the meeting.
+                Only answers that point to{' '}
+                {scope?.screens
+                  ? 'lines of this transcript or its shared screens'
+                  : 'lines of this transcript'}{' '}
+                are shown. Ask again, or ask about one part of the meeting.
                 {onWriteNotes &&
                   ' For a summary of the whole meeting, write meeting notes.'}
               </p>
@@ -873,6 +993,7 @@ export function MeetingAsk({
               {scope.priorPairs === 1 ? 'exchange' : 'exchanges'}.{' '}
               {timing?.hint}Model answers can be wrong.
             </p>
+            {screensText(scope) && <p>{screensText(scope)}</p>}
             <details className="ask-scope-disclosure">
               <summary>Transcript scope and cost</summary>
               <dl className="ask-scope-meta">
@@ -913,8 +1034,8 @@ export function MeetingAsk({
                 The complete serialized request must fit 512 KiB and its cost
                 limit. Missing or incorrect transcription is not recovered.
                 Prior model answers help interpret follow-ups; only transcript
-                lines are evidence. No saved notes, imported context or other
-                meetings are sent.
+                lines {scope.screens && 'and shared screens '}are evidence. No
+                saved notes, imported context or other meetings are sent.
               </p>
               <p>
                 Provider retention follows your provider account terms. Sending

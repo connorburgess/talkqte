@@ -46,6 +46,7 @@ import {
   meetingDate,
   minutes,
   openKeptMeeting,
+  removeKeptScreens,
   positionKeptMeeting,
   renameKeptMeeting,
   renameKeptMeetingSpeaker,
@@ -81,6 +82,7 @@ import {
   type AudioSeekRequest,
 } from './MeetingAudioPlayer';
 import { SavedMarks } from './SavedMarks';
+import { SharedScreens } from './SharedScreens';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
@@ -934,6 +936,48 @@ export function MeetingHistory({
       // Read again, so that the next try is against what is saved now.
       await refreshSelectedContent(selected.id, generation).catch(() => {});
       return failure(problem, 'The mark could not be changed.');
+    } finally {
+      if (generation === openRequestRef.current) setBusy(false);
+    }
+  };
+
+  // The revision a removed screen left, for what is typed in Ask.
+  const [screensRemovedAt, setScreensRemovedAt] = useState<number>();
+  /** Resolves to what to tell the person if nothing was removed. */
+  const removeScreens = async (screen?: string) => {
+    if (!selected) return;
+    const { id: meetingId, revision } = selected;
+    const generation = openRequestRef.current;
+    setBusy(true);
+    try {
+      const updated = await removeKeptScreens(meetingId, revision, screen);
+      if (generation === openRequestRef.current) {
+        setScreensRemovedAt(updated.revision);
+        setSelected((current) =>
+          current?.id === meetingId && updated.revision >= current.revision
+            ? updated
+            : current,
+        );
+      }
+      void loadList();
+    } catch (problem) {
+      // Read again, so that the next try is against what is saved now.
+      let now = revision;
+      try {
+        const saved = await openKeptMeeting(meetingId);
+        now = saved.revision;
+        if (generation === openRequestRef.current)
+          setSelected((current) =>
+            current?.id === meetingId && saved.revision >= current.revision
+              ? saved
+              : current,
+          );
+      } catch {
+        // The refusal below still says that nothing was removed.
+      }
+      return now === revision
+        ? `Not removed. ${failure(problem, 'Try again.')}`
+        : 'Not removed: this meeting changed since the page was read. It is shown now as it is saved.';
     } finally {
       if (generation === openRequestRef.current) setBusy(false);
     }
@@ -2023,6 +2067,7 @@ export function MeetingHistory({
               ?.scrollIntoView({ block: 'start' });
           }}
           meeting={selected}
+          screensRemovedAt={screensRemovedAt}
           onCitation={focusTranscriptLine}
           onWriteNotes={() => {
             const section = document.querySelector<HTMLElement>(
@@ -2085,6 +2130,14 @@ export function MeetingHistory({
           toggleAudio={(turnId, atMs, active) =>
             toggleTurnAudio(turnId, atMs, null, active)
           }
+        />
+
+        <SharedScreens
+          key={`screens-${selected.id}`}
+          screens={selected.screens ?? []}
+          skipped={selected.screensSkipped}
+          busy={busy}
+          remove={removeScreens}
         />
 
         {(() => {

@@ -33,6 +33,20 @@ impl Content {
     }
 }
 
+/// A saved meeting as the page opens it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Opened {
+    #[serde(flatten)]
+    pub(crate) meeting: Meeting,
+    /// Its file also holds text from a shared screen that is damaged or over
+    /// the bounds. That is never shown; removing all of it clears it. Absent
+    /// without any. A write of the meeting leaves such text out, so what a
+    /// change returns never has it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) screens_skipped: bool,
+}
+
 fn ids(screens: &[Screen]) -> Vec<String> {
     screens.iter().map(|screen| screen.id.clone()).collect()
 }
@@ -99,6 +113,26 @@ fn without(bytes: &[u8], ids: &[String], all_of: Option<&Whose>) -> Option<Vec<u
 }
 
 impl Store {
+    /// Opens a saved meeting for the page. Writes nothing.
+    pub(crate) fn open_for_page(&self, id: &str) -> Result<Opened, Error> {
+        const KEY: &[u8] = b"\"screens\"";
+        if !valid_id(id) {
+            return Err(Error::Missing);
+        }
+        let _guard = self.lock.lock();
+        let meeting = self.open_meeting_locked(id)?;
+        let root = self.root.as_deref().ok_or(Error::Off)?;
+        // Most files have no such list, and are not read as JSON twice.
+        let screens_skipped = read_bounded(&Self::meeting_path(root, id), MAX_MEETING_BYTES)
+            .filter(|bytes| bytes.windows(KEY.len()).any(|part| part == KEY))
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|file| screen_text::skips(&file["screens"]));
+        Ok(Opened {
+            meeting,
+            screens_skipped,
+        })
+    }
+
     /// Removes one screen of a saved meeting, or with `None` all of them, if
     /// the meeting is still at `revision`. Returns the meeting, and the IDs of
     /// what went. All of them includes what the reader skips as damaged or

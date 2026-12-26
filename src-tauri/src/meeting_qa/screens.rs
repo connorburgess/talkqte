@@ -200,16 +200,19 @@ impl Scope {
 impl Record {
     /// The person removed the screens `ids`. A question that would send one, or
     /// an earlier answer that had one, is withdrawn. An exchange that had one,
-    /// itself or through such an answer, is no longer sent as conversation.
-    pub(crate) fn forget_screens(&mut self, ids: &[String]) {
+    /// itself or through such an answer, is no longer sent as conversation. True if the
+    /// question that is out was withdrawn.
+    pub(crate) fn forget_screens(&mut self, ids: &[String]) -> bool {
         let active = self.active.as_ref().map(|p| &p.scope);
+        let withdrew = active.is_some_and(|scope| scope.carries(ids));
         let planned = self.plan.as_ref().map(|(scope, _)| scope);
-        if active.into_iter().chain(planned).any(|s| s.carries(ids)) {
+        if withdrew || planned.is_some_and(|scope| scope.carries(ids)) {
             self.cancel_whole();
         }
         let before = self.history.len();
         self.history.retain(|entry| !entry.scope.carries(ids));
         self.accepted_pairs -= (before - self.history.len()).min(self.accepted_pairs);
+        withdrew
     }
 }
 

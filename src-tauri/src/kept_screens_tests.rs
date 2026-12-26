@@ -53,7 +53,7 @@ fn said(app: &App, id: &str) -> Vec<String> {
     lines.iter().map(|line| word(&line.text)).collect()
 }
 
-fn remove_live(app: &App, screen: Option<&str>) -> Result<(), Error> {
+fn remove_live(app: &App, screen: Option<&str>) -> Result<bool, Error> {
     let session = app.state.0.lock().unwrap().engine.state.session.clone();
     remove_session_screens_in(&app.store, &app.state, &app.keeping, &session, screen)
 }
@@ -803,10 +803,21 @@ fn a_live_question_sends_this_sessions_screens_until_they_are_removed() {
         let mut runtime = app.state.0.lock().unwrap();
         runtime.engine.begin_question(ticket, "When?", &target)
     };
-    remove_live(&app, None).unwrap();
+    assert_eq!(remove_live(&app, None), Ok(false), "nothing was out");
     assert!(begin(&scope.ticket).is_err(), "it would have sent it");
     let sent = begin(&ask().ticket).unwrap();
     assert!(!sent.body().to_string().contains(ONE));
+
+    // One that is out and holds the screen: the page is told.
+    let (app, _) = shared(SIBLING, ONE);
+    let mut runtime = app.state.0.lock().unwrap();
+    let scope = runtime.engine.question_scope().unwrap();
+    let out = runtime
+        .engine
+        .begin_question(&scope.ticket, "When?", &target);
+    drop(runtime);
+    assert_eq!(remove_live(&app, None), Ok(true));
+    assert!(out.unwrap().cancelled());
 }
 
 #[test]

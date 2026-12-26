@@ -1,0 +1,64 @@
+.shared-screens {
+  min-width: 0;
+}
+.shared-screens .secondary-button {
+  min-height: 44px;
+}
+.shared-screens h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.shared-screens [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+/* Up to 480 screens: the list scrolls, not the page past it. */
+.shared-screens-list {
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  overscroll-behavior: auto;
+  scrollbar-color: var(--border) var(--band);
+}
+.shared-screens-list h3 {
+  margin: 0;
+  padding-block: var(--space-12) var(--space-4);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.shared-screens-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.shared-screens-list li {
+  display: grid;
+  grid-template-columns: 6ch minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: var(--space-8);
+  padding-block: var(--space-8);
+}
+.shared-screens-list li + li {
+  border-top: 1px solid var(--line);
+}
+.shared-screens-list time {
+  padding-block: 11px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.shared-screens-list p {
+  max-width: 68ch;
+  margin: 0;
+  padding-block: 10px;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.shared-screens-list .icon-button {
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+}

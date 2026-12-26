@@ -124,6 +124,16 @@ pub(crate) fn readable(value: Value) -> Vec<Screen> {
     screens
 }
 
+/// Whether a file's `screens` holds more than `readable` gives, so that the
+/// page can offer to clear what it cannot show.
+pub(crate) fn skips(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Array(held) => readable(value.clone()).len() < held.len(),
+        _ => true,
+    }
+}
+
 /// Why a screen that was read is not kept.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
