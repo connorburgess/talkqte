@@ -158,3 +158,8 @@ tauri = { version = "2.13", features = ["test"] }
 # ACL, on Windows too (application_audio_host/acl_tests.rs).
 [target.'cfg(windows)'.dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }
+
+# Tests shared by every platform use the mock app (live_admission.rs, lib.rs,
+# next_call_command_tests.rs).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tauri = { version = "2.13", features = ["test"] }
