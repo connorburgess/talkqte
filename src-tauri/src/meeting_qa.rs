@@ -3,6 +3,7 @@
 use crate::llm_provider::{self, CueProvider, ResolvedModel};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
@@ -126,9 +127,10 @@ pub struct Scope {
     #[serde(skip_serializing_if = "none_left_out")]
     pub screens_left_out: usize,
     /// The kept screens behind the earlier answers this question sends as
-    /// conversation, also through answers before those.
+    /// conversation, also through answers before those. Each once: every
+    /// question passes on what the last few had.
     #[serde(skip)]
-    screens_behind: Vec<String>,
+    screens_behind: BTreeSet<String>,
 }
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn none_left_out(count: &usize) -> bool {
@@ -379,7 +381,7 @@ impl Record {
             .ok_or("Ask requires a priced model selected in Settings.")?;
         // No sampling or tail fallback. Omit whole oldest conversation pairs only.
         let mut conversation = Vec::new();
-        let mut screens_behind = Vec::new();
+        let mut screens_behind = BTreeSet::new();
         let mut chat_bytes = 2;
         for entry in self.history.iter().rev().take(CHAT_PAIRS) {
             let pair = Exchange {

@@ -50,8 +50,11 @@ struct KeepingState {
 }
 
 impl KeepingState {
-    /// They are gone from the disk. A recovery offer needs no change: its
-    /// answer finds and uses the copy there, whichever screens that has.
+    /// They are gone from the disk. A recovery offer needs no change. One that
+    /// continues a saved meeting, is uncertain or is queued is answered from
+    /// its copy on disk, which is found whichever screens it has. Any other is
+    /// saved from memory (`decided_in_queue`): it is of no session or saved
+    /// meeting here, and only the screens of those can be removed.
     fn forget_screens(&mut self, ids: &[String]) {
         if let Some(kept) = &mut self.kept {
             let screens = &mut kept.content.screens;

@@ -110,7 +110,7 @@ impl Record {
             marked_then: Vec::new(),
             screens: Vec::new(),
             screens_left_out: 0,
-            screens_behind: Vec::new(),
+            screens_behind: BTreeSet::new(),
         };
         self.selected_plan = Some((scope.clone(), target));
         Ok(scope)

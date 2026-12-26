@@ -591,6 +591,65 @@ fn removing_all_from_a_saved_meeting_clears_what_was_skipped_in_its_copies() {
     }
 }
 
+/// What this build skips there, that build may read.
+#[test]
+fn a_copy_of_another_version_loses_only_the_screens_that_are_named() {
+    for version in [0, 2] {
+        for from_session in [false, true] {
+            let (app, _) = shared(RECOVERED, ONE);
+            app.stop_as_app(AfterSessionKeep::Auto, false);
+            let id = only_meeting(&app);
+            app.start(Some(SIBLING), true, true);
+            app.checkpoint();
+            let path = app.root().join("recovery.json");
+            let read = || -> serde_json::Value {
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap()
+            };
+            let mut copy = read();
+            copy["version"] = version.into();
+            copy["later"] = "kept".into();
+            copy["content"]["screens"][0]["later"] = "gone".into();
+            fs::write(&path, serde_json::to_vec(&copy).unwrap()).unwrap();
+            damage(&path, "/content");
+            let mut expected = read();
+            let screens = expected["content"]["screens"].as_array_mut().unwrap();
+            screens.remove(0);
+            screens.push(serde_json::json!({"id":7,"picture":{"later":true}}));
+            let mut copy = read();
+            copy["content"]["screens"]
+                .as_array_mut()
+                .unwrap()
+                .push(screens[1].clone());
+            fs::write(&path, serde_json::to_vec(&copy).unwrap()).unwrap();
+            if from_session {
+                remove_live(&app, None).unwrap();
+            } else {
+                remove_kept(&app, &id, None).unwrap();
+            }
+            assert_eq!(read(), expected, "{version}, {from_session}");
+            nowhere(&app, ONE);
+        }
+    }
+}
+
+/// A newer build's meeting is not opened, so nothing in it can be removed.
+#[test]
+fn a_meeting_of_a_newer_version_is_left_as_it_is() {
+    let (app, _) = shared(SIBLING, ONE);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    let path = app.root().join(&id).join("meeting.json");
+    let revision = app.store.open_meeting(&id).unwrap().revision;
+    let mut file: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    file["version"] = 2.into();
+    let bytes = serde_json::to_vec(&file).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let refused = app.store.remove_screens(&id, revision, None);
+    assert_eq!(refused.unwrap_err(), Error::Newer);
+    assert_eq!(remove_live(&app, None), Err(Error::Newer));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
 #[test]
 fn removing_all_from_a_session_clears_what_was_skipped() {
     // Of a meeting that is not saved, and of the one it continues.

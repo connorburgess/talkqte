@@ -428,6 +428,28 @@ fn removing_a_screen_withdraws_what_it_reached_through_an_earlier_answer() {
     assert_eq!(record.history().len(), 1);
 }
 
+#[test]
+fn a_long_conversation_holds_each_screen_behind_it_once() {
+    const QUESTIONS: usize = 20;
+    let target = target(2);
+    let screens = kept(&["Café"; crate::screen_text::MAX_SCREENS]);
+    let mut record = Record::default();
+    // Only the first question sends the first screen.
+    exchange(&mut record, &screens, &target);
+    for asked in 2..QUESTIONS {
+        exchange(&mut record, &screens[1..], &target);
+        let scope = &record.history.last().unwrap().scope;
+        assert_eq!(scope.screens.len(), screens.len() - 1);
+        assert_eq!(scope.screens_behind.len(), screens.len(), "{asked}");
+    }
+    record.last = None;
+    let scope = review(&mut record, lines(3), &screens[1..], &target);
+    let last = record.begin(&scope.ticket, "When?", &target).unwrap();
+    assert_eq!(usize::from(record.count), QUESTIONS, "a session's most");
+    record.forget_screens(&[screens[0].id.clone()]);
+    assert!(last.cancelled() && record.history().is_empty());
+}
+
 fn saved(screens: &[Screen]) -> Meeting {
     serde_json::from_value(json!({
         "id":"00000000000000000000000000000003","revision":4,

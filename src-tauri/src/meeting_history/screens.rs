@@ -89,9 +89,12 @@ impl Whose<'_> {
 }
 
 /// A recovery copy without the screens `ids`. `None` if that changes nothing.
+/// What this build skips in a copy of another version may be sound there, so
+/// such a copy loses `ids` alone.
 fn without(bytes: &[u8], ids: &[String], all_of: Option<&Whose>) -> Option<Vec<u8>> {
     let mut copy: Value = serde_json::from_slice(bytes).ok()?;
-    let skipped = all_of.is_some_and(|whose| whose.copy(&copy));
+    let ours = version_of(&copy) == Some(VERSION);
+    let skipped = ours && all_of.is_some_and(|whose| whose.copy(&copy));
     take_out(copy.get_mut("content")?, ids, skipped).then(|| render(&copy))
 }
 
