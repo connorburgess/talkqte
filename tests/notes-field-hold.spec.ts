@@ -9,6 +9,10 @@ import type {} from './fixtures/native-prepared-meetings';
 
 async function open(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Today's meetings leave the page at midnight, so no test may cross it.
+  const midday = new Date();
+  midday.setHours(12, 0, 0, 0);
+  await page.clock.setSystemTime(midday);
   await page.route(/:\d+\/(\?.*)?$/, async (route) => {
     if (route.request().resourceType() !== 'document') return route.continue();
     const response = await route.fetch();
