@@ -684,6 +684,10 @@ test('in a saved meeting a held Confirm does not open its form, and removing kee
     .fill('## Decisions\n- Keep the north dock closed until Tuesday.');
   await page.getByRole('button', { name: 'Save edit' }).click();
   await expect(panel.locator('.commitment-row.is-stale')).toHaveCount(2);
+  // Saving hands the focus to the notes a moment later.
+  await expect(
+    page.getByRole('heading', { name: 'Meeting notes', exact: true }),
+  ).toBeFocused();
   await press(0, 'Remove').focus();
   await holdKey(page);
   await expect(rows).toHaveCount(1);
