@@ -11,7 +11,7 @@ import {
   unlinkMeetingFromSeries,
   type MeetingSeries,
 } from '../lib/meetingHistory';
-import { dropSecondPress } from '../lib/secondPress';
+import { dropHeldPress, dropSecondPress } from '../lib/secondPress';
 import './calendar-series.css';
 
 /** As long as lib/secondPress.ts ignores a second click in the same place. */
@@ -132,10 +132,6 @@ export function CalendarSeriesOffer({
         busy.current = false;
       });
   };
-  const noRepeat = (event: React.KeyboardEvent) => {
-    // A held key repeats onto whatever takes the focus next.
-    if (event.repeat) event.preventDefault();
-  };
   const series =
     outcome?.kind === 'linked' ? outcome.series : !outcome ? joined : undefined;
   return (
@@ -172,7 +168,7 @@ export function CalendarSeriesOffer({
           <button
             type="button"
             className="primary-button"
-            onKeyDown={noRepeat}
+            onKeyDown={dropHeldPress}
             onClick={(event) =>
               press(
                 event,
@@ -189,7 +185,7 @@ export function CalendarSeriesOffer({
           <button
             type="button"
             className="secondary-button"
-            onKeyDown={noRepeat}
+            onKeyDown={dropHeldPress}
             onClick={(event) =>
               press(
                 event,
@@ -212,7 +208,7 @@ export function CalendarSeriesOffer({
               ref={open}
               type="button"
               className="secondary-button"
-              onKeyDown={noRepeat}
+              onKeyDown={dropHeldPress}
               onClick={(event) => {
                 // A key press reports no click count.
                 if (!event.detail && performance.now() < keysQuietUntil.current)
@@ -228,7 +224,7 @@ export function CalendarSeriesOffer({
             <button
               type="button"
               className="secondary-button"
-              onKeyDown={noRepeat}
+              onKeyDown={dropHeldPress}
               onClick={(event) =>
                 press(
                   event,

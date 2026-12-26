@@ -4,6 +4,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeptMeeting } from '../src/lib/meetingHistory';
+import { heldArrowIsLeftAlone } from './fixtures/held-keys';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -419,25 +420,12 @@ test('a held arrow key still scrolls from the buttons of the tray', async ({
   await open(page);
   await search(page, 'deposit');
   await add(page, APRIL);
-  await page.evaluate(() => {
-    window.addEventListener('keydown', (event) => {
-      if (event.repeat && event.defaultPrevented)
-        document.body.dataset.stopped = event.key;
-    });
-  });
-  for (const button of [
+  await heldArrowIsLeftAlone(page, [
     action(page, APRIL),
     rows(page)
       .first()
       .getByRole('button', { name: /^Take off tray/ }),
-  ]) {
-    await button.focus();
-    await page.keyboard.down('ArrowDown');
-    await page.keyboard.down('ArrowDown');
-    await page.keyboard.up('ArrowDown');
-    await expect(button).toBeFocused();
-  }
-  await expect(page.locator('body')).not.toHaveAttribute('data-stopped');
+  ]);
 });
 
 test('the same line is one line, whatever search found it, and its result takes it off', async ({
