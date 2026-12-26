@@ -162,6 +162,10 @@
   overflow-wrap: anywhere;
 }
 
+.loose-ends-day {
+  white-space: nowrap;
+}
+
 .loose-ends-group {
   min-width: 0;
 }

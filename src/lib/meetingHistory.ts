@@ -480,13 +480,27 @@ export function defaultTitle(startedAtMs: number) {
 }
 
 export function meetingDate(startedAtMs: number) {
-  return new Date(startedAtMs).toLocaleString(undefined, {
-    weekday: 'short',
+  return (
+    new Date(startedAtMs)
+      .toLocaleString(undefined, {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      // What follows the last digit, such as "AM", stays on its line.
+      .replace(/\s(?=\D*$)/g, '\u00a0')
+  );
+}
+
+/** The date alone, where the time of day would not help. */
+export function meetingDay(startedAtMs: number) {
+  return new Date(startedAtMs).toLocaleDateString(undefined, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   });
 }
 

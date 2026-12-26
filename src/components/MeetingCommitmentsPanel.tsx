@@ -20,6 +20,7 @@ import {
   transcriptSources,
   type ConfirmableActionItem,
 } from '../lib/commitments';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { clockTime } from '../lib/types';
 import './meeting-commitments.css';
 
@@ -61,6 +62,27 @@ export function MeetingCommitmentsPanel({
       rowTriggerRefs.current.get(lineNumber)?.focus(),
     );
   };
+
+  const panel = useRef<HTMLElement>(null);
+  /** A removed commitment takes the pressed button with it. Focus goes to
+   * the row now in its place, where a key does nothing, or to the heading. */
+  const focusPlace = (list: 'fresh' | 'stale', at: number) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const rows = [
+        ...(panel.current?.querySelectorAll<HTMLElement>('.commitment-row') ??
+          []),
+      ].filter(
+        (row) => row.classList.contains('is-stale') === (list === 'stale'),
+      );
+      (
+        rows[Math.min(at, rows.length - 1)] ??
+        panel.current?.querySelector('h2') ??
+        // The last one of a meeting with no action items left: this section
+        // is gone too.
+        document.getElementById('saved-meeting-title')
+      )?.focus();
+    });
 
   const notesRevision = effectiveNotesRevision(meeting);
 
@@ -191,7 +213,11 @@ export function MeetingCommitmentsPanel({
     }
   };
 
-  const removeCommitment = async (commitment: ConfirmedCommitment) => {
+  const removeCommitment = async (
+    commitment: ConfirmedCommitment,
+    list: 'fresh' | 'stale',
+    at: number,
+  ) => {
     setBusyKey(`remove-${commitment.actionId}`);
     setError('');
     try {
@@ -209,6 +235,7 @@ export function MeetingCommitmentsPanel({
         setDraft(EMPTY_DRAFT);
       }
       onUpdated(updated, 'Commitment removed.');
+      focusPlace(list, at);
     } catch (problem) {
       setError(failure(problem, 'That commitment could not be removed.'));
     } finally {
@@ -218,11 +245,15 @@ export function MeetingCommitmentsPanel({
 
   return (
     <section
+      ref={panel}
       className="history-section meeting-commitments"
+      onKeyDown={dropHeldPresses}
       aria-labelledby={`${id}-heading`}
     >
       <div className="history-section-head">
-        <h2 id={`${id}-heading`}>Confirm commitments</h2>
+        <h2 id={`${id}-heading`} tabIndex={-1}>
+          Confirm commitments
+        </h2>
       </div>
       <p className="history-help">
         Only confirmed actions appear in Commitments across meetings. Original
@@ -240,7 +271,7 @@ export function MeetingCommitmentsPanel({
           className="meeting-commitments-list"
           aria-label="Action items from kept notes"
         >
-          {actionItems.map((action) => {
+          {actionItems.map((action, at) => {
             const confirmed = freshByLine.get(action.lineNumber);
             const isConfirmFormOpen = confirmingLine === action.lineNumber;
             const isEditFormOpen =
@@ -252,6 +283,7 @@ export function MeetingCommitmentsPanel({
             return (
               <li
                 key={`line-${action.lineNumber}`}
+                tabIndex={-1}
                 className={`commitment-row${confirmed?.status === 'closed' ? ' is-closed' : ''}`}
               >
                 <div className="commitment-head">
@@ -621,7 +653,7 @@ export function MeetingCommitmentsPanel({
                             setEditingActionId(confirmed.actionId);
                           }}
                         >
-                          Edit correction
+                          Edit
                         </button>
                         <button
                           key="toggle-status"
@@ -637,7 +669,10 @@ export function MeetingCommitmentsPanel({
                           type="button"
                           className="secondary-button"
                           disabled={busy}
-                          onClick={() => void removeCommitment(confirmed)}
+                          onClick={(event) => {
+                            dropSecondPress(event.nativeEvent);
+                            void removeCommitment(confirmed, 'fresh', at);
+                          }}
                         >
                           Remove
                         </button>
@@ -666,9 +701,10 @@ export function MeetingCommitmentsPanel({
             updated action items above.
           </p>
           <ul className="meeting-commitments-list">
-            {staleCommitments.map((item) => (
+            {staleCommitments.map((item, at) => (
               <li
                 key={`stale-${item.notesRevision}-${item.actionId}`}
+                tabIndex={-1}
                 className="commitment-row is-stale"
               >
                 <div className="commitment-head">
@@ -711,7 +747,11 @@ export function MeetingCommitmentsPanel({
                     type="button"
                     className="secondary-button"
                     disabled={busy}
-                    onClick={() => void removeCommitment(item)}
+                    onClick={(event) => {
+                      // The next row's button comes under the pointer.
+                      dropSecondPress(event.nativeEvent);
+                      void removeCommitment(item, 'stale', at);
+                    }}
                   >
                     Remove
                   </button>

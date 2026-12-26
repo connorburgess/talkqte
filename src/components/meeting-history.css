@@ -615,6 +615,10 @@
   gap: var(--space-8);
   padding: var(--space-4) 0 var(--space-8);
 }
+/* The line under the tabs stands clear of whatever the page starts with. */
+.history-page > .ci-rule {
+  margin-bottom: var(--space-16);
+}
 /* A long series name wraps inside its button; nothing scrolls sideways. */
 .history-detail-bar .secondary-button,
 .history-detail-head .secondary-button {

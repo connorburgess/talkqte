@@ -359,6 +359,16 @@
   cursor: pointer;
 }
 
+/* Says what a tick does, once, over the first box of its list. */
+.series-pick-heading {
+  margin: 0;
+  padding-left: var(--space-16);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
 /* The box keeps focus while its write is out, so it is not `disabled`. */
 .series-item-pick input[aria-disabled='true'] {
   cursor: progress;

@@ -893,7 +893,7 @@ test('a read that began before a write is not shown when it answers', async ({
   await expect(alert(page)).toHaveCount(0);
 });
 
-test('Stop empties the stored list in a command of its own, and Carry to next call stores one row again', async ({
+test('Stop empties the stored list in a command of its own, and Bring to next call stores one row again', async ({
   page,
 }) => {
   await open(page);
@@ -927,7 +927,7 @@ test('Stop empties the stored list in a command of its own, and Carry to next ca
   await expect(unticked).not.toContainText(TENT);
   await expect(unticked).not.toContainText(STAGE);
   await unticked
-    .getByRole('button', { name: `Carry to next call: ${LICENCE}` })
+    .getByRole('button', { name: `Bring to next call: ${LICENCE}` })
     .click();
   await expect(checklist(page)).toContainText(
     'Private · your next live session',
@@ -1019,7 +1019,7 @@ test('a clear that never answers does not hold the save, and one that fails says
   await expect(checklist(page)).toContainText('0/5 covered');
 });
 
-test('Carry to next call writes once however it is pressed, and a refusal says why', async ({
+test('Bring to next call writes once however it is pressed, and a refusal says why', async ({
   page,
 }) => {
   await open(page);
@@ -1031,7 +1031,7 @@ test('Carry to next call writes once however it is pressed, and a refusal says w
   await stop(page);
   const unticked = page.getByRole('region', { name: 'Not ticked' });
   const carry = unticked.getByRole('button', {
-    name: `Carry to next call: ${LICENCE}`,
+    name: `Bring to next call: ${LICENCE}`,
   });
   await expect(carry).toBeVisible();
   await expect.poll(() => stored(page)).toEqual([]);
@@ -1155,7 +1155,7 @@ test('no command carries a row’s words, and what is stored is IDs and numbers'
   await stop(page);
   await page
     .getByRole('region', { name: 'Not ticked' })
-    .getByRole('button', { name: `Carry to next call: ${STAGE}` })
+    .getByRole('button', { name: `Bring to next call: ${STAGE}` })
     .click();
   await expect(rows(page)).toHaveCount(1);
 
@@ -1412,7 +1412,7 @@ const painted = (page: Page) =>
 const unticked = (page: Page) =>
   page.getByRole('region', { name: 'Not ticked' });
 const carry = (page: Page, text: string) =>
-  unticked(page).getByRole('button', { name: `Carry to next call: ${text}` });
+  unticked(page).getByRole('button', { name: `Bring to next call: ${text}` });
 const held = (page: Page, what: 'clearHeld' | 'choiceHeld' | 'nextCallHeld') =>
   expect
     .poll(() => page.evaluate((name) => window.historyTest[name](), what))
@@ -1864,4 +1864,66 @@ test('at 390 px a held marked line keeps its height, and a refusal is in view wh
     await page.screenshot({
       path: `${process.env.BEFORE_CALL_SHOTS}/series-refused-in-view-390-${test.info().project.name}.png`,
     });
+});
+
+for (const width of [390, 1320])
+  test(`at ${width} px the boxes say what a tick does, once over each list, clear of the line above the page`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page);
+    await openSeries(page, PLANNING);
+    // The commitments, and the questions of weeks 3 and 2.
+    const words = view(page).getByText('Bring to next call', { exact: true });
+    const shown = view(page).locator('.series-pick-heading');
+    await expect(shown).toHaveText(Array(3).fill('Bring to next call'));
+    await expect(words.first()).toBeVisible();
+    for (const [at, text] of [TENT, STAGE, LICENCE].entries()) {
+      const list = view(page)
+        .locator('.series-item-list')
+        .filter({
+          has: page.getByRole('checkbox', { name: new RegExp(text) }),
+        });
+      const heading = (await shown.nth(at).boundingBox())!;
+      const box = (await list.getByRole('checkbox').first().boundingBox())!;
+      const gap = box.y - (heading.y + heading.height);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(32);
+      expect(Math.abs(box.x - heading.x - 16)).toBeLessThan(4);
+    }
+    const line = (await page.locator('.ci-rule').boundingBox())!;
+    const back = (await page
+      .getByRole('button', { name: 'Back to meetings' })
+      .boundingBox())!;
+    expect(back.y - (line.y + line.height)).toBeGreaterThanOrEqual(12);
+
+    await call(page);
+    await openSeries(page, PLANNING);
+    await expect(shown).toHaveText(Array(3).fill('Bring to this call'));
+  });
+
+test('a date that wraps keeps AM beside its time', async ({ page }) => {
+  await open(page);
+  await openSeries(page, PLANNING);
+  const source = commitments(page).locator('.series-commitment-source').first();
+  let wrapped = 0;
+  for (let width = 340; width <= 940; width += 6) {
+    await page.setViewportSize({ width, height: 900 });
+    const lines = await source.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const tops = (from: Range) =>
+        new Set([...from.getClientRects()].map(({ top }) => Math.round(top)))
+          .size;
+      const all = tops(range);
+      const text = element.lastChild!;
+      range.setStart(text, text.textContent!.length - 8);
+      range.setEnd(text, text.textContent!.length);
+      return { all, time: tops(range), said: range.toString() };
+    });
+    expect(lines.said).toMatch(/^\d\d:\d\d\s[AP]M$/);
+    expect(lines.time, `at ${width} px`).toBe(1);
+    if (lines.all > 1) wrapped++;
+  }
+  expect(wrapped).toBeGreaterThan(0);
 });

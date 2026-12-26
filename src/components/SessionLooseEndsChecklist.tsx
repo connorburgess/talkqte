@@ -9,7 +9,7 @@ import { X } from 'lucide-react';
 import { primaryNoteSource, transcriptSources } from '../lib/commitments';
 import {
   fromMarkedLine,
-  meetingDate,
+  meetingDay,
   type CommitmentRecord,
 } from '../lib/meetingHistory';
 import { dropHeldPresses, dropSecondPress, settle } from '../lib/secondPress';
@@ -84,7 +84,10 @@ function CommitmentRow({
           )}
           <div className="loose-ends-origin-row">
             <span className="loose-ends-source">
-              {record.meetingTitle} · {meetingDate(record.meetingStartedAtMs)}
+              {record.meetingTitle} ·{' '}
+              <span className="loose-ends-day">
+                {meetingDay(record.meetingStartedAtMs)}
+              </span>
             </span>
             {line !== undefined && (
               <button
@@ -287,11 +290,7 @@ export function SessionLooseEndsChecklist({
 
       {total > 0 && (
         <>
-          <p className="loose-ends-help">
-            Only you can tick these off. A tick means covered this time. It
-            never closes a commitment or edits the earlier meeting. Cleared when
-            you stop.
-          </p>
+          <p className="loose-ends-help">A tick doesn’t close a commitment.</p>
           {/* Hidden, not removed, so nothing beside the list moves. */}
           <ul className={`loose-ends-list${checking ? ' is-checking' : ''}`}>
             {items.map((item) => (

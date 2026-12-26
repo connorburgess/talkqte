@@ -103,7 +103,7 @@ const action = (page: Page, time: string) =>
   });
 const form = (page: Page) =>
   section(page).getByRole('form', { name: /^Keep the line at/ });
-const who = (page: Page) => form(page).getByRole('textbox', { name: 'Who' });
+const who = (page: Page) => form(page).getByRole('textbox', { name: 'Owner' });
 const due = (page: Page) =>
   form(page).getByRole('textbox', { name: 'Due (optional)' });
 // By its kind: it reads "Keeping…" while the write is on its way.
@@ -652,7 +652,7 @@ test('in Commitments it is corrected and closed like any other, and its person c
   const kept = card(page, DEPOSIT);
   await kept.getByRole('button', { name: 'Edit', exact: true }).click();
   const edit = kept.getByRole('form', { name: 'Edit commitment' });
-  const person = edit.getByRole('textbox', { name: 'Who' });
+  const person = edit.getByRole('textbox', { name: 'Owner' });
   await expect(person).toBeFocused();
   await expect(person).toHaveValue('Priya');
   await person.fill('');
@@ -1213,8 +1213,8 @@ test('after Stop a row made from a marked line leaves when its line changes, wit
     .toBe(true);
   await expect(unticked.getByText(METER, { exact: true })).toBeHidden();
   await expect(
-    unticked.getByRole('button', { name: /^Carry to next call/ }),
-  ).toHaveAccessibleName('Carry to next call');
+    unticked.getByRole('button', { name: /^Bring to next call/ }),
+  ).toHaveAccessibleName('Bring to next call');
   await page.evaluate(() => window.historyTest.releaseCommitments());
   await expect(unticked.getByRole('status')).toContainText(
     'A commitment left this list. Its line changed, so its words are no longer shown.',

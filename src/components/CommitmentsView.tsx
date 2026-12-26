@@ -624,7 +624,7 @@ export function CommitmentsView({
                           className="history-field"
                           htmlFor={`${id}-owner-${record.id.actionId}`}
                         >
-                          {marked ? 'Who' : 'Owner (optional)'}
+                          {marked ? 'Owner' : 'Owner (optional)'}
                           <input
                             ref={ownerInputRef}
                             id={`${id}-owner-${record.id.actionId}`}
@@ -751,7 +751,7 @@ export function CommitmentsView({
                           setEditingKey(key);
                         }}
                       >
-                        {marked ? 'Edit' : 'Edit correction'}
+                        Edit
                       </button>
                       <button
                         type="button"
