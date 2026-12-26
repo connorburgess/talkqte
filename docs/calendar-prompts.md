@@ -1,7 +1,7 @@
 # Calendar pre-call prompts
 
 Calendar prompts are off by default and available only on macOS outside lab runs.
-Enable **Settings → Capture & prompts → Use macOS Calendar for upcoming
+Enable **Settings → Capture & prompts → Use Apple Calendar for upcoming
 meetings** to request EventKit access. Apple Calendar must already sync the
 Google Calendar, iCloud, or Outlook/Exchange account; TalkQTE adds no cloud OAuth
 connection. If permission is denied, the setting links to **System Settings →
@@ -59,4 +59,4 @@ capability is marked complete by this implementation or its browser fixtures.
 
 ## In brief
 
-**Prepare before a call.** Opt-in macOS Calendar prompts offer an editable meeting title before a linked event. **Prepare session** opens the notebook without starting capture; Calendar titles stay out of provider requests. [Calendar prompts](calendar-prompts.md).
+**Prepare before a call.** Opt-in Apple Calendar prompts offer an editable meeting title before a linked event. **Prepare session** opens the notebook without starting capture; Calendar titles stay out of provider requests. [Calendar prompts](calendar-prompts.md).
