@@ -253,6 +253,37 @@ test('Stopping is never held back by the press before it', async ({ page }) => {
   await expect.poll(() => count(page, 'stop_capture')).toBe(1);
 });
 
+for (const [kind, between, shown] of [
+  ['that waits for no second press', /^Transcript/, 'tab'],
+  ['with a wait of its own', 'Start turn', 'button'],
+] as const)
+  test(`A press elsewhere, on a control ${kind}, makes the next press on the first spot count`, async ({
+    page,
+  }) => {
+    await live(page, '/?live');
+    const middle = async (control: Locator) => {
+      const box = (await control.boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height / 2] as const;
+    };
+    const other = page.getByRole(shown, { name: between });
+    const first = await middle(button(page, 'Pause cues'));
+    const elsewhere = await middle(other);
+    await page.mouse.click(...first);
+    await expect(button(page, 'Resume cues')).toBeEnabled();
+    await page.mouse.click(...elsewhere);
+    await page.mouse.click(...first);
+    await expect(button(page, 'Pause cues')).toBeEnabled();
+    expect(await count(page, 'set_live_cues_paused')).toBe(2);
+    if (shown === 'tab')
+      await expect(other).toHaveAttribute('aria-selected', 'true');
+    else await expect(button(page, 'Restart turn')).toBeVisible();
+    // A plain double click there still acts once.
+    await settled(page);
+    await realDoubleClick(page, button(page, 'Pause cues'));
+    await settled(page);
+    expect(await count(page, 'set_live_cues_paused')).toBe(3);
+  });
+
 test('Stop asks its question right after Pause, and a double click on Stop does not answer it', async ({
   page,
 }) => {

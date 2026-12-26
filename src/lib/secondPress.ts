@@ -7,21 +7,28 @@ let until = 0;
 /** The press started a session or dictation. */
 let started = false;
 
+function stopWaiting() {
+  window.removeEventListener('mousedown', drop, true);
+  window.removeEventListener('click', drop, true);
+}
+
 function drop(event: MouseEvent) {
   // What the browser counts as one double click is dropped however late the
   // page handles it. The clock is for presses it counts apart.
-  if (event.detail < 2 && performance.now() >= until) {
-    window.removeEventListener('mousedown', drop, true);
-    window.removeEventListener('click', drop, true);
-    return;
-  }
-  // A key press reports no click count, and a press elsewhere is meant.
+  // The spot is kept: `settle` may still come, after a slow save.
+  if (!spot || (event.detail < 2 && performance.now() >= until))
+    return stopWaiting();
+  // A click without a count comes from a key, a label or the page itself. It
+  // has no place, so it neither is the second press nor ends the wait for it.
+  if (event.type === 'click' && !event.detail) return;
+  // A press elsewhere is meant, and so is what follows it on the first spot.
+  // Its own click comes after this, and can start a wait of its own.
   if (
-    !spot ||
-    (event.type === 'click' && !event.detail) ||
     Math.hypot(spot[0] - event.screenX, spot[1] - event.screenY) > SAME_SPOT_PX
-  )
-    return;
+  ) {
+    spot = null;
+    return stopWaiting();
+  }
   // Stopping is never held back, whatever was pressed before it. Only the
   // double click that started something does not also end it, where the button
   // for that takes the place of Start.
