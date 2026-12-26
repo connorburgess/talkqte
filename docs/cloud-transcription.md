@@ -171,7 +171,7 @@ Deepgram bills it at a higher rate than English
 price. For ElevenLabs Scribe v2 Realtime, Multilingual omits `language_code` so
 the model detects languages automatically.
 
-- The choice applies to the next live session. A session's streams and
+- The choice applies to dictation and to the next live session. A session's streams and
   reconnects keep the language they started with, and the setting cannot be
   changed while a session is starting, running or finishing ("Change the
   transcription language when no live session is running."), so the review
