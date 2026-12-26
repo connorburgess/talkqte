@@ -1329,6 +1329,8 @@ export function command(
       });
     }
     case 'open_kept_meeting': {
+      if (unreadableMeetings.has((args as { id: string }).id))
+        throw 'That meeting could not be read.';
       const response = storedMeeting((args as { id: string }).id);
       if (holdOpen) {
         holdOpen = false;

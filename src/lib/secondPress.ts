@@ -40,3 +40,15 @@ export function settle() {
   window.addEventListener('mousedown', drop, true);
   window.addEventListener('click', drop, true);
 }
+
+/** For a key held on a control: it repeats, and the repeats would press the
+ * control again, or whatever took its focus. Other keys still scroll or move
+ * the focus while held. */
+export function dropHeldPress(event: {
+  key: string;
+  repeat: boolean;
+  preventDefault: () => void;
+}) {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' '))
+    event.preventDefault();
+}

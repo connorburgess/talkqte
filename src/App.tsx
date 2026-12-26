@@ -117,6 +117,7 @@ import {
   type TranscriptRow,
 } from './components/SelectedLinesAsk';
 import { dropSecondPress } from './lib/secondPress';
+import { useLineTray } from './lib/lineTray';
 import {
   focusLine,
   readPlace,
@@ -2504,6 +2505,7 @@ function Notebook() {
   const [showEchoes, setShowEchoes] = useState(false);
   const [showInlineCues, setShowInlineCues] = useState(true);
   const [historyRevision, setHistoryRevision] = useState(0);
+  const lineTray = useLineTray();
   const [sessionHistory, setSessionHistory] = useState<HistoryStatus | null>(
     null,
   );
@@ -6966,6 +6968,7 @@ function Notebook() {
                   setHistoryRevision((count) => count + 1)
                 }
                 openRequest={openMeetingRequest}
+                tray={lineTray}
                 deletionWaits={deletionWaits}
                 onSeriesDissolved={nextCall.reread}
                 onSeriesInvalidated={nextCall.reread}

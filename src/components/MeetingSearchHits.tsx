@@ -1,13 +1,15 @@
-import { Fragment } from 'react';
+import { Fragment, type MouseEvent } from 'react';
 import type {
   FoundInMeeting,
   SearchHit,
   SearchPlace,
 } from '../lib/meetingHistory';
+import { traySupports } from '../lib/lineTray';
+import { dropHeldPress } from '../lib/secondPress';
 import { splitWordMatches } from '../lib/transcriptSearch';
 import { clockTime } from '../lib/types';
 
-const PLACES: Record<SearchPlace, string> = {
+export const PLACES: Record<SearchPlace, string> = {
   transcript: 'Transcript',
   notes: 'Your notes',
   meetingNotes: 'Meeting notes',
@@ -22,13 +24,16 @@ export const searchHitKey = (meetingId: string, place: SearchPlace) =>
   `${meetingId}:${place}`;
 
 /** Where a search found its words in one meeting: a button per place that
- * opens the meeting at that line. */
+ * opens the meeting at that line, and one that adds the line to the tray. */
 export function MeetingSearchHits({
   title,
   found,
   words,
   disabled,
   onOpen,
+  inTray,
+  trayFull,
+  onTray,
   buttonRef,
 }: {
   title: string;
@@ -36,6 +41,10 @@ export function MeetingSearchHits({
   words: readonly string[];
   disabled: boolean;
   onOpen: (hit: SearchHit) => void;
+  inTray: (hit: SearchHit) => boolean;
+  /** Said under the line whose press found the tray full. */
+  trayFull: (hit: SearchHit) => string;
+  onTray: (hit: SearchHit, event: MouseEvent<HTMLButtonElement>) => void;
   buttonRef: (place: SearchPlace, node: HTMLButtonElement | null) => void;
 }) {
   return (
@@ -52,7 +61,10 @@ export function MeetingSearchHits({
       )}
       <ul aria-label={`Found in ${title}`}>
         {found.hits.map((hit) => (
-          <li key={hit.place}>
+          <li
+            key={hit.place}
+            className={traySupports(hit) ? 'has-tray' : undefined}
+          >
             <button
               ref={(node) => buttonRef(hit.place, node)}
               type="button"
@@ -88,6 +100,21 @@ export function MeetingSearchHits({
                 )}
               </span>
             </button>
+            {traySupports(hit) && (
+              <button
+                type="button"
+                className={`text-button history-hit-tray${inTray(hit) ? ' is-in-tray' : ''}`}
+                aria-label={`${inTray(hit) ? 'Take off tray' : 'Add to tray'}: ${hit.excerpt}`}
+                // A held key would add the line and take it off again.
+                onKeyDown={dropHeldPress}
+                onClick={(event) => onTray(hit, event)}
+              >
+                {inTray(hit) ? 'Take off tray' : 'Add to tray'}
+              </button>
+            )}
+            {trayFull(hit) && (
+              <p className="history-help history-hit-full">{trayFull(hit)}</p>
+            )}
           </li>
         ))}
       </ul>

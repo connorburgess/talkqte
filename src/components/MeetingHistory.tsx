@@ -85,7 +85,15 @@ import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
-import { dropSecondPress } from '../lib/secondPress';
+import { dropSecondPress, settle } from '../lib/secondPress';
+import {
+  lineNow,
+  TRAY_LIMIT,
+  trayHit,
+  type LineTrayState,
+  type TrayLine,
+} from '../lib/lineTray';
+import { LineTray, trayRowKey } from './LineTray';
 import {
   focusLine,
   readPlace,
@@ -173,6 +181,10 @@ function searchLineElement(meeting: KeptMeeting, hit: SearchHit) {
   }
 }
 
+const TRAY_FULL = `The tray holds ${TRAY_LIMIT} lines, the most it can. Take one off to add this one.`;
+/** A key pressed again this soon after the same control was not meant. */
+const KEYS_QUIET_MS = 500;
+
 const NO_AUDIO: UnplayedAudio = { lost: [], waiting: [] };
 
 /** Meetings page: saved organization order, search by title or text,
@@ -188,6 +200,7 @@ export function MeetingHistory({
   onSeriesDissolved,
   onSeriesInvalidated,
   callChoice,
+  tray,
 }: {
   refreshKey?: number;
   followUpWarningId?: string;
@@ -211,6 +224,8 @@ export function MeetingHistory({
   onSeriesDissolved?: (seriesId: string) => void;
   onSeriesInvalidated?: (seriesId: string, message: string) => void;
   callChoice?: CallChoice;
+  /** Held above this page, so that it is still there on the next visit. */
+  tray: LineTrayState;
 }) {
   const id = useId();
   const platform = usePlatform();
@@ -262,7 +277,8 @@ export function MeetingHistory({
     hit: SearchHit;
   } | null>(null);
   const pendingSearchLine = useRef(false);
-  const [backToResults, setBackToResults] = useState(false);
+  /** What Back is called after a search result or a line of the tray. */
+  const [backTo, setBackTo] = useState<'results' | 'tray' | null>(null);
   // Where the list was when a meeting opened from it, for Back.
   const listReturn = useRef<{ top: number; hit?: string } | null>(null);
   const pendingReturn = useRef<{ top: number; hit?: string } | null>(null);
@@ -396,6 +412,7 @@ export function MeetingHistory({
     }));
 
   const listRequest = useRef(0);
+  const [listReads, setListReads] = useState(0);
   const openRequestRef = useRef(0);
   const citationRequest = useRef(0);
   const transcriptSection = useRef<HTMLElement>(null);
@@ -503,6 +520,8 @@ export function MeetingHistory({
       onChangedAfterLeaving?.();
       return true;
     }
+    // Rust does not announce every change made on this page.
+    setListReads((count) => count + 1);
     return loadResults(currentQuery.current);
   };
 
@@ -596,11 +615,119 @@ export function MeetingHistory({
     message: string,
   ) => {
     setBusy(false);
-    setBackToResults(false);
+    setBackTo(null);
     pendingListFocus.current = meetingId;
     const read = await loadList();
     if (request !== openRequestRef.current || !read) return;
     setError(message);
+  };
+
+  // The rows of the tray change above the results. The pressed result keeps
+  // its place on screen, and focus in a row that left goes to the next one.
+  const trayPress = useRef<HTMLElement | null>(null);
+  const trayWas = useRef<{
+    top?: number;
+    row?: { key: string; index: number; off: boolean };
+  } | null>(null);
+  tray.beforeChange.current = () => {
+    const active = document.activeElement;
+    const key =
+      active?.closest<HTMLElement>('[data-tray-row]')?.dataset.trayRow;
+    trayWas.current = {
+      top: trayPress.current?.isConnected
+        ? trayPress.current.getBoundingClientRect().top
+        : undefined,
+      row: key
+        ? {
+            key,
+            index: tray.lines.findIndex((row) => row.key === key),
+            off: !!active?.classList.contains('line-tray-off'),
+          }
+        : undefined,
+    };
+  };
+  useLayoutEffect(() => {
+    const was = trayWas.current;
+    const press = trayPress.current;
+    trayWas.current = null;
+    trayPress.current = null;
+    if (!was || selected || activeSeriesId) return;
+    if (was.top !== undefined && press?.isConnected)
+      window.scrollBy({
+        top: press.getBoundingClientRect().top - was.top,
+        behavior: 'instant',
+      });
+    if (!was.row || tray.holds(was.row.key)) return;
+    const rows = document.querySelectorAll<HTMLElement>('[data-tray-row]');
+    const next = rows[Math.min(was.row.index, rows.length - 1)];
+    (
+      next?.querySelector<HTMLElement>(
+        was.row.off ? '.line-tray-off' : '.history-hit',
+      ) ??
+      document.getElementById('line-tray-heading') ??
+      searchInput.current
+    )?.focus();
+  }, [tray.lines]);
+
+  /** One press does one thing: the second click of a double click is dropped
+   * wherever it lands, and a key pressed twice on the same control is too. */
+  const trayKeys = useRef({ on: '', until: 0 });
+  const meantForTray = (on: string, event: React.MouseEvent) => {
+    if (event.detail) dropSecondPress(event.nativeEvent);
+    else if (
+      trayKeys.current.on === on &&
+      performance.now() < trayKeys.current.until
+    )
+      return false;
+    trayKeys.current = { on, until: performance.now() + KEYS_QUIET_MS };
+    return true;
+  };
+  const traySettled = () => {
+    settle();
+    trayKeys.current.until = performance.now() + KEYS_QUIET_MS;
+  };
+  /** The result whose press found the tray full. */
+  const [trayFullAt, setTrayFullAt] = useState<string | null>(null);
+  useEffect(() => setTrayFullAt(null), [tray.lines, query]);
+
+  const toggleTray = async (
+    meetingId: string,
+    revision: number,
+    hit: SearchHit,
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    const key = searchHitKey(meetingId, hit.place);
+    if (busy || !meantForTray(key, event)) return;
+    trayPress.current = event.currentTarget;
+    const row = tray.find(meetingId, revision, hit);
+    if (row) {
+      tray.takeOff(row.key);
+      setNotice('Taken off the tray.');
+      return;
+    }
+    const request = openRequestRef.current;
+    const answer = await tray.add(meetingId, revision, hit);
+    traySettled();
+    if (!mounted.current || request !== openRequestRef.current) return;
+    switch (answer.is) {
+      case 'added':
+        setNotice(`Added to the tray. ${answer.count} of ${TRAY_LIMIT} lines.`);
+        break;
+      case 'full':
+        setTrayFullAt(key);
+        setNotice(TRAY_FULL);
+        break;
+      case 'changed':
+        await refuseResult(
+          request,
+          meetingId,
+          `“${answer.title}” changed after this search, so the line was not added. These results are up to date.`,
+        );
+        break;
+      case 'refused':
+        await refuseResult(request, meetingId, answer.message);
+        break;
+    }
   };
 
   const openMeeting = async (
@@ -614,17 +741,22 @@ export function MeetingHistory({
       /** The meeting changed, so the cited line was not opened. */
       onRefused?: () => void;
     },
-    fromList?: { result?: { revision: number; hit: SearchHit } },
+    fromList?: {
+      result?: { revision: number; hit: SearchHit };
+      tray?: TrayLine;
+    },
   ) => {
     const request = ++openRequestRef.current;
     const result = fromList?.result;
     listReturn.current = fromList
       ? {
           top: window.scrollY,
-          hit: result && searchHitKey(meetingId, result.hit.place),
+          hit: fromList.tray
+            ? trayRowKey(fromList.tray.key)
+            : result && searchHitKey(meetingId, result.hit.place),
         }
       : null;
-    setBackToResults(Boolean(result));
+    setBackTo(fromList?.tray ? 'tray' : result ? 'results' : null);
     setSearchLine(null);
     setSelecting(null);
     setBusy(true);
@@ -642,6 +774,13 @@ export function MeetingHistory({
     try {
       const meeting = await openKeptMeeting(meetingId);
       if (request !== openRequestRef.current) return;
+      // Found again in what was just read, never opened where it used to be.
+      const trayLine = fromList?.tray && lineNow(fromList.tray, meeting);
+      if (trayLine === null) {
+        setBackTo(null);
+        await tray.check();
+        return;
+      }
       if (result && meeting.revision !== result.revision) {
         await refuseResult(
           request,
@@ -664,11 +803,12 @@ export function MeetingHistory({
       }
       setSelected(meeting);
       setDraftTitle(meeting.title);
-      if (result) {
+      const foundHit = trayLine ? trayHit(trayLine) : result?.hit;
+      if (foundHit) {
         setSearchLine({
           meetingId: meeting.id,
           revision: meeting.revision,
-          hit: result.hit,
+          hit: foundHit,
         });
         pendingSearchLine.current = true;
       } else if (noteTarget?.transcriptLineIndex !== undefined) {
@@ -741,7 +881,13 @@ export function MeetingHistory({
       if (request !== openRequestRef.current) return;
       const message = failure(problem, 'That meeting could not be opened.');
       if (result) await refuseResult(request, meetingId, message);
-      else setError(message);
+      else if (fromList?.tray) {
+        setBackTo(null);
+        // The tray says why the line left. If it reads now, so does this.
+        await tray.check();
+        if (request === openRequestRef.current && tray.holds(fromList.tray.key))
+          setError(message);
+      } else setError(message);
     } finally {
       if (request === openRequestRef.current) setBusy(false);
     }
@@ -1321,7 +1467,7 @@ export function MeetingHistory({
               }}
             >
               <ArrowLeft size={16} />
-              {backToResults ? 'Back to results' : 'Back to meetings'}
+              {backTo ? `Back to ${backTo}` : 'Back to meetings'}
             </button>
             {noteReturnCommitments && (
               <button
@@ -2886,6 +3032,13 @@ export function MeetingHistory({
                 result: { revision: found.revision, hit },
               })
             }
+            inTray={(hit) => !!tray.find(item.id, found.revision, hit)}
+            trayFull={(hit) =>
+              trayFullAt === searchHitKey(item.id, hit.place) ? TRAY_FULL : ''
+            }
+            onTray={(hit, event) =>
+              void toggleTray(item.id, found.revision, hit, event)
+            }
             buttonRef={(place, node) => {
               const key = searchHitKey(item.id, place);
               if (node) hitButtons.current.set(key, node);
@@ -3135,6 +3288,44 @@ export function MeetingHistory({
                     Clear filters
                   </button>
                 </div>
+              )}
+
+              {(tray.lines.length > 0 || tray.leftText) && (
+                <LineTray
+                  tray={tray}
+                  checkKey={`${refreshKey ?? 0}:${listReads}`}
+                  onOpen={(row, event) => {
+                    if (busy) return;
+                    dropSecondPress(event.nativeEvent);
+                    void openMeeting(row.meetingId, undefined, {
+                      tray: row,
+                    }).then(settle);
+                  }}
+                  onTakeOff={(row, event) => {
+                    // The next row takes this one's place and focus.
+                    if (!meantForTray('take-off', event)) return;
+                    tray.takeOff(row.key);
+                    setNotice('Taken off the tray.');
+                  }}
+                  onEmpty={(event) => {
+                    dropSecondPress(event.nativeEvent);
+                    tray.empty();
+                    setNotice('Tray emptied.');
+                    searchInput.current?.focus();
+                  }}
+                  onDismiss={(event) => {
+                    dropSecondPress(event.nativeEvent);
+                    tray.dismissLeft();
+                    (tray.lines.length
+                      ? document.getElementById('line-tray-heading')
+                      : searchInput.current
+                    )?.focus();
+                  }}
+                  buttonRef={(key, node) => {
+                    if (node) hitButtons.current.set(key, node);
+                    else hitButtons.current.delete(key);
+                  }}
+                />
               )}
 
               {seriesList.length > 0 && (

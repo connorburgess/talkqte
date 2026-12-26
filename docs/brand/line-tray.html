@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lines from several meetings: the tray · built states</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link rel="stylesheet" href="../../src/components/line-tray.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 780px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Lines from several meetings: the tray · built states</h1>
+      <p>
+        Fictional content. Shared Direction C tokens and the app’s own component
+        styles. Static specimens: the app supplies the interactions. The tray
+        sits on All meetings, between the search field and the results. During a
+        live call it looks and works the same. Narrow the window to 520 px or
+        less for the narrow layout. The installed app and VoiceOver remain
+        unverified.
+      </p>
+      <article class="history">
+        <h2 class="specimen-name">A result that is not in the tray</h2>
+        <p>With nothing in the tray, the tray itself is not shown.</p>
+        <div class="history-hits">
+          <ul>
+            <li class="has-tray">
+              <button type="button" class="history-hit">
+                <span class="history-hit-place"
+                  ><span>Transcript</span><time>6:02</time
+                  ><span>Oona</span></span
+                ><span class="history-hit-text"
+                  >They want a
+                  <mark class="transcript-search-match">deposit</mark> of two
+                  hundred.</span
+                ></button
+              ><button type="button" class="text-button history-hit-tray">
+                Add to tray
+              </button>
+            </li>
+          </ul>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">A result that is in the tray</h2>
+        <p>The label turns and keeps its width.</p>
+        <div class="history-hits">
+          <ul>
+            <li class="has-tray">
+              <button type="button" class="history-hit">
+                <span class="history-hit-place"
+                  ><span>Transcript</span><time>6:02</time
+                  ><span>Oona</span></span
+                ><span class="history-hit-text"
+                  >They want a
+                  <mark class="transcript-search-match">deposit</mark> of two
+                  hundred.</span
+                ></button
+              ><button
+                type="button"
+                class="text-button history-hit-tray is-in-tray"
+              >
+                Take off tray
+              </button>
+            </li>
+          </ul>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Three lines, oldest first</h2>
+        <p>
+          Added in another order. A row opens its line; Back to tray returns to
+          it.
+        </p>
+        <section class="line-tray" aria-label="Tray (3)">
+          <div class="line-tray-head">
+            <h2>Tray (3)</h2>
+            <div class="line-tray-actions">
+              <button type="button" class="text-button">Hide lines</button
+              ><button type="button" class="text-button">Empty tray</button>
+            </div>
+          </div>
+          <p class="history-help">
+            The tray isn’t saved. Quitting TalkQTE empties it.
+          </p>
+          <ol class="line-tray-lines">
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title"
+                    >Quayside hall · first visit</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Apr 14, 2026, 09:00 AM</span><span>Oona</span
+                    ><time>6:02</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >They want a deposit of two hundred.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · terms</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, May 12, 2026, 09:00 AM</span
+                    ><span>Your notes</span></span
+                  ></span
+                ><span class="history-hit-text"
+                  >The deposit is now three hundred, back within ten days.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · sign-off</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Jun 9, 2026, 09:00 AM</span><span>You</span
+                    ><time>1:05</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >We agreed the deposit comes off the last invoice.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+          </ol>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Lines hidden</h2>
+        <p>The count stays while the person searches on.</p>
+        <section class="line-tray" aria-label="Tray (3)">
+          <div class="line-tray-head">
+            <h2>Tray (3)</h2>
+            <div class="line-tray-actions">
+              <button type="button" class="text-button">Show lines</button
+              ><button type="button" class="text-button">Empty tray</button>
+            </div>
+          </div>
+          <p class="history-help">
+            The tray isn’t saved. Quitting TalkQTE empties it.
+          </p>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Being read again</h2>
+        <p>
+          The rows keep their room and hold their words back until each meeting
+          has been read.
+        </p>
+        <section class="line-tray is-checking" aria-label="Tray (3)">
+          <div class="line-tray-head">
+            <h2>Tray (3)</h2>
+            <div class="line-tray-actions">
+              <button type="button" class="text-button">Hide lines</button
+              ><button type="button" class="text-button">Empty tray</button>
+            </div>
+          </div>
+          <p class="history-help">
+            The tray isn’t saved. Quitting TalkQTE empties it.
+          </p>
+          <ol class="line-tray-lines">
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title"
+                    >Quayside hall · first visit</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Apr 14, 2026, 09:00 AM</span><span>Oona</span
+                    ><time>6:02</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >They want a deposit of two hundred.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · terms</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, May 12, 2026, 09:00 AM</span
+                    ><span>Your notes</span></span
+                  ></span
+                ><span class="history-hit-text"
+                  >The deposit is now three hundred, back within ten days.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · sign-off</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Jun 9, 2026, 09:00 AM</span><span>You</span
+                    ><time>1:05</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >We agreed the deposit comes off the last invoice.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+          </ol>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Two lines left</h2>
+        <p>
+          One changed, one meeting deleted: each said once, with no title, name
+          or quote.
+        </p>
+        <section class="line-tray" aria-label="Tray (1)">
+          <div class="line-tray-head">
+            <h2>Tray (1)</h2>
+            <div class="line-tray-actions">
+              <button type="button" class="text-button">Hide lines</button
+              ><button type="button" class="text-button">Empty tray</button>
+            </div>
+          </div>
+          <p class="history-help">
+            The tray isn’t saved. Quitting TalkQTE empties it.
+          </p>
+          <div class="line-tray-left">
+            <p>
+              A line left the tray because it changed in its meeting. A line
+              left the tray because its meeting was deleted.
+            </p>
+            <button type="button" class="text-button">Dismiss</button>
+          </div>
+          <ol class="line-tray-lines">
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · sign-off</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Jun 9, 2026, 09:00 AM</span><span>You</span
+                    ><time>1:05</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >We agreed the deposit comes off the last invoice.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+          </ol>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">The last line left</h2>
+        <p>
+          Its meeting could not be read, which is not called deleted. The tray
+          goes with Dismiss.
+        </p>
+        <section class="line-tray" aria-label="Tray">
+          <div class="line-tray-head"><h2>Tray</h2></div>
+          <div class="line-tray-left">
+            <p>A line left the tray because its meeting couldn’t be read.</p>
+            <button type="button" class="text-button">Dismiss</button>
+          </div>
+        </section>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Full</h2>
+        <p>
+          Twelve lines (three drawn here). A press on another result says so
+          under it.
+        </p>
+        <section class="line-tray" aria-label="Tray (12)">
+          <div class="line-tray-head">
+            <h2>Tray (12)</h2>
+            <div class="line-tray-actions">
+              <button type="button" class="text-button">Hide lines</button
+              ><button type="button" class="text-button">Empty tray</button>
+            </div>
+          </div>
+          <p class="history-help">
+            The tray is full: 12 lines is the most it holds. The tray isn’t
+            saved. Quitting TalkQTE empties it.
+          </p>
+          <ol class="line-tray-lines">
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title"
+                    >Quayside hall · first visit</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Apr 14, 2026, 09:00 AM</span><span>Oona</span
+                    ><time>6:02</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >They want a deposit of two hundred.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · terms</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, May 12, 2026, 09:00 AM</span
+                    ><span>Your notes</span></span
+                  ></span
+                ><span class="history-hit-text"
+                  >The deposit is now three hundred, back within ten days.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="history-hit">
+                <span class="line-tray-meeting"
+                  ><span class="line-tray-title">Quayside hall · sign-off</span
+                  ><span class="history-hit-place"
+                    ><span>Tue, Jun 9, 2026, 09:00 AM</span><span>You</span
+                    ><time>1:05</time></span
+                  ></span
+                ><span class="history-hit-text"
+                  >We agreed the deposit comes off the last invoice.</span
+                >
+              </button>
+              <button
+                type="button"
+                class="icon-button line-tray-off"
+                aria-label="Take off tray"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </li>
+          </ol>
+        </section>
+        <div class="history-hits">
+          <ul>
+            <li class="has-tray">
+              <button type="button" class="history-hit">
+                <span class="history-hit-place"
+                  ><span>Transcript</span><time>6:02</time
+                  ><span>Oona</span></span
+                ><span class="history-hit-text"
+                  >They want a
+                  <mark class="transcript-search-match">deposit</mark> of two
+                  hundred.</span
+                ></button
+              ><button type="button" class="text-button history-hit-tray">
+                Add to tray
+              </button>
+              <p class="history-help history-hit-full">
+                The tray holds 12 lines, the most it can. Take one off to add
+                this one.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">Result out of date</h2>
+        <p>Nothing is added; the results are read again.</p>
+        <p role="alert">
+          “Quayside hall · first visit” changed after this search, so the line
+          was not added. These results are up to date.
+        </p>
+      </article>
+    </main>
+  </body>
+</html>

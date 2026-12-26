@@ -174,7 +174,7 @@ test('each place opens at its own line, focused and outlined', async ({
   await openResults(page);
   const open = async (query: string, place: RegExp) => {
     await searchBox(page).fill(query);
-    const hits = results(page).getByRole('button');
+    const hits = results(page).locator('.history-hit');
     await expect(hits).toHaveCount(1);
     await expect(hits).toHaveText(place);
     await hits.click();
@@ -236,7 +236,7 @@ test('a line hidden as a likely echo is named as one and shown alone', async ({
 }) => {
   await openResults(page);
   await searchBox(page).fill('wheelbarrow');
-  const hit = results(page).getByRole('button');
+  const hit = results(page).locator('.history-hit');
   await expect(hit).toHaveText(/^Transcript5:03YouLikely echo/);
   await hit.click();
   const echo = page.locator('.transcript-segment.is-echo');
@@ -255,7 +255,7 @@ test('words that share no line are never shown as one match', async ({
       'No single line has all 3 words. Closest line in each place:',
     ),
   ).toBeVisible();
-  const hits = results(page).getByRole('button');
+  const hits = results(page).locator('.history-hit');
   await expect(hits).toHaveText([
     /^Transcript5:00Priya2 of 3 words/,
     /^Your notes1 of 3 words/,
@@ -345,7 +345,7 @@ test('results open during a live call, with Delete still waiting for Stop', asyn
     }),
   );
   await searchBox(page).fill('padlock');
-  await results(page).getByRole('button').click();
+  await results(page).locator('.history-hit').click();
   await expect(page.locator('pre .is-found-line')).toBeFocused();
   await expect(
     page.getByRole('button', { name: 'Delete meeting…', exact: true }),
