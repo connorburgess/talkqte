@@ -492,8 +492,10 @@
   font-weight: 600;
 }
 
-/* Focused when the card before it has left the list. */
-.commitment-card:focus-visible {
+/* Focused when the card before it has left the list, or its own commitment
+ * was removed. */
+.commitment-card:focus-visible,
+.commitment-row:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }

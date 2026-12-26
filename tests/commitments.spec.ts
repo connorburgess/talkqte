@@ -651,3 +651,47 @@ test('a commitment that leaves the list hands focus to the next one, and a held 
     page.getByRole('button', { name: 'Open', exact: true }),
   ).toBeFocused();
 });
+
+test('in a saved meeting a held Confirm does not open its form, and removing keeps focus in its place', async ({
+  page,
+}) => {
+  await seedThreeCalls(page);
+  await openMeetingRow(page, 'Harbor planning call');
+  const panel = page.locator('.meeting-commitments');
+  const rows = panel.locator('.commitment-row');
+  const press = (at: number, name: string) =>
+    rows.nth(at).getByRole('button', { name, exact: true });
+
+  await press(0, 'Confirm').focus();
+  await holdKey(page);
+  await expect(press(0, 'Edit')).toBeFocused();
+  await expect(panel.locator('form')).toHaveCount(0);
+  await press(1, 'Confirm').press('Enter');
+  await expect(press(1, 'Edit')).toBeFocused();
+
+  // The row stays, unconfirmed again, and takes the focus.
+  await press(1, 'Remove').press('Enter');
+  await expect(rows.nth(1)).toContainText('Unconfirmed');
+  await expect(rows.nth(1)).toBeFocused();
+
+  // Confirmed again, then both need confirming once the notes change, and
+  // the notes have no action item left.
+  await press(1, 'Confirm').press('Enter');
+  await expect(press(1, 'Edit')).toBeFocused();
+  await page.getByRole('button', { name: 'Edit meeting notes' }).click();
+  await page
+    .getByLabel('Edit saved meeting notes')
+    .fill('## Decisions\n- Keep the north dock closed until Tuesday.');
+  await page.getByRole('button', { name: 'Save edit' }).click();
+  await expect(panel.locator('.commitment-row.is-stale')).toHaveCount(2);
+  await press(0, 'Remove').focus();
+  await holdKey(page);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toBeFocused();
+  // The last one takes the section with it.
+  await press(0, 'Remove').press('Enter');
+  await expect(panel).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Harbor planning call' }),
+  ).toBeFocused();
+});
