@@ -96,12 +96,14 @@ for (const width of [1320, 390]) {
 
     // Skipping ahead without keys: Step 3 covers Keychain access too, and Step 4
     // does not claim to be ready, names both missing keys, and leads back to Step 2.
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: Permissions' }).click();
     await expect(page.getByText('Nothing requested here')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Keychain access', level: 2 }),
     ).toBeVisible();
     await noOverflow('Step 3');
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: First session' }).click();
     const start = page.getByRole('button', {
       name: 'Start live session',
@@ -142,7 +144,9 @@ for (const width of [1320, 390]) {
       0,
     );
 
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: Permissions' }).click();
+    await page.waitForTimeout(650);
     await page.getByRole('button', { name: 'Next: First session' }).click();
     await expect(page.locator('.ob-head')).toContainText('Ready to start');
     await expect(page.locator('.ob-start-blocked')).toHaveCount(0);

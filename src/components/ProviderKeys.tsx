@@ -56,7 +56,7 @@ const providers: {
     name: 'Deepgram',
     category: 'transcription',
     shortRole: 'Transcription',
-    role: 'Live transcription. Billed by Deepgram per minute (480 min session cap).',
+    role: 'Live transcription and dictation. Billed by Deepgram per minute (480 min session cap).',
     whereToGet: 'Deepgram Console (console.deepgram.com) → API Keys',
   },
   {
@@ -64,7 +64,7 @@ const providers: {
     name: 'ElevenLabs',
     category: 'transcription',
     shortRole: 'Transcription',
-    role: 'Live transcription via Scribe v2 Realtime. Billed by ElevenLabs (480 min session cap).',
+    role: 'Live transcription and dictation via Scribe v2 Realtime. Billed by ElevenLabs (480 min session cap).',
     whereToGet: 'ElevenLabs (elevenlabs.io) → Developers → API Keys',
   },
   {
@@ -72,7 +72,7 @@ const providers: {
     name: 'Anthropic',
     category: 'cues',
     shortRole: 'Cues & notes',
-    role: 'Cue decisions and meeting notes. Billed by Anthropic per token.',
+    role: 'Cues, live list, Ask and meeting notes. Billed by Anthropic per token.',
     whereToGet: 'Anthropic Console (console.anthropic.com) → API Keys',
   },
   {
@@ -80,7 +80,7 @@ const providers: {
     name: 'OpenAI',
     category: 'cues',
     shortRole: 'Cues & notes',
-    role: 'Cue decisions and meeting notes, if selected. Billed by OpenAI per token.',
+    role: 'Cues, live list, Ask and meeting notes, if selected. Billed by OpenAI per token.',
     whereToGet: 'OpenAI Platform (platform.openai.com) → API keys',
   },
   {
@@ -88,7 +88,7 @@ const providers: {
     name: 'Gemini',
     category: 'cues',
     shortRole: 'Cues & notes',
-    role: 'Cue decisions and meeting notes, if selected. Billed by Google per token.',
+    role: 'Cues, live list, Ask and meeting notes, if selected. Billed by Google per token.',
     whereToGet: 'Google AI Studio (aistudio.google.com) → API keys',
   },
 ];
@@ -294,8 +294,9 @@ export function ProviderKeys({
           Your API keys
         </h3>
         <p>
-          Kept in {keyStoreName(status?.store?.kind)}, never shown again.
-          Nothing is sent until you start a session or press Test key.
+          Kept in {keyStoreName(status?.store?.kind)}, never shown again. Used
+          only in live sessions and when you press Test key, ask a question,
+          generate meeting notes or dictate.
         </p>
         <NoKeyStore store={status?.store} />
         {unavailable && (
@@ -553,7 +554,7 @@ function CueProviderAndModelChoice({
           <option value="gemini">Gemini</option>
         </select>
         <p id={`${id}-cue-provider-help`} className="provider-key-role">
-          Applies to the next live session and next meeting notes request. Never
+          Used from the next live session, question or meeting notes. Never
           falls back to another service if a request fails.
         </p>
       </div>
@@ -949,6 +950,8 @@ function KeyRow({
     if (action === 'save' && focusInRow) {
       pendingFocusRef.current = 'replace';
     }
+    // Remove key has nothing left to remove, so the focus goes to the field.
+    if (action === 'remove' && focusInRow) pendingFocusRef.current = 'input';
     setExpanded(true);
     setBusy(action);
     setError('');
@@ -964,8 +967,10 @@ function KeyRow({
         setNote(done(next));
       }
     } catch (failure) {
+      // Save key is disabled again once the refused key is cleared.
+      pendingFocusRef.current =
+        action === 'save' && focusInRow ? 'input' : null;
       if (action === 'save') {
-        pendingFocusRef.current = null;
         // A refused key is not kept on screen or in memory longer than needed.
         setDraft('');
       }
@@ -1209,7 +1214,7 @@ function ProviderChoice({
         <option value="elevenlabs">ElevenLabs</option>
       </select>
       <p id={`${id}-provider-help`} className="provider-key-role">
-        Which service transcribes your audio. Used from the next live session.
+        Used for dictation and from the next live session.
       </p>
       {error && (
         <p
@@ -1262,7 +1267,7 @@ function LanguageChoice({ provider }: { provider: TranscriptionProvider }) {
         <option value="multi">Multilingual</option>
       </select>
       <p id={`${id}-language-help`} className="provider-key-role">
-        Applies to the next live session, never one already running.
+        Used for dictation and from the next live session.
       </p>
       <details className="provider-advanced">
         <summary>Language billing &amp; cue notes</summary>
