@@ -2,6 +2,8 @@ mod addressed;
 #[cfg(test)]
 mod addressed_tests;
 mod marks;
+mod screens;
+pub use screens::{ScreenCount, SessionScreens};
 mod speaker_merges;
 mod speaker_names;
 use crate::context::ContextItem;
@@ -689,6 +691,9 @@ pub struct Snapshot {
     /// (`mark_transcript_line`). Main window only.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub marked_lines: std::collections::BTreeSet<String>,
+    /// How many screens this meeting has kept. Absent without any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screens: Option<ScreenCount>,
     /// Main-window invalidation only; proposal bodies never enter companion state.
     #[serde(default)]
     pub speaker_name_revision: u64,
@@ -1129,6 +1134,14 @@ pub struct Engine {
     ended_marks: std::collections::BTreeSet<String>,
     /// Marks set or removed, so the recovery writer copies one made in silence.
     mark_edits: u64,
+    /// The screens kept in this session, oldest first, on its own clock.
+    screens: Vec<crate::screen_text::Screen>,
+    /// How many of them went to make room for later ones.
+    screens_dropped: usize,
+    /// The IDs of those the person removed. In memory only.
+    screens_removed: Vec<String>,
+    /// Screens kept or removed, so the recovery writer copies either.
+    screen_edits: u64,
     /// Zero until Focus changes during this session. Distinguishes an
     /// explicit clear after resuming from an untouched empty working copy.
     focus_edits: u64,
@@ -1254,6 +1267,7 @@ impl Engine {
                 speaker_names: BTreeMap::new(),
                 speaker_merges: BTreeMap::new(),
                 marked_lines: Default::default(),
+                screens: None,
                 speaker_name_revision: 0,
                 live_list: None,
                 shown_cues: vec![],
@@ -1290,6 +1304,10 @@ impl Engine {
             speaker_edits: 0,
             ended_marks: Default::default(),
             mark_edits: 0,
+            screens: Vec::new(),
+            screens_dropped: 0,
+            screens_removed: Vec::new(),
+            screen_edits: 0,
             focus_edits: 0,
             ended_automatically: None,
             microphone_backend: None,
@@ -1345,8 +1363,9 @@ impl Engine {
 
     pub(crate) fn question_scope(&mut self) -> Result<crate::meeting_qa::Scope, String> {
         self.askable()?;
-        self.meeting_qa.prepare_source(
+        self.meeting_qa.prepare_with_screens(
             self.meeting.iter().map(crate::meeting_qa::Line::from),
+            &self.screens,
             crate::meeting_qa::Source::Current {
                 session: self.state.session.clone(),
             },
@@ -1871,6 +1890,7 @@ impl Engine {
         self.state.marked_lines.clear();
         self.ended_marks.clear();
         self.mark_edits = 0;
+        self.clear_screens();
         self.focus_edits = 0;
         self.ended_automatically = None;
         self.microphone_backend = None;
@@ -1967,6 +1987,7 @@ impl Engine {
         self.state.description.clear();
         self.state.auto_started = false;
         self.state.sources = None;
+        self.clear_screens();
         // Nothing was added to the saved meeting it continued, so only the
         // person's last edits still go there.
         let saved = self.resumed_kept().and_then(|(id, _)| {
