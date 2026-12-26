@@ -23,7 +23,7 @@
 use super::removed_commitment::RemovedRecord;
 use super::{
     chars, has_bidi_override, has_controls, new_id, read_meeting, series, valid_id, Availability,
-    Error, Found, Meeting, Store,
+    Error, Found, Meeting, Store, Unlisted,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -591,7 +591,13 @@ impl Store {
         };
 
         meeting.content.commitments.push(commitment.clone());
-        self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
+        self.write_meeting_change(
+            &root,
+            &mut index_data,
+            position,
+            &mut meeting,
+            Unlisted::Undo,
+        )?;
 
         Ok(project_record(&meeting, &commitment))
     }
@@ -676,7 +682,13 @@ impl Store {
         target.updated_at_ms = timestamp_ms.max(target.confirmed_at_ms);
         let updated = target.clone();
 
-        self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
+        self.write_meeting_change(
+            &root,
+            &mut index_data,
+            position,
+            &mut meeting,
+            Unlisted::Undo,
+        )?;
 
         Ok(project_record(&meeting, &updated))
     }
@@ -721,7 +733,13 @@ impl Store {
         };
 
         let removed = meeting.content.commitments.remove(at);
-        self.write_commitment_change(&root, &mut index_data, position, &mut meeting)?;
+        self.write_meeting_change(
+            &root,
+            &mut index_data,
+            position,
+            &mut meeting,
+            Unlisted::Undo,
+        )?;
         self.hold_removed(id, at, RemovedRecord::FromNotes(removed));
         Ok(())
     }
