@@ -141,7 +141,7 @@ Ask count and microphone diagnostics.
 
 ## Text from a shared screen
 
-**Nothing reads the screen**, so no meeting has any of this text. The saved meeting only has a place for it (`screens` in `meeting.json`), and the one function that adds a screen is compiled for tests alone. A picture has no place in it at all.
+On a Mac, with screen reading turned on in Settings, a live session [reads the text in the meeting's window](architecture.md#screen-text-boundary) and keeps it here (`screens` in `meeting.json`). Without that, a meeting has none. A picture has no place in it at all.
 
 - **What it holds.** An ID, the time in the meeting, and up to 2,000 characters of text. It is kept at most every 15 seconds and 120 times an hour. A meeting holds up to 480 screens or 256 KiB of them. After that the oldest go. If a very long meeting's file would be over 16 MiB, its oldest screens go first, before the record of cue outcomes and before the save is refused ([bounds](../src-tauri/src/screen_text.rs)).
 - **Where it goes.** Into the saved meeting and its recovery copy, through **Resume**, **Update saved meeting**, **Keep meeting** and **Discard**. Only [Ask](live-questions.md#text-from-a-shared-screen) uses it. It is left out of the Markdown export, search, meeting notes, prior context, series pages, cues, the live list and lab runs. **Keep new transcript only** leaves it out too.
@@ -701,9 +701,15 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
 
 - **Rust, screen text:** `screen_text/tests.rs` covers layout, limits and when a
   screen is read, `meeting_history/screens_tests.rs` the file and what must not
-  read it, and `kept_screens_tests.rs` saving, resuming, removing and a crash at
-  each write. `tests/shared-screens.spec.ts` covers the pages in Chromium and
+  read it, and `kept_screens_tests.rs` saving, resuming, removing, a crash at
+  each write and a deletion while text is being recognised. `tests/shared-screens.spec.ts` covers the pages in Chromium and
   WebKit. All use made-up text.
+- **Rust, screen reader:** `screen_reader/tests.rs` runs the reader on made-up
+  windows and pictures: which window is read, a tab switched around a picture,
+  lost access, Stop and **Turn off** while macOS holds it up, a full queue and a
+  lab run. `command_tests.rs` covers the setting and the companion's refusal.
+  `vision_tests.rs` reads three made-up slides with Vision on macOS. No test
+  looks at a screen or asks for access.
 - **Rust, storage:** `meeting_history_tests.rs` covers the round trip, search,
   owner-only modes, damaged, oversized and newer files, limits, folders and the
   Markdown export. `meeting_history/search_tests.rs` covers where a search finds

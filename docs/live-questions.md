@@ -20,9 +20,9 @@ Speaker names/roles, imported context, saved notes, cues and other meetings are 
 
 ## Text from a shared screen
 
-**Nothing reads the screen.** There is no capture, no Screen Recording permission and no setting for it, and no ordinary build can add a screen to a meeting. So today every question is sent exactly as described above, and no page mentions screens. The [Rust rules](../src-tauri/src/meeting_qa/screens.rs) and the pages below run only in tests with made-up text.
+On a Mac, with screen reading turned on in Settings, a live session [reads the text in the meeting's window](architecture.md#screen-text-boundary). Asking never causes a read. A meeting without such text is asked about exactly as described above. The [Rust rules](../src-tauri/src/meeting_qa/screens.rs) and the pages below have been checked only with made-up text.
 
-If a meeting had [kept screens](meeting-history.md#text-from-a-shared-screen), a whole-meeting question would carry them:
+If a meeting has [kept screens](meeting-history.md#text-from-a-shared-screen), a whole-meeting question carries them:
 
 - **Beside the transcript.** Each screen goes with an ID and its time. The whole transcript still goes, or no request does.
 - **Room.** The 512 KiB request limit and the cost limits stay as they are. If the screens don't fit, the oldest are left out first. Before **Send**, one line says how many screens go with the question and how many older ones were left out. The estimate shown includes them.

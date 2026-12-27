@@ -99,7 +99,27 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 ## Screen text boundary
 
-TalkQTE does not read the screen. `src-tauri/src/screen_text.rs` and its modules hold the rules for text that a later reader would supply: how pieces with positions become lines, when a screen is read, and the bounds. That reader would run on its own thread, never in an audio callback, and hand over text only, through a queue of two with `try_send`. All of that, and `Engine::keep_screen`, the only function that adds a screen, is compiled for tests alone. An ordinary build has only the parts that read a saved meeting's `screens`, send them with [Ask](live-questions.md#text-from-a-shared-screen) and [remove them](meeting-history.md#text-from-a-shared-screen). Three commands list and remove screens, for the notebook window only, and no command adds one.
+On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. Text is kept with the meeting; a picture never is. Windows and Linux builds report `supported: false` and have no reader. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
+
+| Part | Holds |
+| --- | --- |
+| `screen_reader_commands.rs` | The setting, four commands for the notebook window only, and the one request for access. All are refused in a lab run |
+| `screen_reader.rs` | The rules, the reader's thread and its link to the session. `Screen` is the narrow trait between them and the system, so tests supply windows, pictures and text |
+| `screen_reader/window.rs` | Which window is the meeting's |
+| `screen_reader_macos.rs` | ScreenCaptureKit for the list of windows and a still picture of one, Vision for its text. No network, no file |
+| `screen_text.rs` and its modules | How pieces with positions become lines, when a screen is read, the bounds, and the queue |
+
+**Access.** Only `allow_screen_reading`, the person's **Allow**, calls `CGRequestScreenCaptureAccess`. Before every list of windows the reader asks `CGPreflightScreenCaptureAccess`, which shows no dialog, and ends if access is gone. A grant that macOS already holds turns nothing on.
+
+**The window, or none.** The candidates belong to the applications that the call watcher saw using the microphone in this session (`call_prompt::Watcher::live_call`). A browser window counts only while its title names a Google Meet call, and a Zoom window only as "Zoom Meeting" or "Zoom Webinar". Teams, Webex Meetings, Tuple and Around are read by elimination, only while they hold the microphone. Every other application is never read, nor are a display, the desktop, TalkQTE's own windows, a minimised window or a small one. With no candidate, or more than one, nothing is read. The titles are known from ordinary use, not from a check of each app.
+
+**A tab can change under it.** `take` lists the windows right before and right after each sample and each full picture. If the window, its owner, title, size or visibility differs, or can't be read, the picture is dropped unread. A full picture must also look like the samples before it, which catches a tab shown only between the two lists if it looks different. What is left: a browser that shows another page before its title changes, a page that looks the same at 64 by 36 grey points, and anything the meeting's own window shows, such as a chat panel or a notice drawn inside it.
+
+**When.** A small grey sample every five seconds. Two that agree mean a settled screen, and one full picture is read, within the [limits](meeting-history.md#text-from-a-shared-screen). Neither **Mark** nor Ask causes a read.
+
+**On its own.** One thread, `talkqte-screen-reader`, takes samples and recognises text. It never takes the session lock, and no audio code knows its own small lock. The app's 200 ms tick (`Runtime::tend_screen_reader`) gives it the session's clock and applications, and takes text from a queue of two; a reading that finds the queue full is dropped. Stop, **Turn off**, quitting and deletion only set a flag: nobody waits for a slow capture or recognition, and what it gives later is dropped. A new session's reader waits until an earlier one is done. Three failures in a row end reading for that session. A resumed meeting's new part starts its own reader.
+
+**What is said.** Both windows get a state (`screenReading`) such as `reading` or `unsure`. No title, application name, text or picture is in a state, an error or a log. The text goes to [Ask](live-questions.md#text-from-a-shared-screen) and the [saved meeting](meeting-history.md#text-from-a-shared-screen) only. Three further commands list and remove screens, for the notebook window only, and no command adds one.
 
 ## Boundaries
 
