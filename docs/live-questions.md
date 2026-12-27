@@ -20,7 +20,7 @@ Speaker names/roles, imported context, saved notes, cues and other meetings are 
 
 ## Text from a shared screen
 
-On a Mac, with screen reading turned on in Settings, a live session [reads the text in the meeting's window](architecture.md#screen-text-boundary). Asking never causes a read. A meeting without such text is asked about exactly as described above. The [Rust rules](../src-tauri/src/meeting_qa/screens.rs) and the pages below have been checked only with made-up text.
+**Off until you turn it on; macOS only.** With **Settings → Capture & prompts → Read the meeting window** on, a session keeps the text of what a Google Meet (in a browser) or Zoom window showed ([what is read, kept and sent](../PRIVACY.md#reading-the-meeting-window)). Until then every question is sent exactly as described above, and Ask mentions no screens. Asking never causes a read. The [Rust rules](../src-tauri/src/meeting_qa/screens.rs) and the pages below are tested with made-up text; no real call has been read. Teams, Webex, Tuple and Around are not read. macOS itself may ask again from time to time whether TalkQTE may keep its access, also during a call; TalkQTE does not control when.
 
 If a meeting has [kept screens](meeting-history.md#text-from-a-shared-screen), a whole-meeting question carries them:
 
@@ -30,6 +30,19 @@ If a meeting has [kept screens](meeting-history.md#text-from-a-shared-screen), a
 - **The time is named.** An answer that cites a screen says when it was shown. Rust adds a line with the time unless the answer already says "the screen at" that time. A time of day or a line's time doesn't count. If the answer is shortened to make room, it says so.
 - **The source opens.** **Show screen 4:05** under an answer opens that screen's text as plain text. If the screen has gone since, the source says **no longer kept** and shows nothing.
 - **Removed means not sent.** Removing a screen withdraws a question that would send it, or that would send an earlier answer that had it. Such answers, and later ones that were given them as conversation, aren't sent again. If the question is already out, Ask stops waiting, says why and that it may be billed, and keeps what you typed. In a saved meeting, removing a screen also clears the answers on the page, as any other change of the meeting does.
+
+**During a call,** one line above the list says how it stands. It changes quietly: no prompt, and nothing is announced until you turn it off.
+
+| In Ask                                                                            | When                                                                                                                              | Companion  |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Reading the meeting window on this Mac · 3 screens                                | One window is being watched, whether or not anything was kept. In a browser without a visible meet.google.com address, nothing is | **Screen** |
+| No Google Meet or Zoom window found yet, so nothing is read.                      | It keeps looking                                                                                                                  | Nothing    |
+| More than one window could be the meeting, so none is read.                       | It keeps looking                                                                                                                  | Nothing    |
+| macOS doesn’t allow reading the meeting window. See Settings → Capture & prompts. | The permission is missing or was taken back                                                                                       | Nothing    |
+| Reading the meeting window failed, so it is off for this session.                 | Capture or recognition failed repeatedly                                                                                          | Nothing    |
+| The meeting window is no longer read in this session.                             | You turned it off                                                                                                                 | Nothing    |
+
+**Turn off for this session** is beside the first three. It works at once and holds until the session ends, also across **Pause cues**. What was kept stays, and the setting stays on for the next session.
 
 During a call and after it, the list of this meeting's screens is under the question, with those of earlier parts named as such. Only this session's go with a question. [Removing them](meeting-history.md#text-from-a-shared-screen) works as in a saved meeting.
 
@@ -111,11 +124,11 @@ Likely echoes can’t be selected. As in ordinary Ask, a line kept with **It was
 
 On 26 December 2026 a model's drafts were judged blind on fictional meetings.
 
-| Version | Meetings | Items that stated more than their cited lines |
-| --- | --- | --- |
-| First | The first set | 15 of 49 |
-| After changes | The same set | 1 of 49 |
-| After changes | Twelve it had not seen | 7 of 48, where 4 were allowed |
+| Version       | Meetings               | Items that stated more than their cited lines |
+| ------------- | ---------------------- | --------------------------------------------- |
+| First         | The first set          | 15 of 49                                      |
+| After changes | The same set           | 1 of 49                                       |
+| After changes | Twelve it had not seen | 7 of 48, where 4 were allowed                 |
 
 One of the 7 was a verdict that could not be used. The twelve unseen meetings also gave 2 wrong dates, where none was allowed. Two patterns stood out: a draft names what “it” or “them” means without a source for it, and gives an event's date as the task's date. The changes tested are not in `main`.
 

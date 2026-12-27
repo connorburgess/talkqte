@@ -182,10 +182,12 @@ export function MeetingHistorySettings({
               <summary>What is saved and where</summary>
               <p className="history-help">
                 Saves title, date, length, sources, transcript, notes, cues, and
-                kept meeting notes, never keys. Audio is saved only when Keep a
-                local audio recording of each session is on (Settings, Capture
-                &amp; prompts), and then only on {thisDevice(platform)}. Saved
-                meetings are not encrypted by TalkQTE, and{' '}
+                kept meeting notes, never keys. Text from the meeting window is
+                saved too if Read the meeting window is on. Audio is saved only
+                when Keep a local audio recording of each session is on
+                (Settings, Capture &amp; prompts), and then only on{' '}
+                {thisDevice(platform)}. Saved meetings are not encrypted by
+                TalkQTE, and{' '}
                 {mac ? 'backups such as Time Machine' : 'system backups'} may
                 keep copies after you delete them. If a save fails, an
                 unencrypted recovery copy waits, whichever option is set above,

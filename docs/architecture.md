@@ -101,14 +101,14 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. Text is kept with the meeting; a picture never is. Windows and Linux builds report `supported: false` and have no reader. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
 
-| Part | Holds |
-| --- | --- |
-| `screen_reader_commands.rs` | The setting, four commands for the notebook window only, and the one request for access. All are refused in a lab run |
-| `screen_reader.rs` | The rules, the reader's thread and its link to the session. `Screen` is the narrow trait between them and the system, so tests supply windows, pictures and text |
-| `screen_reader/window.rs` | Which window is the meeting's |
-| `screen_reader/page.rs` | Which of a browser window's text belongs to the page |
-| `screen_reader_macos.rs` | ScreenCaptureKit for the list of windows and a still picture of one, Vision for its text. No network, no file |
-| `screen_text.rs` and its modules | How pieces with positions become lines, when a screen is read, the bounds, and the queue |
+| Part                             | Holds                                                                                                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screen_reader_commands.rs`      | The setting, four commands for the notebook window only, and the one request for access. All are refused in a lab run                                            |
+| `screen_reader.rs`               | The rules, the reader's thread and its link to the session. `Screen` is the narrow trait between them and the system, so tests supply windows, pictures and text |
+| `screen_reader/window.rs`        | Which window is the meeting's                                                                                                                                    |
+| `screen_reader/page.rs`          | Which of a browser window's text belongs to the page                                                                                                             |
+| `screen_reader_macos.rs`         | ScreenCaptureKit for the list of windows and a still picture of one, Vision for its text. No network, no file                                                    |
+| `screen_text.rs` and its modules | How pieces with positions become lines, when a screen is read, the bounds, and the queue                                                                         |
 
 **Access.** Only `allow_screen_reading`, the person's **Allow**, calls `CGRequestScreenCaptureAccess`. Before every list of windows the reader asks `CGPreflightScreenCaptureAccess`, which shows no dialog, and ends if access is gone. A grant that macOS already holds turns nothing on. The windows are not listed until an application that is read was seen in the call. macOS can still ask by itself: recent versions ask from time to time whether an app may go on recording the screen, and that may come up during a call. If a live session starts in the moment between **Allow** and macOS's dialog, or while the dialog is open, it runs with the dialog on screen.
 

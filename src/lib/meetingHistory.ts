@@ -78,7 +78,7 @@ export interface SessionScreens {
 }
 
 export interface KeptMeeting {
-  /** Oldest first. Absent without any: nothing reads the screen yet. */
+  /** Oldest first. Absent without any. */
   screens?: KeptScreen[];
   /** The file also holds some that are damaged or over the bounds. */
   screensSkipped?: boolean;
