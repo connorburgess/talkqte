@@ -17,6 +17,7 @@ use tauri::Manager;
 const ONLY_NOTEBOOK: &str = "Only the notebook can change this.";
 const LAB_RUN: &str = "Lab runs do not read the screen.";
 const SESSION_OPEN: &str = "Not during a live session. Stop the live session first.";
+#[cfg(any(target_os = "macos", windows))]
 const MICROPHONE_BUSY: &str = "Stop the microphone check first.";
 const UNAVAILABLE: &str = "The notebook is unavailable.";
 const OTHER_SESSION: &str = "That session has ended.";
@@ -105,10 +106,6 @@ pub(crate) async fn allow_screen_reading<R: tauri::Runtime>(
         if !access.0.supported() {
             return Ok(setup(&access, &store));
         }
-        let state = app.state::<AppState>();
-        if state.0.lock().map_err(|_| UNAVAILABLE)?.live_session_open() {
-            return Err(SESSION_OPEN.into());
-        }
         #[cfg(any(target_os = "macos", windows))]
         if app
             .state::<crate::microphone::Controller>()
@@ -117,8 +114,16 @@ pub(crate) async fn allow_screen_reading<R: tauri::Runtime>(
         {
             return Err(MICROPHONE_BUSY.into());
         }
+        let granted = access.0.granted();
+        // Last, so that little can come between this and macOS's dialog. A
+        // session that starts in that moment, or while the dialog is open, is
+        // not held up for it.
+        let state = app.state::<AppState>();
+        if state.0.lock().map_err(|_| UNAVAILABLE)?.live_session_open() {
+            return Err(SESSION_OPEN.into());
+        }
         store.record(|settings| settings.screen_reading = Some(true));
-        if !access.0.granted() {
+        if !granted {
             access.0.request();
         }
         Ok(setup(&access, &store))

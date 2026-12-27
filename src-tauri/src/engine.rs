@@ -1147,6 +1147,8 @@ pub struct Engine {
     screens_dropped: usize,
     /// The IDs of those the person removed. In memory only.
     screens_removed: Vec<String>,
+    /// What their text was, so that it is not read again in this session.
+    screens_removed_text: crate::screen_text::Removed,
     /// Screens kept or removed, so the recovery writer copies either.
     screen_edits: u64,
     /// Zero until Focus changes during this session. Distinguishes an
@@ -1315,6 +1317,7 @@ impl Engine {
             screens: Vec::new(),
             screens_dropped: 0,
             screens_removed: Vec::new(),
+            screens_removed_text: Default::default(),
             screen_edits: 0,
             focus_edits: 0,
             ended_automatically: None,
@@ -1966,6 +1969,7 @@ impl Engine {
         self.revoke_processing();
         self.live_stopping = false;
         self.state.screen_reading = None;
+        self.screens_removed_text.clear();
         self.invalidate_evaluation();
         self.evaluated_cue = None;
         self.state.status = Status::Ended;

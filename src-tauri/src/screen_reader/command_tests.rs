@@ -26,10 +26,13 @@ struct Setup {
 }
 
 fn build(granted: bool, supported: bool) -> Setup {
-    let mac = Mac {
+    with(Mac {
         supported,
         ..Mac::new(granted)
-    };
+    })
+}
+
+fn with(mac: Mac) -> Setup {
     let requests = mac.requests.clone();
     let mut context = crate::application_context();
     context.config_mut().app.windows.clear();
@@ -175,6 +178,24 @@ fn allow_is_refused_during_a_session_or_a_microphone_check() {
         .state::<crate::microphone::Controller>()
         .opening_for_test();
     assert_eq!(allow(), Err(MICROPHONE_BUSY.into()));
+    assert_eq!((setup.asked(), setup.on()), (0, None));
+}
+
+#[test]
+fn a_session_that_starts_while_allow_asks_for_the_grant_gets_no_dialog() {
+    let app = std::sync::OnceLock::<tauri::AppHandle<MockRuntime>>::new();
+    let app = Arc::new(app);
+    let theirs = app.clone();
+    let mac = Mac::new(false);
+    *mac.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        let state = theirs.get().unwrap().state::<AppState>();
+        let mut runtime = state.0.lock().unwrap();
+        std::mem::forget(runtime.begin_live_start().unwrap());
+    }));
+    let setup = with(mac);
+    assert!(app.set(setup.app.handle().clone()).is_ok());
+    let allowed = setup.call("allow_screen_reading", json!({}));
+    assert_eq!(allowed, Err(SESSION_OPEN.into()));
     assert_eq!((setup.asked(), setup.on()), (0, None));
 }
 

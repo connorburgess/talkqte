@@ -184,7 +184,7 @@ pub fn kind(bundle_id: &str) -> Option<Kind> {
     }
 }
 
-pub(crate) fn is_self_bundle(bundle_id: &str) -> bool {
+fn is_self_bundle(bundle_id: &str) -> bool {
     bundle_id == "com.talkqte.desktop"
         || bundle_id.starts_with("com.talkqte.")
         || bundle_id.starts_with("app.talkqte.")
@@ -522,8 +522,8 @@ struct LiveCallTracker {
     last_speech: Option<Instant>,
     /// Keep recording restarts the quiet count at the next look.
     restart_quiet: bool,
-    /// The applications this session's call is in, for the screen reader.
-    call: crate::screen_reader::window::Call,
+    /// The applications seen in this session's call that `screen_reader` reads.
+    call: Vec<String>,
 }
 
 impl LiveCallTracker {
@@ -537,30 +537,30 @@ impl LiveCallTracker {
         self.lines_heard = None;
         self.last_speech = None;
         self.restart_quiet = false;
-        self.call = Default::default();
+        self.call.clear();
         self.prompt.take().is_some()
     }
 
-    /// Notes which known call apps and browsers hold the microphone now, and
-    /// did before. macOS doesn't name every holder (Safari's sound runs in a
+    /// Notes which call apps and browsers have held the microphone. macOS doesn't name every holder (Safari's sound runs in a
     /// helper; macOS 14.0 and 14.1 name none). An app in front stands in for
-    /// it only if its window's title will say by itself that it is a call.
+    /// it: only a window whose title names a call is read.
     fn note_call(&mut self, signals: &Signals) {
         let known = |app: &Frontmost| {
             let bundle = canonical_bundle_id(&app.bundle_id);
             (!is_self_bundle(bundle) && kind(bundle).is_some()).then(|| bundle.to_string())
         };
-        self.call.holding = signals.active_mic_apps.iter().filter_map(known).collect();
+        let mut apps: Vec<String> = signals.active_mic_apps.iter().filter_map(known).collect();
         let in_front = signals
             .frontmost
             .as_ref()
-            .filter(|_| self.call.holding.is_empty())
+            .filter(|_| apps.is_empty())
             .filter(|_| signals.camera_in_use || other_mic_active(signals))
-            .and_then(known)
-            .filter(|bundle| crate::screen_reader::window::named_by_title(bundle));
-        for bundle in self.call.holding.iter().cloned().chain(in_front) {
-            if !self.call.known.contains(&bundle) {
-                self.call.known.push(bundle);
+            .and_then(known);
+        apps.extend(in_front);
+        for bundle in apps {
+            let read = crate::screen_reader::window::app(&bundle).is_some();
+            if read && !self.call.contains(&bundle) {
+                self.call.push(bundle);
             }
         }
     }
@@ -861,9 +861,9 @@ impl Watcher {
         self.live_tracker.prompt.as_ref()
     }
 
-    /// The applications the running session's call is in, as far as macOS
-    /// names them. Bundle identifiers only.
-    pub(crate) fn live_call(&self) -> crate::screen_reader::window::Call {
+    /// The applications seen in the running session's call that the screen
+    /// reader reads, as far as macOS names them. Bundle identifiers only.
+    pub(crate) fn live_call(&self) -> Vec<String> {
         self.live_tracker.call.clone()
     }
 

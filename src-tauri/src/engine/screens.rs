@@ -49,6 +49,9 @@ impl Engine {
             return Err(NotKept::TooFewWords);
         }
         let text = pieces::arrange(&reading.pieces);
+        if self.screens_removed_text.covers(&text) {
+            return Err(NotKept::Removed);
+        }
         admit(&self.screens, reading.at_ms, &text)?;
         let screen = Screen {
             id: crate::meeting_history::new_id().map_err(|_| NotKept::NoSession)?,
@@ -96,6 +99,14 @@ impl Engine {
         // Also for a screen that has made room for later ones since.
         let withdrew = self.meeting_qa.forget_screens(ids);
         let before = self.screen_count();
+        // Only a running session can read the same slide again.
+        if self.state.live && self.state.status == super::Status::Running {
+            let earlier = self.resumed.iter().flat_map(|r| &r.earlier.screens);
+            let held = self.screens.iter().chain(earlier);
+            for screen in held.filter(|screen| ids.contains(&screen.id)) {
+                self.screens_removed_text.add(&screen.text);
+            }
+        }
         let gone = |screen: &Screen| ids.contains(&screen.id);
         self.screens.retain(|screen| !gone(screen));
         if let Some(resumed) = &mut self.resumed {
@@ -118,6 +129,7 @@ impl Engine {
     pub(super) fn clear_screens(&mut self) {
         self.screens.clear();
         self.screens_removed.clear();
+        self.screens_removed_text.clear();
         self.screens_dropped = 0;
         self.screen_edits = 0;
         self.state.screens = None;

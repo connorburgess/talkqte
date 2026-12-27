@@ -32,12 +32,8 @@ fn window(id: u32, owner: &str, title: &str) -> Window {
     }
 }
 
-fn call(apps: &[&str]) -> Call {
-    let apps: Vec<String> = apps.iter().map(|app| app.to_string()).collect();
-    Call {
-        known: apps.clone(),
-        holding: apps,
-    }
+fn call(apps: &[&str]) -> Vec<String> {
+    apps.iter().map(|app| app.to_string()).collect()
 }
 
 /// The ID of the window that is read.
@@ -89,7 +85,7 @@ fn a_browser_window_is_read_only_while_its_title_names_the_call() {
 }
 
 #[test]
-fn zoom_is_known_by_name_and_teams_by_what_is_left() {
+fn zoom_is_known_by_the_name_of_its_meeting_window() {
     let zoom = [
         window(1, ZOOM, "Zoom Workplace"),
         window(2, ZOOM, "Zoom Meeting"),
@@ -98,31 +94,40 @@ fn zoom_is_known_by_name_and_teams_by_what_is_left() {
     assert_eq!(chosen(&zoom, &[ZOOM]), Some(2));
     assert_eq!(chosen(&zoom[..1], &[ZOOM]), None);
     assert_eq!(chosen(&[window(1, ZOOM, "Zoom Meetings")], &[ZOOM]), None);
-
-    let main = window(1, TEAMS, "Chat | Ben Ortiz | Microsoft Teams");
-    let meeting = window(2, TEAMS, "Harbour Street weekly | Microsoft Teams");
-    let chat = window(3, TEAMS, "Ben Ortiz | Microsoft Teams");
-    assert_eq!(chosen(&[main.clone(), meeting.clone()], &[TEAMS]), Some(2));
-    assert_eq!(chosen(std::slice::from_ref(&main), &[TEAMS]), None);
-    // A chat in its own window looks like a meeting, so neither is certain.
-    let both = [main.clone(), meeting.clone(), chat.clone()];
-    assert_eq!(window::choose(&both, &call(&[TEAMS]), OWN), Choice::Several);
-    // Also with the meeting minimised: the chat isn't the only one.
-    let mut hidden = meeting.clone();
-    hidden.on_screen = false;
-    let both = [main.clone(), hidden, chat.clone()];
-    assert_eq!(window::choose(&both, &call(&[TEAMS]), OWN), Choice::Several);
-    // Once Teams lets the microphone go, the call is over for all we know.
-    let over = Call {
-        known: vec![TEAMS.into()],
-        holding: vec![],
-    };
-    assert_eq!(window::choose(&[main, chat], &over, OWN), Choice::None);
-    // A title of another form is not one that is known to be a meeting.
     assert_eq!(
-        chosen(&[window(1, TEAMS, "Microsoft Teams")], &[TEAMS]),
-        None
+        chosen(&[window(1, ZOOM, "Zoom Meeting 40-Minutes")], &[ZOOM]),
+        Some(1)
     );
+}
+
+#[test]
+fn no_window_of_another_app_is_read_whatever_its_title() {
+    for owner in [
+        TEAMS,
+        "com.microsoft.teams",
+        "com.cisco.webexmeetingsapp",
+        "app.tuple.app",
+        "co.around.Around",
+        "com.tinyspeck.slackmacgap",
+        "company.thebrowser.Browser",
+        "app.zen-browser.zen",
+        "company.thebrowser.dia",
+        "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera",
+    ] {
+        for title in [
+            "Harbour Street weekly | Microsoft Teams",
+            "Ben Ortiz | Microsoft Teams",
+            "Zoom Meeting",
+            CALL,
+        ] {
+            assert_eq!(
+                chosen(&[window(1, owner, title)], &[owner]),
+                None,
+                "{owner}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -138,20 +143,17 @@ fn two_windows_that_could_be_the_meeting_leave_both_unread() {
 }
 
 #[test]
-fn a_window_without_a_readable_title_is_not_read_and_leaves_no_other_certain() {
+fn a_window_without_a_readable_title_is_not_read() {
     assert_eq!(chosen(&[window(1, CHROME, "")], &[CHROME]), None);
-    assert_eq!(
-        chosen(&[window(1, "app.tuple.app", "")], &["app.tuple.app"]),
-        None
-    );
-    let meeting = window(1, TEAMS, "Harbour Street weekly | Microsoft Teams");
-    let mut untitled = window(2, TEAMS, "");
-    let apps = call(&[TEAMS]);
-    let seen = window::choose(&[meeting.clone(), untitled.clone()], &apps, OWN);
-    assert_eq!(seen, Choice::Several);
-    // Apps keep empty windows out of sight; those are nobody's meeting.
-    untitled.on_screen = false;
-    assert_eq!(chosen(&[meeting, untitled], &[TEAMS]), Some(1));
+    assert_eq!(chosen(&[window(1, ZOOM, "")], &[ZOOM]), None);
+}
+
+#[test]
+fn a_minimised_call_leaves_another_window_of_that_name_uncertain() {
+    let mut hidden = window(1, ZOOM, "Zoom Meeting");
+    hidden.on_screen = false;
+    let two = [hidden, window(2, ZOOM, "Zoom Webinar")];
+    assert_eq!(window::choose(&two, &call(&[ZOOM]), OWN), Choice::Several);
 }
 
 #[test]
@@ -194,13 +196,14 @@ fn the_calls_apps_are_those_that_held_the_microphone_in_this_session() {
     };
     // The browser's helper stands for the browser; the app in front doesn't.
     let seen = see(1, &["com.google.Chrome.helper"], TEAMS);
-    assert_eq!(seen, call(&[CHROME]));
-    // Nobody is named: only an app whose title says that it is a call.
-    let seen = see(1, &[], TEAMS);
-    assert_eq!((seen.known, seen.holding), (vec![CHROME.into()], vec![]));
+    assert_eq!(seen, [CHROME]);
+    // Nobody is named: the app in front, if it is one that is read.
+    assert_eq!(see(1, &[], TEAMS), [CHROME]);
     let seen = see(1, &["com.fictional.recorder"], "com.apple.Safari");
-    assert_eq!(seen.known, [CHROME, "com.apple.Safari"]);
-    assert_eq!(see(2, &[ZOOM], ZOOM), call(&[ZOOM]), "a new session");
+    assert_eq!(seen, [CHROME, "com.apple.Safari"]);
+    assert_eq!(see(2, &[ZOOM], ZOOM), [ZOOM], "a new session");
+    // A call in an app that is not read, with a browser in front.
+    assert!(see(3, &[TEAMS], CHROME).is_empty());
 }
 
 // ---- the desk ----
@@ -222,6 +225,8 @@ struct Scene {
     windows: Vec<Window>,
     /// What the window shows: its number makes the sample and the text.
     page: u8,
+    /// What its bar shows.
+    address: &'static str,
     failing: Option<At>,
     /// Changes to make at the nth time from now that something is called.
     plan: Vec<(At, usize, bool, Change)>,
@@ -253,6 +258,7 @@ impl Desk {
                 access: true,
                 windows: vec![window(1, CHROME, CALL)],
                 page: 1,
+                address: "meet.google.com/abc-defg-hij",
                 failing: None,
                 plan: Vec::new(),
                 log: Vec::new(),
@@ -362,14 +368,20 @@ impl Screen for Arc<Desk> {
         Ok(sample(picture.0))
     }
     fn recognise(&self, picture: Paper) -> Result<Vec<Piece>, Fault> {
-        self.call(At::Recognise, |_| {
-            vec![Piece {
-                text: text(picture.0),
-                x: 0.1,
-                y: 0.1,
-                w: 0.5,
-                h: 0.04,
-            }]
+        self.call(At::Recognise, |scene| {
+            let at = |text: &str, x, y| Piece {
+                text: text.into(),
+                x,
+                y,
+                w: 0.3,
+                h: 0.02,
+            };
+            vec![
+                at(PRIVATE, 0.1, 0.015),
+                at(scene.address, 0.12, 0.067),
+                at("Fictional bank account and clinic results", 0.1, 0.115),
+                at(&text(picture.0), 0.1, 0.3),
+            ]
         })
     }
 }
@@ -660,12 +672,57 @@ fn no_state_or_error_or_debug_text_can_carry_a_title() {
     assert!(!said.contains("salary") && !said.contains(CHROME), "{said}");
 }
 
+#[test]
+fn only_the_page_leaves_the_reader() {
+    let mut l = Looking::new();
+    l.look();
+    l.look();
+    let reading = l.readings.try_recv().unwrap();
+    let texts: Vec<_> = reading.pieces.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts, [text(1)]);
+}
+
+#[test]
+fn a_page_that_is_not_meets_keeps_nothing_and_is_no_failure() {
+    let mut l = Looking::new();
+    l.desk.change(|scene| scene.address = "example.test/notes");
+    for _ in 0..10 {
+        assert_eq!(l.look(), None);
+    }
+    assert_eq!(l.state(), ScreenReading::Reading);
+    assert_eq!(l.desk.count(At::Recognise), 1, "once, until it changes");
+    assert!(l.read().is_empty());
+    l.desk.change(|scene| {
+        scene.address = "meet.google.com/abc-defg-hij";
+        scene.page = 2;
+    });
+    l.look();
+    l.look();
+    assert_eq!(l.read(), [text(2)]);
+}
+
+#[test]
+fn windows_are_not_listed_until_an_app_that_is_read_is_in_the_call() {
+    let mut l = Looking::new();
+    l.shared.values().call.clear();
+    for _ in 0..3 {
+        assert_eq!(l.look(), None);
+    }
+    assert_eq!(l.desk.count(At::Windows), 0);
+    assert_eq!(l.state(), ScreenReading::Looking);
+    l.shared.values().call = call(&[CHROME]);
+    l.look();
+    assert_eq!(l.state(), ScreenReading::Reading);
+}
+
 // ---- with the app ----
 
 pub(crate) struct Mac {
     pub supported: bool,
     pub granted: Arc<AtomicBool>,
     pub requests: Arc<AtomicUsize>,
+    /// Happens while macOS is asked whether access is granted.
+    pub meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Mac {
@@ -674,6 +731,7 @@ impl Mac {
             supported: true,
             granted: Arc::new(AtomicBool::new(granted)),
             requests: Arc::default(),
+            meanwhile: Mutex::new(None),
         }
     }
 }
@@ -683,6 +741,10 @@ impl Grant for Mac {
         self.supported
     }
     fn granted(&self) -> bool {
+        let meanwhile = self.meanwhile.lock().unwrap().take();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
         self.granted.load(Ordering::SeqCst)
     }
     fn request(&self) {
@@ -780,6 +842,10 @@ impl App {
         let started = Instant::now();
         let mut runtime = self.state.0.lock().unwrap();
         let live = runtime.take_live_for_stop().unwrap();
+        assert!(
+            runtime.screen_reader.ended(),
+            "by Stop, not by a later tick"
+        );
         assert!(runtime.finish_live_session(live.session));
         started.elapsed()
     }
@@ -917,13 +983,56 @@ fn stop_and_turn_off_never_wait_and_keep_nothing_that_comes_later() {
 fn a_reading_that_waits_in_the_queue_at_stop_is_dropped() {
     let app = App::new(Some(true), true);
     app.start();
-    app.until("a recognition", |app| app.desk.recognising());
-    // No tick has taken it, or one has and kept it: nothing is added now.
-    let kept = app.kept();
+    // One tick names the call's app. No other comes to take the reading.
+    app.tick(500);
+    let started = Instant::now();
+    let waiting = |app: &App| {
+        app.desk.change(|scene| {
+            // The reader has gone on since, so it has handed over the text.
+            let read = scene.log.iter().position(|at| *at == At::Recognise);
+            read.is_some_and(|read| scene.log[read..].contains(&At::Windows))
+        })
+    };
+    while !waiting(&app) {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(QUICK);
+    }
+    assert!(app.kept().is_empty());
     app.stop();
     app.until("the reader's end", |app| app.idle());
     app.tick(20_000);
-    assert_eq!(app.kept(), kept);
+    assert!(app.kept().is_empty());
+}
+
+#[test]
+fn a_slide_that_was_removed_is_not_kept_again_in_that_session() {
+    let app = App::new(Some(true), true);
+    app.start();
+    app.until("the slide", |app| app.kept().len() == 1);
+    let remove = |app: &App| {
+        let mut runtime = app.state.0.lock().unwrap();
+        let screens = runtime.engine.session_screens().screens;
+        let ids: Vec<_> = screens.into_iter().map(|screen| screen.id).collect();
+        runtime.engine.forget_screens(&ids);
+    };
+    remove(&app);
+    // Another page, and the slide again: it looks new to the reader.
+    app.desk.change(|scene| scene.page = 2);
+    app.until("the next page", |app| app.kept().len() == 1);
+    let read = app.desk.count(At::Recognise);
+    app.desk.change(|scene| scene.page = 1);
+    app.until("the slide is read", |app| {
+        app.desk.count(At::Recognise) > read
+    });
+    for _ in 0..20 {
+        app.tick(20_000);
+        std::thread::sleep(QUICK);
+    }
+    assert_eq!(app.kept(), [text(2)]);
+    // Another session knows nothing of it.
+    app.stop();
+    app.start();
+    app.until("the slide", |app| app.kept() == [text(1)]);
 }
 
 #[test]

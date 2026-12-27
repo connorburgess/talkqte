@@ -379,7 +379,7 @@ impl Controller {
     }
 
     /// As while a microphone check opens its device. No device is used.
-    #[cfg(test)]
+    #[cfg(all(test, any(target_os = "macos", windows)))]
     pub(crate) fn opening_for_test(&self) {
         self.0.lock().unwrap().snapshot.status = Status::Starting;
     }

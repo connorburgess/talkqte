@@ -1,20 +1,17 @@
 //! Which window is the meeting's, from what macOS lists. Pure.
 //!
-//! One rule for each application, and none for most. A window is read only if
-//! it is certain which one it is: no window, or more than one that could be
-//! the meeting, and nothing is read. What the rules know of each title is
-//! from ordinary use of the apps and not from a check against them; a title
-//! that is not as expected means that nothing is read.
+//! Two kinds of window are read, each only while its own title says that it
+//! is the call: Google Meet in a browser whose tabs and address stand across
+//! the top (`page` then keeps the page's text alone), and Zoom. No window, or
+//! more than one with such a title, and nothing is read. What the rules know
+//! of each title is from ordinary use of the apps and not from a check
+//! against them; a title that is not as expected means that nothing is read.
 //!
-//! - **By name.** Google Meet in a browser, and Zoom: the title itself says
-//!   that this is the call. A browser's title is that of the tab it shows, so
-//!   the title is looked at again around every picture (`super::take`).
-//! - **By elimination.** Teams, and three apps that have only call windows:
-//!   the title is the meeting's own, so what is left is the meeting. Only
-//!   while that app itself holds the microphone.
-//! - **Never.** Every other app the call prompt knows (Slack, Discord,
-//!   WhatsApp and so on, and FaceTime): its window can be a private chat, and
-//!   no title that marks a call is known.
+//! No other app is read. In Teams a chat in its own window has a title of the
+//! same form as a meeting, and for the rest no title that marks a call is
+//! known, so what is read could be a private chat. Browsers that can keep
+//! tabs, the address or chats at the side (Arc, Zen, Dia, Vivaldi, Opera) are
+//! left out as well.
 
 /// Smaller windows are palettes, thumbnails and notices.
 const LEAST: (u32, u32) = (400, 300);
@@ -32,6 +29,7 @@ pub(crate) struct Window {
     pub on_screen: bool,
     /// An ordinary window, not a panel, a menu or the desktop.
     pub ordinary: bool,
+    /// In points.
     pub size: (u32, u32),
 }
 
@@ -41,22 +39,6 @@ impl std::fmt::Debug for Window {
     }
 }
 
-impl Window {
-    fn plausible(&self) -> bool {
-        self.ordinary && self.size.0 >= LEAST.0 && self.size.1 >= LEAST.1
-    }
-}
-
-/// The applications the session's call is in, by bundle identifier
-/// (`call_prompt::Watcher::live_call`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Call {
-    /// Seen to hold the microphone at some time in this session.
-    pub known: Vec<String>,
-    /// Those that hold it now.
-    pub holding: Vec<String>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Choice {
     None,
@@ -64,84 +46,55 @@ pub(crate) enum Choice {
     Several,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rule {
-    /// Any browser: the title of a Google Meet call.
-    Meet,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum App {
     Zoom,
-    Teams,
-    /// An app whose windows are all calls.
-    OnlyCalls,
+    Safari,
+    /// Chrome, Edge, Brave or Firefox: tabs on top, the address below them.
+    TabsOnTop,
 }
 
-fn rule(owner: &str) -> Option<Rule> {
+/// The apps that are read, by bundle identifier.
+pub(crate) fn app(owner: &str) -> Option<App> {
     Some(match owner {
-        "us.zoom.xos" => Rule::Zoom,
-        "com.microsoft.teams2" | "com.microsoft.teams" => Rule::Teams,
-        "com.cisco.webexmeetingsapp" | "app.tuple.app" | "co.around.Around" => Rule::OnlyCalls,
-        _ if crate::call_prompt::kind(owner) == Some(crate::call_prompt::Kind::Browser) => {
-            Rule::Meet
-        }
+        "us.zoom.xos" => App::Zoom,
+        "com.apple.Safari" => App::Safari,
+        "com.google.Chrome"
+        | "com.microsoft.edgemac"
+        | "com.brave.Browser"
+        | "org.mozilla.firefox" => App::TabsOnTop,
         _ => return None,
     })
 }
 
-/// Whether a window of `owner` says by its title that it is a call, so that
-/// it is enough to have seen `owner` in front during one.
-pub(crate) fn named_by_title(owner: &str) -> bool {
-    matches!(rule(owner), Some(Rule::Meet | Rule::Zoom))
-}
-
-/// The one window of `call` to read, from all that are listed. Also those not
-/// on screen count as a second candidate: a minimised meeting beside an open
-/// chat must not leave the chat as the only one.
-pub(crate) fn choose(windows: &[Window], call: &Call, own_pid: i32) -> Choice {
-    let mut found: Vec<&Window> = Vec::new();
-    for window in windows {
-        if window.pid == own_pid
-            || crate::call_prompt::is_self_bundle(&window.owner)
-            || !window.plausible()
-        {
-            continue;
-        }
-        let Some(rule) = rule(&window.owner) else {
-            continue;
-        };
-        let apps = match rule {
-            Rule::Meet | Rule::Zoom => &call.known,
-            Rule::Teams | Rule::OnlyCalls => &call.holding,
-        };
-        if apps.contains(&window.owner) && candidate(rule, window) {
-            found.push(window);
-        }
-    }
-    match found[..] {
-        [] => Choice::None,
-        [one] if one.on_screen && certain(one) => Choice::One(one.clone()),
-        [_] => Choice::None,
-        _ => Choice::Several,
+/// The one window to read, from all that are listed. `call` has the apps seen
+/// in the session's call (`call_prompt::Watcher::live_call`). A window that
+/// is not on screen is never read, but counts as a second one.
+pub(crate) fn choose(windows: &[Window], call: &[String], own_pid: i32) -> Choice {
+    let mut found = windows.iter().filter(|window| {
+        window.pid != own_pid
+            && window.ordinary
+            && window.size.0 >= LEAST.0
+            && window.size.1 >= LEAST.1
+            && call.contains(&window.owner)
+            && names_call(window)
+    });
+    match (found.next(), found.next()) {
+        (Some(one), None) if one.on_screen => Choice::One(one.clone()),
+        (Some(_), Some(_)) => Choice::Several,
+        _ => Choice::None,
     }
 }
 
-/// Whether `window` could be the meeting.
-fn candidate(rule: Rule, window: &Window) -> bool {
-    let title = window.title.as_deref();
-    match rule {
-        Rule::Meet => title.is_some_and(names_meet),
-        Rule::Zoom => title.is_some_and(names_zoom),
-        // A window without a title is no meeting to read, but if it can be
-        // seen it may be the one, and then no other is certain.
-        Rule::Teams => title.map_or(window.on_screen, |title| teams(title) != Teams::Main),
-        Rule::OnlyCalls => title.is_some() || window.on_screen,
-    }
-}
-
-/// Whether the only candidate is one by its title.
-fn certain(window: &Window) -> bool {
+fn names_call(window: &Window) -> bool {
     let Some(title) = window.title.as_deref() else {
         return false;
     };
-    rule(&window.owner) != Some(Rule::Teams) || teams(title) == Teams::Meeting
+    match app(&window.owner) {
+        Some(App::Zoom) => names_zoom(title),
+        Some(App::Safari | App::TabsOnTop) => names_meet(title),
+        None => false,
+    }
 }
 
 /// "Meet - abc-defg-hij", or "Meet - Weekly sync" for a meeting with a name,
@@ -174,15 +127,10 @@ fn names_meet(title: &str) -> bool {
 const BROWSER_NAMES: &[&str] = &[
     "Google Chrome",
     "Safari",
-    "Arc",
     "Mozilla Firefox",
     "Microsoft Edge",
     "Microsoft\u{200b} Edge",
     "Brave",
-    "Vivaldi",
-    "Opera",
-    "Zen Browser",
-    "Dia",
 ];
 
 /// "abc-defg-hij".
@@ -201,49 +149,4 @@ fn names_zoom(title: &str) -> bool {
             .strip_prefix(name)
             .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
     })
-}
-
-#[derive(PartialEq, Eq)]
-enum Teams {
-    /// The main window, in one of its sections.
-    Main,
-    /// "Weekly sync | Microsoft Teams". A chat in its own window has this
-    /// form too; beside a meeting that makes two.
-    Meeting,
-    Unknown,
-}
-
-fn teams(title: &str) -> Teams {
-    const SECTIONS: &[&str] = &[
-        "activity",
-        "apps",
-        "approvals",
-        "assignments",
-        "calendar",
-        "calls",
-        "chat",
-        "communities",
-        "copilot",
-        "files",
-        "new chat",
-        "onedrive",
-        "people",
-        "planner",
-        "search",
-        "settings",
-        "shifts",
-        "teams",
-        "teams and channels",
-    ];
-    let parts: Vec<String> = title
-        .split('|')
-        .map(|part| part.trim().to_lowercase())
-        .collect();
-    if parts.iter().any(|part| SECTIONS.contains(&part.as_str())) {
-        return Teams::Main;
-    }
-    match &parts[..] {
-        [name, app] if !name.is_empty() && app == "microsoft teams" => Teams::Meeting,
-        _ => Teams::Unknown,
-    }
 }

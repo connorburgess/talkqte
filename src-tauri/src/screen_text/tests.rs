@@ -363,3 +363,34 @@ fn a_full_queue_drops_the_reading_and_never_waits() {
     drop(worker);
     assert!(!handover.offer(reading(4)));
 }
+
+#[test]
+fn removed_text_is_known_again_with_another_clock_or_name() {
+    let slide = "Library refit: budget | 10:42\nShelving | £48,000 | Ordered\n\
+                 Lighting | £31,500 | Quote due 6 May\nAda Park";
+    let mut removed = Removed::default();
+    assert!(!removed.covers(slide));
+    removed.add(slide);
+    for again in [
+        slide.to_string(),
+        slide
+            .replace("10:42", "10:43")
+            .replace("Ada Park", "Ben Ortiz"),
+        // In other rows, and with signs read differently.
+        slide
+            .replace(" | ", "\n")
+            .replace("refit:", "refit")
+            .to_uppercase(),
+    ] {
+        assert!(removed.covers(&again), "{again}");
+    }
+    for other in [
+        "",
+        "Ada Park",
+        "Library refit: timeline\nWorks from 9 June, open on Saturdays\nAda Park",
+    ] {
+        assert_eq!(removed.covers(other), other == "Ada Park", "{other}");
+    }
+    removed.clear();
+    assert!(!removed.covers(slide));
+}

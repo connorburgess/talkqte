@@ -59,3 +59,18 @@ draw("gallery.png", paper: .black, ink: .white, boxes: faces, [
     Text(words: "Cleo Marsh", x: 890, y: 470, size: 16), Text(words: "Mute", x: 500, y: 660, size: 16),
     Text(words: "Share screen", x: 600, y: 660, size: 16), Text(words: "Leave", x: 760, y: 660, size: 16),
 ])
+
+// A browser window as it might look, one point a pixel: tabs, the address,
+// bookmarks, then a call's page with a slide. Every name is made up.
+draw("browser.png", paper: .white, ink: .black, [
+    Text(words: "Fictional salary review", x: 100, y: 13, size: 12),
+    Text(words: "Meet - abc-defg-hij", x: 340, y: 13, size: 12),
+    Text(words: "Inbox (3) - Fictional mail", x: 580, y: 13, size: 12),
+    Text(words: "meet.google.com/abc-defg-hij", x: 150, y: 53, size: 14),
+    Text(words: "Fictional bank", x: 40, y: 92, size: 12),
+    Text(words: "Clinic results", x: 180, y: 92, size: 12),
+    Text(words: "Garden plan for the spring", x: 80, y: 180, size: 40, bold: true),
+    Text(words: "Plant the hedge before the first of March", x: 80, y: 280, size: 26),
+    Text(words: "Order gravel for both paths", x: 80, y: 340, size: 26),
+    Text(words: "Ada Park", x: 80, y: 670, size: 14),
+])

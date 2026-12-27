@@ -17,6 +17,9 @@
 //!   and right after each picture and drops it unread if the window, its owner
 //!   or its title is not the same, or can't be read. A full picture must also
 //!   look like the samples it follows.
+//! - **The page, not the browser.** `page::text` keeps what stands below the
+//!   browser's bars, and only if the picture shows an address on
+//!   meet.google.com in them.
 //! - **On its own.** The reader never takes the session lock. `Shared` has a
 //!   lock of its own, held only to copy a value; no audio code knows it. No
 //!   one waits for the reader: Stop sets a flag, and whatever a slow capture
@@ -24,6 +27,7 @@
 //! - **Nothing said.** No text, title or picture is in an error, a state or a
 //!   log. `Fault` and `ScreenReading` have no room for one.
 
+pub(crate) mod page;
 pub(crate) mod window;
 
 use crate::screen_reader_commands::ScreenAccess;
@@ -42,7 +46,7 @@ use std::{
     },
     time::Duration,
 };
-use window::{Call, Choice, Window};
+use window::{Choice, Window};
 
 /// So many failures in a row end reading for the session.
 const MAX_FAILURES: u32 = 3;
@@ -105,7 +109,8 @@ pub(crate) struct Shared {
 }
 
 struct Values {
-    call: Call,
+    /// The apps seen in the call that are read (`window::app`).
+    call: Vec<String>,
     state: ScreenReading,
     /// The time of the last reading, and whether it was kept.
     outcome: Option<(u64, bool)>,
@@ -117,7 +122,7 @@ impl Shared {
             stopped: AtomicBool::new(false),
             at_ms: AtomicU64::new(0),
             values: Mutex::new(Values {
-                call: Call::default(),
+                call: Vec::new(),
                 state: ScreenReading::Looking,
                 outcome: None,
             }),
@@ -166,8 +171,12 @@ fn find<S: Screen>(screen: &S, shared: &Shared) -> Result<Choice, Fault> {
     if !screen.access() {
         return Err(Fault::NoAccess);
     }
-    let windows = screen.windows()?;
     let call = shared.values().call.clone();
+    if call.is_empty() {
+        // Nothing of the list could be read, so macOS is not asked for it.
+        return Ok(Choice::None);
+    }
+    let windows = screen.windows()?;
     let own = i32::try_from(std::process::id()).unwrap_or(-1);
     Ok(window::choose(&windows, &call, own))
 }
@@ -284,6 +293,11 @@ impl Reader {
         if shared.stopped() {
             return Err(Fault::Stopped);
         }
+        let Some(pieces) = page::text(&window, pieces) else {
+            // Not again until the window looks different.
+            self.settle.read(at_ms, sample, false);
+            return Ok(ScreenReading::Reading);
+        };
         let reading = Reading {
             session: session.into(),
             at_ms,
@@ -361,6 +375,11 @@ impl Slot {
     /// Ends reading at once. What comes later is dropped.
     pub(crate) fn end(&mut self) {
         self.running = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ended(&self) -> bool {
+        self.running.is_none()
     }
 }
 
@@ -440,7 +459,9 @@ impl crate::Runtime {
             let lab = crate::settings::lab_run();
             let kept = match self.engine.keep_screen(&reading, &names, lab) {
                 Ok(()) => true,
-                Err(NotKept::TooFewWords | NotKept::Same | NotKept::HourFull) => false,
+                Err(
+                    NotKept::TooFewWords | NotKept::Same | NotKept::Removed | NotKept::HourFull,
+                ) => false,
                 // To be read again.
                 Err(NotKept::TooSoon | NotKept::NoSession) => continue,
             };
@@ -554,6 +575,9 @@ pub(crate) mod system {
     }
 }
 
+#[cfg(test)]
+#[path = "screen_reader/page_tests.rs"]
+mod page_tests;
 #[cfg(test)]
 #[path = "screen_reader/tests.rs"]
 pub(crate) mod tests;

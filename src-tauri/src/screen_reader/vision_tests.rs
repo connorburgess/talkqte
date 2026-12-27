@@ -7,6 +7,7 @@ use objc2_core_graphics::{CGColorRenderingIntent, CGDataProvider};
 
 const BUDGET: &[u8] = include_bytes!("fixtures/budget.png");
 const TIMELINE: &[u8] = include_bytes!("fixtures/timeline.png");
+const BROWSER: &[u8] = include_bytes!("fixtures/browser.png");
 const GALLERY: &[u8] = include_bytes!("fixtures/gallery.png");
 
 fn picture(png: &[u8]) -> Picture {
@@ -65,6 +66,28 @@ fn light_type_on_a_dark_slide_and_a_small_note_are_read_in_order() {
     assert!(at("Timeline") < at("3 March"));
     assert!(at("3 March") < at("Tender opens 21 April"));
     assert!(at("Works from 9 June") < at("asbestos report"));
+}
+
+#[test]
+fn of_a_browsers_window_only_the_page_is_kept() {
+    let Some(found) = read("browser", BROWSER) else {
+        return;
+    };
+    let window = Window {
+        id: 1,
+        pid: 1,
+        owner: "com.google.Chrome".into(),
+        title: None,
+        on_screen: true,
+        ordinary: true,
+        size: (1_280, 720),
+    };
+    let kept = crate::screen_reader::page::text(&window, found).unwrap();
+    assert_eq!(
+        pieces::arrange(&kept),
+        "Garden plan for the spring\nPlant the hedge before the first of March\n\
+         Order gravel for both paths\nAda Park"
+    );
 }
 
 #[test]

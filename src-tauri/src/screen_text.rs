@@ -135,6 +135,54 @@ pub(crate) enum NotKept {
     TooFewWords,
     /// The last kept screen says the same.
     Same,
+    /// The person removed most of this text in this session.
+    Removed,
+}
+
+/// The text the person removed in the running session, so that the same
+/// slide, still shown, is not kept again. Holds a number for each line and
+/// not the line. In memory only.
+#[derive(Default)]
+pub(crate) struct Removed {
+    keys: std::hash::RandomState,
+    lines: std::collections::HashSet<u64>,
+}
+
+impl Removed {
+    pub(crate) fn add(&mut self, text: &str) {
+        for (key, _) in self.keyed(text) {
+            self.lines.insert(key);
+        }
+    }
+
+    /// Whether most of `text` was removed, counted in letters and digits, so
+    /// that a clock or a changed name does not make it another text.
+    pub(crate) fn covers(&self, text: &str) -> bool {
+        let (mut all, mut gone) = (0, 0);
+        for (key, length) in self.keyed(text) {
+            all += length;
+            gone += if self.lines.contains(&key) { length } else { 0 };
+        }
+        gone * 2 > all
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.lines.clear();
+    }
+
+    /// Each piece of each line, without case, spaces and signs, which
+    /// recognition does not always give alike.
+    fn keyed(&self, text: &str) -> Vec<(u64, usize)> {
+        use std::hash::BuildHasher;
+        text.split(['\n', '|'])
+            .map(|piece| {
+                let letters = piece.chars().filter(|c| c.is_alphanumeric());
+                letters.flat_map(char::to_lowercase).collect::<String>()
+            })
+            .filter(|piece| !piece.is_empty())
+            .map(|piece| (self.keys.hash_one(&piece), piece.chars().count()))
+            .collect()
+    }
 }
 
 /// Whether a screen with `text`, shown at `at_ms`, may join `kept`.
