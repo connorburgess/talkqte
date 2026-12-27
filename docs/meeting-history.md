@@ -147,7 +147,7 @@ On a Mac, with screen reading turned on in Settings, a live session [reads the t
 - **Where it goes.** Into the saved meeting and its recovery copy, through **Resume**, **Update saved meeting**, **Keep meeting** and **Discard**. Only [Ask](live-questions.md#text-from-a-shared-screen) uses it. It is left out of the Markdown export, search, meeting notes, prior context, series pages, cues, the live list and lab runs. **Keep new transcript only** leaves it out too.
 - **Don't save.** Nothing of it is written. As with the transcript, a part added to a meeting that is already saved is saved with that meeting.
 - **On the page.** A meeting that has some shows **Text from shared screens** with their number: a saved meeting before its transcript, the current one in **Ask**. **Show text** lists each with its time, oldest first, as plain text. A meeting without any shows nothing about screens.
-- **Removing.** One screen or all of them can be removed, from the running session or the saved meeting. It cannot be undone. **Remove all** asks first. If the saved meeting changed meanwhile, nothing is removed and the page shows it as it is now. The text is taken out of the recovery copies first and then out of the meeting's file, so after an error or a crash the meeting still shows what is still there. A removed screen doesn't come back with an older copy. A save, update or resume that had already copied the meeting drops the screen too. A recovery offer can still be kept or discarded, also if the removal failed partway. Removing all also clears entries that are damaged or over the bounds, which TalkQTE skips and never shows; opening a meeting clears nothing. The saved meeting's page says when its file holds some, and offers **Remove all** even if nothing else is left. The current meeting's page can't tell; open the saved meeting for that. A recovery copy written by another version loses only the screens that are removed by name. A recovery copy that can't be read is left alone, as when a meeting is deleted. A second meeting kept from a recovery keeps its own copy.
+- **Removing.** One screen or all of them can be removed, from the running session or the saved meeting. It cannot be undone. **Remove all** asks first. If the saved meeting changed meanwhile, nothing is removed and the page shows it as it is now. The text is taken out of the recovery copies first and then out of the meeting's file, so after an error or a crash the meeting still shows what is still there. A removed screen doesn't come back with an older copy. While the session runs, the same text is not kept again either, unless more than half of what the window shows is new. A later session, also one that resumes this meeting, no longer knows what was removed: if the same slide is shown again, it is kept again. A save, update or resume that had already copied the meeting drops the screen too. A recovery offer can still be kept or discarded, also if the removal failed partway. Removing all also clears entries that are damaged or over the bounds, which TalkQTE skips and never shows; opening a meeting clears nothing. The saved meeting's page says when its file holds some, and offers **Remove all** even if nothing else is left. The current meeting's page can't tell; open the saved meeting for that. A recovery copy written by another version loses only the screens that are removed by name. A recovery copy that can't be read is left alone, as when a meeting is deleted. A second meeting kept from a recovery keeps its own copy.
 - **Deleting.** **Delete** and **Delete all** take it with the meeting.
 - **An older build** [drops it](release-path.md#going-back-to-an-older-build).
 
@@ -702,13 +702,14 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
 - **Rust, screen text:** `screen_text/tests.rs` covers layout, limits and when a
   screen is read, `meeting_history/screens_tests.rs` the file and what must not
   read it, and `kept_screens_tests.rs` saving, resuming, removing, a crash at
-  each write and a deletion while text is being recognised. `tests/shared-screens.spec.ts` covers the pages in Chromium and
-  WebKit. All use made-up text.
+  each write and a deletion while text is being recognised.
+  `tests/shared-screens.spec.ts` covers the pages in Chromium and WebKit. All use made-up text.
 - **Rust, screen reader:** `screen_reader/tests.rs` runs the reader on made-up
   windows and pictures: which window is read, a tab switched around a picture,
   lost access, Stop and **Turn off** while macOS holds it up, a full queue and a
-  lab run. `command_tests.rs` covers the setting and the companion's refusal.
-  `vision_tests.rs` reads three made-up slides with Vision on macOS. No test
+  lab run. `page_tests.rs` covers what of a browser window is kept: tabs,
+  bookmarks, lookalike addresses, no bar. `command_tests.rs` covers the setting and the companion's refusal.
+  `vision_tests.rs` reads three made-up slides and a made-up browser window with Vision on macOS. No test
   looks at a screen or asks for access.
 - **Rust, storage:** `meeting_history_tests.rs` covers the round trip, search,
   owner-only modes, damaged, oversized and newer files, limits, folders and the
