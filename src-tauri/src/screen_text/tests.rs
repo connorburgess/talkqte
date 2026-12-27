@@ -274,22 +274,38 @@ fn a_change_within_fifteen_seconds_waits_for_them_to_pass() {
 }
 
 #[test]
-fn mark_and_ask_read_at_once_or_as_soon_as_the_limit_allows() {
+fn samples_of_two_windows_never_settle_together() {
     let mut settle = Settle::default();
-    settle.ask();
-    assert!(settle.look(1_000, &sample(0)), "not settled, but asked for");
-    settle.read(1_000, sample(0), true);
-    // Asked too soon after that one: read once 15 seconds have passed, though
-    // the screen has only just changed again.
-    settle.ask();
-    assert!(!settle.look(6_000, &sample(500)));
-    assert!(settle.look(16_000, &sample(900)));
-    settle.read(16_000, sample(900), true);
-    // The screen on show is kept already, so there is nothing to read, now or
-    // when it next changes.
-    settle.ask();
-    assert!(!settle.look(40_000, &sample(900)));
-    assert!(!settle.look(45_000, &sample(0)));
+    assert!(!settle.look(5_000, &sample(0)));
+    settle.unsettle();
+    assert!(!settle.look(10_000, &sample(0)), "the first of this window");
+    assert!(settle.look(15_000, &sample(0)));
+}
+
+#[test]
+fn a_picture_resembles_its_sample_through_fine_print_but_not_another_page() {
+    let page = |cell: fn(usize, usize) -> u8| {
+        let mut sample = sample(0);
+        for (at, value) in sample.0.iter_mut().enumerate() {
+            *value = cell(at / COLUMNS, at % COLUMNS);
+        }
+        sample
+    };
+    // Small type as two ways of scaling can leave it: striped, or one grey.
+    let striped = page(|row, _| if row % 2 == 0 { 255 } else { 215 });
+    let even = page(|_, _| 235);
+    assert!(!striped.agrees(&even));
+    assert!(striped.resembles(&even));
+    // A white page where a dark one with a slide in the middle was.
+    let slide = page(|row, column| {
+        let inside = (6..30).contains(&row) && (8..56).contains(&column);
+        if inside {
+            235
+        } else {
+            32
+        }
+    });
+    assert!(!slide.resembles(&even));
 }
 
 #[test]

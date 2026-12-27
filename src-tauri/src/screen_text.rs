@@ -1,21 +1,17 @@
 //! Text read from a shared screen, kept with the meeting so that Ask can use
 //! it: the bounds, and what a kept screen is.
 //!
-//! **Nothing reads the screen today.** There is no capture, no permission and
-//! no setting for it. A kept screen can only come from a meeting's own file or
-//! recovery copy, and no build writes one there: the only function that adds a
-//! screen, `Engine::keep_screen`, and all that prepares text for it (`pieces`,
-//! `settle`, `reader`), are compiled for tests alone. The reader to come
-//! removes those `cfg(test)`s, in a change of its own; `reader` says how it
-//! hands over what it read. A picture never comes this far: the input is text
-//! with positions.
+//! `screen_reader` reads the meeting's window and hands over text with
+//! positions (`reader`); `settle` says when, `pieces` makes lines of it, and
+//! `Engine::keep_screen` is the only function that adds a screen. A picture
+//! never comes this far.
 //!
 //! What happens at each limit:
 //!
 //! - **2,000 characters a screen.** The text ends at the last whole line that
 //!   fits and says that the rest was left out.
-//! - **One every 15 seconds.** A screen that comes sooner is not kept. One
-//!   asked for with Mark or Ask is read once the 15 seconds have passed.
+//! - **One every 15 seconds.** A screen that comes sooner is not kept, and is
+//!   read again once the 15 seconds have passed.
 //! - **120 an hour.** Further screens are not kept until the oldest of those
 //!   120 is an hour old.
 //! - **480 screens or 256 KiB a meeting.** The oldest go first. The text is
@@ -26,17 +22,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[cfg(test)]
 pub(crate) mod pieces;
-#[cfg(test)]
 pub(crate) mod reader;
-#[cfg(test)]
 pub(crate) mod settle;
 
 pub const MAX_CHARS: usize = 2_000;
-#[cfg(test)]
 pub const SPACING_MS: u64 = 15_000;
-#[cfg(test)]
 pub const MAX_PER_HOUR: usize = 120;
 pub const MAX_SCREENS: usize = 480;
 pub const MAX_BYTES: usize = 256 * 1024;
@@ -135,7 +126,6 @@ pub(crate) fn skips(value: &Value) -> bool {
 }
 
 /// Why a screen that was read is not kept.
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NotKept {
     /// Not the running session, or a lab run.
@@ -148,7 +138,6 @@ pub(crate) enum NotKept {
 }
 
 /// Whether a screen with `text`, shown at `at_ms`, may join `kept`.
-#[cfg(test)]
 pub(crate) fn admit(kept: &[Screen], at_ms: u64, text: &str) -> Result<(), NotKept> {
     const HOUR_MS: u64 = 3_600_000;
     let Some(last) = kept.last() else {

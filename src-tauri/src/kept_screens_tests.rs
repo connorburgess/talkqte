@@ -876,3 +876,69 @@ fn a_session_without_screens_is_published_as_before_and_no_other_view_has_their_
     assert!(!now.to_string().contains(ONE));
     assert_eq!((same, exported), (companion, export));
 }
+
+/// The meeting is stopped, kept and deleted while macOS still holds up a
+/// recognition. What it gives after that is nobody's.
+#[test]
+fn a_meeting_deleted_during_a_recognition_gets_nothing_from_it() {
+    use crate::screen_reader::tests::{in_a_call, Desk, QUICK};
+    use std::time::{Duration, Instant};
+
+    let app = App::new();
+    app.start(Some(SIBLING), false, false);
+    let desk = Desk::meeting();
+    let go = desk.hang_recognition();
+    {
+        let mut runtime = app.state.0.lock().unwrap();
+        let (session, theirs) = (runtime.engine.session(), desk.clone());
+        in_a_call(&mut runtime);
+        runtime.begin_screen_reading(session, true, true, QUICK, move |_| theirs);
+    }
+    let tick = || {
+        let mut runtime = app.state.0.lock().unwrap();
+        runtime.engine.advance(500);
+        runtime.tend_screen_reader();
+        drop(runtime);
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let started = Instant::now();
+    while !desk.recognising() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tick();
+    }
+    assert_eq!(desk.pictures(), 1);
+    app.stop(AfterSessionKeep::Ask, false);
+    let (id, _) = app.keep();
+    delete_meeting_in(&app.store, &app.state, &id).unwrap();
+    drop(go);
+    while desk.pictures() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tick();
+    }
+    for _ in 0..20 {
+        tick();
+    }
+    let runtime = app.state.0.lock().unwrap();
+    assert_eq!(runtime.engine.session_screens(), Default::default());
+    assert!(runtime.engine.state.screen_reading.is_none());
+    drop(runtime);
+    for file in walk(&app.root()) {
+        let held = fs::read(&file).unwrap_or_default();
+        let held = String::from_utf8_lossy(&held);
+        assert!(!held.contains("café"), "{file:?}");
+    }
+}
+
+fn walk(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).unwrap().flatten();
+    let paths = entries.map(|entry| entry.path());
+    paths
+        .flat_map(|path| {
+            if path.is_dir() {
+                walk(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
+}

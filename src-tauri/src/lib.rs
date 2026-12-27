@@ -152,6 +152,10 @@ mod provider_key_commands;
 pub mod provider_keys;
 mod recording_lifecycle;
 mod saved_meeting_notes;
+mod screen_reader;
+mod screen_reader_commands;
+#[cfg(target_os = "macos")]
+mod screen_reader_macos;
 pub mod screen_text;
 #[cfg(any(
     test,
@@ -224,6 +228,8 @@ struct Runtime {
     /// Opt-in macOS Calendar pre-call prompt: off unless the person turns it on.
     calendar: calendar::Watcher,
     calendar_agenda: calendar_agenda::Agenda,
+    /// The running session's reader of the meeting window, if it has one.
+    screen_reader: screen_reader::Slot,
     /// Matched calendar event title passed to the next live session start.
     pending_calendar_title: Option<String>,
     /// That event's start and end, when it was the only candidate: the
@@ -304,6 +310,7 @@ impl Default for Runtime {
             call_prompt: call_prompt::Watcher::default(),
             calendar: calendar::Watcher::default(),
             calendar_agenda: calendar_agenda::Agenda::default(),
+            screen_reader: screen_reader::Slot::default(),
             pending_calendar_title: None,
             pending_calendar_window: None,
             prepared: None,
@@ -3253,6 +3260,7 @@ async fn start_live_session_with(
         // Before capture, so every transcription feed of the session can
         // hand its audio to the local recording, when the person keeps one.
         recording_lifecycle::start(&app, session);
+        screen_reader::start(&app, session);
         companion::refresh(&app);
         let handle = app.clone();
         let controller = microphone.inner().clone();
@@ -3748,6 +3756,7 @@ fn run_application() {
         .manage(microphone::Controller::default())
         .manage(camera_check::Controller::for_app())
         .manage(meet_names_commands::Controller::for_app())
+        .manage(screen_reader_commands::ScreenAccess::for_app())
         .manage(dictation::Controller::default())
         .manage(menu_bar::Shown::default())
         .manage(login_item::LoginItems(login_item::for_app()))
@@ -3911,6 +3920,10 @@ fn run_application() {
             provider_key_commands::test_provider_key,
             provider_key_commands::remove_provider_key,
             permission_check::check_permissions,
+            screen_reader_commands::screen_reading_status,
+            screen_reader_commands::allow_screen_reading,
+            screen_reader_commands::set_screen_reading,
+            screen_reader_commands::stop_screen_reading,
             meet_names_commands::meet_names_check,
             meet_names_commands::meet_names_request_access,
             meet_names_commands::cancel_meet_names_check,
@@ -4059,7 +4072,8 @@ fn run_application() {
                     };
                     let before = runtime.engine.state.revision;
                     runtime.sync();
-                    if runtime.engine.state.revision != before {
+                    let unseen = runtime.tend_screen_reader();
+                    if unseen || runtime.engine.state.revision != before {
                         publish(&handle, &mut runtime);
                     }
                     // A live session whose microphone was refused, failed, or
@@ -4200,6 +4214,10 @@ fn run_application() {
                 ))]
                 lab_evaluator::cancel_active(lab_evaluator::ControlReason::Exit);
                 stop_local_checks(app);
+                // Only a flag; the reader's thread is not waited for.
+                if let Ok(mut runtime) = app.state::<AppState>().0.try_lock() {
+                    runtime.screen_reader.end();
+                }
                 microphone::stop_on_exit(app);
                 dictation::stop_on_exit(app);
                 // End any model call still in flight, and its helpers.

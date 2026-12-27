@@ -5,9 +5,9 @@
 //! holds its title, date, duration, the sources used, the transcript (with
 //! You/Them or diarized remote speaker labels, any per-meeting speaker renames,
 //! and echo marks where the session had both sources), the person's notes, the
-//! cues shown and, if the person kept them, the meeting notes. It has a place
-//! for text read from a shared screen (`screens`), which nothing fills yet,
-//! because TalkQTE does not read the screen. It never holds audio, a provider
+//! cues shown and, if the person kept them, the meeting notes. With screen
+//! reading on it holds the text read from the meeting's window (`screens`),
+//! never a picture. It never holds audio, a provider
 //! key, the person's name setting, focus lines, imported notes, note reminders,
 //! or the Still open list; the application's name is held only when the person
 //! chose to include it.
@@ -420,8 +420,8 @@ pub struct Content {
     pub commitments: Vec<ConfirmedCommitment>,
     /// Text read from a screen shared in the meeting, oldest first. Only Ask
     /// uses it. Left out of the export, search, notes, prior context, series
-    /// pages, cues and the live list. No build writes one yet: nothing reads
-    /// the screen (`screen_text`). Older builds ignore it, and drop it when
+    /// pages, cues and the live list. `screen_reader` reads them, if the
+    /// person turned that on. Older builds ignore it, and drop it when
     /// they next change the meeting.
     #[serde(
         default,

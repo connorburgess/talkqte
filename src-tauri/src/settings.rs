@@ -152,6 +152,11 @@ pub struct Settings {
     /// Keep a local audio recording of each live session, on this Mac only.
     /// Off unless the person turns it on; read when a session starts.
     pub record_audio: bool,
+    /// Read the text in the meeting's window during a session, on this Mac
+    /// only (`screen_reader`). `None` until the person presses **Allow** or
+    /// uses the switch, and then left out of the file: access that macOS
+    /// already gave for something else turns nothing on.
+    pub screen_reading: Option<bool>,
     /// Where the person last dragged the companion, as the window's top-left
     /// corner in physical pixels; `None` follows `companion_position`. The
     /// window is pulled back onto the display when it is restored.
@@ -216,6 +221,7 @@ impl Default for Settings {
             mention_cues: false,
             time_check: true,
             record_audio: false,
+            screen_reading: None,
             companion_dragged: None,
         }
     }
@@ -370,13 +376,14 @@ pub fn parse(bytes: &[u8]) -> Settings {
         mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
         time_check: field(&object, "timeCheckOn", defaults.time_check),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
+        screen_reading: object.get("screenReading").and_then(Value::as_bool),
         companion_dragged: companion_dragged(object.get("companionDragged")),
     }
 }
 
 /// The file's bytes for `settings`.
 pub fn render(settings: &Settings) -> Vec<u8> {
-    let value = json!({
+    let mut value = json!({
         "version": VERSION,
         "transcriptionProvider": settings.transcription_provider,
         "transcriptionLanguage": settings.transcription_language,
@@ -414,6 +421,9 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "speakerSidesFromAttendees": settings.speaker_sides_from_attendees,
         "suggestCalendarSeries": settings.suggest_calendar_series,
     });
+    if let Some(on) = settings.screen_reading {
+        value["screenReading"] = on.into();
+    }
     let mut bytes = serde_json::to_vec_pretty(&value).expect("settings serialize");
     bytes.push(b'\n');
     bytes
@@ -735,6 +745,7 @@ mod tests {
             mention_cues: true,
             time_check: false,
             record_audio: true,
+            screen_reading: Some(true),
             companion_dragged: Some((1_180, 640)),
         }
     }
@@ -831,6 +842,7 @@ mod tests {
                 "panels",
                 "questionSize",
                 "recordAudio",
+                "screenReading",
                 "sensitivity",
                 "speakerSidesFromAttendees",
                 "suggestCalendarSeries",
