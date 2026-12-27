@@ -6,13 +6,26 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Reading the meeting window — 27 December 2026
+
+The second half of text from a shared screen (**U10**), macOS only. The item stays open.
+
+- **What the person can do.** Press **Allow** under **Settings → Capture & prompts → Read the meeting window**, give macOS's permission and reopen TalkQTE. During a session TalkQTE then reads the text in the call's window, Google Meet in a browser or Zoom, on this Mac, and [Ask](live-questions.md#text-from-a-shared-screen) can use it. The companion says **Screen**; Ask shows the count and **Turn off for this session**. Nobody who has not pressed **Allow** sees anything new during a call.
+- **What is kept and sent.** Text only, with its meeting, and to the cue provider only with a question ([privacy](../PRIVACY.md#reading-the-meeting-window)).
+
+**Evidence.** The pages: Chromium and WebKit tests with a stand-in for the native side. No window was read, no permission was asked for and no real call has been tried.
+
+**Capability and documentation review.** README, PRIVACY.md, the macOS permission text, [Ask](live-questions.md), [meeting history](meeting-history.md), [architecture](architecture.md) and the [release path](release-path.md) were changed with this.
+
+**Next readiness blocker (U10):** nobody knows whether the right window is found, or whether what is read is useful, in Meet or Zoom. **Acceptance check:** check 42 [below](#native-mac-checks-still-open) passes, with the build and macOS version recorded.
+
 ## Settings, one press and shared-screen text — 27 December 2026
 
 Reviewed the diffs and source of [#1016 to #1019](https://github.com/connorburgess/talkqte/compare/c61435f5...01abdd72) (P3, U6, U7, U10). Neither this entry nor any of 26 December closes a roadmap item.
 
 - **Settings (#1017).** The keyboard focus returns to a control after its change is saved, and a question takes it on the safe answer. The keys section says every use of a key. **Glance view** is now **Cue text size**, **Question timing** is **Cue timing**, and **Floating question window** is **Show the companion**.
 - **One press during a call (#1018).** A held key, a second Enter or a double click no longer acts on what takes the button's place. A button that stops something always works, except for the second click of the double click that started it.
-- **Text from a shared screen (#1016, #1019).** The [store](meeting-history.md#text-from-a-shared-screen), the [Ask rules](live-questions.md#text-from-a-shared-screen) and the pages exist. **Nothing reads the screen:** there is no capture, permission or setting, so nobody using the app sees any of it.
+- **Text from a shared screen (#1016, #1019).** The [store](meeting-history.md#text-from-a-shared-screen), the [Ask rules](live-questions.md#text-from-a-shared-screen) and the pages exist. At that point nothing read the screen, so nobody using the app saw any of it; [reading the meeting window](#reading-the-meeting-window--27-december-2026) came next.
 
 **Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. No provider was asked a question with screen text.
 
@@ -190,6 +203,18 @@ This came with [Undo for a removed commitment](meeting-history.md#undo-after-rem
 This came with [one press during a call](#settings-one-press-and-shared-screen-text--27-december-2026):
 
 41. **Double presses in the companion.** With **Companion position** at **Bottom right**, start a session and double-click the live transcript button in the companion's bar. The window must grow under the still pointer and the transcript stay open, with nothing else pressed. Click another button at once: it must act. Close the transcript and repeat with **Top right**, where the window grows the other way. Then double-click **Start live session** in the notebook: the session must start and not be cancelled.
+
+This came with [reading the meeting window](#reading-the-meeting-window--27-december-2026). Only the owner grants the permission. Use fictional slides in calls between your own accounts:
+
+42. **Reading the meeting window.**
+    - **Permission.** Launch, start and stop a session: macOS must not ask to record the screen. Press **Allow**: macOS must ask once, and Settings must say to turn it on and reopen. Turn it on, quit and reopen: the words must be gone and the switch on.
+    - **The right window.** In Google Meet in Chrome and in Zoom, share a slide from the second account, with another document window open. The companion must say **Screen**. **Show text** in Ask must hold the slide's words and nothing from the other window, TalkQTE or a notification on this Mac. Record what else was read, such as names or chat. In Chrome, no tab title, address or bookmark may be in it. Repeat in full screen without the browser's bar, and in a Teams call: nothing may be read.
+    - **Beside the call.** In Chrome, put a second page beside the call in the same window, then show tabs at the side and a side panel. Their words are expected in the list: check that the warning in Settings covers what was kept.
+    - **Another tab.** In Chrome, switch to a tab that is not the call, then back. That tab's words must not be in the list.
+    - **Turn it off.** Choose **Turn off for this session**, pause and resume cues, and change the slide: no screen may be added. The next session must read again. Turn the switch off during a session: reading must stop at once.
+    - **Remove and ask.** Remove one screen while its slide is still shown: it must not come back. Stop, relaunch and open the saved meeting: it must stay removed. Asking needs separate approval for its cost: ask what a slide said. The answer must name the screen's time, and its **Show screen** button must open that text.
+    - **Companion.** With cues paused, audio recording on and prepared notes, **Screen** must be whole and the window must keep its height. Read the setting, the line in Ask and turning it off with VoiceOver.
+    - **Cost.** Record processor use during ten minutes of a shared slide, any capture indicator macOS shows, and any permission question during the call.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

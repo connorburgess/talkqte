@@ -137,6 +137,9 @@ for (const [size, width, height] of [
       const section = page.getByRole('region', { name: 'Meetings' });
       await expect(section).toContainText('never keys');
       await expect(section).toContainText(
+        'Text from the meeting window is saved too if Read the meeting window is on.',
+      );
+      await expect(section).toContainText(
         'Audio is saved only when Keep a local audio recording of each session is on',
       );
       await expect(section).toContainText(
@@ -197,6 +200,7 @@ test('each Settings section reads as one outline: section, then setting or group
       '4 Microphone check',
       '4 Camera check',
       '3 Keep a local audio recording of each session',
+      '3 Read the meeting window',
       '3 Check what Google Meet shows',
       '3 When a call starts',
       '3 Menu bar and login',

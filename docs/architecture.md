@@ -99,7 +99,11 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 ## Screen text boundary
 
-TalkQTE does not read the screen. `src-tauri/src/screen_text.rs` and its modules hold the rules for text that a later reader would supply: how pieces with positions become lines, when a screen is read, and the bounds. That reader would run on its own thread, never in an audio callback, and hand over text only, through a queue of two with `try_send`. All of that, and `Engine::keep_screen`, the only function that adds a screen, is compiled for tests alone. An ordinary build has only the parts that read a saved meeting's `screens`, send them with [Ask](live-questions.md#text-from-a-shared-screen) and [remove them](meeting-history.md#text-from-a-shared-screen). Three commands list and remove screens, for the notebook window only, and no command adds one.
+On macOS, a reader can supply the text in the meeting window while a session runs ([what is read, kept and sent](../PRIVACY.md#reading-the-meeting-window)). `src-tauri/src/screen_text.rs` and its modules hold the rules: how pieces with positions become lines, when a screen is read, and the bounds. The reader runs on its own thread, never in an audio callback, and hands over text only, through a queue of two with `try_send`. `Engine::keep_screen` is the only function that adds a screen. [Ask](live-questions.md#text-from-a-shared-screen) sends screens and the notebook [removes them](meeting-history.md#text-from-a-shared-screen).
+
+- **Commands,** for the notebook window only and refused in a lab run: three list and remove screens; `screen_reading_status`, `allow_screen_reading`, `set_screen_reading` and `stop_screen_reading` control the reader. No command adds a screen. Only `allow_screen_reading` may ask macOS for the permission.
+- **The setting** is `screenReading` in `settings.json`. While it is absent nothing is read, even if macOS already gives access.
+- **The session state** carries `screenReading` to both windows, only if it was on at Start: `looking`, `reading`, `unsure`, `stopped`, `noAccess` or `failed`. It never holds a window title, an app's name or text. The companion shows **Screen** for `reading` and nothing for the others.
 
 ## Boundaries
 

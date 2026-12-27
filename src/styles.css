@@ -2695,6 +2695,23 @@ svg {
 .companion-status .companion-listening {
   font-size: var(--text-xs);
 }
+/* The meeting window is being read. Under the glyphs and clear of them, so
+   it needs no room in the bar and moves nothing. */
+.companion-status:has(.companion-screen) {
+  position: relative;
+  align-self: stretch;
+}
+.companion-status .companion-screen {
+  position: absolute;
+  top: calc(50% + 10px);
+  left: 0;
+  color: var(--companion-muted);
+  font-family: var(--font);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 12px;
+  white-space: nowrap;
+}
 /* A state the glyph cannot say on its own is spelled out, on one line. */
 .companion-status [role='status']:not(.visually-hidden) {
   flex: 0 1 auto;
@@ -3522,6 +3539,12 @@ svg {
 }
 .setting .meet-names-permission p {
   margin: 0;
+}
+.setting .screen-reading-access {
+  color: var(--ink);
+}
+.setting .screen-reading-allow {
+  margin-top: var(--space-12);
 }
 /* The session's audio is kept on this Mac: a red dot and a short word,
    in the notebook's strip and the dock's bar alike. */
