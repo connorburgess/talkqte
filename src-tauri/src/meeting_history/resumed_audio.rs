@@ -428,6 +428,8 @@ impl Store {
             set_first_aside(recording, first)?;
             self.attach_audio_locked(id, recording, first)?;
         }
+        #[cfg(test)]
+        recovery_guard::interrupt("recording moved");
         self.settle_audio_locked(id);
         Ok(())
     }
@@ -640,13 +642,22 @@ impl Store {
             Ok(false) => {}
             Err(_) => return false,
         }
-        let plays = self.read_audio_parts(id);
-        let inside = self.unnumbered(id);
-        let noted = parts.into_iter().all(|offset| {
-            plays.iter().any(|(_, part)| part.offset_ms == offset)
-                || inside.iter().any(|(at, _)| *at == offset)
-                || self.note_missing_audio(id, offset).is_ok()
-        });
+        // Under the lock: another try that numbers a waiting part between the
+        // two looks would hide it from both, and it would be noted as missing.
+        let noted = {
+            let Ok(_guard) = self.lock.lock() else {
+                return false;
+            };
+            let plays = self.read_audio_parts(id);
+            #[cfg(test)]
+            recovery_guard::interrupt("between the looks");
+            let inside = self.unnumbered(id);
+            parts.into_iter().all(|offset| {
+                plays.iter().any(|(_, part)| part.offset_ms == offset)
+                    || inside.iter().any(|(at, _)| *at == offset)
+                    || self.note_missing_audio_locked(id, offset).is_ok()
+            })
+        };
         if full && noted {
             self.discard_recording(&dir);
         }
