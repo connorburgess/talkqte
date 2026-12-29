@@ -26,7 +26,7 @@ pub(crate) struct Piece {
 }
 
 impl Piece {
-    fn placed(&self) -> bool {
+    pub(crate) fn placed(&self) -> bool {
         [self.x, self.y, self.w, self.h]
             .iter()
             .all(|v| v.is_finite() && v.abs() <= 10.0)

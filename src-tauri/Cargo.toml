@@ -136,7 +136,7 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = ["
 security-framework = { version = "3", default-features = false }
 # One selected application's audio through ScreenCaptureKit, only after the
 # person chooses it in the notebook. Direct bindings, pinned.
-objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "SCStream", "SCError", "SCShareableContent", "block2", "dispatch2", "libc", "objc2-core-media", "objc2-core-graphics"] }
+objc2-screen-capture-kit = { version = "=0.3.2", default-features = false, features = ["std", "SCStream", "SCError", "SCShareableContent", "SCScreenshotManager", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-media", "objc2-core-graphics"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSObject", "NSArray", "NSDictionary", "NSError", "NSString", "NSUUID", "NSValue"] }
 dispatch2 = { version = "=0.3.1" }
 # The menu bar item (Tauri's status item, on the tray-icon crate already in
@@ -147,9 +147,18 @@ objc2-service-management = { version = "=0.3.2", default-features = false, featu
 
 objc2-core-media = { version = "=0.3.2", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMSync", "CMTime", "objc2-core-audio-types"] }
 objc2-core-audio-types = { version = "=0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+# The text in the meeting's window, read on this Mac (src/screen_reader_macos.rs):
+# a still picture of one window through ScreenCaptureKit above, whether macOS
+# allows it and the small grey sample from Core Graphics (already in the tree),
+# and Apple's own text recognition. Direct bindings, pinned.
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGWindow"] }
+objc2-vision = { version = "=0.3.2", default-features = false, features = ["std", "VNObservation", "VNRecognizeTextRequest", "VNRequest", "VNRequestHandler", "VNTypes", "objc2-core-foundation", "objc2-core-graphics"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFData"] }
+
+# Reads the made-up slides of src/screen_reader/vision_tests.rs from memory.
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGDataProvider"] }
 
 # Exercise the macOS import regression against the generated production ACL.
 tauri = { version = "2.13", features = ["test"] }

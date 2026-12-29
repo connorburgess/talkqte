@@ -9,6 +9,7 @@ import * as meetingQaFixture from './native-meeting-qa';
 import * as calendarAgendaFixture from './native-calendar-agenda';
 import * as historyFixture from './native-meeting-history';
 import * as screensFixture from './native-screens';
+import * as screenReadingFixture from './native-screen-reading';
 import * as preparedFixture from './native-prepared-meetings';
 import * as speakerNamesFixture from './native-speaker-names';
 import { mockIPC } from '@tauri-apps/api/mocks';
@@ -771,6 +772,8 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     revision: Math.max(session.revision, 1_000) + 1,
     session: String(historySession),
   };
+  // As in Rust: absent from Stop on.
+  if (next.status !== 'running') delete next.screenReading;
   if (session && next.session !== session.session) delete next.markedLines;
   if (wasRunning && next.status !== 'running' && session.markedLines?.length)
     historyFixture.setEndedMarks(liveMarks(session));
@@ -861,6 +864,7 @@ async function startLive(
     durationMs: 18_446_744_073_709_552_000,
     transcript: [],
     cue: null,
+    screenReading: screenReadingFixture.atStart(),
   });
   await send({ status: 'listening', activity: 'active', canStart: false });
   await sendProcessing({
@@ -935,6 +939,13 @@ mockIPC(
       return meetingQaFixture.command(command, args, session);
     if (screensFixture.commands.includes(command))
       return screensFixture.command(command, args, session);
+    if (screenReadingFixture.commands.includes(command))
+      return screenReadingFixture.command(
+        command,
+        args,
+        session,
+        microphone.status !== 'off' && microphone.status !== 'error',
+      );
     if (calendarAgendaFixture.commands.includes(command))
       return calendarAgendaFixture.command(command, args);
     if (meetingNotesFixture.commands.includes(command))
@@ -1645,6 +1656,7 @@ mockIPC(
         return structuredClone(savedSettings.panels);
       case 'reset_settings':
         savedSettings.resets++;
+        screenReadingFixture.reset();
         preparedFixture.clear();
         savedSettings.panels = { sidebarWidth: null, notesRatio: null };
         callPrompt = {
@@ -2575,6 +2587,7 @@ window.nameTest = {
   current: () => session.userName,
 };
 screensFixture.connect(publish);
+screenReadingFixture.connect(publish);
 window.liveTest = {
   start: startLive,
   session: () => structuredClone(session),

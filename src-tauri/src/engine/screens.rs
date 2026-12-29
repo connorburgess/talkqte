@@ -1,6 +1,5 @@
-//! The screens kept with the running or ended session. See `screen_text`:
-//! nothing reads the screen today, so an ordinary build only ever has those
-//! of a resumed meeting's earlier parts, and never any.
+//! The screens kept with the running or ended session. See `screen_text` for
+//! what one is, and `screen_reader` for where they come from.
 use super::Engine;
 use crate::{meeting_history::Content, screen_text::Screen};
 use serde::Serialize;
@@ -28,10 +27,10 @@ pub struct SessionScreens {
 }
 
 impl Engine {
-    /// The one way into the store, and compiled for tests only: while nothing
-    /// reads the screen, an ordinary build has no code that adds one. The
-    /// worker behind `screen_text::reader::Handover` will call it.
-    #[cfg(test)]
+    /// The one way into the store, for the app's tick alone
+    /// (`Runtime::tend_screen_reader`), which takes readings from
+    /// `screen_text::reader::Handover`. Refuses one from any session but the
+    /// running one, so nothing read late is kept after Stop.
     pub(crate) fn keep_screen(
         &mut self,
         reading: &crate::screen_text::reader::Reading,
@@ -50,6 +49,9 @@ impl Engine {
             return Err(NotKept::TooFewWords);
         }
         let text = pieces::arrange(&reading.pieces);
+        if self.screens_removed_text.covers(&text) {
+            return Err(NotKept::Removed);
+        }
         admit(&self.screens, reading.at_ms, &text)?;
         let screen = Screen {
             id: crate::meeting_history::new_id().map_err(|_| NotKept::NoSession)?,
@@ -60,6 +62,22 @@ impl Engine {
         self.screens_dropped += fit(&mut self.screens);
         self.screens_changed();
         Ok(())
+    }
+
+    /// The names this Mac knows of people in the call, which video tiles show.
+    pub(crate) fn names_on_screen(&self) -> Vec<String> {
+        let named = self.state.speaker_names.values();
+        named.chain(&self.state.user_name).cloned().collect()
+    }
+
+    pub(crate) fn set_screen_reading(
+        &mut self,
+        reading: Option<crate::screen_reader::ScreenReading>,
+    ) {
+        if self.state.screen_reading != reading {
+            self.state.screen_reading = reading;
+            self.changed();
+        }
     }
 
     pub(crate) fn session_screens(&self) -> SessionScreens {
@@ -81,6 +99,14 @@ impl Engine {
         // Also for a screen that has made room for later ones since.
         let withdrew = self.meeting_qa.forget_screens(ids);
         let before = self.screen_count();
+        // Only a running session can read the same slide again.
+        if self.state.live && self.state.status == super::Status::Running {
+            let earlier = self.resumed.iter().flat_map(|r| &r.earlier.screens);
+            let held = self.screens.iter().chain(earlier);
+            for screen in held.filter(|screen| ids.contains(&screen.id)) {
+                self.screens_removed_text.add(&screen.text);
+            }
+        }
         let gone = |screen: &Screen| ids.contains(&screen.id);
         self.screens.retain(|screen| !gone(screen));
         if let Some(resumed) = &mut self.resumed {
@@ -103,6 +129,7 @@ impl Engine {
     pub(super) fn clear_screens(&mut self) {
         self.screens.clear();
         self.screens_removed.clear();
+        self.screens_removed_text.clear();
         self.screens_dropped = 0;
         self.screen_edits = 0;
         self.state.screens = None;

@@ -6,8 +6,10 @@ Superseded on 25 November 2026: the notebook's choice of one application was
 removed when live sessions moved to the Core Audio system-audio tap
 ([system audio plan](system-audio-plan.md)). The host and the
 `application_audio` command are still compiled into every macOS build, but
-nothing in the notebook sends `list`, `review` or a start, so an ordinary
-build never asks macOS for Screen & System Audio Recording. Only the
+nothing in the notebook sends `list`, `review` or a start, so in an ordinary
+build this host never asks macOS for Screen & System Audio Recording. (The
+[screen reader](architecture.md#screen-text-boundary) asks for that same
+permission, only from its **Allow** in Settings.) Only the
 development launch settings below reach the listing. The rest of this
 section records the host as it was wired on 24 November.
 

@@ -163,7 +163,7 @@ export function focusQuietly(
       element.removeEventListener('keydown', quiet);
     else if (
       event.key === 'Enter' ||
-      (event.key === ' ' && element.matches('button'))
+      (event.key === ' ' && element.matches('button, [role="switch"]'))
     )
       event.preventDefault();
   };
