@@ -3927,6 +3927,7 @@ fn run_application() {
             provider_key_commands::transcription_language,
             provider_key_commands::set_transcription_language,
             companion::companion_anchor,
+            companion::drag_companion,
             pick_context_file,
             read_context_file_path,
             import_context_notes,

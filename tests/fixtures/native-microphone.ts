@@ -1299,6 +1299,10 @@ mockIPC(
           sourceDateEpoch: null,
         };
       }
+      case 'drag_companion':
+        // The browser has no native window to move: the call is recorded in
+        // `calls`, and `liveTest.putDown` stands for the drop.
+        return true;
       case 'companion_anchor':
         edgeAsked = true;
         if (edgeReply === 'fail')
@@ -2382,6 +2386,7 @@ declare global {
       listOffCalls: () => boolean[];
       /** The edge the native companion window keeps when it grows. */
       anchor: (edge: 'top' | 'bottom') => Promise<void>;
+      putDown: () => Promise<void>;
       /** Whether the page has asked for the edge; it listens first. */
       edgeAsked: () => boolean;
       /** Whether the page's read of the edge is waiting for an answer. */
@@ -2585,6 +2590,7 @@ window.liveTest = {
   setQuestionSize: (questionSize) => publish({ questionSize }),
   setLiveList: (liveList) => publish({ liveList }),
   listOffCalls: () => [...listOffCalls],
+  putDown: () => emit('companion:put-down', null),
   anchor: (edge) => {
     companionEdge = edge;
     return emit('companion:anchor', edge);

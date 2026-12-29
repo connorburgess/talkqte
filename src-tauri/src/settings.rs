@@ -161,12 +161,18 @@ pub struct Settings {
     /// corner in physical pixels; `None` follows `companion_position`. The
     /// window is pulled back onto the display when it is restored.
     pub companion_dragged: Option<(i32, i32)>,
+    /// The top-left corner of the display it was dragged to. The corner above
+    /// is then the bar's own, which is the window's unless a card was open
+    /// above it. `None` in a file written before this was saved, when the bar
+    /// was always at the window's top.
+    pub companion_dragged_display: Option<(i32, i32)>,
 }
 
 /// The largest coordinate a saved companion position may hold; anything
 /// beyond it is ignored as damaged.
 const MAX_COMPANION_COORDINATE: i64 = 100_000;
 
+/// A saved corner of the companion or of its display.
 fn companion_dragged(value: Option<&Value>) -> Option<(i32, i32)> {
     let pair = value?.as_array()?;
     if pair.len() != 2 {
@@ -222,6 +228,7 @@ impl Default for Settings {
             time_check: true,
             record_audio: false,
             companion_dragged: None,
+            companion_dragged_display: None,
         }
     }
 }
@@ -372,6 +379,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
         time_check: field(&object, "timeCheckOn", defaults.time_check),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
         companion_dragged: companion_dragged(object.get("companionDragged")),
+        companion_dragged_display: companion_dragged(object.get("companionDraggedDisplay")),
     }
 }
 
@@ -392,6 +400,10 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "questionSize": settings.question_size,
         "companionPosition": settings.companion_position,
         "companionDragged": settings.companion_dragged.map(|(x, y)| json!([x, y])),
+        "companionDraggedDisplay": settings
+            .companion_dragged
+            .and(settings.companion_dragged_display)
+            .map(|(x, y)| json!([x, y])),
         "sensitivity": settings.sensitivity,
         "mentionCuesOn": settings.mention_cues,
         "timeCheckOn": settings.time_check,
@@ -740,6 +752,7 @@ mod tests {
             time_check: false,
             record_audio: true,
             companion_dragged: Some((1_180, 640)),
+            companion_dragged_display: Some((0, 0)),
         }
     }
 
@@ -820,6 +833,7 @@ mod tests {
                 "callPrompt",
                 "checkForUpdatesAtLaunch",
                 "companionDragged",
+                "companionDraggedDisplay",
                 "companionPosition",
                 "cueModelOverride",
                 "cueOwnerDateRuleOn",
@@ -1552,6 +1566,24 @@ mod tests {
             parse(&render(&dragged)).companion_dragged,
             Some((-1_440, 320))
         );
+        // With the display it was on, which goes when a preset is chosen.
+        let mut placed = Settings {
+            companion_dragged_display: Some((-1_920, 0)),
+            ..dragged
+        };
+        assert_eq!(parse(&render(&placed)), placed);
+        placed.companion_dragged = None;
+        assert_eq!(parse(&render(&placed)).companion_dragged_display, None);
+        // A file from before the display was saved, and one where only the
+        // display is damaged, still say where the companion was put.
+        for old in [
+            &br#"{"version": 1, "companionDragged": [-1440, 320]}"#[..],
+            br#"{"version": 1, "companionDragged": [-1440, 320], "companionDraggedDisplay": [0]}"#,
+        ] {
+            let read = parse(old);
+            assert_eq!(read.companion_dragged, Some((-1_440, 320)));
+            assert_eq!(read.companion_dragged_display, None);
+        }
         for bad in [
             &br#"{"version": 1, "companionDragged": [1]}"#[..],
             br#"{"version": 1, "companionDragged": [1, 2, 3]}"#,

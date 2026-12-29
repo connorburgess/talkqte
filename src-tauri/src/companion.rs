@@ -122,10 +122,120 @@ fn clamp_transcript_height(height: f64, work_max: Option<f64>) -> f64 {
     }
 }
 
-/// The companion's frame for a mode. A position the person dragged the
-/// window to wins over the Settings preset: its top-left corner is kept,
-/// pulled back inside the work area when the window grows or the display
-/// changes.
+/// The bar's height in logical pixels: the whole window at rest.
+const BAR_HEIGHT: f64 = 76.0;
+
+fn bar_height(scale: f64) -> i32 {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    (BAR_HEIGHT * scale).round() as i32
+}
+
+/// The edge of the window the bar sits on. It stays put while a card opens
+/// and closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edge {
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    /// As the page names it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+/// Where the person put the companion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The bar's top-left corner in physical pixels, whichever way a card
+    /// opens from it.
+    pub bar: (i32, i32),
+    /// The top-left corner of the display it was put on. Displays of
+    /// different scales can share physical coordinates, so the bar alone does
+    /// not always say which one. `None` in a place saved before this was.
+    pub display: Option<(i32, i32)>,
+}
+
+/// A connected display, in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Display {
+    position: (i32, i32),
+    /// The work area, without the menu bar and the Dock.
+    origin: (i32, i32),
+    area: (u32, u32),
+    scale: f64,
+}
+
+impl Display {
+    fn of(monitor: &tauri::Monitor) -> Self {
+        let area = monitor.work_area();
+        Self {
+            position: (monitor.position().x, monitor.position().y),
+            origin: (area.position.x, area.position.y),
+            area: (area.size.width, area.size.height),
+            scale: monitor.scale_factor(),
+        }
+    }
+
+    /// Whether a window is wholly inside the work area.
+    fn holds(&self, frame: Frame) -> bool {
+        let inside = |at: i32, size: u32, from: i32, room: u32| {
+            at >= from && i64::from(at) + i64::from(size) <= i64::from(from) + i64::from(room)
+        };
+        inside(frame.x, frame.width, self.origin.0, self.area.0)
+            && inside(frame.y, frame.height, self.origin.1, self.area.1)
+    }
+
+    /// The edge a bar put at `y` keeps: a card opens away from the nearer
+    /// end of the display, so it does not have to push the bar.
+    fn edge_at(&self, y: i32) -> Edge {
+        let bar = i64::from(bar_height(self.scale));
+        let height = i64::from(self.area.1);
+        let y = (i64::from(y) - i64::from(self.origin.1)).clamp(0, (height - bar).max(0));
+        if 2 * y + bar >= height {
+            Edge::Bottom
+        } else {
+            Edge::Top
+        }
+    }
+}
+
+/// The bar's top-left corner in a window that has it on `edge`.
+fn bar_in(frame: Frame, edge: Edge, scale: f64) -> (i32, i32) {
+    let y = match edge {
+        Edge::Top => frame.y,
+        Edge::Bottom => frame.y + frame.height as i32 - bar_height(scale),
+    };
+    (frame.x, y)
+}
+
+/// The display a place is on, if it is still connected. A place saved
+/// without one is on the display its bar's middle is in.
+fn display_of(place: Place, displays: &[Display]) -> Option<usize> {
+    if let Some(position) = place.display {
+        return displays.iter().position(|d| d.position == position);
+    }
+    displays.iter().position(|d| {
+        let within = |at: f64, from: i32, room: u32| {
+            at >= f64::from(from) && at < f64::from(from) + f64::from(room)
+        };
+        let middle = f64::from(place.bar.1) + f64::from(bar_height(d.scale)) / 2.0;
+        let centre = f64::from(place.bar.0) + COMPACT_WIDTH * d.scale / 2.0;
+        within(centre, d.origin.0, d.area.0) && within(middle, d.origin.1, d.area.1)
+    })
+}
+
+/// The companion's frame for a mode. A bar the person put somewhere wins
+/// over the Settings preset: the window grows from it, away from the edge
+/// given with it, and is pulled back inside the work area if it would leave.
 #[allow(clippy::too_many_arguments)]
 fn frame_at(
     origin: (i32, i32),
@@ -134,7 +244,7 @@ fn frame_at(
     mode: Mode,
     position: CompanionPosition,
     text_size: QuestionSize,
-    dragged: Option<(i32, i32)>,
+    dragged: Option<((i32, i32), Edge)>,
     transcript_height: Option<f64>,
 ) -> Frame {
     let scale = if scale.is_finite() && scale > 0.0 {
@@ -158,7 +268,7 @@ fn frame_at(
         Mode::Prompt => PROMPT_HEIGHT,
         Mode::ListPeek { tall: false } => QUESTION_HEIGHT,
         Mode::ListPeek { tall: true } => LIST_PEEK_TALL_HEIGHT,
-        _ => 76.0,
+        _ => BAR_HEIGHT,
     } + if question && text_size == QuestionSize::Large {
         // Large text wraps more in the narrow window.
         LARGE_EXTRA
@@ -181,16 +291,22 @@ fn frame_at(
         top
     };
     let (x, y) = match dragged {
-        Some((dx, dy)) => (
-            i64::from(dx).clamp(
-                i64::from(origin.0),
-                i64::from(origin.0) + i64::from(area.0.saturating_sub(width)),
-            ),
-            i64::from(dy).clamp(
-                i64::from(origin.1),
-                i64::from(origin.1) + i64::from(area.1.saturating_sub(height)),
-            ),
-        ),
+        Some(((bar_x, bar_y), edge)) => {
+            let within = |at: i64, from: i32, room: u32, size: u32| {
+                let from = i64::from(from);
+                at.clamp(from, from + i64::from(room.saturating_sub(size)))
+            };
+            let bar = (bar_height(scale) as u32).min(height);
+            let bar_y = within(bar_y.into(), origin.1, area.1, bar);
+            let y = match edge {
+                Edge::Top => bar_y,
+                Edge::Bottom => bar_y + i64::from(bar) - i64::from(height),
+            };
+            (
+                within(bar_x.into(), origin.0, area.0, width),
+                within(y, origin.1, area.1, height),
+            )
+        }
         None => (
             i64::from(origin.0) + i64::from(x),
             i64::from(origin.1) + i64::from(y),
@@ -204,20 +320,13 @@ fn frame_at(
     }
 }
 
-/// Whether the window keeps its bottom edge when it grows: the bottom-right
-/// preset does, unless the person dragged the window, whose top-left corner
-/// is then kept. The page puts the bar on that edge, so a cue grows out of
-/// the bar without the bar moving on screen.
-fn anchored_at_bottom(position: CompanionPosition, dragged: Option<(i32, i32)>) -> bool {
-    position == CompanionPosition::BottomRight && dragged.is_none()
-}
-
-/// The edge the companion window keeps, as the page names it.
-fn edge(position: CompanionPosition, dragged: Option<(i32, i32)>) -> &'static str {
-    if anchored_at_bottom(position, dragged) {
-        "bottom"
+/// The edge the window keeps at a Settings preset, so a cue grows out of the
+/// bar without the bar moving on screen.
+fn preset_edge(position: CompanionPosition) -> Edge {
+    if position == CompanionPosition::BottomRight {
+        Edge::Bottom
     } else {
-        "top"
+        Edge::Top
     }
 }
 
@@ -237,24 +346,42 @@ pub fn companion_anchor(
         .engine
         .state
         .companion_position;
-    let dragged = window
+    let shown = window
         .0
         .lock()
         .map_err(|_| "The companion is unavailable.")?
-        .dragged;
-    Ok(edge(position, dragged))
+        .edge;
+    Ok(shown.unwrap_or(preset_edge(position)).name())
+}
+
+/// The companion is being moved, by the person's drag or by something else
+/// such as a window manager. Its frame is left alone until it is put down.
+#[derive(Clone, Copy, Debug)]
+struct Hand {
+    /// Where the window was when it was picked up; unknown when the first
+    /// sign was the window having moved.
+    from: Option<(i32, i32)>,
+    /// When it last moved, or was picked up.
+    moved: Instant,
 }
 
 #[derive(Default)]
 pub struct Placement {
     /// The mode and frame last applied to the window.
     applied: Option<(Mode, Option<Frame>)>,
-    /// The top-left corner the person dragged the window to, in physical
-    /// pixels, until a Settings preset replaces it. Saved in the settings
-    /// file shortly after the drag ends, and restored at launch.
-    dragged: Option<(i32, i32)>,
-    /// Counts drags, so only the last of a burst of moves is saved.
-    drag_saves: u64,
+    /// The edge the page was last told the bar is on.
+    edge: Option<Edge>,
+    /// The display the window was last placed on, by its top-left corner.
+    display: Option<(i32, i32)>,
+    /// Where the person put the companion, until a Settings preset replaces
+    /// it. Saved in the settings file on each drop, and restored at launch.
+    dragged: Option<Place>,
+    /// A card that was open when the companion was put down, and the edge its
+    /// bar was on. It stays exactly where it was put; the way cards open
+    /// there is taken up by the next one, when nothing on screen has to move.
+    put_down_open: Option<(Mode, Edge)>,
+    /// Set while the companion is being moved.
+    hand: Option<Hand>,
     /// The position our own move will end at, and when it was requested.
     /// Moved events until then are the window settling (a resize moves the
     /// top-left corner first, then the move lands), not a drag; after
@@ -270,6 +397,17 @@ pub struct Placement {
     transcript_height: Option<f64>,
     /// Upper logical height allowed by the active monitor's work area.
     transcript_max_height: Option<f64>,
+}
+
+/// What a placement check does with the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// Nothing: the companion is being moved.
+    Held,
+    /// Waits for a leaving cue to fold away.
+    Fold(Duration),
+    /// Puts the window where it belongs.
+    Place,
 }
 
 /// How long the app's own move may take to land.
@@ -308,8 +446,33 @@ impl Placement {
         }
     }
 
-    /// Records a Moved event. Returns true when it was a drag by the person.
+    /// What a placement check may do now. While the companion is being moved
+    /// nothing may resize or place it: it would jump, or drop the drag.
+    /// `settle` checks again once it is put down.
+    fn next_step(&mut self, mode: Mode, now: Instant, reduce_motion: bool) -> Step {
+        if self.hand.is_some() {
+            return Step::Held;
+        }
+        // Let a leaving cue fold away before the window shrinks to the bar.
+        match self.leave_wait(mode, now, reduce_motion) {
+            Some(wait) => Step::Fold(wait),
+            None => Step::Place,
+        }
+    }
+
+    /// The person pressed on the companion to move it.
+    fn pick_up(&mut self, from: Option<(i32, i32)>, now: Instant) {
+        self.hand = Some(Hand { from, moved: now });
+        self.expected = None;
+    }
+
+    /// Records a Moved event. Returns true when it is the first sign that
+    /// something other than the app is moving the window.
     fn note_move(&mut self, position: (i32, i32), now: Instant) -> bool {
+        if let Some(hand) = &mut self.hand {
+            hand.moved = now;
+            return false;
+        }
         if let Some((expected, since)) = self.expected {
             if position == expected {
                 self.expected = None;
@@ -327,55 +490,244 @@ impl Placement {
         if ours {
             return false;
         }
-        self.dragged = Some(position);
-        // Reapply on the next refresh so a grown window stays on the display.
-        self.applied = None;
+        self.hand = Some(Hand {
+            from: None,
+            moved: now,
+        });
         true
+    }
+
+    /// Takes the hand off once the button is up and the window has stopped.
+    /// `pressed` is None where the button cannot be read; a longer rest then
+    /// stands for letting go.
+    fn let_go(&mut self, pressed: Option<bool>, now: Instant) -> Option<Hand> {
+        let hand = self.hand?;
+        let rest = match (pressed, hand.from) {
+            (Some(true), _) => return None,
+            (Some(false), Some(_)) => REST_MS,
+            // A window manager may still be animating it.
+            (Some(false), None) => FOREIGN_REST_MS,
+            (None, _) => UNREADABLE_REST_MS,
+        };
+        if now.duration_since(hand.moved) < Duration::from_millis(rest) {
+            return None;
+        }
+        self.hand.take()
+    }
+
+    /// The window was put down at `frame`, on `on`. Returns true when that is
+    /// a new place to keep and save.
+    fn put_down(&mut self, hand: Hand, frame: Frame, on: Display, connected: &[Display]) -> bool {
+        // A press that moved nothing.
+        if hand.from == Some((frame.x, frame.y)) {
+            return false;
+        }
+        // The system moves windows off a display that is unplugged. That is
+        // not the person's choice of place.
+        if hand.from.is_none()
+            && self
+                .display
+                .is_some_and(|gone| !connected.iter().any(|d| d.position == gone))
+        {
+            self.applied = None;
+            return false;
+        }
+        let mode = self.applied.map_or(Mode::Compact, |(mode, _)| mode);
+        let edge = self.edge.unwrap_or(Edge::Top);
+        self.dragged = Some(Place {
+            bar: bar_in(frame, edge, on.scale),
+            display: Some(on.position),
+        });
+        self.put_down_open = (mode != Mode::Compact && on.holds(frame)).then_some((mode, edge));
+        // The frame it has now, so a pull-back is a change and no change is not.
+        self.applied = Some((mode, Some(frame)));
+        self.display = Some(on.position);
+        true
+    }
+
+    /// The window's frame on a display, and the edge its bar is on.
+    fn layout(
+        &mut self,
+        mode: Mode,
+        position: CompanionPosition,
+        text_size: QuestionSize,
+        on: Display,
+    ) -> (Frame, Edge) {
+        let transcript_height = self.transcript_height;
+        let at = |dragged| {
+            frame_at(
+                on.origin,
+                on.area,
+                on.scale,
+                mode,
+                position,
+                text_size,
+                dragged,
+                transcript_height,
+            )
+        };
+        let Some(place) = self.dragged else {
+            self.put_down_open = None;
+            return (at(None), preset_edge(position));
+        };
+        if let Some((open, edge)) = self.put_down_open.take() {
+            let frame = at(Some((place.bar, edge)));
+            let same_display = place.display == Some(on.position);
+            let bar_stays = bar_in(frame, edge, on.scale) == place.bar;
+            if mode != Mode::Compact && same_display && (mode == open || bar_stays) {
+                self.put_down_open = Some((mode, edge));
+                return (frame, edge);
+            }
+        }
+        let edge = on.edge_at(place.bar.1);
+        (at(Some((place.bar, edge))), edge)
     }
 }
 
-/// How long the window must stay put after a drag before its position is
-/// saved, so a drag writes the settings file once, not on every move.
-const DRAG_SAVE_MS: u64 = 600;
+/// How long the window must be still, with the button up, before a drag
+/// counts as over.
+const REST_MS: u64 = 60;
+/// The same for a window something else moved, which may animate it.
+const FOREIGN_REST_MS: u64 = 300;
+/// The same where the button cannot be read.
+const UNREADABLE_REST_MS: u64 = 600;
+/// How often a held companion is looked at.
+const HAND_POLL_MS: u64 = 30;
 
-/// The companion window reported a new position. One the app did not ask
-/// for is a drag by the person, and is kept from then on, and saved once the
-/// window has stayed put for `DRAG_SAVE_MS`.
+/// Whether the main mouse button is down, where that can be asked. Runs on
+/// the main thread.
+#[cfg(target_os = "macos")]
+fn button_down() -> Option<bool> {
+    Some(crate::companion_macos::button_down())
+}
+
+#[cfg(windows)]
+fn button_down() -> Option<bool> {
+    Some(crate::companion_windows::button_down())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn button_down() -> Option<bool> {
+    None
+}
+
+/// The page asks to move the companion: the person pressed on a part of it
+/// that is not a control and does not scroll. The system then moves the
+/// window with the pointer. Returns false when the button is already up.
+/// Takes and returns nothing about the position.
+#[tauri::command]
+pub fn drag_companion(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<WindowState>,
+) -> Result<bool, String> {
+    if button_down() == Some(false) {
+        return Ok(false);
+    }
+    let from = window.outer_position().ok().map(|at| (at.x, at.y));
+    // Before the drag starts, so nothing can resize the window under it.
+    state
+        .0
+        .lock()
+        .map_err(|_| "The companion is unavailable.")?
+        .pick_up(from, Instant::now());
+    let started = window.start_dragging();
+    watch_hand(&app);
+    started
+        .map(|_| true)
+        .map_err(|_| "The companion could not be moved.".into())
+}
+
+/// The companion window reported a new position.
 pub fn moved(app: &tauri::AppHandle, position: (i32, i32)) {
-    let save = {
-        let window = app.state::<WindowState>();
-        let Ok(mut placement) = window.0.lock() else {
-            return;
-        };
-        if !placement.note_move(position, Instant::now()) {
-            return;
-        }
-        placement.drag_saves = placement.drag_saves.wrapping_add(1);
-        placement.drag_saves
-    };
+    let window = app.state::<WindowState>();
+    let foreign = window
+        .0
+        .lock()
+        .is_ok_and(|mut placement| placement.note_move(position, Instant::now()));
+    if foreign {
+        watch_hand(app);
+    }
+}
+
+/// Looks at a moving companion until it is put down, on the main thread.
+fn watch_hand(app: &tauri::AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(DRAG_SAVE_MS));
-        let latest = app
-            .state::<WindowState>()
-            .0
-            .lock()
-            .ok()
-            .filter(|placement| placement.drag_saves == save)
-            .and_then(|placement| placement.dragged);
-        if let Some(position) = latest {
-            crate::settings_commands::record(&app, |settings| {
-                settings.companion_dragged = Some(position);
-            });
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(HAND_POLL_MS));
+        let (tell, told) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        let asked = app.run_on_main_thread(move || {
+            let _ = tell.send(settle(&handle));
+        });
+        // An answer that cannot come means the app is closing.
+        if asked.is_err() || told.recv().unwrap_or(true) {
+            return;
         }
     });
 }
 
-/// The saved dragged position, at launch. The frame pulls it back onto the
-/// display if that display is gone or smaller.
-pub fn restore_drag(app: &tauri::AppHandle, position: Option<(i32, i32)>) {
+/// Keeps the place of a companion that has been put down, and applies what
+/// waited for it. Returns true when nothing is moving any more.
+fn settle(app: &tauri::AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("cue") else {
+        return true;
+    };
+    let placed = {
+        let state = app.state::<WindowState>();
+        let Ok(mut placement) = state.0.lock() else {
+            return true;
+        };
+        let Some(hand) = placement.let_go(button_down(), Instant::now()) else {
+            return placement.hand.is_none();
+        };
+        let connected: Vec<Display> = monitors(app, &window).iter().map(Display::of).collect();
+        let on = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| select_monitor(app, &window));
+        match (window.outer_position(), window.outer_size(), on) {
+            (Ok(at), Ok(size), Some(on)) => placement.put_down(
+                hand,
+                Frame {
+                    x: at.x,
+                    y: at.y,
+                    width: size.width,
+                    height: size.height,
+                },
+                Display::of(&on),
+                &connected,
+            ),
+            _ => false,
+        }
+    };
+    let _ = window.emit("companion:put-down", ());
+    if placed {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let place = app
+                .state::<WindowState>()
+                .0
+                .lock()
+                .ok()
+                .and_then(|placement| placement.dragged);
+            crate::settings_commands::record(&app, |settings| {
+                settings.companion_dragged = place.map(|place| place.bar);
+                settings.companion_dragged_display = place.and_then(|place| place.display);
+            });
+        });
+    }
+    refresh(app);
+    true
+}
+
+/// The saved place, at launch. The frame pulls it back onto a display if
+/// its own is gone or smaller.
+pub fn restore_drag(app: &tauri::AppHandle, place: Option<Place>) {
     if let Ok(mut placement) = app.state::<WindowState>().0.lock() {
-        placement.dragged = position;
+        placement.dragged = place;
+        placement.put_down_open = None;
         placement.applied = None;
     }
 }
@@ -385,9 +737,10 @@ pub fn restore_drag(app: &tauri::AppHandle, position: Option<(i32, i32)>) {
 pub fn reset_drag(app: &tauri::AppHandle) {
     if let Ok(mut placement) = app.state::<WindowState>().0.lock() {
         placement.dragged = None;
+        placement.put_down_open = None;
         placement.applied = None;
-        // A save still waiting from a drag must not bring it back.
-        placement.drag_saves = placement.drag_saves.wrapping_add(1);
+        // A drag still going on must not bring it back.
+        placement.hand = None;
     }
 }
 
@@ -448,41 +801,51 @@ pub fn refresh(app: &tauri::AppHandle) {
         let Ok(mut placement) = state.0.lock() else {
             return;
         };
-        // Let a leaving cue fold away before the window shrinks to the bar.
         let already_waiting = placement.leaving.is_some();
-        if let Some(wait) = placement.leave_wait(mode, Instant::now(), reduce_motion()) {
-            if !already_waiting {
-                let later = handle.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(wait);
-                    refresh(&later);
-                });
+        match placement.next_step(mode, Instant::now(), reduce_motion()) {
+            Step::Held => return,
+            Step::Fold(wait) => {
+                if !already_waiting {
+                    let later = handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(wait);
+                        refresh(&later);
+                    });
+                }
+                return;
             }
-            return;
+            Step::Place => {}
         }
         let mut scale = 1.0;
         let layout = if mode == Mode::Hidden {
             None
         } else {
-            // Follow the active display (frontmost call/browser app or cursor),
-            // falling back to the notebook's display and then primary.
-            let Some(monitor) = select_monitor(&handle, &window) else {
+            // A companion the person put somewhere stays on that display.
+            // Otherwise follow the active display (frontmost call/browser app
+            // or cursor), falling back to the notebook's display and then
+            // primary.
+            let own = placement.dragged.and_then(|place| {
+                let monitors = monitors(&handle, &window);
+                let displays: Vec<Display> = monitors.iter().map(Display::of).collect();
+                display_of(place, &displays).map(|at| displays[at])
+            });
+            let Some(on) =
+                own.or_else(|| select_monitor(&handle, &window).as_ref().map(Display::of))
+            else {
                 return;
             };
-            let area = monitor.work_area();
-            scale = monitor.scale_factor();
-            placement.transcript_max_height =
-                Some(max_logical_transcript_height(area.size.height, scale));
-            Some(frame_at(
-                (area.position.x, area.position.y),
-                (area.size.width, area.size.height),
-                scale,
-                mode,
-                cue.companion_position,
-                cue.question_size,
-                placement.dragged,
-                placement.transcript_height,
-            ))
+            scale = on.scale;
+            placement.transcript_max_height = Some(max_logical_transcript_height(on.area.1, scale));
+            let (frame, edge) =
+                placement.layout(mode, cue.companion_position, cue.question_size, on);
+            placement.display = Some(on.position);
+            // Before the frame changes, so the page has the bar on the edge
+            // that stays put. It rarely changes: only with a preset or a drag.
+            if placement.edge != Some(edge) {
+                placement.edge = Some(edge);
+                let _ = window.emit("companion:anchor", edge.name());
+            }
+            Some(frame)
         };
         let currently_visible = window.is_visible().unwrap_or(false);
         if !should_apply(placement.applied, mode, layout, currently_visible) {
@@ -492,14 +855,6 @@ pub fn refresh(app: &tauri::AppHandle) {
             return;
         }
         placement.expected = layout.map(|frame| ((frame.x, frame.y), Instant::now()));
-        if layout.is_some() {
-            // Before the frame changes, so the page has the bar on the edge
-            // that stays put. It rarely changes: only with a preset or a drag.
-            let _ = window.emit(
-                "companion:anchor",
-                edge(cue.companion_position, placement.dragged),
-            );
-        }
         let result = if let Some(frame) = layout {
             set_frame(&window, frame, scale).and_then(|_| show_window(&window))
         } else {
@@ -671,16 +1026,20 @@ fn monitor_bounds(monitor: &tauri::Monitor) -> MonitorBounds {
     }
 }
 
-fn select_monitor(
-    handle: &tauri::AppHandle,
-    window: &tauri::WebviewWindow,
-) -> Option<tauri::Monitor> {
-    let monitors = handle
+fn monitors(handle: &tauri::AppHandle, window: &tauri::WebviewWindow) -> Vec<tauri::Monitor> {
+    handle
         .available_monitors()
         .ok()
         .filter(|list| !list.is_empty())
         .or_else(|| window.available_monitors().ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn select_monitor(
+    handle: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+) -> Option<tauri::Monitor> {
+    let monitors = monitors(handle, window);
     let main_window = handle.get_webview_window("main");
     let main_mon = main_window
         .as_ref()
@@ -1053,122 +1412,296 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_sits_on_the_edge_that_stays_put_when_a_cue_grows() {
-        // The default preset grows upward from its bottom edge.
-        assert!(anchored_at_bottom(CompanionPosition::BottomRight, None));
-        // Top presets, and any window the person dragged, keep their top.
+    fn a_preset_keeps_the_bar_on_the_edge_that_stays_put_when_a_cue_grows() {
+        // The default preset grows upward from its bottom edge, the rest
+        // downward from their top.
+        assert_eq!(preset_edge(CompanionPosition::BottomRight), Edge::Bottom);
         for position in [
             CompanionPosition::TopLeft,
             CompanionPosition::TopCenter,
             CompanionPosition::TopRight,
         ] {
-            assert!(!anchored_at_bottom(position, None));
+            assert_eq!(preset_edge(position), Edge::Top);
         }
-        assert!(!anchored_at_bottom(
-            CompanionPosition::BottomRight,
-            Some((300, 200))
-        ));
-        // The page reads the same answer when it loads.
-        assert_eq!(edge(CompanionPosition::BottomRight, None), "bottom");
-        assert_eq!(edge(CompanionPosition::TopRight, None), "top");
-        assert_eq!(
-            edge(CompanionPosition::BottomRight, Some((300, 200))),
-            "top"
-        );
-        // And the frames agree: bottom right keeps the bar's bottom edge,
-        // a dragged window its top edge.
-        let at = |mode, dragged| {
-            frame_at(
-                (0, 0),
-                (1600, 1000),
-                1.0,
-                mode,
-                CompanionPosition::BottomRight,
-                QuestionSize::Standard,
-                dragged,
-                None,
-            )
-        };
-        let (bar, cue) = (at(Mode::Compact, None), at(Mode::Question, None));
+        // The page's names for them.
+        assert_eq!((Edge::Top.name(), Edge::Bottom.name()), ("top", "bottom"));
+        // And the frames agree.
+        let mut placement = Placement::default();
+        let (bar, _) = show(&mut placement, Mode::Compact, DESK);
+        let (cue, edge) = show(&mut placement, Mode::Question, DESK);
+        assert_eq!(edge, Edge::Bottom);
         assert_eq!(bar.y + bar.height as i32, cue.y + cue.height as i32);
-        let dragged = Some((300, 200));
-        assert_eq!(at(Mode::Compact, dragged).y, at(Mode::Question, dragged).y);
     }
 
-    #[test]
-    fn a_dragged_position_is_kept_and_pulled_back_inside_the_display() {
-        let at = |mode, dragged| {
-            frame_at(
-                (0, 0),
-                (1600, 1000),
-                1.0,
-                mode,
-                CompanionPosition::BottomRight,
-                QuestionSize::Standard,
-                dragged,
-                None,
-            )
-        };
-        // Where the person put it, not the preset corner.
-        let moved = at(Mode::Question, Some((300, 200)));
-        assert_eq!((moved.x, moved.y), (300, 200));
-        assert_ne!((moved.x, moved.y), {
-            let preset = at(Mode::Question, None);
-            (preset.x, preset.y)
-        });
-        // A cue arriving near the bottom edge moves it up, not off.
-        let grown = at(Mode::Question, Some((300, 850)));
-        assert_eq!(grown.y + grown.height as i32, 1000);
-        assert_eq!(grown.x, 300);
-        // A position past the right edge, or above the top, is pulled in.
-        let far = at(Mode::Compact, Some((2000, -50)));
-        assert_eq!(far.x + far.width as i32, 1600);
-        assert_eq!(far.y, 0);
-        // A display left of the primary keeps negative coordinates.
-        let left = frame_at(
-            (-1600, -900),
-            (1600, 860),
-            1.0,
-            Mode::Question,
-            CompanionPosition::TopLeft,
+    /// A made-up 1600 by 1000 display with a 25-pixel menu bar.
+    const DESK: Display = Display {
+        position: (0, 0),
+        origin: (0, 25),
+        area: (1600, 975),
+        scale: 1.0,
+    };
+    /// A smaller one to its left, at twice the scale.
+    const SIDE: Display = Display {
+        position: (-2400, -100),
+        origin: (-2400, -100),
+        area: (2400, 1400),
+        scale: 2.0,
+    };
+
+    /// What `refresh` does with a mode, without a window.
+    fn show(placement: &mut Placement, mode: Mode, on: Display) -> (Frame, Edge) {
+        let (frame, edge) = placement.layout(
+            mode,
+            CompanionPosition::BottomRight,
             QuestionSize::Standard,
-            Some((-1700, -950)),
-            None,
+            on,
         );
-        assert_eq!((left.x, left.y), (-1600, -900));
+        placement.applied = Some((mode, Some(frame)));
+        placement.edge = Some(edge);
+        placement.display = Some(on.position);
+        (frame, edge)
+    }
+
+    /// The person drags the window to a corner and lets go.
+    fn drag_to(placement: &mut Placement, corner: (i32, i32), on: Display) -> bool {
+        let frame = placement.applied.unwrap().1.unwrap();
+        placement.pick_up(Some((frame.x, frame.y)), Instant::now());
+        let hand = placement.hand.take().unwrap();
+        let (x, y) = corner;
+        placement.put_down(hand, Frame { x, y, ..frame }, on, &[DESK, SIDE])
+    }
+
+    fn bar_after(frame: Frame, edge: Edge) -> (i32, i32) {
+        bar_in(frame, edge, 1.0)
     }
 
     #[test]
-    fn only_a_move_the_app_did_not_ask_for_counts_as_a_drag() {
-        let start = Instant::now();
-        let frame = Frame {
-            x: 1160,
-            y: 640,
-            width: 420,
-            height: 340,
+    fn a_card_opens_away_from_the_nearer_end_of_the_display_and_the_bar_stays() {
+        for (corner, opens) in [
+            ((300, 40), Edge::Top),
+            ((300, 400), Edge::Top),
+            ((300, 600), Edge::Bottom),
+            ((300, 900), Edge::Bottom),
+        ] {
+            let mut placement = Placement::default();
+            show(&mut placement, Mode::Compact, DESK);
+            assert!(drag_to(&mut placement, corner, DESK));
+            // Every card, and the bar between them, leaves the bar where the
+            // person put it.
+            for mode in [
+                Mode::Compact,
+                Mode::Question,
+                Mode::Compact,
+                Mode::ListPeek { tall: true },
+                Mode::Question,
+            ] {
+                let (frame, edge) = show(&mut placement, mode, DESK);
+                assert_eq!(edge, opens, "{corner:?}");
+                assert_eq!(bar_after(frame, edge), corner, "{mode:?}");
+                assert!(DESK.holds(frame));
+            }
+        }
+    }
+
+    #[test]
+    fn a_card_open_when_it_is_put_down_stays_exactly_there() {
+        let mut placement = Placement::default();
+        show(&mut placement, Mode::Compact, DESK);
+        drag_to(&mut placement, (300, 40), DESK);
+        show(&mut placement, Mode::Question, DESK);
+        // Carried by its card to the lower part, with room for the card.
+        assert!(drag_to(&mut placement, (500, 700), DESK));
+        let (held, edge) = show(&mut placement, Mode::Question, DESK);
+        assert_eq!((held.x, held.y, edge), (500, 700, Edge::Top));
+        // The card goes and the bar has not moved; the next card opens up.
+        let (bar, edge) = show(&mut placement, Mode::Compact, DESK);
+        assert_eq!((bar.x, bar.y, edge), (500, 700, Edge::Bottom));
+        let (next, edge) = show(&mut placement, Mode::Question, DESK);
+        assert_eq!(bar_after(next, edge), (500, 700));
+        assert_eq!(edge, Edge::Bottom);
+
+        // Put down with the card hanging off the display, the card goes to
+        // the other side of the bar rather than pushing it.
+        let mut placement = Placement::default();
+        show(&mut placement, Mode::Compact, DESK);
+        drag_to(&mut placement, (300, 40), DESK);
+        show(&mut placement, Mode::Question, DESK);
+        assert!(drag_to(&mut placement, (500, 850), DESK));
+        let (frame, edge) = show(&mut placement, Mode::Question, DESK);
+        assert_eq!((bar_after(frame, edge), edge), ((500, 850), Edge::Bottom));
+        assert!(DESK.holds(frame));
+    }
+
+    #[test]
+    fn a_companion_put_off_the_display_or_on_one_that_is_gone_is_pulled_back() {
+        for corner in [(2000, -50), (-900, 500), (1500, 3000)] {
+            let mut placement = Placement::default();
+            show(&mut placement, Mode::Compact, DESK);
+            assert!(drag_to(&mut placement, corner, DESK));
+            for mode in [Mode::Compact, Mode::Question] {
+                assert!(DESK.holds(show(&mut placement, mode, DESK).0), "{corner:?}");
+            }
+        }
+        // Dragged off an edge from where it already was: the pull-back is a
+        // change to apply, not the frame the app believes it has.
+        let mut placement = Placement::default();
+        let (rest, _) = show(&mut placement, Mode::Compact, DESK);
+        drag_to(&mut placement, (3000, 3000), DESK);
+        drag_to(&mut placement, (rest.x, rest.y + 500), DESK);
+        let applied = placement.applied;
+        let (frame, _) = show(&mut placement, Mode::Compact, DESK);
+        assert!(should_apply(applied, Mode::Compact, Some(frame), true));
+
+        // On the display to the left, which then goes or shrinks.
+        let mut placement = Placement::default();
+        show(&mut placement, Mode::Compact, SIDE);
+        assert!(drag_to(&mut placement, (-700, 1000), SIDE));
+        let place = placement.dragged.unwrap();
+        assert_eq!(display_of(place, &[DESK, SIDE]), Some(1));
+        assert_eq!(display_of(place, &[DESK]), None);
+        assert!(DESK.holds(show(&mut placement, Mode::Question, DESK).0));
+        let shrunk = Display {
+            area: (1200, 700),
+            ..SIDE
         };
+        assert_eq!(display_of(place, &[DESK, shrunk]), Some(1));
+        assert!(shrunk.holds(show(&mut placement, Mode::Question, shrunk).0));
+        // Its place there is not forgotten while it is away.
+        assert_eq!(placement.dragged, Some(place));
+    }
+
+    #[test]
+    fn a_place_saved_by_an_earlier_version_still_loads() {
+        // Only the window's corner was saved, and the bar was always at its
+        // top, so the corner is the bar's.
+        let place = |bar| Place { bar, display: None };
+        assert_eq!(display_of(place((300, 850)), &[DESK, SIDE]), Some(0));
+        assert_eq!(display_of(place((-900, 400)), &[DESK, SIDE]), Some(1));
+        assert_eq!(display_of(place((9000, 400)), &[DESK, SIDE]), None);
         let mut placement = Placement {
-            applied: Some((Mode::Question, Some(frame))),
-            expected: Some(((1160, 640), start)),
+            dragged: Some(place((300, 850))),
             ..Placement::default()
         };
-        // A resize moves the corner first; then the move lands. Neither is a drag.
-        assert!(!placement.note_move((1160, 904), start));
-        assert!(!placement.note_move((1160, 640), start + Duration::from_millis(5)));
+        let (frame, edge) = show(&mut placement, Mode::Question, DESK);
+        assert_eq!((bar_after(frame, edge), edge), ((300, 850), Edge::Bottom));
+    }
+
+    #[test]
+    fn a_restart_and_a_preset_treat_a_place_as_the_person_expects() {
+        let mut before = Placement::default();
+        show(&mut before, Mode::Compact, DESK);
+        drag_to(&mut before, (420, 640), DESK);
+        // A restart has only what was saved.
+        let mut after = Placement {
+            dragged: before.dragged,
+            ..Placement::default()
+        };
+        for mode in [Mode::Compact, Mode::Question] {
+            assert_eq!(show(&mut after, mode, DESK), show(&mut before, mode, DESK));
+        }
+        // A preset puts it back, open card or not.
+        after.dragged = None;
+        let mut preset = Placement::default();
+        assert_eq!(
+            show(&mut after, Mode::Question, DESK),
+            show(&mut preset, Mode::Question, DESK)
+        );
+    }
+
+    #[test]
+    fn a_companion_is_held_until_the_button_is_up_and_it_has_stopped() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut placement = Placement::default();
+        show(&mut placement, Mode::Compact, DESK);
+        placement.expected = Some(((9, 9), start));
+        placement.pick_up(Some((10, 10)), start);
+        // Moves during the drag are neither a second drag nor the app's own.
+        assert!(!placement.note_move((9, 9), at(900)));
+        assert!(!placement.note_move((200, 200), at(1_000)));
+        // Held for as long as the button is, moving or not.
+        assert!(placement.let_go(Some(true), at(1_010)).is_none());
+        assert!(placement.let_go(Some(true), at(60_000)).is_none());
+        // Nothing resizes it meanwhile: not a cue that comes or goes, not the
+        // check made every second, not hiding.
+        for mode in [Mode::Question, Mode::Compact, Mode::Hidden] {
+            assert_eq!(placement.next_step(mode, at(60_000), true), Step::Held);
+        }
+        // A last move that arrives with the button up is waited for.
+        assert!(!placement.note_move((210, 200), at(60_010)));
+        assert!(placement.let_go(Some(false), at(60_020)).is_none());
+        assert!(placement
+            .let_go(Some(false), at(60_010 + REST_MS))
+            .is_some());
+        assert_eq!(
+            placement.next_step(Mode::Question, at(61_000), true),
+            Step::Place
+        );
+    }
+
+    #[test]
+    fn a_press_that_moves_nothing_leaves_the_companion_at_its_preset() {
+        let mut placement = Placement::default();
+        let (frame, _) = show(&mut placement, Mode::Question, DESK);
+        assert!(!drag_to(&mut placement, (frame.x, frame.y), DESK));
         assert_eq!(placement.dragged, None);
-        // Now the person drags it.
-        assert!(placement.note_move((300, 200), start + Duration::from_millis(10)));
-        assert_eq!(placement.dragged, Some((300, 200)));
-        assert_eq!(placement.applied, None, "reapplied on the next refresh");
-        // A move the system refused does not swallow later drags for ever.
+        assert_eq!(show(&mut placement, Mode::Question, DESK).0, frame);
+    }
+
+    #[test]
+    fn a_cue_that_comes_or_goes_during_a_drag_waits_for_the_drop() {
+        let mut placement = Placement::default();
+        show(&mut placement, Mode::Compact, DESK);
+        // The cue came while the bar was held: the window was still the bar.
+        assert!(drag_to(&mut placement, (300, 800), DESK));
+        let (frame, edge) = show(&mut placement, Mode::Question, DESK);
+        assert_eq!((bar_after(frame, edge), edge), ((300, 800), Edge::Bottom));
+        // It went while its card was held: the bar is where the card had it,
+        // and the card still folds away first.
+        assert!(drag_to(&mut placement, (300, 500), DESK));
+        assert!(matches!(
+            placement.next_step(Mode::Compact, Instant::now(), false),
+            Step::Fold(_)
+        ));
+        let (bar, _) = show(&mut placement, Mode::Compact, DESK);
+        assert_eq!((bar.x, bar.y), (300, 500 + 232 - 76));
+    }
+
+    #[test]
+    fn a_move_the_system_makes_is_not_taken_for_the_persons_choice() {
+        let start = Instant::now();
+        let later = start + Duration::from_millis(2_000);
+        let mut placement = Placement::default();
+        let (frame, _) = show(&mut placement, Mode::Question, DESK);
+        placement.expected = Some(((frame.x, frame.y), start));
+        // A resize moves the corner first; then the move lands. Neither is a drag.
+        assert!(!placement.note_move((frame.x, 904), start));
+        assert!(!placement.note_move((frame.x, frame.y), start));
+        // The window reporting the frame it already has is not one either.
+        assert!(!placement.note_move((frame.x, frame.y), later));
+        assert!(placement.hand.is_none());
+        // A move the system refused does not swallow later ones for ever.
         placement.expected = Some(((0, 0), start));
         assert!(!placement.note_move((50, 50), start + Duration::from_millis(500)));
-        assert!(placement.note_move((60, 60), start + Duration::from_millis(1_500)));
-        assert_eq!(placement.dragged, Some((60, 60)));
-        // The window reporting the frame it already has is not a drag.
-        placement.applied = Some((Mode::Question, Some(frame)));
-        placement.expected = None;
-        assert!(!placement.note_move((1160, 640), start + Duration::from_millis(2_000)));
+        assert!(placement.note_move((60, 60), later));
+        // A window manager moved it: kept, like a drag, once it has stopped.
+        assert!(placement.let_go(Some(false), later).is_none());
+        let hand = placement
+            .let_go(Some(false), later + Duration::from_millis(FOREIGN_REST_MS))
+            .unwrap();
+        let moved = Frame {
+            x: 60,
+            y: 60,
+            ..frame
+        };
+        let mut unplugged = Placement {
+            display: Some(SIDE.position),
+            ..Placement::default()
+        };
+        assert!(placement.put_down(hand, moved, DESK, &[DESK]));
+        // The system moved it off a display that was unplugged: not kept.
+        assert!(!unplugged.put_down(hand, moved, DESK, &[DESK]));
+        assert_eq!(unplugged.dragged, None);
     }
 
     #[test]

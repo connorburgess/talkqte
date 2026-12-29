@@ -342,6 +342,15 @@ pub fn ensure_front(window: &tauri::WebviewWindow) {
     let _ = show(window);
 }
 
+/// Whether the main mouse button is down now, whatever events have been
+/// delivered: during a window drag the system keeps the mouse-up to itself.
+pub fn button_down() -> bool {
+    // SAFETY: `NSEvent.pressedMouseButtons` is a class method returning an
+    // NSUInteger bit mask, with the main button in bit 0.
+    let pressed: usize = unsafe { msg_send![class!(NSEvent), pressedMouseButtons] };
+    pressed & 1 == 1
+}
+
 /// Reads the frontmost app's active window bounds and the cursor position in
 /// Quartz top-left logical coordinates, using `primary_height` (points) to
 /// convert AppKit's bottom-left cursor coordinate. Must run on the main thread.
