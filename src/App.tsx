@@ -6162,7 +6162,9 @@ function Notebook() {
                             onToggle={() => setShowEchoes((open) => !open)}
                           />
                           {interleavedEntries.length ? (
-                            <>
+                            // Line IDs start again in each session. A line kept
+                            // from the last one would keep its focus.
+                            <Fragment key={state.session}>
                               {interleavedEntries.map((entry) => {
                                 if (entry.kind === 'cue') {
                                   return (
@@ -6474,7 +6476,7 @@ function Notebook() {
                                   </button>
                                 </div>
                               )}
-                            </>
+                            </Fragment>
                           ) : echoCount > 0 ? null : (
                             <div className="empty-inline">
                               <MessageCircle size={25} />
