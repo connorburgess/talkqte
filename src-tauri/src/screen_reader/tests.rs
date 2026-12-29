@@ -803,6 +803,9 @@ pub(crate) struct Mac {
     pub supported: bool,
     pub granted: Arc<AtomicBool>,
     pub requests: Arc<AtomicUsize>,
+    /// How often System Settings was opened, and whether that works.
+    pub opened: Arc<AtomicUsize>,
+    pub opens: bool,
     /// Happens while macOS is asked whether access is granted.
     pub meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -813,6 +816,8 @@ impl Mac {
             supported: true,
             granted: Arc::new(AtomicBool::new(granted)),
             requests: Arc::default(),
+            opened: Arc::default(),
+            opens: true,
             meanwhile: Mutex::new(None),
         }
     }
@@ -831,6 +836,10 @@ impl Grant for Mac {
     }
     fn request(&self) {
         self.requests.fetch_add(1, Ordering::SeqCst);
+    }
+    fn open_settings(&self) -> bool {
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        self.opens
     }
 }
 

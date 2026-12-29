@@ -572,6 +572,9 @@ pub(crate) mod system {
             false
         }
         fn request(&self) {}
+        fn open_settings(&self) -> bool {
+            false
+        }
     }
 }
 

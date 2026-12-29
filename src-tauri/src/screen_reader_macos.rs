@@ -69,8 +69,14 @@ impl Grant for Access {
     }
 
     fn request(&self) {
-        // Its answer is of no use: the person has not answered yet.
+        // Its answer is of no use: the person has not answered yet. It is
+        // false too where macOS showed nothing.
         let _ = CGRequestScreenCaptureAccess();
+    }
+
+    fn open_settings(&self) -> bool {
+        open::that("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .is_ok()
     }
 }
 

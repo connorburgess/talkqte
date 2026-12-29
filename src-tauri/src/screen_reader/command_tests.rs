@@ -1,4 +1,4 @@
-//! The four commands behind the generated production permissions, with a
+//! The five commands behind the generated production permissions, with a
 //! made-up macOS that counts how often it is asked.
 use super::*;
 use crate::{
@@ -23,6 +23,7 @@ struct Setup {
     main: Window,
     cue: Window,
     requests: Arc<AtomicUsize>,
+    opened: Arc<AtomicUsize>,
 }
 
 fn build(granted: bool, supported: bool) -> Setup {
@@ -33,7 +34,7 @@ fn build(granted: bool, supported: bool) -> Setup {
 }
 
 fn with(mac: Mac) -> Setup {
-    let requests = mac.requests.clone();
+    let (requests, opened) = (mac.requests.clone(), mac.opened.clone());
     let mut context = crate::application_context();
     context.config_mut().app.windows.clear();
     let app = tauri::test::mock_builder()
@@ -45,6 +46,7 @@ fn with(mac: Mac) -> Setup {
             screen_reading_status,
             allow_screen_reading,
             set_screen_reading,
+            open_screen_reading_settings,
             stop_screen_reading
         ])
         .build(context)
@@ -60,6 +62,7 @@ fn with(mac: Mac) -> Setup {
         main,
         cue,
         requests,
+        opened,
     }
 }
 
@@ -80,10 +83,11 @@ fn invoke(window: &Window, command: &str, body: Value) -> Result<Value, String> 
     .map_err(|error| error.as_str().map_or(error.to_string(), str::to_string))
 }
 
-const CALLS: [(&str, &str); 4] = [
+const CALLS: [(&str, &str); 5] = [
     ("screen_reading_status", "{}"),
     ("allow_screen_reading", "{}"),
     ("set_screen_reading", r#"{"on":true}"#),
+    ("open_screen_reading_settings", "{}"),
     ("stop_screen_reading", r#"{"session":"0"}"#),
 ];
 
@@ -93,6 +97,9 @@ impl Setup {
     }
     fn asked(&self) -> usize {
         self.requests.load(Ordering::SeqCst)
+    }
+    fn opened(&self) -> usize {
+        self.opened.load(Ordering::SeqCst)
     }
     fn on(&self) -> Option<bool> {
         self.app.state::<Store>().saved().screen_reading
@@ -131,10 +138,11 @@ fn the_companion_is_refused_each_command_and_changes_nothing() {
         tauri::async_runtime::block_on(allow_screen_reading(cue.clone(), app.handle().clone()))
             .map(drop),
         set_screen_reading(cue.clone(), app.state(), app.state(), app.state(), true).map(drop),
+        open_screen_reading_settings(cue.clone(), app.state()),
         stop_screen_reading(cue.clone(), app.state(), "0".into()),
     ];
-    assert_eq!(refused, [(); 4].map(|()| Err(ONLY_NOTEBOOK.to_string())));
-    assert_eq!((setup.asked(), setup.on()), (0, None));
+    assert_eq!(refused, [(); 5].map(|()| Err(ONLY_NOTEBOOK.to_string())));
+    assert_eq!((setup.asked(), setup.opened(), setup.on()), (0, 0, None));
 }
 
 #[test]
@@ -160,6 +168,25 @@ fn only_allow_asks_macos_and_a_grant_held_already_is_not_asked_for() {
     let allowed = setup.call("allow_screen_reading", json!({})).unwrap();
     assert_eq!(allowed["on"], true);
     assert_eq!(setup.asked(), 0);
+}
+
+#[test]
+fn system_settings_opens_from_its_own_press_and_never_with_allow() {
+    // macOS gave nothing, whether or not it showed a dialog.
+    let setup = build(false, true);
+    let allowed = setup.call("allow_screen_reading", json!({})).unwrap();
+    assert_eq!(allowed["access"], "notGranted");
+    assert_eq!((setup.asked(), setup.opened()), (1, 0));
+    let open = |setup: &Setup| setup.call("open_screen_reading_settings", json!({}));
+    assert_eq!(open(&setup), Ok(Value::Null));
+    assert_eq!((setup.asked(), setup.opened()), (1, 1));
+
+    let setup = with(Mac {
+        opens: false,
+        ..Mac::new(false)
+    });
+    assert_eq!(open(&setup), Err(NOT_OPENED.into()));
+    assert_eq!((setup.asked(), setup.on()), (0, None));
 }
 
 #[test]
@@ -247,7 +274,9 @@ fn where_there_is_no_reader_nothing_is_stored_or_asked() {
         let body = serde_json::from_str(body).unwrap();
         assert_eq!(setup.call(command, body), Ok(none.clone()), "{command}");
     }
-    assert_eq!((setup.asked(), setup.on()), (0, None));
+    let opened = setup.call("open_screen_reading_settings", json!({}));
+    assert_eq!(opened, Ok(Value::Null));
+    assert_eq!((setup.asked(), setup.opened(), setup.on()), (0, 0, None));
 }
 
 #[test]
@@ -258,7 +287,7 @@ fn isolated_lab_run() {
         let body = serde_json::from_str(body).unwrap();
         assert_eq!(setup.call(command, body), Err(LAB_RUN.into()), "{command}");
     }
-    assert_eq!((setup.asked(), setup.on()), (0, None));
+    assert_eq!((setup.asked(), setup.opened(), setup.on()), (0, 0, None));
 }
 
 // Lab runs exist in debug builds only (`settings::lab_run`).

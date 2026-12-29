@@ -346,6 +346,7 @@ fn text_from_a_shared_screen_is_for_the_notebook_alone() {
         "screen_reading_status",
         "allow_screen_reading",
         "set_screen_reading",
+        "open_screen_reading_settings",
         "stop_screen_reading",
     ] {
         let windows: Vec<_> = by_window

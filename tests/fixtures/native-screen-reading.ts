@@ -11,6 +11,7 @@ export const commands = [
   'screen_reading_status',
   'allow_screen_reading',
   'set_screen_reading',
+  'open_screen_reading_settings',
   'stop_screen_reading',
 ];
 const calls: { command: string; args: unknown }[] = [];
@@ -89,6 +90,8 @@ export async function command(
       if (!on) end();
       return structuredClone(setup);
     }
+    case 'open_screen_reading_settings':
+      return null;
     default:
       // The session just stopped is no error, only another one's ID.
       if ((args as { session: string }).session !== session.session)

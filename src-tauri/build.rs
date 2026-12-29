@@ -217,6 +217,7 @@ fn main() {
             "screen_reading_status",
             "allow_screen_reading",
             "set_screen_reading",
+            "open_screen_reading_settings",
             "stop_screen_reading",
             "meet_names_check",
             "meet_names_request_access",
