@@ -191,6 +191,40 @@ fn two_tries_at_once_move_each_part_once() {
     }
 }
 
+/// A second try that finds the recording gone, while the first has moved it
+/// but not numbered its later part yet, takes no part for lost.
+#[cfg(unix)]
+#[test]
+fn a_part_numbered_while_another_try_looks_is_not_noted_as_missing() {
+    use std::sync::{mpsc::channel, Arc};
+    let wait = std::time::Duration::from_millis(300);
+    let (app, id, offsets, refused) = save_refused(Saved::Keep, 2, Refused::new);
+    let root = app.root();
+    let (_data, store, _) = app.relaunch(AfterSessionKeep::Off);
+    drop(refused);
+    let store = Arc::new(store);
+    let (looked, first_goes_on) = channel();
+    let (numbered, second_goes_on) = channel();
+    let (joined, second) = channel();
+    let (other, meeting) = (store.clone(), id.clone());
+    store.during_for_test("recording moved", move || {
+        let try_again = std::thread::spawn(move || {
+            other.during_for_test("between the looks", move || {
+                let _ = looked.send(());
+                let _ = second_goes_on.recv_timeout(wait);
+            });
+            playing(&other, &meeting)
+        });
+        joined.send(try_again).unwrap();
+        // Until it has looked once, or has to wait for this try.
+        let _ = first_goes_on.recv_timeout(wait);
+    });
+    assert_eq!(playing(&store, &id), offsets);
+    let _ = numbered.send(());
+    assert_eq!(second.recv().unwrap().join().unwrap(), offsets);
+    assert_settled(&root, &id);
+}
+
 /// Where the parts that play start, tried again by this store.
 fn playing(store: &Store, id: &str) -> Vec<u64> {
     let parts = store.audio_parts(id);
