@@ -36,7 +36,8 @@ declare global {
   }
 }
 
-let enabled = new URLSearchParams(location.search).get('series') !== 'off';
+/** Off until the person turns it on; `series=on` opens as if they had. */
+let enabled = new URLSearchParams(location.search).get('series') === 'on';
 let name = '';
 let meetingIds: string[] = [];
 let declined = false;
@@ -142,8 +143,9 @@ function recordSaved(meetingId: string) {
 }
 
 async function recordOnce(meetingId: string) {
-  if (!enabled || !armed || declined) return;
+  if (!armed) return;
   armed = false;
+  if (!enabled || declined) return;
   if (linked) {
     const series = (await previous('add_meetings_to_series', {
       seriesId: linked.id,
@@ -211,6 +213,11 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
       // Turning it off removes every record.
       if (!enabled) forget();
       return enabled;
+    case 'reset_settings':
+      // Back to undecided, which is off and keeps nothing.
+      enabled = false;
+      forget();
+      return previous(cmd, args);
     case 'start_live_session': {
       starting += 1;
       try {

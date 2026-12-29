@@ -54,8 +54,8 @@
         no accent colour. It sits in the ended session’s Focus column above the
         marks, and under a saved meeting’s header in Meetings. Nothing appears
         before or during a call, for a one-off event, a first occurrence, Apple
-        Calendar, an ad hoc session, or with no Google account connected: those
-        show no row. The installed app and VoiceOver remain unverified.
+        Calendar, an ad hoc session, with no Google account connected, or until
+        the setting is turned on: those show no row. The installed app and VoiceOver remain unverified.
       </p>
       <div class="states">
         <article>
@@ -482,16 +482,19 @@
           <h2 class="specimen-name">Settings · Capture &amp; prompts</h2>
           <p>
             Shown only with a Google account, under Suggest speaker sides from
-            attendees. On by default. Off removes every fingerprint.
+            attendees. Off until the person turns it on; the words beside it
+            are what they agree to. Turned on, only the tick changes.
           </p>
           <div class="dc-speaker-sides">
             <label class="processing-option">
-              <input type="checkbox" checked />
+              <input type="checkbox" />
               <span>Suggest a series for repeating meetings</span>
             </label>
             <p class="dc-boundary-note">
-              From the same Google Calendar event. A fingerprint of the event, not
-              its ID or title, is kept on this Mac; turning this off removes it.
+              If you turn this on, TalkQTE reads which repeating Google Calendar
+              event a meeting belongs to and keeps a fingerprint of that event,
+              not its ID or title, on this Mac. Turning it off removes the
+              fingerprints; series you linked stay.
             </p>
           </div>
         </article>
@@ -502,12 +505,14 @@
           </p>
           <div class="dc-speaker-sides">
             <label class="processing-option">
-              <input type="checkbox" checked />
+              <input type="checkbox" />
               <span>Suggest a series for repeating meetings</span>
             </label>
             <p class="dc-boundary-note">
-              From the same Google Calendar event. A fingerprint of the event, not
-              its ID or title, is kept on this Mac; turning this off removes it.
+              If you turn this on, TalkQTE reads which repeating Google Calendar
+              event a meeting belongs to and keeps a fingerprint of that event,
+              not its ID or title, on this Mac. Turning it off removes the
+              fingerprints; series you linked stay.
             </p>
             <p role="alert">The setting was not changed.</p>
           </div>

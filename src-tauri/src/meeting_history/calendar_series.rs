@@ -16,7 +16,8 @@
 use super::series::{valid_series_name, MeetingRef, Series, MAX_SERIES_NAME_CHARS};
 use super::series_changes::StoredSeries;
 use super::{
-    read_meeting, valid_id, Deleted, Error, Found, IndexData, Store, MAX_SERIES, MAX_SERIES_MEMBERS,
+    read_bounded, read_meeting, render, valid_id, version_of, write_atomic, Deleted, Error, Found,
+    IndexData, Store, MAX_INDEX_BYTES, MAX_SERIES, MAX_SERIES_MEMBERS, SERIES_VERSION, VERSION,
 };
 use crate::direct_calendar::SeriesFingerprint;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -570,14 +571,43 @@ impl Store {
         self.retain_calendar_series(|record| record.account != account_tag)
     }
 
-    /// The setting was turned off: every record goes.
+    /// There is no agreement to keep fingerprints: the whole stored list goes,
+    /// with any damaged or leftover record a read would only leave out.
+    /// Nothing else in the file is changed, not even what this build does not
+    /// know or would tidy, and nothing is written when there is no list. A
+    /// file that cannot be read, or from a newer build, is left as it is.
     pub fn clear_calendar_series(&self) -> Result<(), Error> {
-        self.retain_calendar_series(|_| false)
+        let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
+        let Some(root) = self.root.clone() else {
+            return Ok(());
+        };
+        self.ensure_current_deletion_epoch(&root)?;
+        let path = Self::index_path(&root);
+        if !path.try_exists().map_err(|_| Error::Unreadable)? {
+            return Ok(());
+        }
+        let bytes = read_bounded(&path, MAX_INDEX_BYTES).ok_or(Error::Unreadable)?;
+        let mut index: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Unreadable)?;
+        let newer = |version: Option<u64>, known| version.is_some_and(|version| version > known);
+        if newer(version_of(&index), VERSION)
+            || newer(index["seriesVersion"].as_u64(), SERIES_VERSION)
+        {
+            return Err(Error::Newer);
+        }
+        if version_of(&index) != Some(VERSION) {
+            return Err(Error::Unreadable);
+        }
+        let list = index
+            .as_object_mut()
+            .and_then(|index| index.remove("calendarSeries"));
+        if list.is_none() {
+            return Ok(());
+        }
+        write_atomic(&path, &render(&index)).map_err(|_| Error::Write)
     }
 
     /// At launch, before anything is shown: records of accounts that are no
-    /// longer connected go. This finishes a disconnect, or the setting being
-    /// turned off, whose write failed.
+    /// longer connected go. This finishes a disconnect whose write failed.
     pub fn retain_calendar_series_accounts(&self, connected: &[String]) -> Result<(), Error> {
         self.retain_calendar_series(|record| connected.contains(&record.account))
     }

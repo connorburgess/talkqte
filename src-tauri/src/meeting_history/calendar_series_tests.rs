@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::calendar_series_commands::{
-    accept, account_connected, clean_at_launch, decline, record_saved, view, Joined,
+    accept, account_connected, answer, clean_at_launch, decline, record_saved, view, Joined,
 };
 use crate::direct_calendar::Provider;
 use crate::meeting_history::{
@@ -906,6 +906,149 @@ fn neither_answer_is_taken_while_a_session_is_live() {
     assert_eq!(weeks.records()[0]["declined"], json!(true));
 }
 
+/// The settings of a launch whose file holds `text`.
+fn settings(weeks: &Weeks, text: &str) -> crate::settings::Store {
+    let file = weeks.folder.root().with_file_name("settings.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, text).unwrap();
+    crate::settings::Store::open(Some(file), false).0
+}
+
+/// What #993 wrote on any save, while on was the default.
+const EARLIER_ON: &str = r#"{"version": 1, "suggestCalendarSeries": true}"#;
+
+/// A history as #993 left it: one event linked, one declined, one still
+/// collecting, a pair and a choice beside them, and a key and an entry this
+/// build does not know.
+fn kept_without_agreement(name: &str) -> (Weeks, Vec<Series>) {
+    let weeks = Weeks::new(name);
+    let (plan, other) = (event("evt-plan"), event("evt-standup"));
+    weeks.save("Thursday planning", 1, Some(&plan));
+    let second = weeks.save("Thursday planning", 2, Some(&plan));
+    weeks.accept(&second).unwrap();
+    weeks.save("Stand-up", 3, Some(&other));
+    let no = weeks.save("Stand-up", 4, Some(&other));
+    weeks.store.decline_calendar_series(&no).unwrap();
+    weeks.save("Budget check", 5, Some(&event("evt-budget")));
+    let mut index: Value = serde_json::from_str(&weeks.index()).unwrap();
+    assert_eq!(index["calendarSeries"].as_array().unwrap().len(), 3);
+    index["folders"] = json!(["Clients", "clients"]);
+    index["fromALaterBuild"] = json!({ "kept": [1, 2] });
+    fs::write(weeks.index_path(), index.to_string()).unwrap();
+    let series = weeks.series();
+    (weeks, series)
+}
+
+#[test]
+fn a_launch_without_agreement_removes_the_fingerprints_once_and_nothing_else() {
+    // An earlier on is no agreement, and it does not matter whether the
+    // calendar could be loaded or its account is still connected.
+    for (n, connected) in [None, Some(tags()), Some(vec![])].iter().enumerate() {
+        let (weeks, series) = kept_without_agreement(&format!("calendar-unagreed-{n}"));
+        let settings = settings(&weeks, EARLIER_ON);
+        let mut expected: Value = serde_json::from_str(&weeks.index()).unwrap();
+        expected.as_object_mut().unwrap().remove("calendarSeries");
+
+        // Interrupted before the new file took its place: the old one is
+        // whole, and the next launch removes them.
+        let before = weeks.index();
+        weeks.store.fail_next_index_commit_for_test();
+        clean_at_launch(&weeks.store, &settings, connected.as_deref());
+        assert_eq!(weeks.index(), before);
+        let reopened = weeks.folder.store();
+        clean_at_launch(&reopened, &settings, connected.as_deref());
+        let index: Value = serde_json::from_str(&weeks.index()).unwrap();
+        assert_eq!(index, expected);
+        // Series already linked stay; the no is gone with its fingerprint.
+        assert_eq!(weeks.series(), series);
+        assert_eq!(reopened.list(None).meetings.len(), 5);
+
+        // Once: with none left the file is not written again.
+        let stamp = |weeks: &Weeks| {
+            fs::metadata(weeks.index_path())
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        let written = stamp(&weeks);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        clean_at_launch(&reopened, &settings, connected.as_deref());
+        assert_eq!(stamp(&weeks), written);
+    }
+
+    // A damaged record still holds a hash, though a read only leaves it out.
+    let (weeks, _) = kept_without_agreement("calendar-unagreed-damaged");
+    weeks.set_records(json!([{ "event": "a".repeat(32) }]));
+    clean_at_launch(&weeks.store, &settings(&weeks, EARLIER_ON), None);
+    assert!(!weeks.index().contains("calendarSeries"));
+
+    // No history at all: none is made.
+    let weeks = Weeks::new("calendar-unagreed-none");
+    clean_at_launch(&weeks.store, &settings(&weeks, "{}"), None);
+    assert!(!weeks.folder.root().exists());
+}
+
+#[test]
+fn a_launch_without_agreement_leaves_a_list_it_cannot_read_as_it_is() {
+    let (weeks, _) = kept_without_agreement("calendar-unagreed-unread");
+    let unagreed = settings(&weeks, EARLIER_ON);
+    let good: Value = serde_json::from_str(&weeks.index()).unwrap();
+    let with = |key: &str, value: Value| {
+        let mut index = good.clone();
+        index[key] = value;
+        index.to_string()
+    };
+    for text in [
+        weeks.index()[..200].to_string(),
+        "[]".into(),
+        with("version", json!("1")),
+        with("version", json!(99)),
+        with("seriesVersion", json!(99)),
+    ] {
+        fs::write(weeks.index_path(), &text).unwrap();
+        clean_at_launch(&weeks.folder.store(), &unagreed, Some(&tags()));
+        assert_eq!(weeks.index(), text);
+        // Nor can they be agreed to afterwards while they are still there.
+        assert!(answer(&weeks.store, &unagreed, true).is_err());
+        assert_eq!(unagreed.saved().calendar_series_agreed, None);
+    }
+
+    // Settings from a newer build: whether the person agreed is not known.
+    fs::write(weeks.index_path(), good.to_string()).unwrap();
+    let newer = settings(&weeks, r#"{"version": 2, "calendarSeriesAgreed": true}"#);
+    clean_at_launch(&weeks.store, &newer, Some(&tags()));
+    assert_eq!(weeks.index(), good.to_string());
+}
+
+#[test]
+fn a_yes_covers_nothing_kept_before_it_and_is_remembered() {
+    let (weeks, series) = kept_without_agreement("calendar-answer");
+    // The launch could not remove them, so the yes does, or is refused.
+    let choice = settings(&weeks, EARLIER_ON);
+    weeks.store.fail_next_index_commit_for_test();
+    assert!(answer(&weeks.store, &choice, true).is_err());
+    assert_eq!(choice.saved().calendar_series_agreed, None);
+    answer(&weeks.store, &choice, true).unwrap();
+    assert!(!weeks.index().contains("calendarSeries"));
+    assert_eq!(weeks.series(), series);
+
+    // From then on it counts, across launches and a second yes.
+    let plan = event("evt-standup");
+    weeks.save("Stand-up", 6, Some(&plan));
+    let second = weeks.save("Stand-up", 7, Some(&plan));
+    answer(&weeks.store, &choice, true).unwrap();
+    let file = fs::read_to_string(weeks.folder.root().with_file_name("settings.json")).unwrap();
+    clean_at_launch(&weeks.store, &settings(&weeks, &file), Some(&tags()));
+    // The event declined before the agreement can be asked about once more.
+    assert!(weeks.offer(&second).is_some());
+
+    // A no is an answer too, and the next launch leaves nothing.
+    answer(&weeks.store, &choice, false).unwrap();
+    assert_eq!(choice.saved().calendar_series_agreed, Some(false));
+    clean_at_launch(&weeks.store, &choice, None);
+    assert!(!weeks.index().contains("calendarSeries"));
+}
+
 #[test]
 fn a_launch_that_cannot_load_the_calendar_keeps_every_answer() {
     let plan = event("evt-plan");
@@ -920,7 +1063,8 @@ fn a_launch_that_cannot_load_the_calendar_keeps_every_answer() {
     // `accounts.json` unreadable or from a newer build: which accounts are
     // connected is not known, so the no and the count both stay.
     let reopened = weeks.folder.store();
-    clean_at_launch(&reopened, None);
+    let agreed = settings(&weeks, r#"{"version": 1, "calendarSeriesAgreed": true}"#);
+    clean_at_launch(&reopened, &agreed, None);
     assert_eq!(weeks.index(), before);
     // Nothing is offered meanwhile: no account counts as connected.
     assert!(reopened
@@ -929,10 +1073,10 @@ fn a_launch_that_cannot_load_the_calendar_keeps_every_answer() {
         .is_none());
 
     // The calendar loaded and the account is still connected: they stay.
-    clean_at_launch(&reopened, Some(&tags()));
+    clean_at_launch(&reopened, &agreed, Some(&tags()));
     assert_eq!(weeks.index(), before);
     // The calendar loaded and the account is gone: they go.
-    clean_at_launch(&reopened, Some(&[]));
+    clean_at_launch(&reopened, &agreed, Some(&[]));
     assert!(!weeks.index().contains("calendarSeries"));
 }
 

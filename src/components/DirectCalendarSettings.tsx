@@ -96,8 +96,10 @@ function SpeakerSidesSetting() {
   );
 }
 
-/** The off switch for offering a series when saved meetings came from the
- * same repeating Google Calendar event. Off also removes every fingerprint.
+/** The switch for offering a series when saved meetings came from the same
+ * repeating Google Calendar event. Off until the person turns it on, which is
+ * their agreement to what the words beside it say; nothing else in the app
+ * asks for it. Off also removes every fingerprint.
  * Hidden where the build has no such setting. */
 function SeriesSuggestionSetting() {
   const platform = usePlatform();
@@ -136,9 +138,10 @@ function SeriesSuggestionSetting() {
         <span>Suggest a series for repeating meetings</span>
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
-        From the same Google Calendar event. A fingerprint of the event, not its
-        ID or title, is kept on {thisDevice(platform)}; turning this off removes
-        it.
+        If you turn this on, TalkQTE reads which repeating Google Calendar event
+        a meeting belongs to and keeps a fingerprint of that event, not its ID
+        or title, on {thisDevice(platform)}. Turning it off removes the
+        fingerprints; series you linked stay.
       </p>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -285,18 +288,17 @@ export function DirectCalendarSettings({
               TalkQTE reads upcoming titles, times and recognized meeting links
               across a {status.limits.windowDays}-day window, never
               descriptions. Attendee names and email domains are read only for a
-              Google Calendar meeting you prepare, to suggest speaker sides. For
-              Google Calendar events that repeat, TalkQTE also reads which
-              repeating event each belongs to, only to offer linking your saved
-              meetings.
+              Google Calendar meeting you prepare, to suggest speaker sides.
+              Which repeating event a Google Calendar meeting belongs to is read
+              only if you turn on Suggest a series for repeating meetings.
             </p>
             {hasGoogleAccount && (
               <p>
                 A speaker whose name matches an attendee can be suggested as
-                Teammate or External. When you save a meeting prepared from a
-                repeating event, TalkQTE can offer to link it with earlier
-                meetings from that event. Nothing is applied or linked until you
-                choose it.
+                Teammate or External. With Suggest a series for repeating
+                meetings on, TalkQTE can offer to link a saved meeting with
+                earlier ones from the same event. Nothing is applied or linked
+                until you choose it.
               </p>
             )}
             <p>

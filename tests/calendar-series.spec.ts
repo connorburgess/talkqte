@@ -43,7 +43,8 @@ const MEETINGS = [
 /** Longer than the time in which a second press is taken for the first. */
 const SETTLED_MS = 650;
 
-async function open(page: Page, query = '&dcMode=connected') {
+/** With a Google account and, unless the test is about it, the setting on. */
+async function open(page: Page, query = '&dcMode=connected&series=on') {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript((meetings) => {
     (window as typeof window & { standInMeetings?: unknown }).standInMeetings =
@@ -577,33 +578,56 @@ test('the ended session asks for the second and third occurrence only; Meetings 
   ).toContainText('This meeting and 3 others came from');
 });
 
-async function openCalendarSettings(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+async function openSettingsSection(page: Page, name: string) {
   await page
     .getByRole('navigation', { name: 'Settings sections' })
-    .getByRole('link', { name: 'Capture & prompts', exact: true })
+    .getByRole('link', { name, exact: true })
     .click();
 }
 
+async function openCalendarSettings(page: Page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettingsSection(page, 'Capture & prompts');
+}
+
+test('until the setting is turned on, no saved meeting is counted and nothing asks', async ({
+  page,
+}) => {
+  await open(page, '&dcMode=connected');
+  await callAndStop(page);
+  await expect
+    .poll(async () => (await sent(page, 'calendar_series_state')).length)
+    .toBeGreaterThan(0);
+  await expect(row(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.calendarSeriesTest.state())).toEqual({
+    meetingIds: [],
+    declined: false,
+    linked: false,
+  });
+  // The only place that names it is its own switch in Settings.
+  await expect(
+    page.getByText(/repeating/i).locator('visible=true'),
+  ).toHaveCount(0);
+  expect(await sent(page, 'set_suggest_calendar_series')).toHaveLength(0);
+});
+
 for (const width of [390, 1320]) {
-  test(`setting: shown with a Google account, on by default, saved, and off removes what was held, at ${width}`, async ({
+  test(`setting: off until turned on, says what that agrees to, saved, and off or Reset settings removes what was held, at ${width}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 880 });
-    await open(page);
-    await earlier(page, 2);
+    await open(page, '&dcMode=connected');
     await openCalendarSettings(page);
     const section = page.getByRole('region', { name: 'Connected calendars' });
     const setting = section.getByRole('checkbox', {
       name: 'Suggest a series for repeating meetings',
     });
-    await expect(setting).toBeChecked();
-    await expect(setting).toHaveAccessibleDescription(
-      'From the same Google Calendar event. A fingerprint of the event, not its ID or title, is kept on this Mac; turning this off removes it.',
-    );
-    await expect(section).toContainText(
-      'For Google Calendar events that repeat, TalkQTE also reads which repeating event each belongs to, only to offer linking your saved meetings.',
-    );
+    await expect(setting).not.toBeChecked();
+    // Before the press: what is read, what is kept and where, how to undo it.
+    const words =
+      'If you turn this on, TalkQTE reads which repeating Google Calendar event a meeting belongs to and keeps a fingerprint of that event, not its ID or title, on this Mac. Turning it off removes the fingerprints; series you linked stay.';
+    await expect(setting).toHaveAccessibleDescription(words);
+    await expect(section.getByText(words)).toBeVisible();
     await setting.scrollIntoViewIfNeeded();
     if (process.env.CALENDAR_SERIES_SHOTS)
       await page.screenshot({
@@ -615,19 +639,44 @@ for (const width of [390, 1320]) {
     await expect(section.getByRole('alert')).toHaveText(
       'The setting was not changed.',
     );
-    await expect(setting).toBeChecked();
+    await expect(setting).not.toBeChecked();
 
+    await setting.check();
+    await expect(setting).toBeChecked();
+    expect(
+      (await sent(page, 'set_suggest_calendar_series')).map(
+        (call) => call.args.enabled,
+      ),
+    ).toEqual([true, true]);
+
+    const nothing = { meetingIds: [], declined: false, linked: false };
+    const held = () => page.evaluate(() => window.calendarSeriesTest.state());
+    await earlier(page, 2);
     await setting.uncheck();
     await expect(setting).not.toBeChecked();
-    expect(await sent(page, 'set_suggest_calendar_series')).toHaveLength(2);
-    expect(
-      await page.evaluate(() => window.calendarSeriesTest.state()),
-    ).toEqual({ meetingIds: [], declined: false, linked: false });
+    expect(await held()).toEqual(nothing);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
       ),
     ).toBeLessThanOrEqual(0);
+
+    // Reset settings goes back to undecided, and the switch shows it.
+    await setting.check();
+    await expect(setting).toBeChecked();
+    await earlier(page, 2);
+    await openSettingsSection(page, 'Privacy & setup');
+    await page.getByRole('button', { name: 'Reset settings…' }).click();
+    await page.waitForTimeout(SETTLED_MS);
+    await page
+      .getByRole('button', { name: 'Reset settings', exact: true })
+      .click();
+    await expect(
+      page.getByText('Settings are back to their defaults.'),
+    ).toBeAttached();
+    expect(await held()).toEqual(nothing);
+    await openSettingsSection(page, 'Capture & prompts');
+    await expect(setting).not.toBeChecked();
 
     // And the saved meetings no longer ask.
     await openSaved(page, new RegExp(`^${SERIES}`));

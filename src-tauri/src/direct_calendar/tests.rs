@@ -2451,6 +2451,74 @@ fn a_sync_under_way_when_the_setting_changes_keeps_no_event_id_and_no_cursor() {
 }
 
 #[test]
+fn an_earlier_on_reads_no_repeating_event_until_the_person_turns_it_on() {
+    use crate::calendar_series_commands::{agreed, answer};
+    let dir = std::env::temp_dir().join(format!("talkqte-series-agreed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("settings.json");
+    // As #993 wrote it on any save, while on was the default.
+    std::fs::write(&file, br#"{"version": 1, "suggestCalendarSeries": true}"#).unwrap();
+    let (settings, _) = crate::settings::Store::open(Some(file), false);
+    let history = crate::meeting_history::Store::open(None, false);
+
+    // Every answer carries the field although nothing asked for it: Google
+    // does not say whether a sync token remembers the `fields` it began with.
+    let changed = |id: &str, token: &str| {
+        json!({"items":[occurrence(id, "Thursday planning", 9, Some(REPEATING))],
+            "nextSyncToken":token})
+    };
+    let s = scripted(vec![
+        (200, google_calendars()),
+        (200, planning_week()),
+        (200, google_calendars()),
+        (200, changed("occ-3", "second")),
+        (200, google_calendars()),
+        (200, planning_week()),
+        (200, google_calendars()),
+        (200, changed("occ-1", "third")),
+    ]);
+    let (h, _, _) = fixture(s.clone());
+    let id = prepared_account(&h, Provider::Google, "fictional.person@northwind.example");
+    let held = |event: &str| {
+        h.series_fingerprint(Provider::Google, &id, "fictional-calendar", event)
+            .is_some()
+    };
+    let asked = |n: usize| {
+        let url = s.urls.lock().unwrap()[n].clone();
+        (url.contains("recurringEventId"), url.contains("syncToken"))
+    };
+
+    // The first sync after launch, before the saved setting is applied, and
+    // an incremental one after it.
+    h.sync(&id, PREPARE_AT).unwrap();
+    h.set_series_hints(agreed(&settings)).unwrap();
+    h.sync(&id, PREPARE_AT + 300_000).unwrap();
+    assert_eq!((asked(1), asked(3)), ((false, false), (false, true)));
+    assert!(!held("occ-1") && !held("occ-3"));
+    assert!(h.series_account_tags().is_empty());
+
+    // Turned on: what those answers carried was not kept, and the next sync
+    // reads the window in full with the field.
+    answer(&history, &settings, true).unwrap();
+    h.set_series_hints(agreed(&settings)).unwrap();
+    assert!(!held("occ-1") && !held("occ-3"));
+    h.sync(&id, PREPARE_AT + 600_000).unwrap();
+    assert_eq!(asked(5), (true, false));
+    assert!(held("occ-1"));
+
+    // Turned off: the token made with the field is not used again, and an
+    // answer that carries it anyway leaves nothing.
+    answer(&history, &settings, false).unwrap();
+    h.set_series_hints(agreed(&settings)).unwrap();
+    h.sync(&id, PREPARE_AT + 900_000).unwrap();
+    assert_eq!(asked(7), (false, false));
+    h.set_series_hints(true).unwrap();
+    assert!(!held("occ-1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn only_occurrences_of_one_repeating_event_share_a_fingerprint_never_a_repeated_title() {
     let s = scripted(vec![
         (200, google_calendars()),
