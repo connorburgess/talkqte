@@ -136,9 +136,14 @@ pub struct Settings {
     pub speaker_sides_from_attendees: bool,
     /// For repeating Google Calendar events, read which repeating event each
     /// belongs to and keep a fingerprint of it with the saved meetings, to
-    /// offer linking them as a series. On unless turned off; off stops the
-    /// read and removes every fingerprint.
-    pub suggest_calendar_series: bool,
+    /// offer linking them as a series. Turning it on is the person's
+    /// agreement: `None` until they decide, and then left out of the file.
+    /// Anything but `Some(true)` reads nothing and keeps no fingerprint. Saved
+    /// as `calendarSeriesAgreed`; the earlier `suggestCalendarSeries` key is
+    /// never read, because it was written on every save while the default was
+    /// on, so a saved `true` could not be told from a choice. It is still
+    /// written, for an earlier build that would take a missing key as on.
+    pub calendar_series_agreed: Option<bool>,
     /// "Mentioned you" cues: a line said to the person by name, at most
     /// once every three minutes. Experimental and off unless turned on.
     /// Saved as `mentionCuesOn`; the earlier `mentionCues` key is ignored,
@@ -217,7 +222,7 @@ impl Default for Settings {
             auto_prior_context: true,
             meet_speaker_names: false,
             speaker_sides_from_attendees: true,
-            suggest_calendar_series: true,
+            calendar_series_agreed: None,
             mention_cues: false,
             time_check: true,
             record_audio: false,
@@ -368,11 +373,7 @@ pub fn parse(bytes: &[u8]) -> Settings {
             "speakerSidesFromAttendees",
             defaults.speaker_sides_from_attendees,
         ),
-        suggest_calendar_series: field(
-            &object,
-            "suggestCalendarSeries",
-            defaults.suggest_calendar_series,
-        ),
+        calendar_series_agreed: object.get("calendarSeriesAgreed").and_then(Value::as_bool),
         mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
         time_check: field(&object, "timeCheckOn", defaults.time_check),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
@@ -419,10 +420,13 @@ pub fn render(settings: &Settings) -> Vec<u8> {
         "autoPriorContext": settings.auto_prior_context,
         "meetSpeakerNames": settings.meet_speaker_names,
         "speakerSidesFromAttendees": settings.speaker_sides_from_attendees,
-        "suggestCalendarSeries": settings.suggest_calendar_series,
+        "suggestCalendarSeries": settings.calendar_series_agreed == Some(true),
     });
     if let Some(on) = settings.screen_reading {
         value["screenReading"] = on.into();
+    }
+    if let Some(agreed) = settings.calendar_series_agreed {
+        value["calendarSeriesAgreed"] = agreed.into();
     }
     let mut bytes = serde_json::to_vec_pretty(&value).expect("settings serialize");
     bytes.push(b'\n');
@@ -741,7 +745,7 @@ mod tests {
             auto_prior_context: false,
             meet_speaker_names: true,
             speaker_sides_from_attendees: false,
-            suggest_calendar_series: false,
+            calendar_series_agreed: Some(true),
             mention_cues: true,
             time_check: false,
             record_audio: true,
@@ -823,6 +827,7 @@ mod tests {
                 "calendarAgenda",
                 "calendarPrompts",
                 "calendarSelectedIds",
+                "calendarSeriesAgreed",
                 "callPrompt",
                 "checkForUpdatesAtLaunch",
                 "companionDragged",
@@ -942,9 +947,9 @@ mod tests {
     /// Whole files as earlier releases rendered them (keys from `render` at
     /// each commit; values fictional). Every choice an earlier release could
     /// save is kept, keys it did not know take today's defaults, and the
-    /// five keys retired when a default changed (`cueRunningList`,
+    /// six keys retired when a default changed (`cueRunningList`,
     /// `mentionCues`, `keepRunningInMenuBar`, `callPrompt.enabled`,
-    /// `cueUtterancesOn`) are ignored as documented on `Settings`. Change a fixture only with a migration.
+    /// `cueUtterancesOn`, `suggestCalendarSeries`) are ignored as documented on `Settings`. Change a fixture only with a migration.
     #[test]
     fn files_written_by_each_earlier_release_keep_their_choices() {
         // 24 November (945a6fcc): the first settings file.
@@ -1351,15 +1356,58 @@ mod tests {
     }
 
     #[test]
-    fn suggest_calendar_series_defaults_on_and_parses_safely() {
-        assert!(Settings::default().suggest_calendar_series);
-        assert!(parse(br#"{"version": 1}"#).suggest_calendar_series);
-        let off = Settings {
-            suggest_calendar_series: false,
-            ..Settings::default()
-        };
-        assert!(!parse(&render(&off)).suggest_calendar_series);
-        assert!(parse(br#"{"version": 1, "suggestCalendarSeries": "no"}"#).suggest_calendar_series);
+    fn a_calendar_series_is_agreed_to_only_by_a_choice_never_by_the_old_default() {
+        let agreed = |file: &str| parse(file.as_bytes()).calendar_series_agreed;
+        assert_eq!(Settings::default().calendar_series_agreed, None);
+        // The earlier key was saved on every write while the default was on:
+        // neither value is an answer, and an earlier off is off either way.
+        for file in [
+            r#"{"version": 1}"#,
+            r#"{"version": 1, "suggestCalendarSeries": true}"#,
+            r#"{"version": 1, "suggestCalendarSeries": false}"#,
+            r#"{"version": 1, "calendarSeriesAgreed": "yes"}"#,
+            r#"{"version": 1, "calendarSeriesAgreed": null}"#,
+        ] {
+            assert_eq!(agreed(file), None, "{file}");
+        }
+
+        // Undecided, the file has no answer in it, whatever else is saved.
+        // An earlier build reads the old key, and a missing one as on, so
+        // that key says off until the person agrees.
+        let written =
+            |settings: &Settings| -> Value { serde_json::from_slice(&render(settings)).unwrap() };
+        let undecided = written(&Settings::default());
+        assert!(undecided.get("calendarSeriesAgreed").is_none());
+        assert_eq!(undecided["suggestCalendarSeries"], json!(false));
+        for answer in [true, false] {
+            let settings = Settings {
+                calendar_series_agreed: Some(answer),
+                ..Settings::default()
+            };
+            let file = written(&settings);
+            assert_eq!(file["calendarSeriesAgreed"], json!(answer));
+            assert_eq!(file["suggestCalendarSeries"], json!(answer));
+            assert_eq!(parse(&render(&settings)), settings);
+        }
+
+        // An older file saved again for another reason still holds no answer.
+        let folder = folder();
+        fs::create_dir_all(folder.file().parent().unwrap()).unwrap();
+        fs::write(
+            folder.file(),
+            br#"{"version": 1, "suggestCalendarSeries": true}"#,
+        )
+        .unwrap();
+        let (store, _) = Store::open(Some(folder.file()), false);
+        store.record(|settings| settings.sensitivity = Sensitivity::Quiet);
+        let (store, saved) = Store::open(Some(folder.file()), false);
+        assert_eq!(saved.calendar_series_agreed, None);
+        // Reset settings goes back to undecided, not to a no.
+        store.record(|settings| settings.calendar_series_agreed = Some(true));
+        store.reset().unwrap();
+        assert_eq!(store.saved().calendar_series_agreed, None);
+        let (_, next_launch) = Store::open(Some(folder.file()), false);
+        assert_eq!(next_launch.calendar_series_agreed, None);
     }
 
     #[test]

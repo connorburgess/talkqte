@@ -179,7 +179,7 @@ This one needs a Google Meet call in Chrome with a second account of your own, a
 These need no preparation beyond an account or two:
 
 32. **Commands the built app refused.** In **Settings → Cues & companion**, turn **Send a running list of earlier key lines** and **Join each speaker's split lines** off, quit and relaunch: both must still be off. With a test Google account, do the same with **Suggest speaker sides from attendees**. In a saved meeting with two remote speakers, mark them as the same person and undo it. No step may show an error.
-33. **Suggested series.** With a test Google account and a fictional repeating event, prepare and save two occurrences. After the second Stop the offer must appear once. Choose **Link meetings**: both must be in one series. Repeat with another repeating event of the same title: it must not join the first.
+33. **Suggested series.** With a test Google account, **Suggest a series for repeating meetings** must be off. Turn it on, sync, and with a fictional repeating event prepare and save two occurrences. After the second Stop the offer must appear once. Choose **Link meetings**: both must be in one series. Repeat with another repeating event of the same title: it must not join the first.
 
 These came with [Before this call](loose-ends.md#before-this-call):
 

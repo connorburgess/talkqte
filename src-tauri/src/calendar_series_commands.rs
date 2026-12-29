@@ -12,7 +12,7 @@
 use crate::{
     direct_calendar::SeriesFingerprint,
     meeting_history::{CalendarSeriesOffer, Error, MeetingRef, Series, Store},
-    settings::Store as SettingsStore,
+    settings::{Saving, Store as SettingsStore},
     AppState,
 };
 use serde::Serialize;
@@ -49,9 +49,14 @@ fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
         .ok_or_else(|| "Only the notebook can use kept meetings.".into())
 }
 
-pub(crate) fn setting_on(app: &tauri::AppHandle) -> bool {
+/// Whether the person turned the suggestion on. Undecided is off.
+pub(crate) fn agreed(settings: &SettingsStore) -> bool {
+    settings.saved().calendar_series_agreed == Some(true)
+}
+
+fn setting_on(app: &tauri::AppHandle) -> bool {
     app.try_state::<SettingsStore>()
-        .is_some_and(|store| store.saved().suggest_calendar_series)
+        .is_some_and(|settings| agreed(&settings))
 }
 
 /// The session's saved meeting was written: if the session started from an
@@ -161,15 +166,42 @@ pub(crate) fn decline(store: &Store, live: bool, meeting_id: &str) -> Result<(),
     store.decline_calendar_series(meeting_id)
 }
 
-/// The launch clean-up: removes records of accounts no longer connected (all
-/// of them while the setting is off). `connected` is none when the calendar
-/// could not be loaded at all, as with an unreadable `accounts.json` or one
-/// from a newer build: then nothing is known about the accounts, so every
-/// answer stays. No offer is made meanwhile, since none is connected.
-pub(crate) fn clean_at_launch(store: &Store, connected: Option<&[String]>) {
-    if let Some(connected) = connected {
+/// The launch clean-up. Without the person's agreement every record goes,
+/// answers included: builds from before the agreement kept them by default.
+/// It reads the list once, as the clean-up below does, and writes only when
+/// there is something to remove; a write that fails is tried again at the
+/// next launch.
+///
+/// With it, records of accounts no longer connected go. `connected` is none
+/// when the calendar could not be loaded at all, as with an unreadable
+/// `accounts.json` or one from a newer build: then nothing is known about the
+/// accounts, so every answer stays. No offer is made meanwhile, since none is
+/// connected. Nor is anything known about the agreement when a newer build
+/// wrote the settings file: nothing is read, offered or removed.
+pub(crate) fn clean_at_launch(
+    store: &Store,
+    settings: &SettingsStore,
+    connected: Option<&[String]>,
+) {
+    if settings.status().saving == Saving::Newer {
+        return;
+    }
+    if !agreed(settings) {
+        let _ = store.clear_calendar_series();
+    } else if let Some(connected) = connected {
         let _ = store.retain_calendar_series_accounts(connected);
     }
+}
+
+/// Saves the person's answer. A yes covers what is read from now on, so
+/// anything an earlier build left in the list goes first; if it cannot be
+/// removed the answer is refused, or it would count as agreed to.
+pub(crate) fn answer(store: &Store, settings: &SettingsStore, on: bool) -> Result<(), Error> {
+    if on && !agreed(settings) {
+        store.clear_calendar_series()?;
+    }
+    settings.record(|settings| settings.calendar_series_agreed = Some(on));
+    Ok(())
 }
 
 /// An account was connected: one that was not connected before starts from
@@ -287,14 +319,23 @@ pub(crate) fn forget(app: &tauri::AppHandle, account_id: Option<&str>) {
 }
 
 /// At launch, before anything is shown: applies the saved setting to the
-/// calendar sync and removes records of accounts no longer connected (all of
-/// them while the setting is off).
+/// calendar sync and removes the records that may not stay. Until this runs
+/// the sync is off for it too, whatever was saved.
 pub(crate) fn at_launch(app: &tauri::AppHandle) {
     crate::direct_calendar_commands::set_series_hints(app, setting_on(app));
     let connected = crate::direct_calendar_commands::loaded_series_account_tags(app);
-    if let Some(store) = app.try_state::<Store>() {
-        clean_at_launch(&store, connected.as_deref());
+    if let (Some(store), Some(settings)) =
+        (app.try_state::<Store>(), app.try_state::<SettingsStore>())
+    {
+        clean_at_launch(&store, &settings, connected.as_deref());
     }
+}
+
+/// Reset settings took the agreement back: the sync stops asking and every
+/// fingerprint goes, as when the setting is turned off.
+pub(crate) fn after_reset(app: &tauri::AppHandle) {
+    crate::direct_calendar_commands::set_series_hints(app, false);
+    forget(app, None);
 }
 
 /// Whether TalkQTE offers to link meetings from the same repeating event.
@@ -304,12 +345,13 @@ pub(crate) fn suggest_calendar_series(
     store: tauri::State<SettingsStore>,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    Ok(store.saved().suggest_calendar_series)
+    Ok(agreed(&store))
 }
 
-/// Turns the suggestion on or off. Saved. Off stops asking the calendar which
-/// repeating event an event belongs to and removes every fingerprint, in
-/// memory and in the list of meetings.
+/// Turns the suggestion on or off. Saved; turning it on is the agreement to
+/// read which repeating event an event belongs to, from the next sync. Off
+/// stops asking and removes every fingerprint, in memory and in the list of
+/// meetings.
 #[tauri::command]
 pub(crate) fn set_suggest_calendar_series(
     window: tauri::WebviewWindow,
@@ -318,10 +360,10 @@ pub(crate) fn set_suggest_calendar_series(
     enabled: bool,
 ) -> Result<bool, String> {
     main_only(&window)?;
-    store.record(|settings| settings.suggest_calendar_series = enabled);
+    answer(&app.state::<Store>(), &store, enabled).map_err(|error| error.message().to_string())?;
     crate::direct_calendar_commands::set_series_hints(&app, enabled);
     if !enabled {
         forget(&app, None);
     }
-    Ok(store.saved().suggest_calendar_series)
+    Ok(agreed(&store))
 }

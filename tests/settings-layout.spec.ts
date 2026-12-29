@@ -270,7 +270,7 @@ for (const width of [390, 1320]) {
     ).toBeVisible();
     const rest = [
       'Add up to 8 work or personal accounts and choose which calendars appear on Notebook Home. TalkQTE keeps them up to date by itself.',
-      'TalkQTE reads upcoming titles, times and recognized meeting links across a 31-day window, never descriptions. Attendee names and email domains are read only for a Google Calendar meeting you prepare, to suggest speaker sides. For Google Calendar events that repeat, TalkQTE also reads which repeating event each belongs to, only to offer linking your saved meetings.',
+      'TalkQTE reads upcoming titles, times and recognized meeting links across a 31-day window, never descriptions. Attendee names and email domains are read only for a Google Calendar meeting you prepare, to suggest speaker sides. Which repeating event a Google Calendar meeting belongs to is read only if you turn on Suggest a series for repeating meetings.',
       'Connecting a calendar never starts audio capture or shares calendar data with AI cue models.',
     ];
     for (const text of rest) await expect(section.getByText(text)).toBeHidden();
