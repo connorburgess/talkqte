@@ -440,7 +440,7 @@ fn a_settled_page_is_read_once_and_the_next_one_after_it() {
     let reading = l.readings.try_recv().unwrap();
     assert_eq!((reading.session.as_str(), reading.at_ms), ("7", 10_000));
     assert_eq!(reading.pieces[0].text, text(1));
-    l.shared.values().outcome = Some((10_000, true));
+    l.shared.values().outcome = Some((10_000, Outcome::Kept));
     for _ in 0..5 {
         l.look();
     }
@@ -449,6 +449,31 @@ fn a_settled_page_is_read_once_and_the_next_one_after_it() {
     l.look();
     l.look();
     assert_eq!(l.read(), [text(2)]);
+}
+
+#[test]
+fn an_answer_that_comes_after_the_next_look_still_counts() {
+    let mut l = Looking::new();
+    l.look();
+    l.look();
+    assert_eq!(l.read(), [text(1)]);
+    l.shared.values().outcome = Some((10_000, Outcome::Kept));
+    // Late enough for the next page to be kept.
+    l.shared.at_ms.fetch_add(60_000, Ordering::SeqCst);
+    l.desk.change(|scene| scene.page = 2);
+    l.look();
+    l.look();
+    let reading = l.readings.try_recv().unwrap();
+    assert_eq!(reading.pieces[0].text, text(2));
+    // The app is slow: the reader looks again before it hears.
+    l.look();
+    assert!(l.read().is_empty(), "not read twice for want of an answer");
+    l.shared.values().outcome = Some((reading.at_ms, Outcome::Kept));
+    l.shared.at_ms.fetch_add(60_000, Ordering::SeqCst);
+    l.desk.change(|scene| scene.page = 1);
+    l.look();
+    l.look();
+    assert_eq!(l.read(), [text(1)], "the page before it is new again");
 }
 
 /// The private tab: another title, another page, the same window.
@@ -620,6 +645,9 @@ fn repeated_failure_ends_reading_and_a_passing_one_does_not() {
         fail(&l, None);
         ends.push(l.look());
         assert_eq!(ends, [None; 3], "{at:?}");
+        if let Ok(reading) = l.readings.try_recv() {
+            l.shared.values().outcome = Some((reading.at_ms, Outcome::Kept));
+        }
         // A new page, so that the full picture is wanted again.
         l.desk.change(|scene| scene.page = 2);
         l.shared.at_ms.fetch_add(60_000, Ordering::SeqCst);
