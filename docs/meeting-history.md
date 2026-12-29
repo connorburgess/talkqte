@@ -705,7 +705,7 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
   each write and a deletion while text is being recognised.
   `tests/shared-screens.spec.ts` covers the pages in Chromium and WebKit. All use made-up text.
 - **Rust, screen reader:** `screen_reader/tests.rs` runs the reader on made-up
-  windows and pictures: which window is read, a tab switched around a picture,
+  windows and pictures: which window is read, Zoom's titles in each of its languages, a tab switched around a picture,
   lost access, Stop and **Turn off** while macOS holds it up, a full queue and a
   lab run. `page_tests.rs` covers what of a browser window is kept: tabs,
   bookmarks, lookalike addresses, no bar. `command_tests.rs` covers the setting and the companion's refusal.
