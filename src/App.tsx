@@ -7818,6 +7818,16 @@ function Notebook() {
                 onOpenMeetings={() => {
                   setMeetingsTab('saved');
                   setView('meetings');
+                  // The button that was pressed goes with Settings, so the
+                  // keyboard is put on the page it opened.
+                  requestAnimationFrame(() => {
+                    if (document.activeElement !== document.body) return;
+                    (
+                      document.querySelector<HTMLElement>(
+                        '.history-page-head h1',
+                      ) ?? notebookNav.current
+                    )?.focus();
+                  });
                 }}
               />
             </div>

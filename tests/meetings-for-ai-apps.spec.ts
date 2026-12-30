@@ -524,6 +524,24 @@ test('every control is reached and pressed by keyboard, and keeps the focus', as
   await expect(tick(page)).toBeFocused();
 });
 
+test('Choose in Meetings leaves the keyboard on the Meetings page', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.historyTest.setAiApps({ on: true }));
+  await settings(page);
+  await section(page)
+    .getByRole('button', { name: 'Choose in Meetings' })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Supplier call')).toBeVisible();
+  // The button pressed is gone with Settings: the focus is on the page that
+  // opened, not on nothing.
+  await expect(
+    page.getByRole('heading', { name: 'Meetings', exact: true, level: 1 }),
+  ).toBeFocused();
+});
+
 test.describe('on a phone-sized touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
