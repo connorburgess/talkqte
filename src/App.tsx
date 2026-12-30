@@ -1939,14 +1939,17 @@ function Notebook() {
   const freeFields = () => {
     if (!held()) setHold('');
   };
+  const titleField = useRef<HTMLInputElement>(null);
   // The fields turn read-only with the next render. An edit made before it is
   // stopped here: undone afterwards, it would leave the cursor at the end.
+  // The title refuses edits only while something opens, not during a Start.
   useEffect(() => {
     const stop = (event: InputEvent) => {
       if (
-        held() &&
-        (event.target === notesEditor.current ||
-          event.target === focusField.current)
+        (held() &&
+          (event.target === notesEditor.current ||
+            event.target === focusField.current)) ||
+        (opening.current > 0 && event.target === titleField.current)
       )
         event.preventDefault();
     };
@@ -5185,6 +5188,7 @@ function Notebook() {
                           </label>
                           <div className="calendar-meeting-title-row">
                             <input
+                              ref={titleField}
                               id="pre-call-title"
                               type="text"
                               maxLength={120}
