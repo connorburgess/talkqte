@@ -306,7 +306,9 @@
           Its text beside it, or under it in a narrow window. The left and right
           arrow keys go to the one before and after. Every picture is shown
           whole in a space of one size, and a long text scrolls, so the buttons
-          stay where they are.
+          stay where they are. The line that says a picture was saved or a
+          screen removed keeps its room above them when it is empty, so they
+          do not move when it speaks either.
         </p>
         <dialog open class="export-dialog screen-dialog" aria-labelledby="p4">
           <div class="dialog-heading">
@@ -347,6 +349,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -438,6 +441,7 @@
               <p dir="auto">Site checklist</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -525,6 +529,7 @@
               <p dir="auto">No text was read from this picture.</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -610,6 +615,7 @@
               <p dir="auto">Timeline: survey 3 March, tender 21 April</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -713,6 +719,7 @@
               <p dir="auto">Timeline: survey 3 March, tender 21 April</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -804,6 +811,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -901,7 +909,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
-          <p role="status" class="history-help">Picture saved.</p>
+          <p role="status" class="history-help screen-dialog-said">Picture saved.</p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -990,6 +998,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <p role="alert" class="export-error">
             Could not save the file. Choose a writable destination.
           </p>
@@ -1081,6 +1090,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions" role="group" aria-labelledby="q11">
             <p id="q11">
               Remove this picture and its text from the meeting? This cannot be
@@ -1135,6 +1145,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <div class="dialog-actions" role="group" aria-labelledby="q12">
             <p id="q12">
               Remove this picture and its text from the meeting? This cannot be
@@ -1196,7 +1207,7 @@
               <p dir="auto">Timeline: survey 3 March, tender 21 April</p>
             </section>
           </div>
-          <p role="status" class="history-help">Screen at 1:05 removed.</p>
+          <p role="status" class="history-help screen-dialog-said">Screen at 1:05 removed.</p>
           <div class="dialog-actions">
             <div class="screen-dialog-steps">
               <button
@@ -1300,6 +1311,7 @@
               <p dir="auto">Options A to C: phased, weekends</p>
             </section>
           </div>
+          <p role="status" class="history-help screen-dialog-said"></p>
           <p role="alert" class="export-error">
             Not removed. The picture was deleted, but the rest could not be.
             Remove it again.
