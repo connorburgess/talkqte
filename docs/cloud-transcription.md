@@ -537,9 +537,11 @@ request at its 8 second deadline then lands 15 to 16 seconds after the line
 began, leaving 2 to 3 seconds of the 18 second window. Anything slower than
 that misses the window, and the cue is not shown. A model cue that is shown
 stays until 18 seconds after its line reached the app (since 12 December
-2026), so a late line no longer leaves it only a few seconds on screen. A benchmark of fictional
-audio through the same Deepgram settings measured a median final delay of
-0.65 to 0.8 seconds and a maximum of about 10 seconds. That maximum, with the
+2026), so a late line no longer leaves it only a few seconds on screen. A
+benchmark of fictional audio, run by 16 November 2026 when the English setting
+waited for 300 ms of silence, measured a median final delay of 0.65 to 0.8
+seconds and a maximum of about 10 seconds. English has waited for 600 ms since
+26 November 2026, and the delay has not been measured again. That maximum, with the
 full 8 second deadline, would miss the window. Latency on real hardware with
 this code has not been measured.
 
