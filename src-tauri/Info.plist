@@ -11,6 +11,6 @@
     <key>NSCalendarsUsageDescription</key>
     <string>TalkQTE reads Apple Calendar locally only after you enable the notebook agenda or pre-call prompts. The agenda shows selected calendars and upcoming events; prompts can pre-fill a session title. Calendar access starts no recording. A title you choose for a session can later be saved or exported with that session.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>TalkQTE captures macOS system audio (excluding TalkQTE itself) only during a live session you start, so it can transcribe the other side of a call alongside your microphone. TalkQTE does not record your screen, and saves audio only if you turn on its local audio recording in Settings, which keeps it only on this Mac.</string>
+    <string>TalkQTE captures macOS system audio (excluding TalkQTE itself) only during a live session you start, so it can transcribe the other side of a call alongside your microphone. It saves audio only if you turn on its local audio recording in Settings, which keeps it only on this Mac.</string>
 </dict>
 </plist>

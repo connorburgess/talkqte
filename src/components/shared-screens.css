@@ -62,3 +62,35 @@
   height: 44px;
   color: var(--muted);
 }
+/* Whether the meeting window is being read: one line above the list. */
+.screen-reading-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-12);
+  min-height: 44px;
+  margin-top: var(--space-8);
+}
+.screen-reading-line:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.screen-reading-line p {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.screen-reading-line p[role='alert'] {
+  color: var(--danger);
+}
+.screen-reading-line .text-button {
+  min-height: 44px;
+}
+.screen-reading-line .text-button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}

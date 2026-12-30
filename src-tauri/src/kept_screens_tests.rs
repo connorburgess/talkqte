@@ -876,3 +876,144 @@ fn a_session_without_screens_is_published_as_before_and_no_other_view_has_their_
     assert!(!now.to_string().contains(ONE));
     assert_eq!((same, exported), (companion, export));
 }
+
+/// The meeting is stopped, kept and deleted while macOS still holds up a
+/// recognition. What it gives after that is nobody's.
+#[test]
+fn a_meeting_deleted_during_a_recognition_gets_nothing_from_it() {
+    use crate::screen_reader::tests::{in_a_call, Desk, QUICK};
+    use std::time::{Duration, Instant};
+
+    let app = App::new();
+    app.start(Some(SIBLING), false, false);
+    let desk = Desk::meeting();
+    let go = desk.hang_recognition();
+    {
+        let mut runtime = app.state.0.lock().unwrap();
+        let (session, theirs) = (runtime.engine.session(), desk.clone());
+        in_a_call(&mut runtime);
+        runtime.begin_screen_reading(session, true, true, QUICK, move |_| theirs);
+    }
+    let tick = || {
+        let mut runtime = app.state.0.lock().unwrap();
+        runtime.engine.advance(500);
+        runtime.tend_screen_reader();
+        drop(runtime);
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let started = Instant::now();
+    while !desk.recognising() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tick();
+    }
+    assert_eq!(desk.pictures(), 1);
+    {
+        // The app's Stop, which these tests otherwise begin at its second half.
+        let mut runtime = app.state.0.lock().unwrap();
+        runtime.take_live_for_stop();
+        assert!(
+            runtime.screen_reader.ended(),
+            "by Stop, not by a later tick"
+        );
+    }
+    app.stop(AfterSessionKeep::Ask, false);
+    let (id, _) = app.keep();
+    delete_meeting_in(&app.store, &app.state, &id).unwrap();
+    drop(go);
+    while desk.pictures() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        tick();
+    }
+    for _ in 0..20 {
+        tick();
+    }
+    let runtime = app.state.0.lock().unwrap();
+    assert_eq!(runtime.engine.session_screens(), Default::default());
+    assert!(runtime.engine.state.screen_reading.is_none());
+    drop(runtime);
+    for file in walk(&app.root()) {
+        let held = fs::read(&file).unwrap_or_default();
+        let held = String::from_utf8_lossy(&held);
+        assert!(!held.contains("café"), "{file:?}");
+    }
+}
+
+fn walk(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).unwrap().flatten();
+    let paths = entries.map(|entry| entry.path());
+    paths
+        .flat_map(|path| {
+            if path.is_dir() {
+                walk(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
+}
+
+/// Text removed from an earlier part, in the session that continues it, does
+/// not come back in that session. Removed before it, it can.
+#[test]
+fn a_removed_slide_stays_away_only_in_the_session_it_was_removed_in() {
+    let app = App::new();
+    app.start(Some(SIBLING), false, false);
+    let show = |word: &str| {
+        let mut runtime = app.state.0.lock().unwrap();
+        let engine = &mut runtime.engine;
+        engine.advance(20_000);
+        let reading = Reading {
+            session: engine.state.session.clone(),
+            at_ms: engine.state.elapsed_ms,
+            pieces: vec![Piece {
+                text: format!(
+                    "{word} slide: the fictional library opens on the ninth of May at noon"
+                ),
+                x: 0.1,
+                y: 0.1,
+                w: 0.5,
+                h: 0.04,
+            }],
+        };
+        engine.keep_screen(&reading, &[], false)
+    };
+    let remove = || {
+        let mut runtime = app.state.0.lock().unwrap();
+        let held = runtime.engine.session_screens();
+        let held = held.screens.into_iter().chain(held.earlier);
+        let ids: Vec<_> = held.map(|screen| screen.id).collect();
+        runtime.engine.forget_screens(&ids);
+    };
+    show("Harbour").unwrap();
+    app.stop(AfterSessionKeep::Ask, false);
+    app.keep();
+    app.start(Some("Marlgate"), false, true);
+    assert_eq!(
+        app.state
+            .0
+            .lock()
+            .unwrap()
+            .engine
+            .session_screens()
+            .earlier
+            .len(),
+        1
+    );
+    remove();
+    assert_eq!(show("Harbour"), Err(NotKept::Removed));
+    show("Garden").unwrap();
+    // The next session starts without that memory.
+    app.stop(AfterSessionKeep::Ask, false);
+    app.start(Some(SIBLING), false, false);
+    show("Harbour").unwrap();
+    remove();
+    assert_eq!(show("Harbour"), Err(NotKept::Removed));
+    {
+        // Also if the same engine runs the next one.
+        let mut runtime = app.state.0.lock().unwrap();
+        runtime.engine.end();
+        runtime.engine.start().unwrap();
+        runtime.engine.state.live = true;
+    }
+    show("Harbour").unwrap();
+}

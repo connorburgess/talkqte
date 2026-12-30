@@ -1,11 +1,12 @@
-//! How the reader to come hands over what it read. It takes its samples and
+//! How `screen_reader` hands over what it read. It takes its samples and
 //! recognises text on a thread of its own, never in an audio callback, and
 //! must never hold up the call: the queue is short, `offer` returns at once,
-//! and a screen that finds it full is dropped. The next one is seconds away.
+//! and a screen that finds it full is dropped. It is read again, if it is
+//! still there, seconds later.
 //!
 //! ```text
 //! reader's thread    settle::Settle::look -> recognise -> Handover::offer
-//! worker's thread    recv -> session lock -> Engine::keep_screen
+//! app's tick         try_recv -> session lock -> Engine::keep_screen
 //! ```
 //!
 //! Only text with its places crosses. The picture stays with the reader, which

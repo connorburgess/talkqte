@@ -247,7 +247,6 @@ impl Runtime {
     }
 
     /// A live session is actively running and not stopping.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn live_session_running(&self) -> bool {
         self.engine.state.live
             && self.engine.state.status == engine::Status::Running
@@ -534,6 +533,7 @@ impl Runtime {
         crate::lab_evaluator::cancel_active(crate::lab_evaluator::ControlReason::Stop);
         self.live_start.cancel();
         self.retire_live_source();
+        self.screen_reader.end();
         self.call_prompt.clear_live();
         self.processing_reviews.clear();
         self.engine.begin_live_stop();

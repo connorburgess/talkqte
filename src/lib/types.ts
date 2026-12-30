@@ -195,6 +195,9 @@ export interface CueSnapshot {
   mentionCues?: boolean;
   /** The session's audio is being recorded on this Mac (the dock says so). */
   recordingAudio?: boolean;
+  /** Reading the text in the meeting window: a state only, never content.
+   * Absent unless it was on when the session started. */
+  screenReading?: import('./screenReading').ScreenReadingState;
   /** Present while a model connection may send conversation lines off the
    * device: `sending` while a request is on its way. */
   model?: 'on' | 'sending' | 'stopped';

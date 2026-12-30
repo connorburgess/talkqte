@@ -73,6 +73,8 @@ import { isKeysStatus, ProviderKeys } from './components/ProviderKeys';
 import { CueRequestSettings } from './components/CueRequestSettings';
 import { useRecheckOnReturn } from './lib/useRecheckOnReturn';
 import { PermissionCheck } from './components/PermissionCheck';
+import { ScreenReadingSetting } from './components/ScreenReadingSetting';
+import { useScreenReading } from './lib/screenReading';
 import { MeetNamesCheck } from './components/MeetNamesCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { copyMarkdownToClipboard } from './lib/copyMarkdown';
@@ -841,6 +843,20 @@ function FloatingQuestion() {
                       </span>
                     </strong>
                   )}
+                {/* A quiet word under the glyphs: it takes no room from them,
+                    and nothing moves when it comes or goes. */}
+                {live && state.screenReading === 'reading' && (
+                  <span
+                    className="companion-screen"
+                    title="Reading the meeting window on this Mac"
+                    data-tauri-drag-region
+                  >
+                    <span aria-hidden="true">Screen</span>
+                    <span className="visually-hidden">
+                      Reading the meeting window on this Mac
+                    </span>
+                  </span>
+                )}
                 {/* Always there for assistive technology. While capture is
                     on and well the glyph and its dot say it for the eye;
                     any other state is spelled out. */}
@@ -1492,6 +1508,7 @@ function Notebook() {
   }, [panelsLoaded, preferredListWidth, notesRatio]);
   // Remounts the settings that read their own value after Reset settings.
   const [settingsEpoch, setSettingsEpoch] = useState(0);
+  const screenReading = useScreenReading(settingsEpoch);
   const panelSizesHeading = useRef<HTMLHeadingElement>(null);
   const listResizable = shellWidth >= 1000;
   const listDefault = shellWidth > 1200 ? 248 : shellWidth > 1150 ? 220 : 205;
@@ -4279,6 +4296,13 @@ function Notebook() {
           Live list on: about once a minute, recent lines and the list so far go
           to {liveStatus.cueProvider} to keep the topics talked about. Pause
           cues stops it too; turn it off beside the cue controls.
+        </p>
+      )}
+      {screenReading.setup?.supported && screenReading.setup.on === true && (
+        <p className="session-start-disclosure">
+          {screenReading.setup.access === 'granted'
+            ? `TalkQTE also reads the text in the Google Meet or Zoom window on this Mac; no picture is kept or sent, and the text goes to ${liveStatus.cueProvider ?? 'your cue provider'} only with a question you send.`
+            : 'The meeting window won’t be read: macOS doesn’t allow it yet. See Settings → Capture & prompts.'}
         </p>
       )}
       {/* Only when notes are selected as prior context; otherwise there is
@@ -7584,6 +7608,13 @@ function Notebook() {
                 </div>
               </section>
 
+              <ScreenReadingSetting
+                key={`screen-reading-${settingsEpoch}`}
+                reading={screenReading}
+                cueProvider={liveStatus?.cueProvider}
+                live={live}
+              />
+
               <MeetNamesCheck key={`meet-names-${settingsEpoch}`} />
 
               <CallPromptSetting
@@ -7692,8 +7723,10 @@ function Notebook() {
                       notes are saved on {thisDevice(platform)} as Meetings
                       &amp; storage says, with an unencrypted recovery copy
                       during a session unless Don’t save is chosen. Audio is
-                      kept there only when local audio recording is on. Exports
-                      contain only the text you review.
+                      kept there only when local audio recording is on. Text
+                      read from the meeting window, if you turn that on, is
+                      saved with its meeting and sent only with a question in
+                      Ask. Exports contain only the text you review.
                     </p>
                   </details>
                 </div>

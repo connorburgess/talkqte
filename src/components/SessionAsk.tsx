@@ -13,10 +13,12 @@ import {
 } from '../lib/meetingHistory';
 import type { Snapshot } from '../lib/types';
 import { MeetingAsk } from './MeetingAsk';
+import { ScreenReadingLine } from './ScreenReadingLine';
 import { SharedScreens } from './SharedScreens';
 
 /** Ask about the running or just ended meeting, with the text from shared
- * screens it has. Without any, this is `MeetingAsk` and asks Rust nothing. */
+ * screens it has and whether the meeting window is being read. Without
+ * either, this is `MeetingAsk` and asks Rust nothing. */
 export function SessionAsk({
   snapshot,
   onScreensRemoved,
@@ -60,6 +62,16 @@ export function SessionAsk({
         screens={now ? (now.held?.screens ?? null) : undefined}
         removal={removal}
       />
+      {snapshot.live &&
+        snapshot.status === 'running' &&
+        snapshot.screenReading && (
+          <ScreenReadingLine
+            key={`reading-${session}`}
+            session={session}
+            state={snapshot.screenReading}
+            kept={snapshot.screens?.kept ?? 0}
+          />
+        )}
       {now?.held === null ? (
         <section
           className="history-section shared-screens"
