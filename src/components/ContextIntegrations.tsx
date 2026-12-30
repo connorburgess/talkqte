@@ -744,25 +744,27 @@ export function ContextIntegrations({
                       </span>
                     )}
                   </div>
-                  <input
-                    id={switchId}
-                    aria-describedby={
-                      syncToggleReason ? `${switchId}-reason` : undefined
-                    }
-                    type="checkbox"
-                    role="switch"
-                    className="ci-switch"
-                    checked={item.autoSyncOptIn}
-                    disabled={syncControlsDisabled || !isConnected}
-                    onChange={(event) => {
-                      onToggleAutoSync?.(item.provider, event.target.checked);
-                      setStatusNotice(
-                        event.target.checked
-                          ? `Enabled continual sync for ${item.displayName}.`
-                          : `Turned off continual sync for ${item.displayName}.`,
-                      );
-                    }}
-                  />
+                  <label className="switch-target">
+                    <input
+                      id={switchId}
+                      aria-describedby={
+                        syncToggleReason ? `${switchId}-reason` : undefined
+                      }
+                      type="checkbox"
+                      role="switch"
+                      className="ci-switch"
+                      checked={item.autoSyncOptIn}
+                      disabled={syncControlsDisabled || !isConnected}
+                      onChange={(event) => {
+                        onToggleAutoSync?.(item.provider, event.target.checked);
+                        setStatusNotice(
+                          event.target.checked
+                            ? `Enabled continual sync for ${item.displayName}.`
+                            : `Turned off continual sync for ${item.displayName}.`,
+                        );
+                      }}
+                    />
+                  </label>
                 </div>
 
                 {item.accessScopeOptions &&
