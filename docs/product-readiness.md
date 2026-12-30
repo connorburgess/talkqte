@@ -6,6 +6,29 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Picture screens, touch and the docs after #1036 — 31 December 2026
+
+Reviewed the diffs and source of #1038 to #1044 and of the second touch round (**M1**, **T6**, **U7**, **U10**, **U18**, **U19**, **V4**, **V8**). Three have their own notes below: [touch, second round](#touch-first-second-round--30-december-2026), [meetings for AI apps](#meetings-for-ai-apps--30-december-2026) (#1041, #1044) and the [phone cue test page](#phone-cue-test-page--30-december-2026) (#1042). The entries here cover the rest. Nothing here closes a roadmap item.
+
+- **One press on the picture screens (#1038, #1039, #1043).** A second click or a held Enter on Close no longer reaches the page behind it or opens the same picture, export, links or glossary again. The × of a row asks before it removes a screen that has a picture. Every [picture](meeting-history.md#pictures-of-shared-screens) is shown whole in a space of one size, and the line that says what happened keeps its room, so Next, Previous and Remove… stay where they are. After a removal the keyboard goes back to where the picture was opened from. The companion's peeks use one name, **Show the current cue**.
+- **A tap on a card in the companion (#1039, #1043).** A press on the cue card, or on a card that asks something, picks the companion up only once it has travelled 4 px, so a tap on its words no longer loses the next press on Dismiss or Stop & save ([the rules](../DESIGN.md)).
+- **Touch first, first pass (#1043).** On a touch screen the word Hold is always shown, Name speakers shows a speaker's whole line, Previous and Next stand beside the find field, and the controls of the companion and of the notebook's live session are 44 px targets. With a mouse every size stays as it was. The second round is [below](#touch-first-second-round--30-december-2026).
+- **Rundown (#1040, U19).** [Designed, not built](rundown-design.md). No provider request was made and nothing was spent.
+
+**Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side and made-up pictures; touch is emulated on a desktop computer. None of it has been tried in the installed app, on a touch device or in a real meeting.
+
+**Installed.** On 30 December 2026 the build from `20baf1ab` (#1035, and nothing merged after it) was installed on one Mac. It launched and was still running a minute later, and all its saved files were the same before and after. No session, capture or provider request was started in it, and nothing new in it was tried. Nothing merged after #1035 has been installed, so nothing in this note has. This records that install only, not which build is installed now.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with the source of these changes. Corrected: it still said that no provider receives marks, while an AI app reads a shared meeting's marks and may send them to its own provider; and the list of saved settings left out the switch for AI apps.
+
+**Capability and documentation review.** README was read against these changes and left as it is: its line for meetings for AI apps is true, and the rest changes nothing it describes. Changed: the roadmap (**T6**, **U7**, **V8** and its list of reviews), PRIVACY.md, the [docs index](README.md), the [release path](release-path.md#going-back-to-an-older-build), [troubleshooting](troubleshooting.md#companion-window), the rundown design's sentence on marks, this page (one note for meetings for AI apps instead of two, checks 45 to 48) and one source comment. Nothing is checked off.
+
+**Next readiness blocker (M1, U7, U10, U18, V4):** nobody has used these changes in a built app, with an AI app, or on a touch device or a phone. **Acceptance check:** checks 43 and 45 to 48 [below](#native-mac-checks-still-open) pass, with the build, the device and its system version recorded.
+
+### T6 echo experiment — 30 December 2026
+
+Added to the [T6 history](#t6-before-13-december-2026) without changing it. A better filter, the first of the two levers named there, was tried offline: WebRTC's AEC3 in the pure-Rust port `sonora-aec3` 0.3.0, on the same six saved two-track meetings (11 segments, 89.2 minutes; aggregates only). The bar was set before any scoring and left unmoved: at most 10 of 198 near-end lines lost, at most 16 of 502 echo copies left, and at least 6 dB more echo removed than the app's canceller. The harness was checked first: the app's own canceller gave 8 lines lost and 130 copies left, and the raw microphone 0 and 329, the 11 December figures exactly. AEC3 at its default settings lost 14 lines, all 14 in double talk, left 3 copies and removed 16.8 dB more than the app's canceller. Its linear stage alone lost 10 and left 111. Two milder settings each lost 14 and left 3; a stronger one lost 15 and left 1. Five settings in all, four of them fixed before scoring. None meets the bar: the linear stage alone leaves too many copies, and each of the other four loses too many lines in double talk. So no Deepgram replay was run, no provider request was made and nothing was spent. It is the best result on this set so far, better on both counts than the merged residual suppressor (16 lost and 11 left). It is not adopted. Whether to offer it as an opt-in is not decided; if it were, the crate's licence text would need settling first, since BSD-3-Clause is declared and the package ships no licence file. The next lever is unchanged: a capture path that cancels, VoiceProcessingIO, which still waits for the [five-minute device comparison](troubleshooting.md#why-voice-processing-fell-back-macos) on the affected Mac.
+
 ## Touch first, second round — 30 December 2026
 
 After the owner's word that people will use TalkQTE on phones. Nothing here is a phone build; these are the changes a touch screen needs in the app as it is.
@@ -16,42 +39,28 @@ After the owner's word that people will use TalkQTE on phones. Nothing here is a
 
 **Evidence.** `tests/touch-second-round.spec.ts` on a touch context and a mouse context in Chromium and WebKit, on fictional stand-ins. That is emulation on a desktop computer: no phone, tablet or touch-screen computer, no installed build and no screen reader was used.
 
-**Next readiness blocker:** a real touch device. **Acceptance check:** on a touch-screen computer running a build, tap the bar's status while cues are stopped and read the reason without the window changing size; move a meeting with Move up and the Folder menu; walk Settings and first run with a finger and miss no control.
+**Next readiness blocker:** a real touch device. **Acceptance check:** [check 47](#native-mac-checks-still-open) on a touch-screen computer running a build.
 
-## Meetings for AI apps, the two switches and a client check — 30 December 2026
+## Meetings for AI apps — 30 December 2026
 
-The second half of **U18**. The item stays open: a person can now turn the feature on, and it has not been tried with an installed build or with any AI app.
+**U18** was a later candidate until the owner approved building it on 30 December. It came in two changes: the engine (#1041) and the two switches with a client check (#1044). The item stays open: a person can turn the feature on, and it has not been tried with an installed build or with any AI app.
 
-- **What a person gets.** In Settings → Meetings & storage, one switch, off, with what it means said before it is turned on. While it is on: how many meetings are shared, the entry to add to an AI app's MCP settings with this computer's path of TalkQTE, and a Copy button. On a kept meeting, while it is on: one tick box and a quiet mark, also in the Meetings list ([the controls](meetings-for-ai-apps.md#the-controls-in-the-app)).
-- **Failure cases covered.** A choice that could not be saved; a lab run, a newer settings file and no settings folder (the switch is there and fixed, with the reason); a meeting deleted while its tick is pressed; a doubled or held press; a slow answer.
+- **What exists.** `talkqte mcp` starts the same executable without the app and answers three read-only tools over the Model Context Protocol, for the kept meetings a person shared and no others ([what it is](meetings-for-ai-apps.md)).
+- **What a person gets.** In Settings → Meetings & storage, one switch, off, with what it means said before it is turned on. While it is on: how many meetings are shared, the entry to add to an AI app's MCP settings with this computer's path of TalkQTE, and a Copy button. On a kept meeting, while it is on: one tick box and a quiet mark, also in the Meetings list ([the controls](meetings-for-ai-apps.md#the-controls-in-the-app)). Only the notebook window may change either.
+- **Failure cases covered.** In the engine: malformed and oversized input, unknown tools, IDs of meetings that are not shared or were deleted (one answer for all), unreadable files, a history from a newer TalkQTE, and the app writing while a meeting is read. In the controls: a choice that could not be saved; a lab run, a newer settings file and no settings folder (the switch is there and fixed, with the reason); a meeting deleted while its tick is pressed; a doubled or held press; a slow answer.
+- **Limits.** Every answer has a fixed upper size and count. A list or a search reads every listed meeting's file; the time that takes with a large history is not measured.
 - **Onboarding.** Nothing is set up for the person: they copy the entry into their AI app themselves, and TalkQTE changes no other app's settings. No AI app's own steps are described, because none was tried.
-- **Integration.** The official MCP Inspector 2.21.0, a client without an AI model, was run in its command-line mode against the debug executable on made-up meetings: both generations of the protocol, the list of tools and each tool with the feature off, on with nothing shared, and on with one of two meetings shared. Every answer was the expected one and the engine needed no change ([the client check](meetings-for-ai-apps.md#the-client-check)).
-- **Support.** The sentence an AI app gets while the feature is off now says where a person turns it on.
+- **Integration.** Written by hand for both generations of the protocol (2026-07-28, and the `initialize` handshake of 2025-11-25 and 2025-06-18). The official MCP Inspector 2.21.0, a client without an AI model, was run in its command-line mode against the debug executable on made-up meetings: both generations, the list of tools and each tool with the feature off, on with nothing shared, and on with one of two meetings shared. Every answer was the expected one and the engine needed no change ([the client check](meetings-for-ai-apps.md#the-client-check)). How an AI app opens is still assumed from the specification.
+- **Support.** The sentence an AI app gets while the feature is off says where a person turns it on.
+- **Release.** No new crate; the third-party notices list the same packages, with a new lock file hash. An older build has no such mode and drops both choices when it rewrites their files, which stops sharing ([going back](release-path.md#going-back-to-an-older-build)).
 
-**Evidence.** Rust tests of the commands, the path and who may call them; browser tests of the controls on the stand-in in Chromium and WebKit, with keyboard and a phone-sized touch screen; the client check. All with made-up meetings. No installed build, no AI app, no screen reader, no phone, and Windows only through CI.
+**Evidence.** Rust tests with made-up meetings in temporary folders, including one that starts the real debug executable with pipes and compares its folder before and after, and tests of the commands, the path and who may call them; browser tests of the controls on the stand-in in Chromium and WebKit, with keyboard and a phone-sized touch screen; the client check. No installed build, no AI app, no release build, no real data folder, no screen reader, no phone, and Windows only through CI.
+
+**Privacy review.** [PRIVACY.md](../PRIVACY.md#sharing-meetings-with-ai-apps-on-this-computer) has a section for it: TalkQTE sends nothing itself, the AI app may send what it reads to its own provider, every program the person runs can start the mode, and the switches are not a lock on files that are already unencrypted.
 
 **Capability and documentation review.** README has one line for the feature, since a person can now use it and a client read the right meetings; it names no AI app. PRIVACY.md, [the feature's page](meetings-for-ai-apps.md), [architecture](architecture.md#meetings-for-ai-apps-boundary), [meeting history](meeting-history.md), the [release path](release-path.md#going-back-to-an-older-build), the roadmap and the [specimen sheet](brand/meetings-for-ai-apps.html) were changed. PRODUCT.md and the platforms page say nothing of this feature and were left as they are. Remaining gaps are the unchecked items above.
 
-**Next readiness blocker (U18):** the acceptance check on an installed build, by the owner, with made-up meetings. **Acceptance check:** in the installed app turn the switch on, copy the entry into one MCP client, share one of two made-up meetings and see that the client lists and reads that one only; untick it and ask again without restarting the client; turn the switch off and ask again.
-
-## Meetings for AI apps, the engine — 30 December 2026
-
-The first half of **U18**, which was a later candidate until the owner approved building it on 30 December. The item stays open, and nothing a person can use has changed: the feature is off and the app has no control for it.
-
-- **What exists.** `talkqte mcp` starts the same executable without the app and answers three read-only tools over the Model Context Protocol, for the kept meetings a person shared and no others ([what it is](meetings-for-ai-apps.md)). The setting, the flag on a meeting and the Rust commands for both exist; no window may call the commands.
-- **What a person will get.** In an AI app on their computer they add TalkQTE once and ask about a meeting they shared.
-- **Failure cases covered.** Malformed and oversized input, unknown tools, IDs of meetings that are not shared or were deleted (one answer for all), unreadable files, a history from a newer TalkQTE, and the app writing while a meeting is read.
-- **Limits.** Every answer has a fixed upper size and count. A list or a search reads every listed meeting's file; the time that takes with a large history is not measured.
-- **Integration.** Written by hand for both generations of the protocol (2026-07-28, and the `initialize` handshake of 2025-11-25 and 2025-06-18). No client has been connected, so how real clients open is assumed from the specification.
-- **Release.** No new crate; the third-party notices list the same packages, with a new lock file hash. An older build has no such mode and drops both choices when it rewrites their files, which stops sharing ([going back](release-path.md#going-back-to-an-older-build)).
-
-**Evidence.** Rust tests with made-up meetings in temporary folders, including one that starts the real debug executable with pipes and compares its folder before and after. No AI app, no release build, no real data folder, and Windows only through CI.
-
-**Privacy review.** [PRIVACY.md](../PRIVACY.md#sharing-meetings-with-ai-apps-on-this-computer) has a new section: TalkQTE sends nothing itself, the AI app may send what it reads to its own provider, every program the person runs can start the mode, and the switches are not a lock on files that are already unencrypted.
-
-**Capability and documentation review.** PRIVACY.md, [architecture](architecture.md#meetings-for-ai-apps-boundary), the [release path](release-path.md#going-back-to-an-older-build), [meeting history](meeting-history.md), the roadmap and the new page were changed. README stays as it is until a control exists: a person cannot turn this on, so it describes nothing they can do.
-
-**Next readiness blocker (U18):** the two switches in the app. **Acceptance check:** with the installed app and made-up meetings, share one of two meetings, connect one MCP client, and see that it lists and reads that one only; unshare it and ask again without restarting the client; turn the feature off and ask again.
+**Next readiness blocker (U18):** the acceptance check on an installed build, by the owner, with made-up meetings. **Acceptance check:** [check 46](#native-mac-checks-still-open).
 
 ## Phone cue test page — 30 December 2026
 
@@ -305,11 +314,24 @@ This came with [reading the meeting window](#reading-the-meeting-window--27-dece
 
 This came with [moving the companion](#moving-the-companion-and-the-docs-after-1020--30-december-2026):
 
-43. **Moving the companion.** Follow the row [Dragging the companion](native-validation.md#remaining-manual-acceptance-checks).
+43. **Moving the companion.** Follow the row [Dragging the companion](native-validation.md#remaining-manual-acceptance-checks). Since #1039 and #1043 the row also has a click on a card's words followed at once by a press on its button.
 
 This came with [the place for pictures](#a-place-for-pictures-of-shared-screens--29-december-2026) and needs a prepared folder, because nothing takes a picture:
 
 44. **The pictures page.** With TalkQTE quit, give a fictional saved meeting two entries in `screens` of its `meeting.json`, and put a made-up JPEG for each, named after the entry's ID, in the meeting's `screens` folder. Launch and open the meeting: **Shared screens** must show both above the transcript, and each must be at its moment in it. Open one by keyboard with VoiceOver on, go to the other with an arrow key, and save it with **Save picture…**: the file must open. Choose **Remove…** for one: it must leave the page and the folder, and stay gone after a relaunch.
+
+This came with [one press on the picture screens](#picture-screens-touch-and-the-docs-after-1036--31-december-2026) and uses the folder prepared for check 44:
+
+45. **One press on the picture page.** Open a picture and go to the other with **Next** and back with **Previous**, the pictures being of different shapes: the buttons must not move. Double-click **Close**: the picture must close and nothing behind it may be pressed. In the list of text from shared screens, press the × of a row that has a picture: it must ask first, with the focus on **Cancel**.
+
+This came with [meetings for AI apps](#meetings-for-ai-apps--30-december-2026). The owner does it, with made-up meetings and one MCP client or AI app:
+
+46. **Meetings for AI apps.** In **Settings → Meetings & storage → AI apps**, turn the switch on and copy the entry into the client. Tick **AI apps can read this meeting** on one of two made-up meetings: the client must list and read that one only. Untick it and ask again without restarting the client, then turn the switch off and ask again: each time it must get nothing of either meeting. Record the client and its version, and whether the path in the entry was the installed app's.
+
+These came with [touch first](#touch-first-second-round--30-december-2026). The first needs a touch-screen computer running a build, the second a phone; neither has been used:
+
+47. **Touch.** With cues stopped, tap the companion bar's status area: the reason must be read in the bar without the window changing size, and a waiting cue must not move. The word **Hold** must show on a cue without a press. In **Meetings**, move a meeting with **Move up** and the **Folder** menu. Go through Settings and first run with a finger: no control may be missed.
+48. **The phone cue page.** Follow the [next experiment](mobile.md#next-experiment) with the [phone cue test page](mobile.md#the-phone-cue-test-page) on one iPhone and one Android phone, fill in its record for each, and stop the server afterwards. This needs no built app.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 
