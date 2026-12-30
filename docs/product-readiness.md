@@ -6,9 +6,28 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Moving the companion, and the docs after #1020 — 30 December 2026
+
+Reviewed the diffs and source of [#1021 to #1036](https://github.com/connorburgess/talkqte/compare/61da42ed...f0628b41) (P3, U6, U10, U13, U17, V4). All are merged. The two entries below cover the meeting window (#1023, #1034) and pictures (#1035). Nothing here closes a roadmap item.
+
+- **Moving the companion (#1030).** The cue card can be picked up and moved, like the bar. [The rules](../DESIGN.md) say what is a handle and which way a card opens.
+- **Suggested series (#1024).** [Off until the person turns it on](loose-ends.md#a-series-suggested-by-the-calendar). What earlier builds kept without asking is removed at launch.
+- **Settings (#1022).** The switches for what cue requests carry are now under **Cues & companion**, and help texts are shorter.
+- **Focus and the cursor (#1029, #1031, #1032).** Focus on a transcript line no longer moves to a line of the next session. A key pressed just as Notes, Focus or the meeting title [turns read-only](prepared-meetings.md#while-a-meeting-opens) leaves the cursor in place.
+- **Waiting audio (#1025).** Two tries at once no longer note a part as missing while it is being numbered.
+- **Suggested answers (#1036).** The [speed check](suggested-answers.md#speed-check-settled-without-a-run-30-december-2026) was settled without a run. Nothing is built.
+
+#1021, #1027, #1028 and #1033 change tests only.
+
+**Evidence.** Fictional Rust tests, and Chromium and WebKit tests with a stand-in for the native side. None of it has been tried in the installed app or in a real meeting.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with the source of these changes. Corrected: one sentence still said that suggesting a series is on by default, and the list of saved settings left out the companion's display.
+
+**Next readiness blocker (U7, U10, U17, V4):** nobody has used these changes in a built app. **Acceptance check:** checks 33 and 42 to 44 [below](#native-mac-checks-still-open) pass, with the build and macOS version recorded.
+
 ## A place for pictures of shared screens — 29 December 2026
 
-The first step towards keeping what others show, as pictures (**U10**). The item stays open.
+The first step towards keeping what others show, as pictures (**U10**), merged in [#1035](https://github.com/connorburgess/talkqte/pull/1035) on 30 December. The item stays open.
 
 - **What the person can do.** Nothing new: no part of TalkQTE takes a picture, so no meeting has one.
 - **What is built.** [The files and their limits](meeting-history.md#pictures-of-shared-screens), and the page of a saved meeting: a strip above the transcript, each picture at its moment, the full picture with its text, **Save picture…** and **Remove…**.
@@ -21,12 +40,12 @@ The first step towards keeping what others show, as pictures (**U10**). The item
 
 ## Reading the meeting window — 27 December 2026
 
-The second half of text from a shared screen (**U10**), macOS only. The item stays open.
+The second half of text from a shared screen (**U10**), macOS only, merged in [#1023](https://github.com/connorburgess/talkqte/pull/1023) and [#1034](https://github.com/connorburgess/talkqte/pull/1034) on 30 December. The item stays open.
 
 - **What the person can do.** Press **Allow** under **Settings → Capture & prompts → Read the meeting window**, give macOS's permission and reopen TalkQTE. During a session TalkQTE then reads the text in the call's window, Google Meet in a browser or Zoom, on this Mac, and [Ask](live-questions.md#text-from-a-shared-screen) can use it. The companion says **Screen**; Ask shows the count and **Turn off for this session**. Nobody who has not pressed **Allow** sees anything new during a call.
 - **What is kept and sent.** Text only, with its meeting, and to the cue provider only with a question ([privacy](../PRIVACY.md#reading-the-meeting-window)).
 
-**Evidence.** The pages: Chromium and WebKit tests with a stand-in for the native side. No window was read, no permission was asked for and no real call has been tried.
+**Evidence.** The reader: Rust tests with made-up windows, and macOS's text recognition on made-up pictures. The pages: Chromium and WebKit tests with a stand-in for the native side. No real window was read, no permission was asked for and no real call has been tried.
 
 **Capability and documentation review.** README, PRIVACY.md, the macOS permission text, [Ask](live-questions.md), [meeting history](meeting-history.md), [architecture](architecture.md) and the [release path](release-path.md) were changed with this.
 
@@ -57,7 +76,7 @@ Reviewed the diffs and source of [#1009](https://github.com/connorburgess/talkqt
 
 **Evidence.** Fictional Rust tests that refuse writes in temporary folders, and Chromium and WebKit tests with a stand-in for the native side.
 
-**Installed.** On 26 December 2026 the build from `d8f719cf` (#1010, and nothing merged after it) was installed on one Mac. It launched, and its saved files were the same before and after. No session, capture or provider request was started in it, so nothing in it was tried in use.
+**Installed.** On 26 December 2026 the build from `d8f719cf` (#1010, and nothing merged after it) was installed on one Mac. It launched, and its saved files were the same before and after. No session, capture or provider request was started in it, so nothing in it was tried in use. This records that install only, not which build is installed now.
 
 ## Models, notes cost and Stop — 26 December 2026
 
@@ -228,6 +247,14 @@ This came with [reading the meeting window](#reading-the-meeting-window--27-dece
     - **Remove and ask.** Remove one screen while its slide is still shown: it must not come back. Stop, relaunch and open the saved meeting: it must stay removed. Asking needs separate approval for its cost: ask what a slide said. The answer must name the screen's time, and its **Show screen** button must open that text.
     - **Companion.** With cues paused, audio recording on and prepared notes, **Screen** must be whole and the window must keep its height. Read the setting, the line in Ask and turning it off with VoiceOver.
     - **Cost.** Record processor use during ten minutes of a shared slide, any capture indicator macOS shows, and any permission question during the call.
+
+This came with [moving the companion](#moving-the-companion-and-the-docs-after-1020--30-december-2026):
+
+43. **Moving the companion.** Follow the row [Dragging the companion](native-validation.md#remaining-manual-acceptance-checks).
+
+This came with [the place for pictures](#a-place-for-pictures-of-shared-screens--29-december-2026) and needs a prepared folder, because nothing takes a picture:
+
+44. **The pictures page.** With TalkQTE quit, give a fictional saved meeting two entries in `screens` of its `meeting.json`, and put a made-up JPEG for each, named after the entry's ID, in the meeting's `screens` folder. Launch and open the meeting: **Shared screens** must show both above the transcript, and each must be at its moment in it. Open one by keyboard with VoiceOver on, go to the other with an arrow key, and save it with **Save picture…**: the file must open. Choose **Remove…** for one: it must leave the page and the folder, and stay gone after a relaunch.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 
