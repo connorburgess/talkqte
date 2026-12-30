@@ -317,7 +317,13 @@ for (const pointer of ['touch', 'mouse'] as const)
       const details = page.locator('#dock-notes-peek summary');
       await details.scrollIntoViewIfNeeded();
       if (touch) expect(await underSize(page)).toEqual([]);
-      else expect(await height(details)).toBe(24);
+      else {
+        // One line of text and its padding: 24.2px, which WebKit on Linux
+        // rounds up and the others round down.
+        const tall = await height(details);
+        expect(tall).toBeGreaterThanOrEqual(24);
+        expect(tall).toBeLessThanOrEqual(25);
+      }
       await expectFits(page);
       await (touch ? details.tap() : details.click());
       await expect(page.locator('#dock-notes-peek')).toContainText(
