@@ -3,7 +3,6 @@ import {
   doubleClickInPlace,
   heldArrowIsLeftAlone,
   holdKey,
-  realDoubleClick,
 } from './fixtures/held-keys';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-speaker-names';
@@ -279,7 +278,7 @@ for (const [kind, between, shown] of [
     else await expect(button(page, 'Restart turn')).toBeVisible();
     // A plain double click there still acts once.
     await settled(page);
-    await realDoubleClick(page, button(page, 'Pause cues'));
+    await doubleClickInPlace(page, button(page, 'Pause cues'));
     await settled(page);
     expect(await count(page, 'set_live_cues_paused')).toBe(3);
   });
@@ -310,7 +309,7 @@ test('Where the screen gives no place, a press elsewhere acts and a double click
   await expect(button(page, 'Restart turn')).toBeVisible();
   await settled(page);
   expect(await count(page, 'set_live_cues_paused')).toBe(1);
-  await realDoubleClick(page, button(page, 'Resume cues'));
+  await doubleClickInPlace(page, button(page, 'Resume cues'));
   await settled(page);
   expect(await count(page, 'set_live_cues_paused')).toBe(2);
 });
@@ -576,7 +575,7 @@ test('A double click on Start live session leaves the session starting', async (
   await page.evaluate(() => window.captureTest.holdStart());
   const start = (await button(page, 'Start live session').boundingBox())!;
   const at = [start.x + start.width / 2, start.y + start.height / 2] as const;
-  await realDoubleClick(page, button(page, 'Start live session'));
+  await doubleClickInPlace(page, button(page, 'Start live session'));
   const cancel = button(page, 'Cancel start');
   await expect(cancel).toBeEnabled();
   // Cancel start really is under the pointer.
@@ -605,7 +604,7 @@ test('A double click on Resume this meeting leaves the session starting', async 
   await expect(button(page, 'Resume this meeting')).toBeEnabled();
   await settled(page);
   await page.evaluate(() => window.captureTest.holdStart());
-  await realDoubleClick(page, button(page, 'Resume this meeting'));
+  await doubleClickInPlace(page, button(page, 'Resume this meeting'));
   await expect(button(page, 'Cancel start')).toBeEnabled();
   await settled(page);
   expect(await count(page, 'resume_live_session')).toBe(1);
@@ -621,13 +620,13 @@ for (const target of ['note', 'focus'] as const)
       await page.locator('.focus-disclosure > summary').click();
     const dictate = button(page, `Dictate ${target}`);
     const stop = button(page, 'Stop dictating');
-    await realDoubleClick(page, dictate);
+    await doubleClickInPlace(page, dictate);
     await expect(stop).toBeEnabled();
     await settled(page);
     await expect(stop).toBeVisible();
     expect(await count(page, 'stop_note_dictation')).toBe(0);
     // The double click that stops it does not start it again.
-    await realDoubleClick(page, stop);
+    await doubleClickInPlace(page, stop);
     await expect(dictate).toBeEnabled();
     await settled(page);
     expect(await count(page, 'start_note_dictation')).toBe(1);
@@ -647,21 +646,75 @@ test('A slow start of dictation gives the keyboard back', async ({ page }) => {
   await expect(button(page, 'Stop dictating')).toBeFocused();
 });
 
-test('In Settings one press starts the microphone, and Stop there is a press of its own', async ({
-  page,
-}) => {
+async function microphoneCheck(page: Page) {
   await standIn(page, '/?live');
   await button(page, 'Settings').click();
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capture & prompts', exact: true })
     .click();
+}
+/** Stops the page's clock. From then on it moves only by `passTime`. */
+async function holdClock(page: Page) {
+  await page.evaluate(() => {
+    let now = performance.now();
+    performance.now = () => now;
+    Object.assign(window, { passTime: (ms: number) => (now += ms) });
+  });
+}
+type HeldClock = { passTime: (ms: number) => void };
+
+test('In Settings one press starts the microphone, and Stop there is a press of its own', async ({
+  page,
+}) => {
+  await microphoneCheck(page);
   await doubleClickInPlace(page, button(page, 'Start microphone'));
   await settled(page);
   const stop = button(page, 'Stop microphone');
   await expect(stop).toBeEnabled();
   expect(await count(page, 'stop_microphone')).toBe(0);
   await stop.click();
+  await expect.poll(() => count(page, 'stop_microphone')).toBe(1);
+});
+
+test('In Settings a double click that a busy page handles slowly leaves the microphone on', async ({
+  page,
+}) => {
+  await microphoneCheck(page);
+  await holdClock(page);
+  // Longer than a second press is ignored passes right after the first one.
+  await page.evaluate(() =>
+    window.addEventListener(
+      'click',
+      () => (window as unknown as HeldClock).passTime(600),
+      { once: true },
+    ),
+  );
+  await doubleClickInPlace(page, button(page, 'Start microphone'));
+  await settled(page);
+  await expect(button(page, 'Stop microphone')).toBeEnabled();
+  expect(await count(page, 'start_microphone')).toBe(1);
+  expect(await count(page, 'stop_microphone')).toBe(0);
+});
+
+test('In Settings a quick press counted apart from the first does nothing, and a later one stops the microphone', async ({
+  page,
+}) => {
+  await microphoneCheck(page);
+  const start = button(page, 'Start microphone');
+  await start.scrollIntoViewIfNeeded();
+  const box = (await start.boundingBox())!;
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await holdClock(page);
+  await page.mouse.click(...at);
+  const stop = button(page, 'Stop microphone');
+  await expect(stop).toBeEnabled();
+  await page.mouse.click(...at);
+  await settled(page);
+  await expect(stop).toBeEnabled();
+  expect(await count(page, 'stop_microphone')).toBe(0);
+  await page.evaluate(() => (window as unknown as HeldClock).passTime(600));
+  await page.mouse.click(...at);
   await expect.poll(() => count(page, 'stop_microphone')).toBe(1);
 });
 
