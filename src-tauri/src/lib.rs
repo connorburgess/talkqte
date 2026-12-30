@@ -128,6 +128,8 @@ pub mod meeting_notes;
 mod meeting_notes_commands;
 mod meeting_qa;
 mod meeting_qa_commands;
+pub mod meetings_for_ai_apps;
+mod meetings_for_ai_apps_commands;
 mod menu_bar;
 mod microphone;
 #[cfg(target_os = "macos")]
@@ -3728,6 +3730,12 @@ fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
 }
 
 pub fn run() {
+    // `talkqte mcp` is another program in the same executable: it is chosen
+    // here, before anything of Tauri exists, and never reaches the app.
+    if meetings_for_ai_apps::asked(std::env::args_os()) {
+        meetings_for_ai_apps::run();
+        return;
+    }
     #[cfg(feature = "native-acceptance-host")]
     native_acceptance::run();
     #[cfg(not(feature = "native-acceptance-host"))]
@@ -3868,6 +3876,9 @@ fn run_application() {
             saved_meeting_notes::commands::cancel_saved_notes,
             saved_meeting_notes::commands::replace_saved_notes,
             meeting_history_commands::set_kept_meeting_archived,
+            meeting_history_commands::set_kept_meeting_shared_with_ai_apps,
+            meetings_for_ai_apps_commands::meetings_for_ai_apps_status,
+            meetings_for_ai_apps_commands::set_meetings_for_ai_apps,
             meeting_history_commands::set_auto_prior_context,
             meeting_history_commands::delete_kept_meeting,
             meeting_history_commands::delete_all_kept_meetings,

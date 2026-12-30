@@ -30,6 +30,24 @@ const CLOSED: &[(&str, &str)] = &[
         "sends the lines around marks to a provider; its screen is not \
          built, so no window may call it until that change allows it",
     ),
+    (
+        "meetings_for_ai_apps_status",
+        "says whether AI apps on this computer may read shared meetings; its \
+         switch in Settings is not built, so no window may call it until \
+         that change allows it",
+    ),
+    (
+        "set_meetings_for_ai_apps",
+        "lets AI apps on this computer read shared meetings; its switch in \
+         Settings is not built, so no window may call it until that change \
+         allows it",
+    ),
+    (
+        "set_kept_meeting_shared_with_ai_apps",
+        "shares one kept meeting with AI apps on this computer; its switch \
+         in Meetings is not built, so no window may call it until that \
+         change allows it",
+    ),
 ];
 
 /// Commands allowed outside the capability files. Each needs its reason.

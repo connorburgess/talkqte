@@ -43,6 +43,9 @@ pub const VERSION: u64 = 1;
 /// A settings file is a few hundred bytes; anything far larger is not one.
 const MAX_BYTES: u64 = 64 * 1024;
 
+/// The key of `Settings::meetings_for_ai_apps`.
+const MEETINGS_FOR_AI_APPS_KEY: &str = "meetingsForAiAppsOn";
+
 pub const SIDEBAR_WIDTH: (f64, f64) = (200.0, 400.0);
 pub const NOTES_RATIO: (f64, f64) = (0.15, 0.85);
 
@@ -162,6 +165,12 @@ pub struct Settings {
     /// uses the switch, and then left out of the file: access that macOS
     /// already gave for something else turns nothing on.
     pub screen_reading: Option<bool>,
+    /// Let AI apps on this computer read the kept meetings the person shares
+    /// with them (`meetings_for_ai_apps`). Off unless turned on, and left out
+    /// of the file while off. That mode reads this file again at every
+    /// request, so the file decides and not what a running app holds. Saved
+    /// as `meetingsForAiAppsOn`.
+    pub meetings_for_ai_apps: bool,
     /// Where the person last dragged the companion, as the window's top-left
     /// corner in physical pixels; `None` follows `companion_position`. The
     /// window is pulled back onto the display when it is restored.
@@ -233,6 +242,7 @@ impl Default for Settings {
             time_check: true,
             record_audio: false,
             screen_reading: None,
+            meetings_for_ai_apps: false,
             companion_dragged: None,
             companion_dragged_display: None,
         }
@@ -385,6 +395,8 @@ pub fn parse(bytes: &[u8]) -> Settings {
         time_check: field(&object, "timeCheckOn", defaults.time_check),
         record_audio: field(&object, "recordAudio", defaults.record_audio),
         screen_reading: object.get("screenReading").and_then(Value::as_bool),
+        // Only `true` turns it on: a damaged value shares nothing.
+        meetings_for_ai_apps: object.get(MEETINGS_FOR_AI_APPS_KEY) == Some(&Value::Bool(true)),
         companion_dragged: companion_dragged(object.get("companionDragged")),
         companion_dragged_display: companion_dragged(object.get("companionDraggedDisplay")),
     }
@@ -439,6 +451,9 @@ pub fn render(settings: &Settings) -> Vec<u8> {
     }
     if let Some(agreed) = settings.calendar_series_agreed {
         value["calendarSeriesAgreed"] = agreed.into();
+    }
+    if settings.meetings_for_ai_apps {
+        value[MEETINGS_FOR_AI_APPS_KEY] = true.into();
     }
     let mut bytes = serde_json::to_vec_pretty(&value).expect("settings serialize");
     bytes.push(b'\n');
@@ -762,6 +777,7 @@ mod tests {
             time_check: false,
             record_audio: true,
             screen_reading: Some(true),
+            meetings_for_ai_apps: true,
             companion_dragged: Some((1_180, 640)),
             companion_dragged_display: Some((0, 0)),
         }
@@ -855,6 +871,7 @@ mod tests {
                 "keepRunningInMenuBarOn",
                 "liveListOn",
                 "meetSpeakerNames",
+                "meetingsForAiAppsOn",
                 "mentionCuesOn",
                 "notesModel",
                 "notesModelOverride",

@@ -1149,3 +1149,81 @@ fn the_companion_learns_only_that_audio_is_recorded_never_where_or_what() {
     assert!(!notebook.to_string().contains(".recording"));
     assert!(!notebook.to_string().contains(".aac"));
 }
+
+/// `talkqte mcp` lets AI apps read shared meetings. Its own code names no
+/// network client, key store, capture, other program or Tauri, and nothing
+/// that writes a file: what it reaches, it reaches through the readers of
+/// the settings file and the kept meetings. This reads the source as text,
+/// so it says nothing of code those readers call; the tests of the mode
+/// compare the data folder before and after for that.
+#[test]
+fn the_mode_for_ai_apps_names_no_network_key_capture_or_file_write() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let own = [
+        "meetings_for_ai_apps.rs",
+        "meetings_for_ai_apps/protocol.rs",
+        "meetings_for_ai_apps/tools.rs",
+    ];
+    let never = [
+        // The network.
+        "ureq",
+        "tungstenite",
+        "rustls",
+        "std::net",
+        "TcpStream",
+        "TcpListener",
+        "UdpSocket",
+        // Keys, capture, other programs and the app itself.
+        "provider_keys",
+        "security_framework",
+        "microphone",
+        "screen_reader",
+        "Command::new",
+        "open::that",
+        "tauri::",
+        "updater",
+        // Writing.
+        "fs::write",
+        "File::create",
+        "OpenOptions",
+        "create_dir",
+        "remove_file",
+        "remove_dir",
+        "fs::rename",
+        "eprintln!",
+        "println!",
+    ];
+    for file in own {
+        let text = std::fs::read_to_string(root.join(file)).expect(file);
+        // Comments describe what the mode does not do, in those words.
+        let code: String = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(code.len() > 500, "{file} was not read");
+        for name in never {
+            assert!(!code.contains(name), "{file} names {name}");
+        }
+    }
+    // The reader of the meetings folder exposes reads only.
+    let reader = std::fs::read_to_string(root.join("meeting_history/shared.rs")).unwrap();
+    let (reading, setting) = reader
+        .split_once("impl Store {")
+        .expect("the app's setter follows the reader");
+    for name in ["change(", "write", "keep(", "delete", "rename", "fs::"] {
+        let code: String = reading
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect();
+        assert!(!code.contains(name), "the reader names {name}");
+    }
+    assert!(setting.contains("set_shared_with_ai_apps"));
+    // The app's start asks for the mode before it builds anything.
+    let lib = std::fs::read_to_string(root.join("lib.rs")).unwrap();
+    let run = lib.split_once("pub fn run() {").expect("run").1;
+    let asked = run.find("meetings_for_ai_apps::asked").expect("it asks");
+    let app = run.find("run_application()").expect("then the app");
+    assert!(asked < app);
+    assert!(!run[..asked].contains("tauri"));
+}

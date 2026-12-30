@@ -242,6 +242,8 @@ pub struct Line {
     /// itself. One request can hold it: a follow-up drafted from marks
     /// (`meeting_qa/marks.rs`) sends the lines around the marks the person
     /// leaves in, after they review them, and says which of them were marked.
+    /// One reader can also see it: an AI app on this computer that reads a
+    /// meeting the person shared with it (`meetings_for_ai_apps`).
     #[serde(
         default,
         skip_serializing_if = "std::ops::Not::not",
@@ -464,6 +466,26 @@ impl ListItem {
 }
 
 impl Content {
+    /// Who a transcript line is shown as said by, as the export writes it:
+    /// the name the person gave a speaker, "Speaker N", "You" or "Them", or
+    /// nothing where the meeting has no such label. On one line.
+    pub(crate) fn line_label(&self, line: &Line) -> Option<String> {
+        let speaker = line.speaker_id.map(|id| {
+            let id = shown_speaker(&self.speaker_merges, id);
+            self.speaker_names
+                .get(&id)
+                .map(|name| name.split_whitespace().collect::<Vec<_>>().join(" "))
+                .unwrap_or_else(|| crate::engine::default_speaker_label(id))
+        });
+        match (self.sources, line.echo, line.label, speaker) {
+            (Sources::Both, true, _, _) => Some("You (likely an echo of Them)".to_string()),
+            (Sources::Both, false, Some(Label::You), _) => Some("You".to_string()),
+            (_, false, _, Some(name)) => Some(name),
+            (Sources::Both, false, Some(Label::Them), None) => Some("Them".to_string()),
+            _ => None,
+        }
+    }
+
     /// Once this meeting continues `saved`, the speakers `saved` holds can
     /// only be renamed, joined or split in Meetings, so its labels win. The
     /// speakers heard since are not in it and keep this copy's.
@@ -586,6 +608,17 @@ pub struct Meeting {
     /// Excluded from automatic prior-context selection when true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// The person chose to let AI apps on this computer read this meeting
+    /// (`meetings_for_ai_apps`). Off unless set, absent while off, and
+    /// anything but `true` is off, so a damaged value shares nothing. An
+    /// older build ignores it and drops it when it next changes the meeting,
+    /// which stops the sharing.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "lenient_mark"
+    )]
+    pub shared_with_ai_apps: bool,
     #[serde(flatten)]
     pub content: Content,
 }
@@ -614,6 +647,14 @@ pub struct Summary {
     /// Whether the meeting is archived (excluded from auto prior context).
     #[serde(default)]
     pub archived: bool,
+    /// Whether AI apps on this computer may read it, for the list to show.
+    /// The meeting's own file decides; this copy is never read for access.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "lenient_mark"
+    )]
+    pub shared_with_ai_apps: bool,
 }
 
 impl Meeting {
@@ -634,6 +675,7 @@ impl Meeting {
                     .is_some_and(|notes| !notes.trim().is_empty()),
             folder: self.folder.clone(),
             archived: self.archived,
+            shared_with_ai_apps: self.shared_with_ai_apps,
         }
     }
 
@@ -831,21 +873,11 @@ impl Meeting {
                     while let Some(gap) = gaps.next_if(|gap| gap.at_ms <= line.at_ms) {
                         out.push_str(&format!("- {} — {}\n", clock(gap.at_ms), gap.text()));
                     }
-                    let speaker_label = line.speaker_id.map(|id| {
-                        let id = shown_speaker(&self.content.speaker_merges, id);
-                        self.content
-                            .speaker_names
-                            .get(&id)
-                            .map(|name| flat(name))
-                            .unwrap_or_else(|| crate::engine::default_speaker_label(id))
-                    });
-                    let label = match (self.content.sources, line.echo, line.label, speaker_label) {
-                        (Sources::Both, true, _, _) => " You (likely an echo of Them):".to_string(),
-                        (Sources::Both, false, Some(Label::You), _) => " You:".to_string(),
-                        (_, false, _, Some(name)) => format!(" {name}:"),
-                        (Sources::Both, false, Some(Label::Them), None) => " Them:".to_string(),
-                        _ => String::new(),
-                    };
+                    let label = self
+                        .content
+                        .line_label(line)
+                        .map(|label| format!(" {label}:"))
+                        .unwrap_or_default();
                     out.push_str(&format!(
                         "- {}{} {}\n",
                         clock(line.at_ms),
@@ -1890,6 +1922,8 @@ mod screens;
 pub(crate) use screens::Opened;
 mod search;
 mod series;
+mod shared;
+pub(crate) use shared::SharedReader;
 mod series_changes;
 use calendar_series::StoredCalendarSeries;
 pub use calendar_series::{CalendarSeriesOffer, MAX_CALENDAR_SERIES, MAX_CALENDAR_SERIES_MEETINGS};
@@ -2564,6 +2598,7 @@ impl Store {
             revision: 1,
             folder: None,
             archived: false,
+            shared_with_ai_apps: false,
             content,
         };
         let (bytes, outcome) = Self::render_meeting(&mut meeting)?;
