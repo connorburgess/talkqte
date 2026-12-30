@@ -59,8 +59,19 @@ let current: MeetingsForAiApps | null = null;
 let asked = 0;
 const listeners = new Set<() => void>();
 
+const same = (one: MeetingsForAiApps, other: MeetingsForAiApps) =>
+  one.on === other.on &&
+  one.canChange === other.canChange &&
+  one.fixed === other.fixed &&
+  one.executable === other.executable;
+
 function show(next: MeetingsForAiApps, request: number) {
   if (request !== asked) return;
+  // The answer already shown changes nothing on the page. Every change of
+  // the saved meetings asks again, and drawing Meetings again at once for
+  // the same answer would take a form away before its section has seen
+  // where the focus was.
+  if (current && same(current, next)) return;
   current = next;
   listeners.forEach((listener) => listener());
 }
