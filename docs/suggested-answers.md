@@ -69,7 +69,7 @@ Either way the card shows nothing; an "Asked you" card still shows the question.
 
 ## Latency and cost
 
-- **Latency budget:** the card should be complete before the person would normally start answering. In the replay, a card was complete a median 1.35 s after the request left (90th percentile 2.0 s), and a `NONE` came back in about 0.8 s. That leaves out the transcription delay before a final line exists, so the live path would be slower. In the same meetings the person answering usually started as the question ended, so a card would arrive after they had begun.
+- **Latency budget:** the card should be complete before the person would normally start answering. In the replay, a card's answer text was complete a median 1.35 s after the request left (90th percentile 2.0 s). Its source line came after that, for a median of 1.46 s. A `NONE` came back in about 0.8 s. That leaves out the transcription delay before a final line exists, so the live path would be slower. In the same meetings the person answering usually started as the question ended, so a card would arrive after they had begun.
 - **Cost:** with Sonnet 5.5 a request averaged 8,644 input tokens and 10 output tokens, about $0.017. "Questions to me" sends about one request per meeting hour by name, plus one per key press, so roughly $0.01 to $0.05 an hour. "Questions in the room" adds about 12 requests an hour (about $0.20), and "Topics in the room" 12 checks an hour (about $0.20). Requests would count in the session's usage line like cue and live-list requests.
 
 ## What is sent where
@@ -102,7 +102,7 @@ Pre-registered bars, per level: at least 60% of shown cards rated right and usab
 | Topics in the room                                  | 56 (35 / 21)       | 3           | 3 / 0 / 0               | 20 of 53 (38%)            | Inconclusive (underpowered) |
 
 - **Name-addressed questions are rare.** Only 7 questions in 12.6 hours put a question to someone by name under the `asked_of` rule (about 0.6 an hour). The model abstained on all 7, and the judge agreed in 6. The level therefore rests on the key-press stand-ins: questions the next speaker answered.
-- **Latency.** Shown cards were complete a median 1.35 s after the request (90th percentile 2.0 s). The real answerer's line began a median 3.3 s after the question's line began, and by a rough estimate of when the question ended (2.5 words a second), they started speaking with no gap. The latency bar is not met for "Questions to me", even before transcription delay is added.
+- **Latency.** The answer text of shown cards was complete a median 1.35 s after the request (90th percentile 2.0 s), not counting the source line that followed. The real answerer's line began a median 3.3 s after the question's line began, and by a rough estimate of when the question ended (2.5 words a second), they started speaking with no gap. The latency bar is not met for "Questions to me", even before transcription delay is added.
 - **Card rate.** Cards per meeting hour were about 0.05 for questions by name, 0 for questions in the room and 0.6 for topics in the room.
 - **Sources.** The 9 cards at "Questions to me" all cited the call itself (one also cited general knowledge, one a kept meeting). Prep notes were never cited. Here they were short goal lines, not facts, so this check says little about prep notes as a source.
 
@@ -205,6 +205,28 @@ First test whether a faster path can show a readable, sourced answer before a re
 The proposal covers fictional inputs only. It excludes installations, hardware comparisons and local model downloads. Any provider call needs a separate sealed and reviewed check. This proposal authorizes no work. The app has no suggested-answer path yet, so speed remains unverified.
 
 If a pilot becomes worthwhile, use separate whole series for it. Exclude them from later scoring. Before committing to a larger replay, check each level’s card and abstention rates, quality and applicable timing requirements. Report skipped levels as untested.
+
+### Speed check settled without a run, 30 December 2026
+
+**No paid speed test was built or run, because no likely result could change the decision.** With the app's current Deepgram English setting, an offered answer cannot meet the bar above, whatever the model's speed. The bar for “Questions to me”, which covers both questions asked by name and key presses, is a median below 170 ms from the last speech sample to the first frame showing the answer and its source.
+
+| Part of the wait                                       | Time                               | Basis                                                                                                                  |
+| ------------------------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Silence before a line is given out, Deepgram English   | 600 ms                             | Setting in [`deepgram.rs`](../src-tauri/src/transcription/deepgram.rs). Network and recognition time come on top       |
+| The same, Deepgram Multilingual                        | 100 ms                             | Setting in the same file. Network and recognition time come on top                                                     |
+| Request sent to first text                             | Fastest 624 ms, median 793 ms      | All 195 requests in the first replay                                                                                   |
+| Request sent to complete answer and source, shown card | Fastest 1,261 ms, median 1,460 ms  | The 12 cards shown in the first replay                                                                                 |
+| Source check and drawing the card                      | Not measured, counted here as zero | Counting it as zero favors a pass                                                                                      |
+
+- **Offered by itself when asked by name: no.** The 600 ms silence alone is longer than the 170 ms bar, and longer than the 390 ms bar for questions in the room. A model that answered instantly would still miss both. The exception is a long turn cut short by the app's 6-second `Finalize`, which does not describe a typical question. With Multilingual, less than 70 ms would remain for everything else. The fastest first text in the first replay took 624 ms. ElevenLabs also waits for a pause, but the app sets no length for it and its delay has not been measured here. Even with no transcription delay, that fastest first text would miss the bar.
+- **On a key press: not before a usual reply.** If the key is pressed as the question ends, the same waits apply. If it is pressed once the line is ready, the first replay's request time alone is over seven times the bar. No press times exist, so this path has no measured gap of its own. Someone who presses the key has chosen to wait, and the bar does not say how long a wait is acceptable.
+- **The second condition fails too.** A latency at or above the median gap is strictly early for at most half of the gaps, so it cannot be early for more than half.
+
+A faster model, a shorter request, a cached prefix or streaming the first sentence shortens only the request. None of them removes the silence before the line. The request times come from one model with long requests, so they do not show how fast another setup could be. The Deepgram English result does not depend on them; the Multilingual, ElevenLabs and later key press results do.
+
+**What follows.** Under the rule above, drop suggestions offered by themselves at this speed and plan for “you ask for it”. That is a planning decision for the owner. Before any speed test of the key press, decide how long a wait is acceptable. A later quality replay can record request times at no extra cost.
+
+**What this does not rule out.** A different design could send the unfinished line before the question ends. At the median request time above, it would have to leave about 1.3 seconds before the end, or roughly three words at 2.5 words a second, plus the delay of the unfinished text. It could then answer a question that ends differently. Today unfinished text never goes into a cue request ([cloud transcription](cloud-transcription.md)), so this would need its own design and privacy review. The 170 ms gap comes from stand-in questions in public role-play meetings. Gaps after questions asked by name in real meetings have not been measured.
 
 ### Running spend rule for both proposals
 
