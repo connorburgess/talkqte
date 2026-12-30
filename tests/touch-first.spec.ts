@@ -551,6 +551,79 @@ for (const pointer of ['touch', 'mouse'] as const)
       expect(cut).toBe(!touch);
       if (touch) await expect(line).toBeInViewport({ ratio: 1 });
     });
+
+    test(`the cards that ask something keep 44px targets (${pointer})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 320, height: 232 });
+      await standIn(page, '/?window=cue');
+      for (const [offer, button] of [
+        [
+          {
+            callPrompt: {
+              id: 7,
+              application: 'Fictional Call',
+              kind: 'meeting',
+            },
+          },
+          'Start',
+        ],
+        [
+          {
+            callPrompt: undefined,
+            calendarPrompt: {
+              id: 11,
+              title: 'Fictional design sync',
+              minutesUntilStart: 2,
+            },
+          },
+          'Dismiss',
+        ],
+      ] as const) {
+        await page.evaluate(
+          (value) => window.liveTest.publish(value as never),
+          offer,
+        );
+        await expect(
+          page.getByRole('button', { name: button, exact: true }),
+        ).toBeVisible();
+        expect(await underSize(page), button).toEqual([]);
+      }
+      // A session that ended, and one whose call ended.
+      await page.evaluate(async (line) => {
+        await window.liveTest.publish({
+          calendarPrompt: undefined,
+          live: true,
+          status: 'running',
+          transcript: [],
+          notes: '',
+          cue: null,
+          sources: { microphone: true },
+        } as never);
+        await window.liveTest.publish({
+          status: 'ended',
+          elapsedMs: 900_000,
+          transcript: [
+            { id: 't1-0-0', atMs: 2_000, speaker: 'You', text: line },
+          ],
+          notes: 'Fictional: check the orchard gate latch.',
+          cue: null,
+        } as never);
+      }, firstLine);
+      await expect(
+        page.getByRole('region', { name: 'Meeting saved' }),
+      ).toBeVisible();
+      expect(await underSize(page), 'Meeting saved').toEqual([]);
+      await startLive(page);
+      await page.evaluate(() =>
+        window.liveTest.publish({ callEndPrompt: { id: 11 } }),
+      );
+      await expect(
+        page.getByRole('button', { name: 'Keep recording' }),
+      ).toBeVisible();
+      expect(await underSize(page), 'Call ended').toEqual([]);
+    });
   });
 
 test('the cue card is the same size and its controls are in the same places with a mouse and on a touch screen', async ({
