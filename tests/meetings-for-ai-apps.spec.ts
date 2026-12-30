@@ -334,6 +334,35 @@ for (const [fixed, reason] of [
     await expect(tick(page)).toHaveCount(0);
   });
 
+test('a status that could not be read says why the switch cannot be changed', async ({
+  page,
+}) => {
+  await open(page);
+  // It is on in the fictional settings file, and the page is not told.
+  await page.evaluate(() =>
+    window.historyTest.setAiApps({ on: true, unreadable: true }),
+  );
+  await settings(page);
+  await expect(theSwitch(page)).toBeDisabled();
+  const reason =
+    'This can’t be changed just now: TalkQTE could not read this setting.';
+  await expect(section(page)).toContainText(reason);
+  await expect(theSwitch(page)).toHaveAccessibleDescription(
+    new RegExp(reason.slice(0, 40)),
+  );
+  await expect(entry(page)).toHaveCount(0);
+  expect(await calls(page, 'set_meetings_for_ai_apps')).toEqual([]);
+  // Read again once it answers: the switch shows what the file holds.
+  await page.evaluate(() =>
+    window.historyTest.setAiApps({ unreadable: false }),
+  );
+  await meetings(page);
+  await settings(page);
+  await expect(theSwitch(page)).toBeEnabled();
+  await expect(theSwitch(page)).toBeChecked();
+  await expect(section(page)).not.toContainText(reason);
+});
+
 test('a meeting’s tick that could not be saved is said and shows what is saved', async ({
   page,
 }) => {

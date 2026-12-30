@@ -549,6 +549,8 @@ const aiApps: {
   on: boolean;
   fixed?: 'labRun' | 'newerSettings' | 'noFolder';
   executable?: string;
+  /** The status cannot be read: Rust answers with a refusal. */
+  unreadable?: boolean;
 } = {
   on: false,
   executable: '/Applications/TalkQTE.app/Contents/MacOS/talkqte',
@@ -1677,6 +1679,7 @@ export function command(
       return structuredClone(meeting);
     }
     case 'meetings_for_ai_apps_status':
+      if (aiApps.unreadable) throw 'Only the notebook can change this.';
       return aiAppsStatus();
     case 'set_meetings_for_ai_apps': {
       // As Rust: where settings are not saved, nothing can be turned on.
@@ -3140,6 +3143,7 @@ declare global {
         on?: boolean;
         fixed?: 'labRun' | 'newerSettings' | 'noFolder' | null;
         executable?: string | null;
+        unreadable?: boolean;
       }) => void;
       /** Offer a fictional unsaved meeting, as a launch after a crash. */
       setRecovery: (
@@ -3240,8 +3244,9 @@ declare global {
 
 window.historyTest = {
   calls,
-  setAiApps: ({ on, fixed, executable }) => {
+  setAiApps: ({ on, fixed, executable, unreadable }) => {
     if (on !== undefined) aiApps.on = on;
+    if (unreadable !== undefined) aiApps.unreadable = unreadable;
     if (fixed !== undefined) aiApps.fixed = fixed ?? undefined;
     if (executable !== undefined) aiApps.executable = executable ?? undefined;
   },
