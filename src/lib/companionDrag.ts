@@ -28,11 +28,13 @@ const CONTROLS = [
 
 /** A control that a press may also drag the companion by. */
 const TRAVELS = '[data-drags]';
-/** The cue card. A tap on its words is not a drag either: the card would be
- * held for a moment, and a press on Dismiss right after it would be lost. The
- * bar and the peeks' headings are picked up at once, so that a card arriving
- * under a still press on them waits for the drop. */
-const CARD = '.cue-card';
+/** The cue card and the cards that ask something ("Call ended", a call or
+ * calendar offer, the end of a session). A tap on a card's words is not a
+ * drag either: the card would be held for a moment, and a press on Dismiss
+ * or Stop & save right after it would be lost. The bar and the peeks'
+ * headings are picked up at once, so that a card arriving under a still
+ * press on them waits for the drop. */
+const CARD = '.cue-card, .call-prompt, .end-prompt';
 /** How far the pointer travels before a press on either is a drag. */
 const TRAVEL_PX = 4;
 

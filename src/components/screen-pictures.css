@@ -155,6 +155,12 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* One line, there whether or not it says anything. */
+.screen-dialog-said {
+  position: relative;
+  min-height: 1.55em;
+  margin: 0;
+}
 .screen-dialog .dialog-actions {
   align-items: center;
 }

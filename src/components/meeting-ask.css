@@ -302,3 +302,10 @@
     padding: 6px 10px;
   }
 }
+/* A touch screen at any width: the same 44px target as on a narrow one. */
+@media (pointer: coarse) {
+  .ask-scope-disclosure > summary {
+    min-height: 44px;
+    padding: 11px 0;
+  }
+}

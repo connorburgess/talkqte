@@ -312,6 +312,56 @@ for (const width of [390, 1320])
     expect(await fits(page)).toBe(true);
   });
 
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+  for (const width of [390, 1320])
+    test(`the buttons stay where they are when the page says what happened at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 880 });
+      await open(page);
+      await inStrip(page, '1:05').tap();
+      await expect(dialog(page).getByRole('img')).toBeVisible();
+      await pause(page);
+      const buttons = [
+        'Previous shared screen',
+        'Next shared screen',
+        'Remove…',
+        'Save picture…',
+        'Close shared screen',
+      ];
+      const places = () =>
+        Promise.all(buttons.map((name) => act(page, name).boundingBox()));
+      const frame = () =>
+        dialog(page).locator('.screen-dialog-picture').boundingBox();
+      const status = dialog(page).getByRole('status');
+      const [first, picture] = [await places(), await frame()];
+      await expect(status).toHaveText('1 of 3');
+
+      await act(page, 'Save picture…').tap();
+      await expect(status).toHaveText('Picture saved.');
+      await expect(status).toBeInViewport({ ratio: 1 });
+      expect(await places()).toEqual(first);
+      expect(await frame()).toEqual(picture);
+      // The line clears on the next picture, and they are still there.
+      await pause(page);
+      await act(page, 'Next shared screen').tap();
+      await expect(status).toHaveText('2 of 3');
+      expect(await places()).toEqual(first);
+
+      await pause(page);
+      await act(page, 'Remove…').tap();
+      await pause(page);
+      await act(page, 'Remove').tap();
+      await expect(status).toHaveText('Screen at 4:05 removed.');
+      await expect(status).toBeInViewport({ ratio: 1 });
+      await expect(heading(page)).toHaveText('Shared screen at 12:05');
+      expect(await places()).toEqual(first);
+      expect(await frame()).toEqual(picture);
+      expect(await fits(page)).toBe(true);
+    });
+});
+
 test('the keyboard goes through the strip, the pictures and back', async ({
   page,
 }) => {

@@ -408,11 +408,14 @@ export function ScreenDialog({
               <p dir="auto">{screen.text}</p>
             </section>
           </div>
-          <p
-            role="status"
-            className={said ? 'history-help' : 'visually-hidden'}
-          >
-            {said || `${at + 1} of ${screens.length}`}
+          {/* The line keeps its room when it has nothing to show, so the
+              buttons under it stay where they are when it speaks. */}
+          <p role="status" className="history-help screen-dialog-said">
+            {said || (
+              <span className="visually-hidden">
+                {at + 1} of {screens.length}
+              </span>
+            )}
           </p>
           {refused && (
             <p role="alert" className="export-error">

@@ -76,6 +76,50 @@
       .dock-frame .dock-notes-peek-text {
         white-space: normal;
       }
+      /* Cards 19–21: a touch screen. The app applies these sizes under
+         @media (pointer: coarse) in the three peeks' stylesheets; they are
+         repeated here so the cards show them with a mouse too. */
+      .is-touch .companion-transcript-head,
+      .is-touch .companion-list-head {
+        min-height: 44px;
+        padding-left: 8px;
+      }
+      .is-touch .companion-transcript-open,
+      .is-touch .companion-list-open {
+        flex: 0 1 auto;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0 4px;
+        line-height: 1.2;
+        text-align: right;
+        white-space: normal;
+      }
+      .is-touch .companion-transcript-size,
+      .is-touch .companion-transcript-close,
+      .is-touch .companion-list-icon {
+        min-width: 44px;
+        min-height: 44px;
+      }
+      .is-touch .companion-transcript-cue-return,
+      .is-touch .companion-list-cue-return,
+      .is-touch .companion-list-row {
+        min-height: 44px;
+      }
+      .is-touch .companion-transcript-resize {
+        height: 44px;
+      }
+      .is-touch .companion-transcript-latest {
+        min-height: 44px;
+        border-radius: 22px;
+        bottom: 50px;
+      }
+      .is-touch .companion-transcript-scroll.has-latest {
+        padding-bottom: 58px;
+      }
+      .is-touch .dock-notes-peek-details > summary {
+        min-height: 44px;
+        padding-block: 13px;
+      }
       /* Reproduce the app's :focus-visible ring without taking page focus. */
       .companion-list-peek .companion-list-disclosure.specimen-focus {
         outline: 3px solid var(--focus);
@@ -126,6 +170,15 @@
       the last line. A replacement topic starts collapsed. If the pin fits
       after a resize, focus moves from the disappearing button to the list.
       Escape closes the peek. Show the current cue returns to the held cue.
+    </p>
+    <p class="specimen-note" id="touch-screens">
+      <strong>Touch screens.</strong> Where the pointer is coarse, every control
+      in the peeks is a 44 px target (cards 19–21): Open in notebook, Expand,
+      Close, Show the current cue, Latest, the transcript's height handle, the
+      list's rows and Details. The window keeps its size, so at 232 px with a
+      cue waiting the lines have room for about one; Expand is one tap. With a
+      mouse the sizes in cards 03–18 stand. The bar with six controls keeps
+      40 px wide targets on 320 px either way.
     </p>
     <main class="specimen-grid">
       <article class="specimen-card">
@@ -3353,6 +3406,736 @@
           </div>
         </div>
         <p class="specimen-note">The tall list shows the earlier topic and the wrapped text together. This delivery uses the southern entrance. The button still names the whole topic.</p>
+      </article>
+      <article class="specimen-card">
+        <h2>19 · Touch screen · transcript peek, cue waiting, Latest · 44 px targets (320 × 392)</h2>
+        <div class="dock-frame tall is-touch">
+          <div class="companion-shell">
+            <header class="companion-bar">
+              <div class="companion-status">
+                <span class="companion-capture is-on">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"
+                    />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                  <span class="status-dot active"></span>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Pause cues"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control companion-transcript-toggle has-lines is-active"
+                aria-label="Live transcript, 112 lines"
+                aria-expanded="true"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                  />
+                  <path d="M7 11h10" />
+                  <path d="M7 15h6" />
+                  <path d="M7 7h8" />
+                </svg>
+                <span class="companion-transcript-count" aria-hidden="true"
+                  >99+</span
+                >
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Transcript and Ask"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v16" />
+                  <path
+                    d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Hide companion"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+                  />
+                  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+                  <path
+                    d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+                  />
+                  <path d="m2 2 20 20" />
+                </svg>
+              </button>
+            </header>
+            <section
+              class="companion-transcript-peek"
+              aria-label="Live transcript"
+            >
+              <div class="companion-transcript-head">
+                <h2 class="companion-transcript-title">Live transcript</h2>
+                <button type="button" class="companion-transcript-open">
+                  Open in notebook
+                </button>
+                <button
+                  type="button"
+                  class="companion-transcript-size"
+                  aria-label="Expand transcript height"
+                  aria-pressed="false"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="m21 3-7 7" />
+                    <path d="m3 21 7-7" />
+                    <path d="M9 21H3v-6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="companion-transcript-close"
+                  aria-label="Close live transcript"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+              <button type="button" class="companion-transcript-cue-return">
+                Show the current cue
+              </button>
+              <div
+                class="companion-transcript-scroll has-latest"
+                role="log"
+                aria-label="Latest transcript lines"
+              >
+                <div class="companion-transcript-turn">
+                  <p class="companion-transcript-who">
+                    <span>Priya</span>
+                    <time>10:09</time>
+                  </p>
+                  <p class="companion-transcript-bubble">
+                    Greenhouse sensors calibrated after the frost bypass test.
+                  </p>
+                </div>
+              </div>
+              <button type="button" class="companion-transcript-latest">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14" />
+                  <path d="m19 12-7 7-7-7" />
+                </svg>
+                Latest
+              </button>
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize live transcript height"
+                aria-valuemin="232"
+                aria-valuemax="520"
+                aria-valuenow="232"
+                class="companion-transcript-resize is-bottom-edge"
+              >
+                <span
+                  class="companion-transcript-resize-grip"
+                  aria-hidden="true"
+                ></span>
+              </div>
+            </section>
+          </div>
+        </div>
+      </article>
+
+      <article class="specimen-card">
+        <h2>20 · Touch screen · live list peek · 44 px rows and controls (320 × 392)</h2>
+        <div class="dock-frame tall is-touch">
+          <div class="companion-shell">
+            <header class="companion-bar has-peek-dense has-six-controls">
+              <div class="companion-status">
+                <span class="companion-capture is-on">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"
+                    />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                  <span class="status-dot active"></span>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Pause cues"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Prepared notes"
+                aria-expanded="false"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                  />
+                  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                  <path d="M10 9H8" />
+                  <path d="M16 13H8" />
+                  <path d="M16 17H8" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control companion-transcript-toggle companion-list-toggle is-active"
+                aria-label="Live list"
+                aria-expanded="true"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m3 17 2 2 4-4" />
+                  <path d="m3 7 2 2 4-4" />
+                  <path d="M13 6h8" />
+                  <path d="M13 12h8" />
+                  <path d="M13 18h8" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control companion-transcript-toggle has-lines"
+                aria-label="Live transcript, 24 lines"
+                aria-expanded="false"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                  />
+                  <path d="M7 11h10" />
+                  <path d="M7 15h6" />
+                  <path d="M7 7h8" />
+                </svg>
+                <span class="companion-transcript-count" aria-hidden="true"
+                  >24</span
+                >
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Transcript and Ask"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v16" />
+                  <path
+                    d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Hide companion"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+                  />
+                  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+                  <path
+                    d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+                  />
+                  <path d="m2 2 20 20" />
+                </svg>
+              </button>
+            </header>
+            <section class="companion-list-peek" aria-label="Live list">
+              <div class="companion-list-head">
+                <h2 class="companion-list-title">Live list</h2>
+                <button type="button" class="companion-list-open">
+                  Open in notebook
+                </button>
+                <button
+                  type="button"
+                  class="companion-list-icon"
+                  aria-label="Compact live list"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m14 10 7-7" />
+                    <path d="M20 10h-6V4" />
+                    <path d="m3 21 7-7" />
+                    <path d="M4 14h6v6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="companion-list-icon companion-list-close"
+                  aria-label="Close live list"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+              <p class="companion-list-updated">Updated 14:06</p>
+              <div
+                class="companion-list-scroll"
+                role="group"
+                tabindex="0"
+                aria-label="Live list items"
+              >
+                <div class="companion-list-group">
+                  <h3 class="companion-list-section">Topics</h3>
+                  <ul>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Seed swap venue"
+                      >
+                        <span class="live-list-new"
+                          ><span class="visually-hidden">New: </span></span
+                        ><span class="companion-list-text"
+                          >Seed swap venue</span
+                        >
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Plot handover dates"
+                      >
+                        <span class="companion-list-text"
+                          >Plot handover dates</span
+                        >
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Compost delivery"
+                      >
+                        <span class="companion-list-text"
+                          >Compost delivery</span
+                        >
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Greenhouse keys"
+                      >
+                        <span class="companion-list-text">Greenhouse keys</span>
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Watering rota"
+                      >
+                        <span class="companion-list-text">Watering rota</span>
+                      </button>
+                    </li>
+                    <li class="companion-list-item">
+                      <button
+                        type="button"
+                        class="companion-list-row"
+                        title="Council water grant"
+                      >
+                        <span class="companion-list-text"
+                          >Council water grant</span
+                        >
+                      </button>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <p class="companion-list-now">
+                <span class="companion-list-now-label">Last topic</span>
+                <span class="visually-hidden">: </span>
+                <span class="companion-list-now-text">Volunteer rota</span>
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+
+      <article class="specimen-card">
+        <h2>21 · Touch screen · prepared notes, cue waiting · 44 px Details (320 × 392)</h2>
+        <div class="dock-frame tall is-touch">
+          <div class="companion-shell">
+            <header class="companion-bar has-peek-dense">
+              <div class="companion-status">
+                <span class="companion-capture is-on">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"
+                    />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                  <span class="status-dot active"></span>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Pause cues"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control is-active"
+                aria-label="Prepared notes"
+                aria-expanded="true"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                  />
+                  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+                  <path d="M10 9H8" />
+                  <path d="M16 13H8" />
+                  <path d="M16 17H8" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control companion-transcript-toggle has-lines"
+                aria-label="Live transcript, 28 lines"
+                aria-expanded="false"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+                  />
+                  <path d="M7 11h10" />
+                  <path d="M7 15h6" />
+                  <path d="M7 7h8" />
+                </svg>
+                <span class="companion-transcript-count" aria-hidden="true"
+                  >28</span
+                >
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Transcript and Ask"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v16" />
+                  <path
+                    d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Hide companion"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+                  />
+                  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+                  <path
+                    d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+                  />
+                  <path d="m2 2 20 20" />
+                </svg>
+              </button>
+            </header>
+            <section
+              class="dock-notes-peek has-more-below"
+              aria-label="Prepared notes"
+            >
+              <div class="dock-notes-peek-head">
+                <div class="dock-notes-peek-heading">
+                  <h2 class="dock-notes-peek-title">Prepared notes</h2>
+                  <div class="dock-notes-peek-meta">
+                    <span class="dock-notes-peek-tag">Interview</span>
+                    <span class="dock-notes-peek-scope">Local only</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dock-notes-peek-close"
+                  aria-label="Close prepared notes"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+              <button type="button" class="dock-notes-peek-cue-return">
+                Show the current cue
+              </button>
+              <div class="dock-notes-peek-scroll">
+                <p class="dock-notes-peek-text">
+                  Fictional example: led the garden irrigation valve redesign,
+                  kept manual bypass for frost days, and cut weekly maintenance
+                  calls in half.
+                </p>
+                <details class="dock-notes-peek-details">
+                  <summary>Details</summary>
+                  <div class="dock-notes-peek-details-body">
+                    <p class="dock-notes-peek-note">
+                      Read-only. Viewing sends nothing.
+                    </p>
+                  </div>
+                </details>
+              </div>
+            </section>
+          </div>
+        </div>
       </article>
     </main>
   </body>

@@ -226,3 +226,15 @@
 .live-list.is-ended .live-list-line {
   color: var(--ink);
 }
+
+/* A touch screen: a source time is a 44px target. With a mouse it stays in
+   the line. */
+@media (pointer: coarse) {
+  .live-list-citation {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
