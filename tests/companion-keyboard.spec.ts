@@ -161,10 +161,17 @@ test('every dock bar button is reachable by Tab and Shift+Tab with Direction C f
     'Transcript and Ask',
     'Hide companion',
   ];
-  await expect(bar.getByRole('button')).toHaveCount(expectedNames.length);
+  await expect(bar.locator('.companion-control')).toHaveCount(
+    expectedNames.length,
+  );
 
-  // Start from body and Tab forward across all six dock controls.
+  // Start from body: the status area comes first, as it takes a press to
+  // show its words; then Tab forward across all six dock controls.
   await page.mouse.click(1, 1);
+  await page.keyboard.press(tabKey(browserName));
+  await expect(
+    bar.getByRole('button', { name: 'Status in words', exact: true }),
+  ).toBeFocused();
   for (const name of expectedNames) {
     await page.keyboard.press(tabKey(browserName));
     const btn = bar.getByRole('button', { name, exact: true });

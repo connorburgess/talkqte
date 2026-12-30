@@ -386,7 +386,9 @@ test('if copying is refused, the unsaved text itself is selected', async ({
   await running(page);
   await page.getByRole('button', { name: 'Copy text' }).click();
   await expect(
-    page.getByText(/^Could not access clipboard\. The text is selected/),
+    page.getByText(
+      'Copying is blocked here. The text is selected, so you can copy it yourself.',
+    ),
   ).toBeVisible();
   await expect(notes(page)).toBeFocused();
   expect(

@@ -925,3 +925,10 @@
     flex: 1 1 auto;
   }
 }
+/* A touch screen: seven days of 44px each fit a 390px window with a
+   narrower gap. With a mouse the gap above stands. */
+@media (pointer: coarse) {
+  .calendar-week-strip {
+    gap: 2px;
+  }
+}

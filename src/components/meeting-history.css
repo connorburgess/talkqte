@@ -1130,3 +1130,19 @@
     padding: var(--space-12) 0;
   }
 }
+/* A touch screen: the Meetings list's and a saved meeting's small controls
+   are 44px targets. With a mouse the sizes above stand. */
+@media (pointer: coarse) {
+  .history-folder-summary {
+    min-height: 44px;
+  }
+  .history-clear-search {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .transcript-speaker-filter-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

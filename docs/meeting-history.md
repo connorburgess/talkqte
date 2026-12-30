@@ -799,6 +799,10 @@ non-drag move control. **Move … up/down** buttons move relative to the adjacen
 visible meeting in the same group and work with Tab and Enter/Space. A successful
 reorder returns focus to that meeting's drag handle and announces the move;
 failed writes show an inline error and leave the previous list available to retry.
+On a touch screen (a coarse pointer, or one that cannot hover) the drag handle is
+not shown, since a tap on it does nothing: the Move buttons and the folder menu
+are the way to move a meeting, their hint says so, and focus returns to the
+meeting's first usable Move button.
 
 The saved order survives reopening. Reordering changes only the moved meeting:
 all other entries, including search-hidden, date-filtered and archived meetings,

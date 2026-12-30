@@ -5,6 +5,7 @@ import {
   openKeptMeeting,
   type KeptMeeting,
 } from '../lib/meetingHistory';
+import { copyBlocked } from '../lib/copyMarkdown';
 import { NotesMarkdown } from './NotesMarkdown';
 import './saved-meeting-notes.css';
 
@@ -95,9 +96,7 @@ export function SavedMeetingNotes({
     }
     editor.current?.focus();
     editor.current?.select();
-    setCopyStatus(
-      'Could not access clipboard. Your draft is selected—press ⌘C to copy.',
-    );
+    setCopyStatus(copyBlocked('Your draft'));
   }
   async function save(edit: string | null) {
     if (busy || conflict) return;
