@@ -110,6 +110,7 @@ import {
 import { interleaveTranscriptCues } from './lib/transcriptCues';
 import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
+import { CompanionStatusWords } from './components/CompanionStatusWords';
 import { MeetingsForAiAppsSetting } from './components/MeetingsForAiAppsSetting';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
@@ -968,22 +969,11 @@ function FloatingQuestion() {
                   }}
                 />
               </div>
-              {/* What the glyphs mean, over the bar and inside it: the
-                  window keeps its height and a waiting cue is not covered.
-                  Any press on it puts the bar back. */}
               {statusWordsShown && (
-                <div
-                  id="companion-status-words"
-                  className="companion-status-words"
-                  data-drags
-                  onClick={() => setStatusWordsShown(false)}
-                >
-                  <div>
-                    {statusWords.map((line) => (
-                      <p key={line}>{line}</p>
-                    ))}
-                  </div>
-                </div>
+                <CompanionStatusWords
+                  words={statusWords}
+                  onPress={() => setStatusWordsShown(false)}
+                />
               )}
               {live ? (
                 <>
