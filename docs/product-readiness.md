@@ -6,6 +6,22 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Meetings for AI apps, the two switches and a client check — 30 December 2026
+
+The second half of **U18**. The item stays open: a person can now turn the feature on, and it has not been tried with an installed build or with any AI app.
+
+- **What a person gets.** In Settings → Meetings & storage, one switch, off, with what it means said before it is turned on. While it is on: how many meetings are shared, the entry to add to an AI app's MCP settings with this computer's path of TalkQTE, and a Copy button. On a kept meeting, while it is on: one tick box and a quiet mark, also in the Meetings list ([the controls](meetings-for-ai-apps.md#the-controls-in-the-app)).
+- **Failure cases covered.** A choice that could not be saved; a lab run, a newer settings file and no settings folder (the switch is there and fixed, with the reason); a meeting deleted while its tick is pressed; a doubled or held press; a slow answer.
+- **Onboarding.** Nothing is set up for the person: they copy the entry into their AI app themselves, and TalkQTE changes no other app's settings. No AI app's own steps are described, because none was tried.
+- **Integration.** The official MCP Inspector 2.21.0, a client without an AI model, was run in its command-line mode against the debug executable on made-up meetings: both generations of the protocol, the list of tools and each tool with the feature off, on with nothing shared, and on with one of two meetings shared. Every answer was the expected one and the engine needed no change ([the client check](meetings-for-ai-apps.md#the-client-check)).
+- **Support.** The sentence an AI app gets while the feature is off now says where a person turns it on.
+
+**Evidence.** Rust tests of the commands, the path and who may call them; browser tests of the controls on the stand-in in Chromium and WebKit, with keyboard and a phone-sized touch screen; the client check. All with made-up meetings. No installed build, no AI app, no screen reader, no phone, and Windows only through CI.
+
+**Capability and documentation review.** README has one line for the feature, since a person can now use it and a client read the right meetings; it names no AI app. PRIVACY.md, [the feature's page](meetings-for-ai-apps.md), [architecture](architecture.md#meetings-for-ai-apps-boundary), [meeting history](meeting-history.md), the roadmap and the [specimen sheet](brand/meetings-for-ai-apps.html) were changed. PRODUCT.md and the release path were read and still hold. Remaining gaps are the unchecked items above.
+
+**Next readiness blocker (U18):** the acceptance check on an installed build, by the owner, with made-up meetings. **Acceptance check:** in the installed app turn the switch on, copy the entry into one MCP client, share one of two made-up meetings and see that the client lists and reads that one only; untick it and ask again without restarting the client; turn the switch off and ask again.
+
 ## Meetings for AI apps, the engine — 30 December 2026
 
 The first half of **U18**, which was a later candidate until the owner approved building it on 30 December. The item stays open, and nothing a person can use has changed: the feature is off and the app has no control for it.

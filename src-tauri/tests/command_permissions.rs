@@ -30,24 +30,6 @@ const CLOSED: &[(&str, &str)] = &[
         "sends the lines around marks to a provider; its screen is not \
          built, so no window may call it until that change allows it",
     ),
-    (
-        "meetings_for_ai_apps_status",
-        "says whether AI apps on this computer may read shared meetings; its \
-         switch in Settings is not built, so no window may call it until \
-         that change allows it",
-    ),
-    (
-        "set_meetings_for_ai_apps",
-        "lets AI apps on this computer read shared meetings; its switch in \
-         Settings is not built, so no window may call it until that change \
-         allows it",
-    ),
-    (
-        "set_kept_meeting_shared_with_ai_apps",
-        "shares one kept meeting with AI apps on this computer; its switch \
-         in Meetings is not built, so no window may call it until that \
-         change allows it",
-    ),
 ];
 
 /// Commands allowed outside the capability files. Each needs its reason.
@@ -366,6 +348,26 @@ fn text_from_a_shared_screen_is_for_the_notebook_alone() {
         "set_screen_reading",
         "open_screen_reading_settings",
         "stop_screen_reading",
+    ] {
+        let windows: Vec<_> = by_window
+            .iter()
+            .filter(|(_, commands)| commands.contains(name))
+            .map(|(window, _)| window.as_str())
+            .collect();
+        assert_eq!(windows, ["main"], "{name}");
+    }
+}
+
+/// The switches for meetings that AI apps may read are pressed in the
+/// notebook: in Settings and on a kept meeting. The companion is on screen
+/// during a call and must not be able to share anything.
+#[test]
+fn sharing_meetings_with_ai_apps_is_for_the_notebook_alone() {
+    let by_window = allowed_by_window();
+    for name in [
+        "meetings_for_ai_apps_status",
+        "set_meetings_for_ai_apps",
+        "set_kept_meeting_shared_with_ai_apps",
     ] {
         let windows: Vec<_> = by_window
             .iter()

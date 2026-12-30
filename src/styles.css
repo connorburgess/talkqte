@@ -2507,7 +2507,9 @@ svg {
   margin: var(--space-8) 0 14px;
   flex-shrink: 0;
 }
-.export-dialog pre {
+/* Text to copy as it is: an export's preview, and the entry for an AI app. */
+.export-dialog pre,
+.ai-apps-entry {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: var(--text-sm)/1.65 var(--font-mono);

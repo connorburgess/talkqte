@@ -92,11 +92,18 @@ import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
 import { pictured, placeScreens, ScreenPictures } from '../lib/screenPictures';
 import {
+  SETTLE_MS,
   dropHeldPresses,
   dropSecondPress,
   focusQuietly,
   settle,
 } from '../lib/secondPress';
+import {
+  AI_APPS_CAN_READ,
+  AI_APPS_MARK,
+  setKeptMeetingSharedWithAiApps,
+  useMeetingsForAiApps,
+} from '../lib/meetingsForAiApps';
 import {
   lineNow,
   TRAY_LIMIT,
@@ -241,6 +248,9 @@ export function MeetingHistory({
   const id = useId();
   const platform = usePlatform();
   const [query, setQuery] = useState('');
+  // Whether AI apps may read shared meetings at all. While that is off, a
+  // kept meeting shows nothing about it.
+  const aiApps = useMeetingsForAiApps(refreshKey);
   const [showArchived, setShowArchived] = useState(false);
   const [notesOnly, setNotesOnly] = useState(false);
   const [fromDate, setFromDate] = useState('');
@@ -1169,6 +1179,51 @@ export function MeetingHistory({
     }
   };
 
+  /** One press, one change: see `toggleShared`. */
+  const sharing = useRef(false);
+  const sharedQuietUntil = useRef(0);
+  /** Lets AI apps read this meeting, or stops that. The tick shows what
+   * Rust answered, never the press: a refusal leaves it as the file is. */
+  const toggleShared = async (meetingId: string, shared: boolean) => {
+    if (busy || sharing.current || performance.now() < sharedQuietUntil.current)
+      return;
+    sharing.current = true;
+    const generation = openRequestRef.current;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await setKeptMeetingSharedWithAiApps(meetingId, shared);
+      await refreshSelectedContent(updated.id, generation);
+      if (generation !== openRequestRef.current) return;
+      setNotice(
+        shared
+          ? `AI apps can read “${updated.title}”.`
+          : `AI apps can no longer read “${updated.title}”.`,
+      );
+      await loadList();
+    } catch (problem) {
+      if (generation !== openRequestRef.current) return;
+      // Show what is saved now. A meeting that was deleted meanwhile is
+      // closed by the list that no longer has it, and the list says why.
+      await refreshSelectedContent(meetingId, generation).catch(() => {});
+      await loadList().catch(() => {});
+      setError(
+        failure(
+          problem,
+          shared
+            ? 'The meeting could not be shared with AI apps, so they cannot read it.'
+            : 'Sharing could not be stopped, so AI apps can still read the meeting.',
+        ),
+      );
+    } finally {
+      sharing.current = false;
+      sharedQuietUntil.current = performance.now() + SETTLE_MS;
+      // Also when the meeting was closed meanwhile, as one that was deleted
+      // is: nothing else would let the list be used again.
+      setBusy(false);
+    }
+  };
+
   const positionMeeting = async (
     meetingId: string,
     folder: string | null,
@@ -1822,10 +1877,37 @@ export function MeetingHistory({
               <span>{questionsAskedText(selected)}</span>
             )}
             {selected.archived && <span className="history-tag">Archived</span>}
+            {aiApps?.on && selected.sharedWithAiApps && (
+              <span className="history-tag">{AI_APPS_MARK}</span>
+            )}
           </p>
           {selected.endedAutomatically && (
             <p className="history-ended-automatically">
               {selected.endedAutomatically}
+            </p>
+          )}
+          {aiApps?.on && (
+            <label
+              className="processing-option history-ai-apps"
+              // A held Space or Enter does not press it again and again.
+              onKeyDown={dropHeldPresses}
+            >
+              <input
+                type="checkbox"
+                checked={!!selected.sharedWithAiApps}
+                aria-describedby={`${id}-ai-apps-help`}
+                onChange={(event) =>
+                  void toggleShared(selected.id, event.target.checked)
+                }
+              />
+              <span>{AI_APPS_CAN_READ}</span>
+            </label>
+          )}
+          {aiApps?.on && (
+            <p className="history-help" id={`${id}-ai-apps-help`}>
+              {selected.sharedWithAiApps
+                ? 'Every AI app connected to TalkQTE on this computer can read it. What was read cannot be taken back.'
+                : 'Ticking this shares it with every AI app connected to TalkQTE on this computer.'}
             </p>
           )}
           {(folders.length > 0 || selected.folder) && (
@@ -3068,6 +3150,9 @@ export function MeetingHistory({
             <span className="history-tag">Meeting notes</span>
           )}
           {item.archived && <span className="history-tag">Archived</span>}
+          {aiApps?.on && item.sharedWithAiApps && (
+            <span className="history-tag">{AI_APPS_MARK}</span>
+          )}
         </span>
       </button>
     );

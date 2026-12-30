@@ -109,6 +109,7 @@ import {
 import { interleaveTranscriptCues } from './lib/transcriptCues';
 import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
+import { MeetingsForAiAppsSetting } from './components/MeetingsForAiAppsSetting';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
 import { useFollowUp } from './components/ActionFollowUp';
@@ -7696,6 +7697,14 @@ function Notebook() {
                   setHistoryRevision((r) => r + 1);
                 }}
                 deletionWaits={deletionWaits}
+              />
+              <MeetingsForAiAppsSetting
+                key={`ai-apps-${settingsEpoch}`}
+                reread={`${historyRevision}:${view === 'settings' && settingsSection === 'meetings'}`}
+                onOpenMeetings={() => {
+                  setMeetingsTab('saved');
+                  setView('meetings');
+                }}
               />
             </div>
 

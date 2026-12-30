@@ -347,7 +347,10 @@ fn while_the_feature_is_off_every_tool_gives_one_sentence_and_nothing_of_any_mee
         assert_eq!(text, tools::OFF);
     }
     // The sentence says where it is turned on, and holds no count or title.
-    assert!(tools::OFF.contains("Settings"));
+    assert!(tools::OFF.contains("Settings, under Meetings"));
+    // The switch exists now, so the sentence no longer says otherwise.
+    assert!(!tools::OFF.contains("no control"));
+    assert!(!tools::OFF.contains("this version"));
     assert!(!tools::OFF.contains(char::is_numeric));
     // Off or on, the tools themselves are the same three.
     computer.switch(false);

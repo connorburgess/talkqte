@@ -103,10 +103,11 @@ Off until you turn it on; macOS only. **Settings → Capture & prompts → Read 
 
 ## Sharing meetings with AI apps on this computer
 
-Off, and **this version has no control that turns it on**. The part that would answer is built ([what it is and what it reads](docs/meetings-for-ai-apps.md)); the switches in the app are not. This section says what applies once they are.
+Off until you turn it on in **Settings → Meetings & storage → AI apps**, and then nothing is shared until you tick **AI apps can read this meeting** on a saved meeting ([what it is and what it reads](docs/meetings-for-ai-apps.md)). It has been tried with made-up meetings and a test client only; no AI app has been connected to it.
 
 - **What it is.** An AI app on this computer, such as Claude Desktop, can start TalkQTE in a mode that only answers questions about meetings you chose to share (`talkqte mcp`). That mode has no window and no capture, and the code it runs reads no key and opens no connection. It writes nothing: tests compare the data folder before and after.
-- **Two choices, both yours, both off.** One switch for the whole feature, and one on each saved meeting. Only a meeting with both is read. Turning either off applies to the AI app's next request.
+- **Two choices, both yours, both off.** One switch for the whole feature, and one on each saved meeting. Only a meeting with both is read. Turning either off applies to the AI app's next request. Turning the switch back on shares again the meetings you had ticked; Settings says how many before you do.
+- **Not one chosen app.** Whatever you share is shared with every AI app or other program on this computer that starts TalkQTE this way. Settings shows the entry to give an AI app; TalkQTE changes no other app's settings.
 - **What is read from a shared meeting.** Its title, start and length; your notes; the kept meeting notes; the transcript lines with their time and speaker label; and which lines you marked. A line hidden as a likely echo is left out.
 - **What is never read.** A meeting you did not share, audio, pictures and text from shared screens, Focus lines, cues, the live list, commitments, counts and diagnostics, the names of the application and the transcription service, prepared meetings, settings and keys.
 - **TalkQTE sends nothing itself.** The AI app receives what it asks for. It may then send that to its own AI provider, under your account with that provider and its terms, and may keep it in its own history. Unsharing or deleting the meeting in TalkQTE takes none of that back.
@@ -205,7 +206,7 @@ The [Granola privacy checks](docs/granola-import-validation.md#privacy-boundary-
 - **Cloud processing:** audio goes to the selected transcription provider; approved transcript context goes to the selected cue provider, for cues and the live list. Meeting-note requests send the transcript only after their separate confirmation. There is no on-device transcription or silent fallback to another service.
 - **The meeting window (off until you turn it on; macOS):** its text is read on your Mac, saved with the meeting, and goes to the selected cue provider only with a question you send. No picture is saved or sent.
 - **On your Mac:** TalkQTE saves audio only when you turn on local audio recording (off by default; macOS). Saved meetings contain transcripts, notes, and shown conversation cues in unencrypted local files, until you delete them. Change the default auto-save behavior in Settings; exports and backups have their own lifecycle.
-- **AI apps on this computer (off; no control yet):** once you turn it on and share a meeting, an AI app you run can read that meeting's notes and transcript and may send them to its own provider. TalkQTE itself sends nothing there.
+- **AI apps on this computer (off until you turn it on):** once you turn it on and share a meeting, an AI app you run can read that meeting's notes and transcript and may send them to its own provider. TalkQTE itself sends nothing there.
 - **Still to validate:** real-call capture, native Stop/recovery and focus, latency, accessibility, and whether cues help without distracting. Automated fictional checks do not establish those outcomes. Start with synthetic material rather than sensitive meetings.
 
 See [native validation](docs/native-validation.md) and the [product readiness plan](docs/product-readiness.md) for open acceptance checks. [Troubleshooting](docs/troubleshooting.md) covers setup and recovery.
