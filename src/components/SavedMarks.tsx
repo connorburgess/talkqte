@@ -241,14 +241,18 @@ export function SavedMarks({
   // The form belongs to one line, and goes when that line is not there.
   const formLine = form && transcript[form.index];
   typing.current = form;
-  const open =
-    form &&
+  const formLineHolds =
+    !!form &&
     formLine?.atMs === form.line.atMs &&
     formLine.text === form.line.text &&
-    marks.some(({ index }) => index === form.index) &&
-    !keptAt.has(form.index)
-      ? form
-      : null;
+    marks.some(({ index }) => index === form.index);
+  const open = formLineHolds && !keptAt.has(form.index) ? form : null;
+  // Whether focus is in the form as the page is about to be drawn. The form
+  // can be taken away by this very draw, when the meeting answers before the
+  // commitments do. Focus then falls to the body, and nothing says afterwards
+  // where it was.
+  const focusInForm = useRef(false);
+  focusInForm.current = !!section.current?.querySelector('form:focus-within');
 
   // Where focus was last put. A tag or an action is taken away while the
   // meeting is read again and comes back when it has answered. Focus that
@@ -262,6 +266,16 @@ export function SavedMarks({
   } | null>(null);
   useLayoutEffect(() => {
     const now = document.activeElement;
+    // This draw took away a form whose line changed, and the focus with it.
+    // Focus the person had put anywhere else is left there.
+    if (
+      form &&
+      !formLineHolds &&
+      focusInForm.current &&
+      !focusNext.current &&
+      (!now || now === document.body)
+    )
+      focusNext.current = 'h2';
     const last = wanted.current;
     const back =
       last &&
