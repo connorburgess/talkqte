@@ -6,6 +6,25 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Meetings for AI apps, the engine — 30 December 2026
+
+The first half of **U18**, which was a later candidate until the owner approved building it on 30 December. The item stays open, and nothing a person can use has changed: the feature is off and the app has no control for it.
+
+- **What exists.** `talkqte mcp` starts the same executable without the app and answers three read-only tools over the Model Context Protocol, for the kept meetings a person shared and no others ([what it is](meetings-for-ai-apps.md)). The setting, the flag on a meeting and the Rust commands for both exist; no window may call the commands.
+- **What a person will get.** In an AI app on their computer they add TalkQTE once and ask about a meeting they shared.
+- **Failure cases covered.** Malformed and oversized input, unknown tools, IDs of meetings that are not shared or were deleted (one answer for all), unreadable files, a history from a newer TalkQTE, and the app writing while a meeting is read.
+- **Limits.** Every answer has a fixed upper size and count. A list or a search reads every listed meeting's file; the time that takes with a large history is not measured.
+- **Integration.** Written by hand for both generations of the protocol (2026-07-28, and the `initialize` handshake of 2025-11-25 and 2025-06-18). No client has been connected, so how real clients open is assumed from the specification.
+- **Release.** No new crate; the third-party notices list the same packages, with a new lock file hash. An older build has no such mode and drops both choices when it rewrites their files, which stops sharing ([going back](release-path.md#going-back-to-an-older-build)).
+
+**Evidence.** Rust tests with made-up meetings in temporary folders, including one that starts the real debug executable with pipes and compares its folder before and after. No AI app, no release build, no real data folder, and Windows only through CI.
+
+**Privacy review.** [PRIVACY.md](../PRIVACY.md#sharing-meetings-with-ai-apps-on-this-computer) has a new section: TalkQTE sends nothing itself, the AI app may send what it reads to its own provider, every program the person runs can start the mode, and the switches are not a lock on files that are already unencrypted.
+
+**Capability and documentation review.** PRIVACY.md, [architecture](architecture.md#meetings-for-ai-apps-boundary), the [release path](release-path.md#going-back-to-an-older-build), [meeting history](meeting-history.md), the roadmap and the new page were changed. README stays as it is until a control exists: a person cannot turn this on, so it describes nothing they can do.
+
+**Next readiness blocker (U18):** the two switches in the app. **Acceptance check:** with the installed app and made-up meetings, share one of two meetings, connect one MCP client, and see that it lists and reads that one only; unshare it and ask again without restarting the client; turn the feature off and ask again.
+
 ## Phone cue test page — 30 December 2026
 
 The first phone experiment (**M1**) had been blocked since 14 November 2026 for want of a page that shows a cue. A development-only [phone cue test page](mobile.md#the-phone-cue-test-page) now shows the companion's card with one invented cue at phone size. It reaches no session, audio, capture or provider, and the build fails if the built app contains it. Nothing here closes a roadmap item, and nothing here says TalkQTE works on a phone.

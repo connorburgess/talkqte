@@ -34,6 +34,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Meeting notes with your own key](meeting-notes.md)
 - [Saved meeting notes regeneration boundary](saved-notes-regeneration.md)
 - [Ask about a meeting](live-questions.md)
+- [Meetings for AI apps (engine built, off, no control yet)](meetings-for-ai-apps.md)
 - [Since last time, pairs and Loose ends](loose-ends.md)
 - [Feature proposals and what was built](feature-proposals.md)
 - [Meeting memory test (stopped)](meeting-memory-rules.md)

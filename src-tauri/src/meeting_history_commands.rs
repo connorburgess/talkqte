@@ -1708,6 +1708,26 @@ pub(crate) async fn position_kept_meeting(
     Ok(summary)
 }
 
+/// Lets AI apps on this computer read one kept meeting, or stops that
+/// (`meetings_for_ai_apps`). The meeting's own file holds the choice, and
+/// that mode reads it again at every request. No window may call this yet.
+#[tauri::command]
+pub(crate) async fn set_kept_meeting_shared_with_ai_apps(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    shared: bool,
+) -> Result<Summary, String> {
+    main_only(&window)?;
+    let summary = blocking(&app, move |store| {
+        store.set_shared_with_ai_apps(&id, shared)
+    })
+    .await?
+    .map_err(message)?;
+    let _ = app.emit_to("main", "meeting-history:changed", ());
+    Ok(summary)
+}
+
 #[tauri::command]
 pub(crate) async fn set_kept_meeting_archived(
     window: tauri::WebviewWindow,

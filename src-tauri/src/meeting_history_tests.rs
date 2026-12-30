@@ -344,6 +344,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
                     revision: 1,
                     folder: None,
                     archived: false,
+                    shared_with_ai_apps: false,
                     content: long,
                 },
             })
@@ -364,6 +365,7 @@ fn damaged_oversized_or_out_of_bounds_files_are_not_shown_and_never_replaced() {
                 revision: 1,
                 folder: None,
                 archived: false,
+                shared_with_ai_apps: false,
                 content: content(1, "Fine."),
             },
         }),
@@ -460,6 +462,7 @@ fn out_of_bounds_content_and_a_full_history_are_refused() {
             has_notes: false,
             folder: None,
             archived: false,
+            shared_with_ai_apps: false,
         })
         .collect();
     Store::write_index_data(
@@ -2639,6 +2642,7 @@ fn oversized_cue_auxiliary_is_omitted_without_changing_primary_limits_or_content
         revision: 1,
         folder: None,
         archived: false,
+        shared_with_ai_apps: false,
         content: copy,
     };
     let base = render(&MeetingFileOut {
