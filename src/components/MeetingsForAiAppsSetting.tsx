@@ -183,10 +183,11 @@ export function MeetingsForAiAppsSetting({
             {text ? (
               <>
                 <p className="history-help" id={`${id}-entry-help`}>
-                  Add this entry to the AI app’s MCP settings yourself. TalkQTE
-                  changes no other app’s settings. If the app asks for a command
-                  and its arguments instead, the command is the path below and
-                  the one argument is <code>mcp</code>.
+                  Add this entry yourself to the AI app’s list of MCP servers,
+                  the programs it may connect to. TalkQTE changes no other app’s
+                  settings. If the app asks for a command and its arguments
+                  instead, the command is the path below and the one argument is{' '}
+                  <code>mcp</code>.
                 </p>
                 <textarea
                   ref={entry}

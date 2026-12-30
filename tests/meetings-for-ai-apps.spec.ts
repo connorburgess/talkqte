@@ -147,9 +147,11 @@ test('turning it on shows the count, the entry with this computer’s path, and 
   await expect(section(page).getByRole('status').first()).toHaveText(
     `No meetings are shared yet. To share one, open it in Meetings and tick “${TICK}”.`,
   );
-  await expect(section(page)).toContainText(
-    'Add this entry to the AI app’s MCP settings yourself. TalkQTE changes no other app’s settings.',
-  );
+  // The term a person needs to find the place, and what it is.
+  const where =
+    'Add this entry yourself to the AI app’s list of MCP servers, the programs it may connect to. TalkQTE changes no other app’s settings.';
+  await expect(section(page)).toContainText(where);
+  expect(sheet()).toContain(where);
   const text = await entry(page).inputValue();
   expect(JSON.parse(text)).toEqual({
     mcpServers: { talkqte: { command: PATH, args: ['mcp'] } },
