@@ -135,7 +135,7 @@ Written from the specification at modelcontextprotocol.io as read on 30 December
 - **2025-03-26 is not offered**: it requires batches of requests, which the later revisions removed again. A client that asks for it, or for 2024-11-05, is offered 2025-11-25 and may decline.
 - **One line, at most 65,536 bytes.** A longer line is dropped while it arrives, never held in memory, and answered with an error. The next line is read as usual.
 
-**Written by hand, without the SDK.** The official Rust SDK (`rmcp`) would add itself and the crates it needs to every TalkQTE build, each with a licence notice to carry, for what is here one loop over lines of JSON with `serde_json`, which the app already has. It also runs on an async runtime, and this mode is meant to start nothing. The cost of that choice: a later revision of the protocol has to be followed by hand. The one new direct dependency is `dirs`, to find the data folder without Tauri; Tauri already uses the same release for the same folder, so no crate is added and the notices do not change.
+**Written by hand, without the SDK.** The official Rust SDK (`rmcp`) would add itself and the crates it needs to every TalkQTE build, each with a licence notice to carry, for what is here one loop over lines of JSON with `serde_json`, which the app already has. It also runs on an async runtime, and this mode is meant to start nothing. The cost of that choice: a later revision of the protocol has to be followed by hand. The one new direct dependency is `dirs`, to find the data folder without Tauri; Tauri already uses the same release for the same folder, so no crate is added and the third-party notices list the same packages (only the lock file hash they record changes).
 
 ## Windows
 

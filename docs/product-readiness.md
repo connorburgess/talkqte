@@ -15,7 +15,7 @@ The first half of **U18**, which was a later candidate until the owner approved 
 - **Failure cases covered.** Malformed and oversized input, unknown tools, IDs of meetings that are not shared or were deleted (one answer for all), unreadable files, a history from a newer TalkQTE, and the app writing while a meeting is read.
 - **Limits.** Every answer has a fixed upper size and count. A list or a search reads every listed meeting's file; the time that takes with a large history is not measured.
 - **Integration.** Written by hand for both generations of the protocol (2026-07-28, and the `initialize` handshake of 2025-11-25 and 2025-06-18). No client has been connected, so how real clients open is assumed from the specification.
-- **Release.** No new crate and no change to the notices. An older build has no such mode and drops both choices when it rewrites their files, which stops sharing ([going back](release-path.md#going-back-to-an-older-build)).
+- **Release.** No new crate; the third-party notices list the same packages, with a new lock file hash. An older build has no such mode and drops both choices when it rewrites their files, which stops sharing ([going back](release-path.md#going-back-to-an-older-build)).
 
 **Evidence.** Rust tests with made-up meetings in temporary folders, including one that starts the real debug executable with pipes and compares its folder before and after. No AI app, no release build, no real data folder, and Windows only through CI.
 
