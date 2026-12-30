@@ -17,6 +17,9 @@ export const picturesFull = (screens: readonly PicturedScreen[]) =>
 /** What stands for the text of a picture without words
  * (`src-tauri/src/screen_text.rs`). */
 export const NO_TEXT = 'No text was read from this picture.';
+/** Asked wherever one picture is removed. */
+export const ASK_REMOVE_PICTURE =
+  'Remove this picture and its text from the meeting? This cannot be undone.';
 
 const UNSHOWN = 'This picture can’t be shown.';
 /** Twice the height a small picture is drawn at. */

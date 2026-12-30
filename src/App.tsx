@@ -3845,7 +3845,7 @@ function Notebook() {
     if (preview !== null) modal.current?.showModal();
     else if (modal.current?.open) {
       modal.current.close();
-      exportButton.current?.focus();
+      focusQuietly(exportButton.current);
       // Saving closes the preview while Export is still disabled, so the
       // return waits for it, unless focus has gone somewhere else meanwhile.
       returnToExport.current = document.activeElement !== exportButton.current;
@@ -7854,7 +7854,11 @@ function Notebook() {
           <button
             className="icon-button"
             aria-label="Close export preview"
-            onClick={() => setPreview(null)}
+            onClick={(event) => {
+              // The page is under the pointer now, with its own buttons.
+              dropSecondPress(event.nativeEvent);
+              setPreview(null);
+            }}
           >
             <X size={20} />
           </button>
@@ -7882,7 +7886,10 @@ function Notebook() {
           <button
             type="button"
             className="secondary-button"
-            onClick={() => setPreview(null)}
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
+              setPreview(null);
+            }}
           >
             Cancel
           </button>

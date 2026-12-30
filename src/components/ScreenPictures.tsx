@@ -16,6 +16,7 @@ import {
   settle,
 } from '../lib/secondPress';
 import {
+  ASK_REMOVE_PICTURE,
   NO_TEXT,
   picturesFull,
   type Loaded,
@@ -386,12 +387,7 @@ export function ScreenDialog({
                   }
                 />
               ) : (
-                <div
-                  className="screen-dialog-empty"
-                  style={{
-                    aspectRatio: `${screen.picture.width} / ${screen.picture.height}`,
-                  }}
-                >
+                <div className="screen-dialog-empty">
                   {loaded ? (
                     <p>
                       <ImageOff size={20} aria-hidden="true" />
@@ -429,10 +425,7 @@ export function ScreenDialog({
               role="group"
               aria-labelledby={`${id}-ask`}
             >
-              <p id={`${id}-ask`}>
-                Remove this picture and its text from the meeting? This cannot
-                be undone.
-              </p>
+              <p id={`${id}-ask`}>{ASK_REMOVE_PICTURE}</p>
               <button
                 type="button"
                 className="secondary-button screen-dialog-keep"

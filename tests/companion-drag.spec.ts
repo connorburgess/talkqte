@@ -42,14 +42,20 @@ async function pressOn(target: Locator, at?: { x: number; y: number }) {
   return { x, y };
 }
 
-/** Presses, and says whether that picked the companion up. */
+/** Presses and moves a little, and says when that picked the companion up:
+ * at once, only after some travel, or not at all. */
 async function picksUp(target: Locator, at?: { x: number; y: number }) {
   const page = target.page();
   const before = await drags(page);
-  await pressOn(target, at);
-  const held = await shell(page).evaluate((el) =>
-    el.classList.contains('is-in-hand'),
-  );
+  const inHand = () =>
+    shell(page).evaluate((el) => el.classList.contains('is-in-hand'));
+  const { x, y } = await pressOn(target, at);
+  let held: false | 'at once' | 'after travel' = false;
+  if (await inHand()) held = 'at once';
+  await page.mouse.move(x + 3, y);
+  if (!held) expect(await inHand(), '3px is not a drag').toBe(false);
+  await page.mouse.move(x + 5, y);
+  if (!held && (await inHand())) held = 'after travel';
   // Let go away from every control, so a press on one is not a click.
   await page.mouse.move(2, 2);
   await page.mouse.up();
@@ -58,6 +64,13 @@ async function picksUp(target: Locator, at?: { x: number; y: number }) {
   const asked = (await drags(page)) - before;
   expect(asked, 'held and asked to move are the same thing').toBe(held ? 1 : 0);
   return held;
+}
+
+/** Presses on the card's words and moves until they are in the hand. */
+async function pickUpBy(words: Locator) {
+  const { x, y } = await pressOn(words, { x: 6, y: 4 });
+  await words.page().mouse.move(x + 5, y);
+  await expect(shell(words.page())).toHaveClass(/is-in-hand/);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -77,12 +90,18 @@ test('any part of the cue card that is not a control picks the companion up, its
     card(page).locator('.cue-lead'),
     card(page).getByRole('heading'),
     card(page).locator('blockquote'),
+  ])
+    expect(await picksUp(part, { x: 6, y: 4 }), String(part)).toBe(
+      'after travel',
+    );
+  // The empty edge of the card, too.
+  expect(await picksUp(card(page), { x: 5, y: 100 })).toBe('after travel');
+  // There is nothing to press by mistake on the bar.
+  for (const part of [
     page.locator('header.companion-bar'),
     page.locator('.companion-status'),
   ])
-    expect(await picksUp(part, { x: 6, y: 4 }), String(part)).toBe(true);
-  // The empty edge of the card, too.
-  expect(await picksUp(card(page), { x: 5, y: 100 })).toBe(true);
+    expect(await picksUp(part, { x: 6, y: 4 }), String(part)).toBe('at once');
 
   for (const control of [
     card(page).getByRole('button', { name: /^Dismiss/ }),
@@ -98,6 +117,48 @@ test('any part of the cue card that is not a control picks the companion up, its
   expect(await drags(page)).toBe(before);
   expect(await answers(page)).toEqual([]);
 });
+
+for (const how of ['click', 'touch'] as const)
+  test(`a ${how} on the words is not a drag, and Dismiss right after it counts`, async ({
+    page,
+  }) => {
+    await say(page);
+    const words = card(page).getByRole('heading');
+    const dismiss = card(page).getByRole('button', { name: /^Dismiss/ });
+    if (how === 'click') {
+      await words.click({ position: { x: 6, y: 4 } });
+      await dismiss.click();
+    } else {
+      // The mouse events that a browser makes of a tap, all in one place.
+      const tap = (target: Locator, x: number, y: number) =>
+        target.evaluate(
+          (element, [dx, dy]) => {
+            const box = element.getBoundingClientRect();
+            const at = {
+              bubbles: true,
+              cancelable: true,
+              composed: true,
+              detail: 1,
+              clientX: box.x + dx,
+              clientY: box.y + dy,
+            };
+            element.dispatchEvent(new MouseEvent('mousemove', at));
+            element.dispatchEvent(
+              new MouseEvent('mousedown', { ...at, buttons: 1 }),
+            );
+            element.dispatchEvent(new MouseEvent('mouseup', at));
+            element.dispatchEvent(new MouseEvent('click', at));
+          },
+          [x, y],
+        );
+      await tap(words, 6, 4);
+      await tap(dismiss, 10, 10);
+    }
+    await expect(card(page)).toHaveCount(0);
+    expect(await drags(page)).toBe(0);
+    expect(await answers(page)).toEqual(['respond_to_cue']);
+    expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+  });
 
 test('a drag presses nothing and selects nothing, wherever it ends', async ({
   page,
@@ -185,8 +246,7 @@ test('held, only the pointer and the outer edge change; nothing is added or move
     await cursor(card(page).getByRole('button', { name: /^Dismiss/ })),
   ).toBe('pointer');
   const [rest, restEdge] = [await look(), await edge()];
-  await pressOn(heading, { x: 6, y: 4 });
-  await expect(shell(page)).toHaveClass(/is-in-hand/);
+  await pickUpBy(heading);
   expect(await cursor(heading)).toBe('grabbing');
   expect(await edge()).not.toBe(restEdge);
   expect(await look()).toEqual(rest);
@@ -196,7 +256,7 @@ test('held, only the pointer and the outer edge change; nothing is added or move
   await expect(shell(page)).toHaveClass(/is-in-hand/);
   await page.evaluate(() => window.liveTest.putDown());
   await expect(shell(page)).not.toHaveClass(/is-in-hand/);
-  await pressOn(heading, { x: 6, y: 4 });
+  await pickUpBy(heading);
   await page.mouse.up();
   await expect(shell(page)).not.toHaveClass(/is-in-hand/);
   expect(await edge()).toBe(restEdge);
@@ -216,8 +276,7 @@ test('a cue that comes or goes during a drag waits for the drop', async ({
   await page.mouse.up();
 
   // Held by its card while that cue goes: the card in the hand stays.
-  await pressOn(card(page).getByRole('heading'), { x: 6, y: 4 });
-  await expect(shell(page)).toHaveClass(/is-in-hand/);
+  await pickUpBy(card(page).getByRole('heading'));
   await page.evaluate(() => window.liveTest.setCue(null));
   await page.evaluate(() => window.liveTest.anchor('top'));
   await expect(card(page).getByRole('heading')).toHaveText(firstCue);
@@ -247,7 +306,7 @@ test('a cue long enough to scroll keeps its scrolling, and the bar still moves i
     .poll(() => words.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(0);
   expect(await picksUp(page.locator('.companion-status'), { x: 4, y: 4 })).toBe(
-    true,
+    'at once',
   );
 });
 
@@ -268,7 +327,7 @@ test('the live transcript is picked up by its heading, not by its lines or butto
   const peek = page.getByRole('region', { name: 'Live transcript' });
   expect(
     await picksUp(peek.locator('.companion-transcript-title'), { x: 4, y: 4 }),
-  ).toBe(true);
+  ).toBe('at once');
   for (const part of [
     peek.locator('.companion-transcript-scroll'),
     peek.getByRole('button', { name: 'Open in notebook' }),
@@ -357,7 +416,7 @@ test('the prepared notes and the live list are picked up by their headings, not 
   ] as const) {
     await bar.getByRole('button', { name: toggle }).click();
     expect(await picksUp(page.locator(title), { x: 4, y: 4 }), title).toBe(
-      true,
+      'at once',
     );
     expect(await picksUp(page.locator(contents)), contents).toBe(false);
     await page.waitForTimeout(650); // A new press, not the last one's second.

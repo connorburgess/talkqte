@@ -246,6 +246,72 @@ for (const width of [390, 820, 1320]) {
   });
 }
 
+for (const width of [390, 1320])
+  test(`the buttons stay where they are from one picture to the next at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 880 });
+    // Every fifth, from the fourth, is a tall one. Texts differ too.
+    const all = [
+      screen(1, 65_000, 'Budget'),
+      screen(4, 130_000, 'Options A to C\n'.repeat(60)),
+      screen(6, 195_000, NO_TEXT),
+      screen(9, 260_000, 'Survey'),
+    ];
+    await open(page, all);
+    await inStrip(page, '1:05').click();
+    const frame = dialog(page).locator('.screen-dialog-picture');
+    const buttons = [
+      'Previous shared screen',
+      'Next shared screen',
+      'Remove…',
+      'Save picture…',
+      'Close shared screen',
+    ];
+    const places = () =>
+      Promise.all(buttons.map((name) => act(page, name).boundingBox()));
+    let first: Awaited<ReturnType<typeof places>> | undefined;
+    for (const [n, { picture: size }] of all.entries()) {
+      if (n) await act(page, 'Next shared screen').click();
+      // Also while it opens, not only once it is there.
+      const opening = await places();
+      const image = dialog(page).getByRole('img');
+      await expect(image).toHaveAttribute('width', String(size!.width));
+      first ??= await places();
+      expect(opening).toEqual(first);
+      expect(await places()).toEqual(first);
+      // The whole of it, neither cut nor stretched.
+      const [outer, inner] = [
+        (await frame.boundingBox())!,
+        (await image.boundingBox())!,
+      ];
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x - 0.5);
+      expect(inner.y).toBeGreaterThanOrEqual(outer.y - 0.5);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(
+        outer.x + outer.width + 0.5,
+      );
+      expect(inner.y + inner.height).toBeLessThanOrEqual(
+        outer.y + outer.height + 0.5,
+      );
+      expect(
+        Math.abs(
+          (inner.width / inner.height) * (size!.height / size!.width) - 1,
+        ),
+      ).toBeLessThan(0.03);
+    }
+    // A long text scrolls beside or under the picture.
+    await act(page, 'Previous shared screen').click();
+    await act(page, 'Previous shared screen').click();
+    await expect(heading(page)).toHaveText('Shared screen at 2:10');
+    const text = dialog(page).getByRole('region', {
+      name: 'Text on this screen',
+    });
+    expect(
+      await text.evaluate((node) => node.scrollHeight > node.clientHeight),
+    ).toBe(true);
+    expect(await fits(page)).toBe(true);
+  });
+
 test('the keyboard goes through the strip, the pictures and back', async ({
   page,
 }) => {
@@ -306,13 +372,15 @@ for (const [name, opens, closes] of [
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 880 });
-    await open(page);
+    // The last has no picture, so its row's Remove acts at once.
+    const { picture: _, ...plain } = screen(4, 800_000, 'Fictional notes');
+    await open(page, [...three, plain]);
     await page.getByRole('button', { name: 'Show text' }).click();
     await page.getByRole('button', { name: opens }).first().click();
     const close = act(page, closes);
     await expect(close).toBeVisible();
     await pause(page);
-    // A row's Remove is put exactly behind it: it would act at once.
+    // That Remove is put exactly behind it.
     await close.scrollIntoViewIfNeeded();
     const box = (await close.boundingBox())!;
     const [x, y] = [box.x + box.width / 2 - 22, box.y + box.height / 2 - 22];

@@ -97,24 +97,30 @@
   min-height: 0;
   margin-top: var(--space-8);
 }
+/* One height for every picture, so the buttons under it stay where they are
+   from one to the next. Each is shown whole inside it. */
 .screen-dialog-picture {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
+  width: 100%;
   min-height: 0;
+  max-height: calc(100vh - 220px);
+  aspect-ratio: 16 / 10;
 }
 .screen-dialog-picture img {
   display: block;
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: calc(100vh - 220px);
+  max-height: 100%;
   border: 1px solid var(--line);
 }
 .screen-dialog-empty {
   display: grid;
   place-items: center;
   width: 100%;
-  max-height: calc(100vh - 220px);
+  height: 100%;
   padding: var(--space-16);
   border: 1px solid var(--line);
   background: var(--band);
@@ -130,9 +136,10 @@
   line-height: 1.5;
   text-align: center;
 }
+/* As tall as the picture beside it: a long text scrolls here. */
 .screen-dialog-text {
   min-height: 0;
-  max-height: calc(100vh - 220px);
+  contain: size;
   overflow: auto;
   scrollbar-color: var(--border) var(--band);
 }
@@ -174,11 +181,12 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-16);
   }
-  .screen-dialog-picture img,
-  .screen-dialog-empty {
+  .screen-dialog-picture {
     max-height: 50vh;
+    aspect-ratio: 4 / 3;
   }
+  /* Under the picture, and above the buttons: one height here too. */
   .screen-dialog-text {
-    max-height: none;
+    height: 180px;
   }
 }
