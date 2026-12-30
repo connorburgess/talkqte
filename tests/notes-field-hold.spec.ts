@@ -335,6 +335,42 @@ test('the meeting title is read-only while another meeting opens', async ({
   await expect(preparing(page, SOLSTICE)).toBeVisible();
 });
 
+test('a key pressed just before the meeting title turns read-only leaves the cursor in its place', async ({
+  page,
+}) => {
+  const renders = await holdableRenders(page);
+  await prepareNorthwind(page);
+  const title = page.getByRole('textbox', { name: /^Meeting title/ });
+  await title.focus();
+  await title.evaluate((each: HTMLInputElement) =>
+    each.setSelectionRange(10, 12),
+  );
+  const selection = () =>
+    title.evaluate((each: HTMLInputElement) => [
+      each.selectionStart,
+      each.selectionEnd,
+    ]);
+  await holdAnswer(page);
+  await renders.hold();
+  await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+  await expect(title).toHaveJSProperty('readOnly', false);
+  await page.keyboard.press('T');
+  await page.keyboard.press('Backspace');
+  await expect(title).toHaveJSProperty('readOnly', false);
+  await expect(title).toHaveValue(NORTHWIND);
+  expect(await selection()).toEqual([10, 12]);
+  await renders.release();
+  await expect(title).toHaveJSProperty('readOnly', true);
+  await expect(title).toBeFocused();
+  expect(await selection()).toEqual([10, 12]);
+  await answer(page);
+  await expect(title).toHaveValue('Garden tour');
+  // The field takes typing again once the other title has opened.
+  await title.press('End');
+  await page.keyboard.type('!');
+  await expect(title).toHaveValue('Garden tour!');
+});
+
 test('Start pressed while a meeting opens starts that meeting', async ({
   page,
 }) => {
