@@ -47,7 +47,7 @@ pub(crate) struct Opened {
     pub(crate) screens_skipped: bool,
 }
 
-fn ids(screens: &[Screen]) -> Vec<String> {
+pub(super) fn ids(screens: &[Screen]) -> Vec<String> {
     screens.iter().map(|screen| screen.id.clone()).collect()
 }
 
@@ -138,10 +138,12 @@ impl Store {
     /// what went. All of them includes what the reader skips as damaged or
     /// over the bounds, here and in the meeting's recovery copies.
     ///
-    /// The recovery copies go first, and the meeting's file last: until that
-    /// is written the meeting still shows the screen, so an error or a crash
-    /// never leaves text on the disk that nothing shows. An error means that
-    /// the meeting still has it.
+    /// The pictures go first, then the recovery copies, and the meeting's file
+    /// last: until that is written the meeting still shows the screen, so an
+    /// error or a crash never leaves a picture or text on the disk that nothing
+    /// shows. An error means that the meeting still has the entry.
+    /// `PictureGone` and `PicturesGone` say that pictures are deleted all the
+    /// same.
     pub(crate) fn remove_screens(
         &self,
         id: &str,
@@ -153,7 +155,7 @@ impl Store {
         }
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         let (root, _) = self.writable()?;
-        let mut meeting = self.open_meeting_locked(id)?;
+        let meeting = self.open_meeting_locked(id)?;
         if meeting.revision != revision {
             return Err(Error::Revision);
         }
@@ -167,11 +169,36 @@ impl Store {
         if changes {
             self.withdraw_question(Some(id));
         }
+        let mut files = gone.clone();
+        if all {
+            files.extend(Self::skipped_ids(&root, id));
+        }
+        let pictures = self.delete_pictures(&root, Some(id), &files, all)?;
+        self.finish_removal(&root, meeting, gone, changes, all)
+            .map_err(|error| {
+                if pictures {
+                    Error::pictures_gone(all)
+                } else {
+                    error
+                }
+            })
+    }
+
+    /// The rest of `remove_screens`, once the pictures are deleted.
+    fn finish_removal(
+        &self,
+        root: &Path,
+        mut meeting: Meeting,
+        gone: Vec<String>,
+        changes: bool,
+        all: bool,
+    ) -> Result<(Meeting, Vec<String>), Error> {
+        let id = meeting.id.clone();
         let whose = Whose {
-            meeting: Some(id),
+            meeting: Some(&id),
             recordings: &meeting.content.recording_ids,
         };
-        self.scrub_copies(&root, &gone, all.then_some(&whose))?;
+        self.scrub_copies(root, &gone, all.then_some(&whose))?;
         if !changes {
             return Ok((meeting, gone));
         }
@@ -182,15 +209,24 @@ impl Store {
         let mut index_data = self.writable()?.1;
         let position = index_data.meetings.iter().position(|e| e.id == id);
         self.write_meeting_change(
-            &root,
+            root,
             &mut index_data,
             position.ok_or(Error::Missing)?,
             &mut meeting,
             // Removed is removed, even if the list keeps the old revision.
             Unlisted::Saved,
         )?;
-        first_save::drop_unplaced(&root.join(id), MEETING);
+        first_save::drop_unplaced(&root.join(&id), MEETING);
         Ok((meeting, gone))
+    }
+
+    /// The IDs in the file of meeting `id` of the screens the reader skips.
+    fn skipped_ids(root: &Path, id: &str) -> Vec<String> {
+        let bytes = read_bounded(&Self::meeting_path(root, id), MAX_MEETING_BYTES);
+        let file = bytes.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        let screens = file.as_ref().and_then(|file| file["screens"].as_array());
+        let id = |screen: &Value| screen["id"].as_str().map(str::to_owned);
+        screens.into_iter().flatten().filter_map(id).collect()
     }
 
     /// Whether the file of meeting `id` holds screens that the reader skips.
@@ -216,14 +252,24 @@ impl Store {
         };
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         self.ensure_current_deletion_epoch(&root)?;
-        if !ids.is_empty() {
-            self.clear_refused_saves(&root, recordings)?;
-        }
-        let whose = Whose {
-            meeting: None,
-            recordings,
+        let gone = || Error::pictures_gone(all);
+        let pictures =
+            self.delete_pictures(&root, None, ids, false)
+                .map_err(|error| match error {
+                    Error::PictureGone => gone(),
+                    error => error,
+                })?;
+        let rest = || {
+            if !ids.is_empty() {
+                self.clear_refused_saves(&root, recordings)?;
+            }
+            let whose = Whose {
+                meeting: None,
+                recordings,
+            };
+            self.scrub_copies(&root, ids, all.then_some(&whose))
         };
-        self.scrub_copies(&root, ids, all.then_some(&whose))
+        rest().map_err(|error| if pictures { gone() } else { error })
     }
 
     /// Rewrites every recovery copy that holds one of the screens `ids`, and

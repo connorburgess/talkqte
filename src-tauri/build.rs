@@ -150,6 +150,8 @@ fn main() {
             "edit_kept_meeting_notes",
             "set_kept_line_mark",
             "remove_kept_screens",
+            "kept_screen_picture",
+            "save_kept_screen_picture",
             "session_screens",
             "remove_session_screens",
             "saved_notes_plan",

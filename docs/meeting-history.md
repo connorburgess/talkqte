@@ -141,7 +141,7 @@ Ask count and microphone diagnostics.
 
 ## Text from a shared screen
 
-A meeting has some only if **Settings → Capture & prompts → Read the meeting window** was on when its session started (macOS; off until you turn it on). [What is read, and what it can get wrong](../PRIVACY.md#reading-the-meeting-window). It is `screens` in `meeting.json`. A picture has no place in it at all.
+A meeting has some only if **Settings → Capture & prompts → Read the meeting window** was on when its session started (macOS; off until you turn it on). [What is read, and what it can get wrong](../PRIVACY.md#reading-the-meeting-window). It is `screens` in `meeting.json`. No [picture](#pictures-of-shared-screens) is kept with it today.
 
 - **What it holds.** An ID, the time in the meeting, and up to 2,000 characters of text. It is kept at most every 15 seconds and 120 times an hour. A meeting holds up to 480 screens or 256 KiB of them. After that the oldest go. If a very long meeting's file would be over 16 MiB, its oldest screens go first, before the record of cue outcomes and before the save is refused ([bounds](../src-tauri/src/screen_text.rs)).
 - **Where it goes.** Into the saved meeting and its recovery copy, through **Resume**, **Update saved meeting**, **Keep meeting** and **Discard**. Only [Ask](live-questions.md#text-from-a-shared-screen) uses it. It is left out of the Markdown export, search, meeting notes, prior context, series pages, cues, the live list and lab runs. **Keep new transcript only** leaves it out too.
@@ -150,6 +150,20 @@ A meeting has some only if **Settings → Capture & prompts → Read the meeting
 - **Removing.** One screen or all of them can be removed, from the running session or the saved meeting. It cannot be undone. **Remove all** asks first. If the saved meeting changed meanwhile, nothing is removed and the page shows it as it is now. The text is taken out of the recovery copies first and then out of the meeting's file, so after an error or a crash the meeting still shows what is still there. A removed screen doesn't come back with an older copy, and its text isn't kept again in that session while it is more than half of what the window shows. Shown with more other text, or after **Resume**, it can be kept again. A save, update or resume that had already copied the meeting drops the screen too. A recovery offer can still be kept or discarded, also if the removal failed partway. Removing all also clears entries that are damaged or over the bounds, which TalkQTE skips and never shows; opening a meeting clears nothing. The saved meeting's page says when its file holds some, and offers **Remove all** even if nothing else is left. The current meeting's page can't tell; open the saved meeting for that. A recovery copy written by another version loses only the screens that are removed by name. A recovery copy that can't be read is left alone, as when a meeting is deleted. A second meeting kept from a recovery keeps its own copy.
 - **Deleting.** **Delete** and **Delete all** take it with the meeting.
 - **An older build** [drops it](release-path.md#going-back-to-an-older-build).
+
+### Pictures of shared screens
+
+**The place for them exists, and nothing in TalkQTE takes one yet.** No meeting has a picture. This is what is built and tested with made-up ones.
+
+- **What one is.** A JPEG of at most 1,920 pixels on its longest side and 500 KB. Its screen's entry in `meeting.json` gains `picture`: the width, the height and the bytes. The file's name is the entry's ID; no path is stored.
+- **How many.** 200 pictures or 60 MB in a meeting, all its parts together, at the pace of the text. Then text goes on and pictures stop. No earlier picture goes to make room. When the text is over its bounds, screens without a picture go first, then the text of the oldest pictures.
+- **Without words.** A chart or a photo can be kept too. Its entry then says "No text was read from this picture.", and Ask is not given it.
+- **Before the meeting is saved** a picture waits in `.screens`, under the rules of the audio: Resume carries it, Discard and leaving the meeting delete it, a failed save keeps it with the recovery copy, and a crash leaves it to the next launch. It is not in `.recording`, because a session without audio has no folder there.
+- **Don't save.** No picture is written. The text stays in memory, as without one.
+- **Removing** a screen deletes the picture first, then the entry in the recovery copies, then the one in the meeting. If that stops halfway, the page says that pictures were deleted and shows them as missing. The entry is still there, and removing it again finishes. The same slide is not kept again in that session, also one without words. One limit: if TalkQTE restarted since, a picture without words from an earlier part isn't recognized.
+- **On the page.** A saved meeting with pictures shows **Shared screens** above its transcript, and each picture small at its moment in it. A search or a chosen speaker shows its own lines only. A click opens the full picture with its text beside it, and there are **Save picture…** and **Remove…**. The arrow keys go through them. Small pictures are made as they come near the screen, two at a time. If a file is missing, its place says so and its entry can be removed. A full meeting says that later screens have only their text. Without pictures nothing of this shows. The current meeting's list in Ask has the text only; its pictures show once it is saved.
+- **Deleting** the meeting, or all of them, deletes the pictures with the folder.
+- **Never in** Ask, cues, the live list, meeting notes, prior context, search, the Markdown export, logs, the companion or lab runs.
 
 ## Storage
 
@@ -192,6 +206,11 @@ meetings/                 mode 700
     microphone.aac        mode 600, AAC-LC mono 16 kHz in ADTS
     call.aac              mode 600, the same, for system or application audio
     audio.json            mode 600, timing and format only (see below)
+  <id>/screens/<screen>.jpg
+                          mode 600, in a folder of mode 700: the picture of
+                          the screen with that ID. Nothing takes one yet
+  .screens/<screen>.jpg   the same, until its meeting is saved; `.lock` beside
+                          them is held by each running app that wrote one
   .recording/<id>/        a live session's recording, the same three files,
                           until it is kept or deleted; `part-<offsetMs>/`
                           holds each part resumed before the first was kept
@@ -655,6 +674,8 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `edit_kept_meeting_notes`        | Saves or reverts a local edit of the kept meeting notes, for an exact revision                                                                                                                                                                   |
 | `set_kept_line_mark`             | Removes the mark of one saved line, or puts it back (Undo), for an exact revision                                                                                                                                                                |
 | `remove_kept_screens`            | Removes one or all [screens](#text-from-a-shared-screen) of a saved meeting, for an exact revision                                                                                                                                               |
+| `kept_screen_picture`            | The [picture](#pictures-of-shared-screens) of one screen of a saved meeting, as bytes; nothing makes one yet                                                                                                                                     |
+| `save_kept_screen_picture`       | Saves that picture as a JPEG where the person chooses                                                                                                                                                                                            |
 | `session_screens`                | The screens of the meeting on screen: those of this session, and those of earlier parts                                                                                                                                                          |
 | `remove_session_screens`         | Removes one or all of them, also from its recovery copy and saved meeting; says if a question was withdrawn                                                                                                                                      |
 | `rename_kept_meeting`            | A new title                                                                                                                                                                                                                                      |
@@ -704,6 +725,11 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
   read it, and `kept_screens_tests.rs` saving, resuming, removing, a crash at
   each write and a deletion while text is being recognised.
   `tests/shared-screens.spec.ts` covers the pages in Chromium and WebKit. All use made-up text.
+- **Rust, pictures of screens:** `screen_pictures_tests.rs` covers the format and
+  the limits, and `kept_pictures_tests.rs` each way a meeting is saved, left,
+  resumed, deleted or crashes, removal, the launch cleanup, an older build's
+  file and what a page can read. `tests/screen-pictures.spec.ts` covers
+  the page in Chromium and WebKit. All pictures are made up.
 - **Rust, screen reader:** `screen_reader/tests.rs` runs the reader on made-up
   windows and pictures: which window is read, Zoom's titles in each of its languages, a tab switched around a picture,
   lost access, Stop and **Turn off** while macOS holds it up, a full queue and a

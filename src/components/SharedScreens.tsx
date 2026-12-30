@@ -230,7 +230,7 @@ export function SharedScreens({
         >
           <p id={`${id}-ask`}>
             {total
-              ? `Remove the text of ${total === 1 ? 'this screen' : `all ${count(total)}`} from this meeting?`
+              ? `Remove the text${all.some((screen) => screen.picture) ? ' and pictures' : ''} of ${total === 1 ? 'this screen' : `all ${count(total)}`} from this meeting?`
               : 'Remove the text that can’t be shown from this meeting?'}{' '}
             This cannot be undone.
           </p>

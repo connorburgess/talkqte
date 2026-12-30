@@ -342,6 +342,11 @@ mod tests {
             id: "a".repeat(32),
             at_ms: 1_000,
             text: "Quillhaven slide".into(),
+            picture: Some(crate::screen_pictures::Picture {
+                width: 1_600,
+                height: 900,
+                bytes: 2_000,
+            }),
         }];
         let body = |meeting: &Meeting| {
             let prepared = input(meeting, true, target(CueProvider::Anthropic)).unwrap();

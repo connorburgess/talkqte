@@ -19,6 +19,7 @@ fn screen(n: usize, at_ms: u64, text: &str) -> Screen {
         id: format!("{n:032x}"),
         at_ms,
         text: text.into(),
+        picture: None,
     }
 }
 

@@ -1017,3 +1017,6 @@ fn a_removed_slide_stays_away_only_in_the_session_it_was_removed_in() {
     }
     show("Harbour").unwrap();
 }
+
+#[path = "kept_pictures_tests.rs"]
+mod kept_pictures_tests;

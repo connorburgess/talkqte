@@ -62,6 +62,8 @@
     "allow-edit-kept-meeting-notes",
     "allow-set-kept-line-mark",
     "allow-remove-kept-screens",
+    "allow-kept-screen-picture",
+    "allow-save-kept-screen-picture",
     "allow-session-screens",
     "allow-remove-session-screens",
     "allow-set-kept-meeting-archived",

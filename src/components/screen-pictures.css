@@ -1,0 +1,184 @@
+/* Pictures of shared screens in a saved meeting. Nothing here moves by itself,
+   so there is nothing for Reduce Motion to turn off. */
+.screen-strip {
+  min-width: 0;
+}
+.screen-strip h2:focus-visible,
+.screen-dialog h2:focus-visible,
+.screen-dialog-text:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.screen-strip ul {
+  display: flex;
+  gap: var(--space-12);
+  /* Room for the focus ring inside the part that scrolls; the pictures still
+     line up with the heading. */
+  margin: 2px -6px 0;
+  padding: 6px;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 6px;
+  scrollbar-color: var(--border) var(--band);
+}
+.screen-strip li {
+  flex: none;
+}
+.screen-thumb {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  min-width: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.screen-thumb:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.screen-thumb time {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.screen-thumb-picture {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  height: 96px;
+  min-width: 44px;
+  max-width: 200px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--band);
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+.screen-thumb:hover .screen-thumb-picture {
+  border-color: var(--border);
+}
+.screen-thumb-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.transcript-screens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  padding-block: var(--space-8);
+}
+.export-dialog.screen-dialog {
+  width: min(1280px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+}
+.screen-dialog .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.screen-dialog .secondary-button {
+  min-height: 44px;
+}
+.screen-dialog [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.screen-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: var(--space-24);
+  min-height: 0;
+  margin-top: var(--space-8);
+}
+.screen-dialog-picture {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+.screen-dialog-picture img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: calc(100vh - 220px);
+  border: 1px solid var(--line);
+}
+.screen-dialog-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-height: calc(100vh - 220px);
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  background: var(--band);
+  color: var(--muted);
+}
+.screen-dialog-empty p {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+  max-width: 40ch;
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  text-align: center;
+}
+.screen-dialog-text {
+  min-height: 0;
+  max-height: calc(100vh - 220px);
+  overflow: auto;
+  scrollbar-color: var(--border) var(--band);
+}
+.screen-dialog-text h3 {
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.screen-dialog-text p {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.screen-dialog .dialog-actions {
+  align-items: center;
+}
+.screen-dialog .dialog-actions > p {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+.screen-dialog-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .export-dialog.screen-dialog[open] {
+    overflow: auto;
+  }
+  .screen-dialog-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-16);
+  }
+  .screen-dialog-picture img,
+  .screen-dialog-empty {
+    max-height: 50vh;
+  }
+  .screen-dialog-text {
+    max-height: none;
+  }
+}

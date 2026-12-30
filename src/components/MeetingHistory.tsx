@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -46,6 +47,7 @@ import {
   meetingDate,
   minutes,
   openKeptMeeting,
+  keptScreenPicture,
   removeKeptScreens,
   positionKeptMeeting,
   renameKeptMeeting,
@@ -82,11 +84,13 @@ import {
   type AudioSeekRequest,
 } from './MeetingAudioPlayer';
 import { SavedMarks } from './SavedMarks';
+import { ScreenDialog, ScreenStrip, ScreenThumb } from './ScreenPictures';
 import { SharedScreens } from './SharedScreens';
 import { SavedMeetingNotes } from './SavedMeetingNotes';
 import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
+import { pictured, placeScreens, ScreenPictures } from '../lib/screenPictures';
 import { dropSecondPress, settle } from '../lib/secondPress';
 import {
   lineNow,
@@ -941,6 +945,38 @@ export function MeetingHistory({
     }
   };
 
+  const pictureOwner = selected?.id;
+  const readPictures = () =>
+    new ScreenPictures((screen) =>
+      keptScreenPicture(pictureOwner ?? '', screen),
+    );
+  // Counts the removals that did not finish: files can be gone all the same.
+  const [pictureReads, setPictureReads] = useState(0);
+  const pictures = useMemo(readPictures, [pictureOwner, pictureReads]);
+  const screens = selected?.screens;
+  const picturedScreens = useMemo(() => pictured(screens ?? []), [screens]);
+  const [shownPicture, setShownPicture] = useState<string | null>(null);
+  const pictureOpener = useRef<HTMLElement | null>(null);
+  const [openPicture] = useState(() => (screen: string, from: HTMLElement) => {
+    pictureOpener.current = from;
+    setShownPicture(screen);
+  });
+  // Back to where it was opened, or to the last one shown there.
+  const leavePicture = (last: string | undefined) => {
+    const opener = pictureOpener.current;
+    const strip = opener?.closest('.screen-strip');
+    const place = strip ?? document.querySelector('.transcript');
+    const picture = place?.querySelector<HTMLElement>(
+      `[data-picture="${last}"]`,
+    );
+    const target =
+      picture ??
+      (opener?.isConnected ? opener : null) ??
+      document.querySelector<HTMLElement>('#saved-meeting-transcript h2');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+
   // The revision a removed screen left, for what is typed in Ask.
   const [screensRemovedAt, setScreensRemovedAt] = useState<number>();
   /** Resolves to what to tell the person if nothing was removed. */
@@ -952,6 +988,7 @@ export function MeetingHistory({
     try {
       const updated = await removeKeptScreens(meetingId, revision, screen);
       if (generation === openRequestRef.current) {
+        pictures.keepOnly(updated.screens ?? []);
         setScreensRemovedAt(updated.revision);
         setSelected((current) =>
           current?.id === meetingId && updated.revision >= current.revision
@@ -975,6 +1012,8 @@ export function MeetingHistory({
       } catch {
         // The refusal below still says that nothing was removed.
       }
+      if (generation === openRequestRef.current)
+        setPictureReads((count) => count + 1);
       return now === revision
         ? `Not removed. ${failure(problem, 'Try again.')}`
         : 'Not removed: this meeting changed since the page was read. It is shown now as it is saved.';
@@ -2139,6 +2178,23 @@ export function MeetingHistory({
           busy={busy}
           remove={removeScreens}
         />
+        <ScreenStrip
+          key={`pictures-${selected.id}`}
+          screens={picturedScreens}
+          pictures={pictures}
+          open={openPicture}
+        />
+        <ScreenDialog
+          key={`picture-${selected.id}`}
+          meeting={selected.id}
+          screens={picturedScreens}
+          shown={shownPicture}
+          pictures={pictures}
+          busy={busy}
+          show={setShownPicture}
+          closed={leavePicture}
+          remove={removeScreens}
+        />
 
         {(() => {
           const originalIndices = new Map(
@@ -2281,7 +2337,7 @@ export function MeetingHistory({
               filteredTurns,
               partCues.map((entry) => entry.cue),
             );
-            return entries.map((entry) => {
+            const rendered = entries.map((entry) => {
               if (entry.kind === 'cue') {
                 const originalCueIndex =
                   partCues[entry.cueIndex]?.cueIndex ?? entry.cueIndex;
@@ -2486,6 +2542,44 @@ export function MeetingHistory({
                 </article>
               );
             });
+            // A search or a speaker shows its own lines, and no pictures.
+            const from = partIndex ? gaps[partIndex - 1].atMs : 0;
+            const inPart = hasTranscriptFilter
+              ? []
+              : picturedScreens.filter(
+                  ({ atMs }) =>
+                    atMs >= from && atMs < (partGapEndMs ?? Infinity),
+                );
+            if (!inPart.length) return rendered;
+            // A cue stands with the line before it.
+            let began = 0;
+            const starts = entries.map((entry) => {
+              if (entry.kind !== 'cue') began = entry.item.startAtMs;
+              return began;
+            });
+            const places = placeScreens(starts, inPart);
+            const small = (index: number) => {
+              const here = places.get(index);
+              return (
+                here && (
+                  <div className="transcript-screens" key={`at-${here[0].id}`}>
+                    {here.map((screen) => (
+                      <ScreenThumb
+                        key={screen.id}
+                        screen={screen}
+                        pictures={pictures}
+                        open={openPicture}
+                        showTime
+                      />
+                    ))}
+                  </div>
+                )
+              );
+            };
+            return [
+              small(0),
+              ...rendered.flatMap((node, index) => [node, small(index + 1)]),
+            ];
           };
           const lineElement = (lineId: string) =>
             `saved-transcript-${selected.id}-${selected.revision}-${lineId}`;
