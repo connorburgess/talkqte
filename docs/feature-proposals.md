@@ -215,3 +215,17 @@ Stop the second weekly planning call you prepared from the calendar. The ended s
 **Proof and stop** · Two fictional repeating events with the same title never link; a one-off event leaves the list of meetings byte for byte unchanged; the first occurrence shows nothing. Stop if a repeated title could ever link, if a new scope is needed, or if an event identifier would be stored unhashed.
 
 **Delete** · A deleted meeting leaves its record. **Delete all meetings**, the setting turned off, **Reset settings**, and disconnecting the account remove the fingerprints. Series already linked stay as ordinary series.
+
+## A rundown of the meeting · designed, not built
+
+### 19. Rundown
+
+Open last week's fair planning call. At the top are four moments: who said what, and when. Press **Play rundown** and hear each one, about thirty seconds in all, with its caption and the screen that was up.
+
+**Why open it?** See how a meeting went without rereading it, from moments that can each be checked against their line. Proposed by the owner on 30 December 2026.
+
+**Designed, not built.** Three to five real moments of a kept meeting, with no generated voice, picture or video. Marks and commitments come first and can make one with no provider request; otherwise one request chooses the rest. See the [design](rundown-design.md) and its [specimen sheet](brand/rundown.html). **U19** in the [roadmap](../ROADMAP.md#first-usable-version).
+
+**Proof and stop** · A blind replay on invented and public meetings, with the bars set first: at least 60% of chosen moments among those a blind judge marked as important, at most 5% of captions wrong or misleading, and at most $0.01 per meeting hour. Not run. It is not on by default until that passes.
+
+**Delete** · **Remove** on the rundown, or delete the meeting. No audio or picture is copied, so there is nothing else to remove.
