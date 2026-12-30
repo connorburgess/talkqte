@@ -84,6 +84,10 @@ async function size(control: Locator) {
 async function height(control: Locator) {
   return Math.round((await control.boundingBox())!.height);
 }
+// A size that comes from a line of text is a pixel more with the fonts and
+// rounding of Linux, so "as it was" allows one pixel either way.
+const within = (size: number, was: number, what: string) =>
+  expect(Math.abs(size - was), `${what}: ${size}, was ${was}`).toBeLessThan(2);
 const noSidewaysScroll = async (page: Page, where: string) =>
   expect(
     await page.evaluate(
@@ -319,7 +323,7 @@ for (const pointer of ['touch', 'mouse'] as const)
           return [x, y, width, height].map(Math.round).join(' ');
         }),
       );
-      expect(look).toEqual([
+      const was = [
         '17 21 28 16',
         '52 21 16 16',
         '75 19 32 20',
@@ -327,7 +331,16 @@ for (const pointer of ['touch', 'mouse'] as const)
         '171 7 44 44',
         '218 7 44 44',
         '265 7 44 44',
-      ]);
+      ];
+      expect(look).toHaveLength(was.length);
+      look.forEach((part, index) => {
+        const before = was[index].split(' ').map(Number);
+        part
+          .split(' ')
+          .forEach((side, which) =>
+            within(Number(side), before[which], `part ${index + 1} (${part})`),
+          );
+      });
     });
 
     test(`a press on the bar's status ${
@@ -582,16 +595,20 @@ for (const pointer of ['touch', 'mouse'] as const)
             ),
           ).toBe('contents');
           await go('Capture & prompts');
-          expect(
+          within(
             await height(
               page.locator('summary', { hasText: 'Change microphone' }),
             ),
-          ).toBe(30);
-          expect(
+            30,
+            'Change microphone',
+          );
+          within(
             await height(
               page.getByRole('button', { name: 'Disconnect…' }).first(),
             ),
-          ).toBe(28);
+            28,
+            'Disconnect…',
+          );
           return;
         }
         for (const name of await sections.getByRole('link').allInnerTexts()) {
