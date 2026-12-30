@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Phone cue test page · built states</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/cue-card.css" />
+    <link rel="stylesheet" href="../../src/phone-cue/phone-cue.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 880px;
+        margin: auto;
+      }
+      main > h1 {
+        font-size: 24px;
+      }
+      main > p,
+      article > p {
+        max-width: 68ch;
+      }
+      article {
+        display: grid;
+        gap: var(--space-8);
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+      /* A phone-sized frame. The page sizes itself to the screen; here the
+         frame stands in for one, so the heights are set by hand. */
+      .phone {
+        width: 390px;
+        max-width: 100%;
+        margin-top: var(--space-8);
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-panel);
+      }
+      .phone .phone-cue-page {
+        min-height: 0;
+        margin: 0;
+      }
+      .phone .phone-cue-page .phone-cue-shell {
+        height: 19rem;
+      }
+      .phone.is-split {
+        height: 400px;
+      }
+      .phone.is-split .phone-cue-page .phone-cue-shell {
+        height: 248px;
+      }
+      .phone.is-side {
+        width: 844px;
+        height: 390px;
+      }
+      .phone.is-side .phone-cue-page {
+        flex-direction: row;
+        align-items: flex-start;
+        max-width: none;
+      }
+      .phone.is-side .phone-cue-page .phone-cue-shell,
+      .phone.is-side .phone-cue-page .phone-cue-controls {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Phone cue test page · built states</h1>
+      <p>
+        Invented content. A development-only page (<code>phone-cue.html</code>,
+        served by the development server and left out of the built app) that
+        shows the companion’s cue card at phone size. It uses the shared
+        Direction C tokens, the app’s own cue card and its styles; what a phone
+        needs from the card is added under the page’s own class. Static
+        specimens: the page supplies the taps and the time. The dashed box of
+        test controls is around the card, never on it, and is not part of
+        TalkQTE.
+      </p>
+      <p>
+        Checked in Chromium and WebKit with a phone-sized viewport and touch
+        input, at 360 × 640, 390 × 844, 430 × 932, 844 × 390 and 390 × 400, with
+        text at 200% and with reduced motion. That is emulation, not a phone: no
+        phone has opened this page, and a screen reader remains unverified. With
+        text at 200% every size on the card doubles and the card scrolls inside
+        its height; with reduced motion nothing folds or slides and the time
+        line moves in four steps.
+      </p>
+      <article>
+        <h2 class="specimen-name">New</h2>
+        <p>
+          An untouched cue. The time line shows how much of its 20 seconds is
+          left, with no numbers, and it is the Hold control: Hold is always in
+          view. Dismiss is the cross. The line the cue came from is under it,
+          whole, with nothing to press.
+        </p>
+        <div class="phone">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <section
+                class="question question-standard cue-card is-compact"
+                aria-label="Suggested question"
+              >
+                <div class="cue-scroll">
+                  <div class="cue-line">
+                    <span class="cue-lead">You could ask</span>
+                    <h2>
+                      <span class="cue-word" style="--i: 0">Who</span>
+                      <span class="cue-word" style="--i: 1">confirms</span>
+                      <span class="cue-word" style="--i: 2">the</span>
+                      <span class="cue-word" style="--i: 3">marquee</span>
+                      <span class="cue-word" style="--i: 4">before</span>
+                      <span class="cue-word" style="--i: 5">Friday?</span>
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    class="cue-time"
+                    data-drags="true"
+                    aria-label="Hold"
+                    title="Hold until you dismiss it"
+                    aria-disabled="false"
+                  >
+                    <span class="cue-track" style="--left: 0.7"
+                      ><span class="cue-fill"></span></span
+                    ><span class="cue-hold">Hold</span>
+                  </button>
+                  <div class="cue-source">
+                    <span class="cue-source-label">From this conversation</span>
+                    <blockquote class="cue-quote">
+                      “We still need the marquee confirmed before Friday, and
+                      nobody has said they will do it.”
+                    </blockquote>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dismiss-question"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-x"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </section>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-1">
+              <h3 id="phone-cue-h-1">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                A new cue. It goes after 20 seconds unless it is held.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Held</h2>
+        <p>
+          After a tap on Hold. The line fills and rests, the word turns to Held,
+          and the cue stays until it is dismissed.
+        </p>
+        <div class="phone">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <section
+                class="question question-standard cue-card is-compact is-held is-settled"
+                aria-label="Suggested question"
+              >
+                <div class="cue-scroll">
+                  <div class="cue-line">
+                    <span class="cue-lead">You could ask</span>
+                    <h2>
+                      <span class="cue-word" style="--i: 0">Who</span>
+                      <span class="cue-word" style="--i: 1">confirms</span>
+                      <span class="cue-word" style="--i: 2">the</span>
+                      <span class="cue-word" style="--i: 3">marquee</span>
+                      <span class="cue-word" style="--i: 4">before</span>
+                      <span class="cue-word" style="--i: 5">Friday?</span>
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    class="cue-time"
+                    data-drags="true"
+                    aria-label="Held"
+                    title="Held until you dismiss it"
+                    aria-disabled="true"
+                  >
+                    <span class="cue-track" style="--left: 1"
+                      ><span class="cue-fill"></span></span
+                    ><span class="cue-hold">Held</span>
+                  </button>
+                  <div class="cue-source">
+                    <span class="cue-source-label">From this conversation</span>
+                    <blockquote class="cue-quote">
+                      “We still need the marquee confirmed before Friday, and
+                      nobody has said they will do it.”
+                    </blockquote>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dismiss-question"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-x"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </section>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-2">
+              <h3 id="phone-cue-h-2">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                A held cue. It stays until it is dismissed.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Answered</h2>
+        <p>
+          A held cue that a later line answered. The answer is quoted above the
+          line the cue came from.
+        </p>
+        <div class="phone">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <section
+                class="question question-standard cue-card is-compact is-held is-settled"
+                aria-label="Suggested question"
+              >
+                <div class="cue-scroll">
+                  <div class="cue-line">
+                    <span class="cue-lead">You could ask</span>
+                    <h2>
+                      <span class="cue-word" style="--i: 0">Who</span>
+                      <span class="cue-word" style="--i: 1">confirms</span>
+                      <span class="cue-word" style="--i: 2">the</span>
+                      <span class="cue-word" style="--i: 3">marquee</span>
+                      <span class="cue-word" style="--i: 4">before</span>
+                      <span class="cue-word" style="--i: 5">Friday?</span>
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    class="cue-time"
+                    data-drags="true"
+                    aria-label="Held"
+                    title="Held until you dismiss it"
+                    aria-disabled="true"
+                  >
+                    <span class="cue-track" style="--left: 1"
+                      ><span class="cue-fill"></span></span
+                    ><span class="cue-hold">Held</span>
+                  </button>
+                  <div class="cue-answer">
+                    <div class="cue-source">
+                      <span class="cue-source-label"
+                        ><svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          class="lucide lucide-check cue-tick"
+                          aria-hidden="true"
+                        >
+                          <path d="M20 6 9 17l-5-5"></path></svg
+                        >Answered later in the conversation</span
+                      >
+                      <blockquote class="cue-quote">
+                        “<span
+                          class="cue-word cue-spoken"
+                          style="--at: 260ms; --fade: 520ms"
+                          >Imre</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 500ms; --fade: 520ms"
+                          >said</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 740ms; --fade: 520ms"
+                          >he</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 860ms; --fade: 520ms"
+                          >will</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 1100ms; --fade: 520ms"
+                          >confirm</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 1520ms; --fade: 520ms"
+                          >the</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 1700ms; --fade: 520ms"
+                          >marquee</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 2120ms; --fade: 520ms"
+                          >tomorrow</span
+                        >
+                        <span
+                          class="cue-word cue-spoken"
+                          style="--at: 2600ms; --fade: 520ms"
+                          >morning.</span
+                        >”
+                      </blockquote>
+                    </div>
+                  </div>
+                  <div class="cue-source">
+                    <span class="cue-source-label">From this conversation</span>
+                    <blockquote class="cue-quote">
+                      “We still need the marquee confirmed before Friday, and
+                      nobody has said they will do it.”
+                    </blockquote>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dismiss-question"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-x"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </section>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-3">
+              <h3 id="phone-cue-h-3">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                A held cue with a later answer. It stays until it is dismissed.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Long text</h2>
+        <p>
+          A cue of more than 140 characters is set two steps smaller. The card
+          keeps its height: the words scroll inside it and fade at the edge
+          where there is more. Dismiss stays in its corner.
+        </p>
+        <div class="phone">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <section
+                class="question question-standard cue-card is-compact cue-longer fades-end"
+                aria-label="Suggested question"
+              >
+                <div class="cue-scroll">
+                  <div class="cue-line">
+                    <span class="cue-lead">You could ask</span>
+                    <h2>
+                      <span class="cue-word" style="--i: 0">Who</span>
+                      <span class="cue-word" style="--i: 1">confirms</span>
+                      <span class="cue-word" style="--i: 2">the</span>
+                      <span class="cue-word" style="--i: 3">marquee,</span>
+                      <span class="cue-word" style="--i: 4">the</span>
+                      <span class="cue-word" style="--i: 5">folding</span>
+                      <span class="cue-word" style="--i: 6">tables</span>
+                      <span class="cue-word" style="--i: 7">and</span>
+                      <span class="cue-word" style="--i: 8">the</span>
+                      <span class="cue-word" style="--i: 9">two</span>
+                      <span class="cue-word" style="--i: 10">urns</span>
+                      <span class="cue-word" style="--i: 11">before</span>
+                      <span class="cue-word" style="--i: 12">Friday,</span>
+                      <span class="cue-word" style="--i: 13">and</span>
+                      <span class="cue-word" style="--i: 14">who</span>
+                      <span class="cue-word" style="--i: 14">tells</span>
+                      <span class="cue-word" style="--i: 14">the</span>
+                      <span class="cue-word" style="--i: 14">hall</span>
+                      <span class="cue-word" style="--i: 14">if</span>
+                      <span class="cue-word" style="--i: 14">the</span>
+                      <span class="cue-word" style="--i: 14">delivery</span>
+                      <span class="cue-word" style="--i: 14">has</span>
+                      <span class="cue-word" style="--i: 14">to</span>
+                      <span class="cue-word" style="--i: 14">move</span>
+                      <span class="cue-word" style="--i: 14">to</span>
+                      <span class="cue-word" style="--i: 14">Saturday</span>
+                      <span class="cue-word" style="--i: 14">morning?</span>
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    class="cue-time"
+                    data-drags="true"
+                    aria-label="Hold"
+                    title="Hold until you dismiss it"
+                    aria-disabled="false"
+                  >
+                    <span class="cue-track" style="--left: 0.7"
+                      ><span class="cue-fill"></span></span
+                    ><span class="cue-hold">Hold</span>
+                  </button>
+                  <div class="cue-source">
+                    <span class="cue-source-label">From this conversation</span>
+                    <blockquote class="cue-quote">
+                      “We still need the marquee confirmed before Friday, the
+                      folding tables and both urns are on the same order, and if
+                      the delivery slips to Saturday morning somebody has to
+                      ring the hall, because the caretaker only opens the side
+                      gate when he has been told the day before.”
+                    </blockquote>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dismiss-question"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-x"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </section>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-4">
+              <h3 id="phone-cue-h-4">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                A long cue. It goes after 20 seconds unless it is held.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Expired</h2>
+        <p>
+          An untouched cue whose time is up folds away and leaves the shell
+          empty. A cue that expired while the page was hidden, suspended or in
+          the back-forward cache is not drawn again when the page is shown, not
+          even to leave.
+        </p>
+        <div class="phone">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <p class="phone-cue-empty">No cue right now.</p>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-5">
+              <h3 id="phone-cue-h-5">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                No cue. The last one expired and will not come back.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Dismissed</h2>
+        <p>
+          The same empty shell. No test control is pressed, and the line under
+          the controls says why there is no cue.
+        </p>
+        <div class="phone">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <p class="phone-cue-empty">No cue right now.</p>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-6">
+              <h3 id="phone-cue-h-6">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                No cue. The last one was dismissed.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">On its side · 844 × 390</h2>
+        <p>
+          The card and the test controls sit side by side, and the card takes
+          the height there is.
+        </p>
+        <div class="phone is-side">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <section
+                class="question question-standard cue-card is-compact"
+                aria-label="Suggested question"
+              >
+                <div class="cue-scroll">
+                  <div class="cue-line">
+                    <span class="cue-lead">You could ask</span>
+                    <h2>
+                      <span class="cue-word" style="--i: 0">Who</span>
+                      <span class="cue-word" style="--i: 1">confirms</span>
+                      <span class="cue-word" style="--i: 2">the</span>
+                      <span class="cue-word" style="--i: 3">marquee</span>
+                      <span class="cue-word" style="--i: 4">before</span>
+                      <span class="cue-word" style="--i: 5">Friday?</span>
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    class="cue-time"
+                    data-drags="true"
+                    aria-label="Hold"
+                    title="Hold until you dismiss it"
+                    aria-disabled="false"
+                  >
+                    <span class="cue-track" style="--left: 0.7"
+                      ><span class="cue-fill"></span></span
+                    ><span class="cue-hold">Hold</span>
+                  </button>
+                  <div class="cue-source">
+                    <span class="cue-source-label">From this conversation</span>
+                    <blockquote class="cue-quote">
+                      “We still need the marquee confirmed before Friday, and
+                      nobody has said they will do it.”
+                    </blockquote>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dismiss-question"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-x"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </section>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-7">
+              <h3 id="phone-cue-h-7">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                A new cue. It goes after 20 seconds unless it is held.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Split screen · 390 × 400</h2>
+        <p>
+          With about half the height, the card is shorter and still whole on the
+          first screen; the test controls are reached by scrolling the page.
+        </p>
+        <div class="phone is-split">
+          <div class="phone-cue-page">
+            <section
+              class="phone-cue-shell floating-surface"
+              aria-label="Meeting companion"
+            >
+              <section
+                class="question question-standard cue-card is-compact"
+                aria-label="Suggested question"
+              >
+                <div class="cue-scroll">
+                  <div class="cue-line">
+                    <span class="cue-lead">You could ask</span>
+                    <h2>
+                      <span class="cue-word" style="--i: 0">Who</span>
+                      <span class="cue-word" style="--i: 1">confirms</span>
+                      <span class="cue-word" style="--i: 2">the</span>
+                      <span class="cue-word" style="--i: 3">marquee</span>
+                      <span class="cue-word" style="--i: 4">before</span>
+                      <span class="cue-word" style="--i: 5">Friday?</span>
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    class="cue-time"
+                    data-drags="true"
+                    aria-label="Hold"
+                    title="Hold until you dismiss it"
+                    aria-disabled="false"
+                  >
+                    <span class="cue-track" style="--left: 0.7"
+                      ><span class="cue-fill"></span></span
+                    ><span class="cue-hold">Hold</span>
+                  </button>
+                  <div class="cue-source">
+                    <span class="cue-source-label">From this conversation</span>
+                    <blockquote class="cue-quote">
+                      “We still need the marquee confirmed before Friday, and
+                      nobody has said they will do it.”
+                    </blockquote>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="dismiss-question"
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="lucide lucide-x"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </section>
+            </section>
+            <section class="phone-cue-controls" aria-labelledby="phone-cue-h-8">
+              <h3 id="phone-cue-h-8">Test controls</h3>
+              <p>
+                For testing only: these are not part of the cue. The cue is
+                invented, and this page is not connected to a meeting, a session
+                or the desktop app.
+              </p>
+              <div class="phone-cue-states" role="group" aria-label="Cue state">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="true"
+                >
+                  New</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Held</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Answered</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Long text</button
+                ><button
+                  type="button"
+                  class="secondary-button"
+                  aria-pressed="false"
+                >
+                  Expired
+                </button>
+              </div>
+              <p class="phone-cue-status">
+                A new cue. It goes after 20 seconds unless it is held.
+              </p>
+            </section>
+          </div>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>
