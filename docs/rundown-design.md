@@ -26,7 +26,7 @@ Two sources, in this order.
 
 **From the person's moments alone.** A meeting with three or more marks or commitments gets a rundown with no provider request, no key and no cost. With more than five, the commitments come first, then the marks, spread across the meeting. With fewer than three, the person's moments are kept and a request fills the rest; without a provider the meeting shows no rundown, because one or two marks are already the **Marks** list.
 
-Marks and commitments are not sent to the provider: [no provider receives them today](../PRIVACY.md), and this design keeps that. The app puts the person's moments in place itself and drops a provider moment that covers the same lines.
+Marks and commitments are not sent to the provider: [TalkQTE sends them to no provider today](../PRIVACY.md), and this design keeps that. The app puts the person's moments in place itself and drops a provider moment that covers the same lines.
 
 ## On the page
 
