@@ -6,6 +6,18 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Touch first, second round — 30 December 2026
+
+After the owner's word that people will use TalkQTE on phones. Nothing here is a phone build; these are the changes a touch screen needs in the app as it is.
+
+- **What a person can do now.** Press the companion bar's status area (a tap, a click, or the keyboard) and read, in the bar, why cues stopped and what is captured; the words go by themselves. On a touch screen: every control in Settings, the Meetings list, a saved meeting, the agenda with a prepared meeting and first run is a 44px target; Meetings shows no drag handle and names Move up, Move down and the Folder menu instead. Where the clipboard is refused the app says the text is selected and names no key.
+- **Failure cases covered.** A press on the status area that travels (still a drag, no words); a second press while the words show (the bar comes back, and no control under them is pressed); a cue waiting under the bar (not covered, not moved); a refused clipboard in the Markdown preview and in an unsaved draft of meeting notes.
+- **Still open.** The known gaps in [DESIGN.md](../DESIGN.md) under "Touch first".
+
+**Evidence.** `tests/touch-second-round.spec.ts` on a touch context and a mouse context in Chromium and WebKit, on fictional stand-ins. That is emulation on a desktop computer: no phone, tablet or touch-screen computer, no installed build and no screen reader was used.
+
+**Next readiness blocker:** a real touch device. **Acceptance check:** on a touch-screen computer running a build, tap the bar's status while cues are stopped and read the reason without the window changing size; move a meeting with Move up and the Folder menu; walk Settings and first run with a finger and miss no control.
+
 ## Meetings for AI apps, the two switches and a client check — 30 December 2026
 
 The second half of **U18**. The item stays open: a person can now turn the feature on, and it has not been tried with an installed build or with any AI app.

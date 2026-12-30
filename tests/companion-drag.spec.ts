@@ -96,12 +96,14 @@ test('any part of the cue card that is not a control picks the companion up, its
     );
   // The empty edge of the card, too.
   expect(await picksUp(card(page), { x: 5, y: 100 })).toBe('after travel');
-  // There is nothing to press by mistake on the bar.
-  for (const part of [
-    page.locator('header.companion-bar'),
-    page.locator('.companion-status'),
-  ])
-    expect(await picksUp(part, { x: 6, y: 4 }), String(part)).toBe('at once');
+  // There is nothing to press by mistake on the bar's own edge. Its status
+  // area shows its words on a press that stays, so it waits for travel too.
+  expect(
+    await picksUp(page.locator('header.companion-bar'), { x: 2, y: 4 }),
+  ).toBe('at once');
+  expect(await picksUp(page.locator('.companion-status'), { x: 6, y: 4 })).toBe(
+    'after travel',
+  );
 
   for (const control of [
     card(page).getByRole('button', { name: /^Dismiss/ }),
@@ -266,7 +268,7 @@ test('a cue that comes or goes during a drag waits for the drop', async ({
   page,
 }) => {
   // Held by its bar while a cue comes: the window is still the bar's size.
-  await pressOn(page.locator('.companion-status'), { x: 4, y: 4 });
+  await pickUpBy(page.locator('.companion-status'));
   await expect(shell(page)).toHaveClass(/is-in-hand/);
   await say(page);
   await page.evaluate(() => window.liveTest.anchor('top'));
@@ -306,7 +308,7 @@ test('a cue long enough to scroll keeps its scrolling, and the bar still moves i
     .poll(() => words.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(0);
   expect(await picksUp(page.locator('.companion-status'), { x: 4, y: 4 })).toBe(
-    'at once',
+    'after travel',
   );
 });
 

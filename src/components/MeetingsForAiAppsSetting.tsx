@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { copyMarkdownToClipboard } from '../lib/copyMarkdown';
+import { copyBlocked, copyMarkdownToClipboard } from '../lib/copyMarkdown';
 import { failure, keptMeetings } from '../lib/meetingHistory';
 import {
   AI_APPS_CAN_READ,
@@ -9,7 +9,6 @@ import {
   sharedCount,
   useMeetingsForAiApps,
 } from '../lib/meetingsForAiApps';
-import { usePlatform } from '../lib/platform';
 import { SETTLE_MS, dropHeldPresses } from '../lib/secondPress';
 import './meeting-history.css';
 
@@ -41,7 +40,6 @@ export function MeetingsForAiAppsSetting({
   onOpenMeetings?: () => void;
 }) {
   const id = useId();
-  const platform = usePlatform();
   const status = useMeetingsForAiApps(reread);
   const [shared, setShared] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -201,16 +199,13 @@ export function MeetingsForAiAppsSetting({
                     type="button"
                     className="secondary-button"
                     onClick={() => {
-                      void copyMarkdownToClipboard(
-                        text,
-                        entry.current,
-                        platform,
-                      ).then((result) =>
-                        setCopied(
-                          result.startsWith('Copied')
-                            ? 'Copied.'
-                            : 'Copying is blocked here. The entry is selected, so you can copy it yourself.',
-                        ),
+                      void copyMarkdownToClipboard(text, entry.current).then(
+                        (result) =>
+                          setCopied(
+                            result.startsWith('Copied')
+                              ? 'Copied.'
+                              : copyBlocked('The entry'),
+                          ),
                       );
                     }}
                   >

@@ -99,7 +99,7 @@ for (const size of ['standard', 'large'] as const)
 
       // Four controls: three named icons and the live transcript toggle,
       // which carries a visible line count. None ends the session.
-      const controls = bar.getByRole('button');
+      const controls = bar.locator('.companion-control');
       await expect(controls).toHaveCount(4);
       await expect(
         bar.getByRole('button', { name: /Stop|Turn off/ }),
@@ -238,7 +238,7 @@ test('with nothing captured the bar shows no capture glyph, only what is running
   const stop = bar.getByRole('button', { name: 'Stop microphone' });
   await expect(stop).toBeVisible();
   await expect(stop).toHaveAttribute('title', 'Stop microphone');
-  await expect(bar.getByRole('button')).toHaveCount(2);
+  await expect(bar.locator('.companion-control')).toHaveCount(2);
   expect(
     await page.locator('main').evaluate((element) => element.scrollHeight),
   ).toBeLessThanOrEqual(76);
@@ -255,7 +255,7 @@ test('with nothing captured the bar shows no capture glyph, only what is running
   await expect(bar.getByRole('img')).toHaveCount(0);
   await expect(bar.locator('.companion-capture')).toHaveCount(0);
   await expect(bar.getByText(/Mic|Live/)).toHaveCount(0);
-  await expect(bar.getByRole('button')).toHaveCount(1);
+  await expect(bar.locator('.companion-control')).toHaveCount(1);
   await expect(
     bar.getByRole('button', { name: 'Hide companion', exact: true }),
   ).toBeVisible();
@@ -619,11 +619,11 @@ test('nothing in the dock ends the session or its transcription: no Stop, no Tur
   await page.setViewportSize({ width: 320, height: 76 });
   // Pause, live transcript, notebook and hide, beside the model's
   // indicator; nothing else.
-  await expect(bar.getByRole('button')).toHaveCount(4);
+  await expect(bar.locator('.companion-control')).toHaveCount(4);
   await expect(bar.getByRole('button', { name: /Stop|Turn off/ })).toHaveCount(
     0,
   );
-  for (const control of await bar.getByRole('button').all()) {
+  for (const control of await bar.locator('.companion-control').all()) {
     await expect(control).toHaveAttribute('aria-label', /.+/);
     await expect(control).toHaveAttribute('title', /.+/);
   }
@@ -685,16 +685,18 @@ test('all action icons stay evenly spaced with uniform 44px controls when transc
   );
   await page.setViewportSize({ width: 320, height: 76 });
   await expect(bar.locator('.companion-transcript-count')).toHaveText('99+');
-  const controls = await bar.locator('button').evaluateAll((buttons) =>
-    buttons.map((b) => {
-      const r = b.getBoundingClientRect();
-      return {
-        width: Math.round(r.width),
-        center: Math.round((r.left + r.right) / 2),
-        right: r.right,
-      };
-    }),
-  );
+  const controls = await bar
+    .locator('.companion-control')
+    .evaluateAll((buttons) =>
+      buttons.map((b) => {
+        const r = b.getBoundingClientRect();
+        return {
+          width: Math.round(r.width),
+          center: Math.round((r.left + r.right) / 2),
+          right: r.right,
+        };
+      }),
+    );
   expect(controls.length).toBe(5);
   for (const control of controls) {
     expect(control.width).toBe(44);

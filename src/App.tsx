@@ -561,6 +561,53 @@ function FloatingQuestion() {
       state.model !== 'stopped' &&
       mic?.status !== 'error') ||
     !capturing;
+  // The bar's glyphs in words, for a press on the status area: why cues
+  // stopped first, then what is captured and where it goes, then the rest.
+  // These are the words the tooltips and assistive technology already have.
+  const statusWords = !state
+    ? []
+    : [
+        live && state.model === 'stopped' && !state.cuesPaused
+          ? state.modelIssue
+            ? processingIssueText(
+                state.modelIssue,
+                modelProvider,
+                state.modelLab,
+              )
+            : audioSent
+              ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
+              : `Cues off: no lines go to ${modelProvider}.`
+          : live && state.cuesPaused
+            ? 'Cues off: you paused them.'
+            : microphoneControl
+              ? `Microphone only, no session: ${statusText}`
+              : '',
+        microphoneControl ? '' : statusText,
+        live &&
+        !!state.autoStarted &&
+        !state.cuesPaused &&
+        state.model !== 'stopped' &&
+        mic?.status !== 'error'
+          ? 'Listening: the session started when the call began'
+          : '',
+        live && state.recordingAudio
+          ? `Recording audio on ${thisDevice(platform)}`
+          : '',
+        live && state.screenReading === 'reading'
+          ? 'Reading the meeting window on this Mac'
+          : '',
+      ].filter(Boolean);
+  const statusWordsText = statusWords.join(' ');
+  const [statusWordsShown, setStatusWordsShown] = useState(false);
+  // They go by themselves: after five seconds, or longer for more words.
+  useEffect(() => {
+    if (!statusWordsShown) return;
+    const gone = window.setTimeout(
+      () => setStatusWordsShown(false),
+      Math.min(12_000, Math.max(5_000, statusWordsText.length * 70)),
+    );
+    return () => window.clearTimeout(gone);
+  }, [statusWordsShown, statusWordsText]);
   const setNotesPeek = (open: boolean, restoreFocus = false) => {
     restorePeekFocus.current = !open && restoreFocus;
     void run(() =>
@@ -585,7 +632,7 @@ function FloatingQuestion() {
   const focusBar = () =>
     focusQuietly(
       document.querySelector<HTMLElement>(
-        '.companion-bar button:not(:disabled)',
+        '.companion-bar .companion-control:not(:disabled)',
       ),
     );
   useEffect(() => {
@@ -645,7 +692,10 @@ function FloatingQuestion() {
         onKeyDown={(event) => {
           dropHeldPresses(event);
           if (event.key !== 'Escape' || event.defaultPrevented) return;
-          if (closeOpenPeek()) event.preventDefault();
+          if (statusWordsShown) {
+            setStatusWordsShown(false);
+            event.preventDefault();
+          } else if (closeOpenPeek()) event.preventDefault();
         }}
         onClickCapture={(event) => {
           if (!drag.onClickCapture(event)) dropSecondPresses(event);
@@ -658,12 +708,26 @@ function FloatingQuestion() {
                 densestBar ? ' has-six-controls' : ''
               }`}
               data-tauri-drag-region
+              // The words cover the controls; the keyboard reaching one puts
+              // the bar back.
+              onFocus={(event) => {
+                if (
+                  !event.target.closest(
+                    '.companion-status-press, .companion-status-words',
+                  )
+                )
+                  setStatusWordsShown(false);
+              }}
             >
               <div
                 className={`companion-status${
                   live && state.recordingAudio ? ' is-recording' : ''
                 }`}
-                data-tauri-drag-region
+                // The status area takes a press: its glyphs' words show in
+                // the bar for a few seconds. A press that travels still picks
+                // the companion up, so nothing here is a native drag region.
+                data-drags
+                onClick={() => setStatusWordsShown((shown) => !shown)}
               >
                 {/* What is being captured, as a glyph with a dot while it
                     is on. Nothing here when nothing is captured. */}
@@ -677,7 +741,6 @@ function FloatingQuestion() {
                         : ''
                     }`}
                     title={statusText}
-                    data-tauri-drag-region
                   >
                     {appAudio || callOnly ? (
                       <AudioLines size={16} aria-hidden="true" />
@@ -689,7 +752,6 @@ function FloatingQuestion() {
                         className={`status-dot ${
                           listening ? (mic?.activity ?? 'quiet') : 'active'
                         }`}
-                        data-tauri-drag-region
                         role="img"
                         aria-label={
                           appAudio
@@ -709,13 +771,11 @@ function FloatingQuestion() {
                   <span
                     className="companion-recording"
                     title={`Recording audio on ${thisDevice(platform)}`}
-                    data-tauri-drag-region
                   >
                     <span
                       className="status-dot is-recording"
                       role="img"
                       aria-label={`Recording audio on ${thisDevice(platform)}`}
-                      data-tauri-drag-region
                     />
                     {/* The dot is the signal and never leaves while the
                         session records; the word is only shown when no
@@ -724,7 +784,6 @@ function FloatingQuestion() {
                       <strong
                         className="companion-title companion-recording-label"
                         aria-hidden="true"
-                        data-tauri-drag-region
                       >
                         Rec
                       </strong>
@@ -750,7 +809,6 @@ function FloatingQuestion() {
                         : 'companion-capture'
                     }
                     aria-hidden="true"
-                    data-tauri-drag-region
                   >
                     {state.modelIssue ? (
                       <CloudAlert size={16} />
@@ -770,7 +828,6 @@ function FloatingQuestion() {
                         modelProvider,
                         state.modelLab,
                       )}
-                      data-tauri-drag-region
                     >
                       <span aria-hidden="true">
                         {processingIssueWord(state.modelIssue)}
@@ -791,7 +848,6 @@ function FloatingQuestion() {
                           ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
                           : `Cues off: no lines go to ${modelProvider}.`
                       }
-                      data-tauri-drag-region
                     >
                       {/* The crossed cloud says "cues" for the eye, so one
                           word fits beside it on the 320px bar, where "Cues
@@ -818,7 +874,6 @@ function FloatingQuestion() {
                         ? `Sending recent lines to ${modelProvider}`
                         : `Model cues on: recent lines go to ${modelProvider}`
                     }
-                    data-tauri-drag-region
                   >
                     {state.model === 'sending' ? (
                       <CloudUpload size={16} aria-hidden="true" />
@@ -828,7 +883,7 @@ function FloatingQuestion() {
                   </span>
                 )}
                 {(microphoneControl || (live && state.cuesPaused)) && (
-                  <strong className="companion-title" data-tauri-drag-region>
+                  <strong className="companion-title">
                     {microphoneControl ? 'Mic only' : 'Cues off'}
                   </strong>
                 )}
@@ -840,7 +895,6 @@ function FloatingQuestion() {
                     <strong
                       className="companion-title companion-listening"
                       title="Listening: the session started when the call began"
-                      data-tauri-drag-region
                     >
                       {/* The microphone and its dot already say capture is
                           on; one short word says the session is live, so it
@@ -858,7 +912,6 @@ function FloatingQuestion() {
                   <span
                     className="companion-screen"
                     title="Reading the meeting window on this Mac"
-                    data-tauri-drag-region
                   >
                     <span aria-hidden="true">Screen</span>
                     <span className="visually-hidden">
@@ -872,11 +925,38 @@ function FloatingQuestion() {
                 <span
                   role="status"
                   className={capturing ? 'visually-hidden' : undefined}
-                  data-tauri-drag-region
                 >
                   {statusText}
                 </span>
+                {/* For the keyboard and assistive technology. A pointer goes
+                    through it to the glyphs, so their tooltips stay. */}
+                <button
+                  type="button"
+                  className="companion-status-press"
+                  aria-label="Status in words"
+                  aria-expanded={statusWordsShown}
+                  aria-controls={
+                    statusWordsShown ? 'companion-status-words' : undefined
+                  }
+                />
               </div>
+              {/* What the glyphs mean, over the bar and inside it: the
+                  window keeps its height and a waiting cue is not covered.
+                  Any press on it puts the bar back. */}
+              {statusWordsShown && (
+                <div
+                  id="companion-status-words"
+                  className="companion-status-words"
+                  data-drags
+                  onClick={() => setStatusWordsShown(false)}
+                >
+                  <div>
+                    {statusWords.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                  </div>
+                </div>
+              )}
               {live ? (
                 <>
                   <button
@@ -4240,11 +4320,7 @@ function Notebook() {
     if (!preview?.trim()) return;
     const req = ++exportCopyReq.current;
     setExportCopyStatus('');
-    const status = await copyMarkdownToClipboard(
-      preview,
-      exportPre.current,
-      platform,
-    );
+    const status = await copyMarkdownToClipboard(preview, exportPre.current);
     if (req === exportCopyReq.current) setExportCopyStatus(status);
   };
 
@@ -7351,22 +7427,24 @@ function Notebook() {
                     <h3 className="setting-heading" id="mention-cues-title">
                       <label htmlFor="mention-cues">Mentioned you</label>
                     </h3>
-                    <input
-                      id="mention-cues"
-                      type="checkbox"
-                      role="switch"
-                      aria-labelledby="mention-cues-title"
-                      aria-describedby="mention-cues-help"
-                      checked={state.mentionCues === true}
-                      disabled={busy}
-                      onChange={(e) =>
-                        void run(() =>
-                          bridge.command('set_mention_cues', {
-                            enabled: e.target.checked,
-                          }),
-                        )
-                      }
-                    />
+                    <label className="switch-target">
+                      <input
+                        id="mention-cues"
+                        type="checkbox"
+                        role="switch"
+                        aria-labelledby="mention-cues-title"
+                        aria-describedby="mention-cues-help"
+                        checked={state.mentionCues === true}
+                        disabled={busy}
+                        onChange={(e) =>
+                          void run(() =>
+                            bridge.command('set_mention_cues', {
+                              enabled: e.target.checked,
+                            }),
+                          )
+                        }
+                      />
+                    </label>
                   </div>
                   <p id="mention-cues-help">
                     Experimental: shows a line said to you by name, at most
@@ -7388,22 +7466,24 @@ function Notebook() {
                           Time check near the end of calendar meetings
                         </label>
                       </h3>
-                      <input
-                        id="time-check"
-                        type="checkbox"
-                        role="switch"
-                        aria-labelledby="time-check-title"
-                        aria-describedby="time-check-help"
-                        checked={state.timeCheck !== false}
-                        disabled={busy}
-                        onChange={(e) =>
-                          void run(() =>
-                            bridge.command('set_time_check', {
-                              enabled: e.target.checked,
-                            }),
-                          )
-                        }
-                      />
+                      <label className="switch-target">
+                        <input
+                          id="time-check"
+                          type="checkbox"
+                          role="switch"
+                          aria-labelledby="time-check-title"
+                          aria-describedby="time-check-help"
+                          checked={state.timeCheck !== false}
+                          disabled={busy}
+                          onChange={(e) =>
+                            void run(() =>
+                              bridge.command('set_time_check', {
+                                enabled: e.target.checked,
+                              }),
+                            )
+                          }
+                        />
+                      </label>
                     </div>
                     <p id="time-check-help">
                       Once per meeting, shows the time left when some focus
@@ -7479,20 +7559,22 @@ function Notebook() {
                     <h3 className="setting-heading">
                       <label htmlFor="show-companion">Show the companion</label>
                     </h3>
-                    <input
-                      id="show-companion"
-                      type="checkbox"
-                      role="switch"
-                      checked={state.overlayEnabled}
-                      disabled={!bridge.desktop || busy}
-                      onChange={(e) =>
-                        void run(() =>
-                          bridge.command('set_overlay', {
-                            enabled: e.target.checked,
-                          }),
-                        )
-                      }
-                    />
+                    <label className="switch-target">
+                      <input
+                        id="show-companion"
+                        type="checkbox"
+                        role="switch"
+                        checked={state.overlayEnabled}
+                        disabled={!bridge.desktop || busy}
+                        onChange={(e) =>
+                          void run(() =>
+                            bridge.command('set_overlay', {
+                              enabled: e.target.checked,
+                            }),
+                          )
+                        }
+                      />
+                    </label>
                   </div>
                   <p>
                     {bridge.desktop
@@ -7601,22 +7683,26 @@ function Notebook() {
                         Keep a local audio recording of each session
                       </label>
                     </h3>
-                    <input
-                      id="record-audio"
-                      type="checkbox"
-                      role="switch"
-                      aria-labelledby="record-audio-title"
-                      aria-describedby="record-audio-help"
-                      checked={state.recordAudio === true}
-                      disabled={busy || (!!platform && platform.os !== 'macos')}
-                      onChange={(e) =>
-                        void run(() =>
-                          bridge.command('set_record_audio', {
-                            enabled: e.target.checked,
-                          }),
-                        )
-                      }
-                    />
+                    <label className="switch-target">
+                      <input
+                        id="record-audio"
+                        type="checkbox"
+                        role="switch"
+                        aria-labelledby="record-audio-title"
+                        aria-describedby="record-audio-help"
+                        checked={state.recordAudio === true}
+                        disabled={
+                          busy || (!!platform && platform.os !== 'macos')
+                        }
+                        onChange={(e) =>
+                          void run(() =>
+                            bridge.command('set_record_audio', {
+                              enabled: e.target.checked,
+                            }),
+                          )
+                        }
+                      />
+                    </label>
                   </div>
                   <p id="record-audio-help">
                     Off unless you turn it on. Each session&apos;s microphone

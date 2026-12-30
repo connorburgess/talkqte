@@ -269,8 +269,8 @@ test('kept-meeting export Copy Markdown copies filtered preview and falls back w
   await mockClipboard(page, 'reject');
   const noCuesPreview = (await pre.textContent()) ?? '';
   await copyBtn.click();
-  await expect(status).toContainText(
-    'Could not access clipboard. The preview text is selected',
+  await expect(status).toHaveText(
+    'Copying is blocked here. The preview text is selected, so you can copy it yourself.',
   );
   const selectedText = await page.evaluate(
     () => window.getSelection()?.toString() ?? '',
@@ -305,8 +305,8 @@ test('ended-session export handles unavailable clipboard gracefully', async ({
   await dialog
     .getByRole('button', { name: 'Copy Markdown', exact: true })
     .click();
-  await expect(dialog.getByRole('status')).toContainText(
-    'Could not access clipboard. The preview text is selected',
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Copying is blocked here. The preview text is selected, so you can copy it yourself.',
   );
   const selectedText = await page.evaluate(
     () => window.getSelection()?.toString() ?? '',

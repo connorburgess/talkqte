@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { copyBlocked } from '../lib/copyMarkdown';
 import type { KeptMeeting } from '../lib/meetingHistory';
 import { failure } from '../lib/meetingHistory';
 import {
@@ -81,9 +82,7 @@ export function SavedNotesRegeneration({
     }
     editor.current?.focus();
     editor.current?.select();
-    setCopyStatus(
-      'Could not access clipboard. Your draft is selected—press ⌘C to copy.',
-    );
+    setCopyStatus(copyBlocked('Your draft'));
   }
   async function review() {
     if (running.current !== null) return;

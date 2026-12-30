@@ -2340,8 +2340,14 @@ svg {
   align-items: center;
   gap: var(--space-12);
 }
-.setting .setting-header > input[role='switch'] {
+.setting .setting-header input[role='switch'] {
   margin-block: 0;
+}
+/* A switch that stands beside its name, not inside it, has a label of its
+   own around it. With a mouse that label is not a box and nothing changes;
+   on a touch screen it is the switch's 44px target. */
+.switch-target {
+  display: contents;
 }
 .setting p {
   color: var(--muted);
@@ -2667,6 +2673,55 @@ svg {
      in an ellipsis, and anything that still does not fit is clipped here
      instead of being drawn under a control. */
   overflow: hidden;
+}
+/* The status area takes a press and shows its glyphs' words. It is as tall
+   as the bar to press; its glyphs stay where they were. The button in it is
+   for the keyboard and assistive technology: a pointer goes through it, so
+   each glyph keeps its tooltip. */
+.companion-bar {
+  position: relative;
+}
+.companion-status {
+  position: relative;
+  align-self: stretch;
+}
+.companion-status-press {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  pointer-events: none;
+}
+.floating-surface .companion-status-press:focus-visible {
+  outline-offset: -3px;
+}
+/* The words lie over the bar and nowhere else, so the window keeps its
+   height and a cue under the bar is neither covered nor moved. More words
+   than fit are scrolled. */
+.companion-status-words {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  padding: 0 10px;
+  overflow-y: auto;
+  background: var(--companion-bg);
+  color: var(--companion-fg);
+  font-family: var(--font);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 14px;
+  cursor: default;
+}
+.companion-status-words > div {
+  margin: auto 0;
+  min-width: 0;
+}
+.companion-status-words p {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 /* With no room to read a word, the status is glyphs only; the words stay
    for assistive technology and in each glyph's title. */
@@ -3682,6 +3737,39 @@ svg {
   .brand,
   .nav-item,
   .tabs button {
+    min-height: 44px;
+  }
+  /* Outside the session too: text buttons, switches beside their names and
+     the headings that open more. */
+  .text-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  summary {
+    min-width: 44px;
+    min-height: 44px;
+    align-content: center;
+  }
+  /* WebKit keeps a menu at its own height under a minimum one, so the 44px
+     is given as its height. */
+  select {
+    height: 44px;
+  }
+  .processing-option,
+  .history-check,
+  .keep-history-check,
+  .session-ready-details > summary {
+    min-height: 44px;
+  }
+  .processing-option {
+    padding-block: var(--space-12);
+  }
+  .switch-target {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
     min-height: 44px;
   }
   .nav-item {
