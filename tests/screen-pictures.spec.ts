@@ -312,7 +312,7 @@ for (const [name, opens, closes] of [
     const close = act(page, closes);
     await expect(close).toBeVisible();
     await pause(page);
-    // A row's Remove is put exactly behind it: it would act at once.
+    // That Remove is put exactly behind it.
     await close.scrollIntoViewIfNeeded();
     const box = (await close.boundingBox())!;
     const [x, y] = [box.x + box.width / 2 - 22, box.y + box.height / 2 - 22];
@@ -351,7 +351,9 @@ for (const [how, press] of [
   test(`Enter ${how} on Close does not open the picture again`, async ({
     page,
   }) => {
-    await open(page);
+    // The last has no picture, so its row's Remove acts at once.
+    const { picture: _, ...plain } = screen(4, 800_000, 'Fictional notes');
+    await open(page, [...three, plain]);
     for (const from of [inStrip(page, '4:05'), inTranscript(page).nth(1)]) {
       await from.focus();
       await pause(page);
