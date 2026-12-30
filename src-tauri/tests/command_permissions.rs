@@ -343,6 +343,10 @@ fn text_from_a_shared_screen_is_for_the_notebook_alone() {
         "remove_kept_screens",
         "session_screens",
         "remove_session_screens",
+        "screen_reading_status",
+        "allow_screen_reading",
+        "set_screen_reading",
+        "stop_screen_reading",
     ] {
         let windows: Vec<_> = by_window
             .iter()

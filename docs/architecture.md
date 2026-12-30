@@ -99,7 +99,40 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 ## Screen text boundary
 
-TalkQTE does not read the screen. `src-tauri/src/screen_text.rs` and its modules hold the rules for text that a later reader would supply: how pieces with positions become lines, when a screen is read, and the bounds. That reader would run on its own thread, never in an audio callback, and hand over text only, through a queue of two with `try_send`. All of that, and `Engine::keep_screen`, the only function that adds a screen, is compiled for tests alone. An ordinary build has only the parts that read a saved meeting's `screens`, send them with [Ask](live-questions.md#text-from-a-shared-screen) and [remove them](meeting-history.md#text-from-a-shared-screen). Three commands list and remove screens, for the notebook window only, and no command adds one.
+On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. Text is kept with the meeting; a picture never is. Windows and Linux builds report `supported: false` and have no reader. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
+
+| Part                             | Holds                                                                                                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screen_reader_commands.rs`      | The setting, four commands for the notebook window only, and the one request for access. All are refused in a lab run                                            |
+| `screen_reader.rs`               | The rules, the reader's thread and its link to the session. `Screen` is the narrow trait between them and the system, so tests supply windows, pictures and text |
+| `screen_reader/window.rs`        | Which window is the meeting's                                                                                                                                    |
+| `screen_reader/page.rs`          | Which of a browser window's text belongs to the page                                                                                                             |
+| `screen_reader_macos.rs`         | ScreenCaptureKit for the list of windows and a still picture of one, Vision for its text. No network, no file                                                    |
+| `screen_text.rs` and its modules | How pieces with positions become lines, when a screen is read, the bounds, and the queue                                                                         |
+
+**Access.** Only `allow_screen_reading`, the person's **Allow**, calls `CGRequestScreenCaptureAccess`. Before every list of windows the reader asks `CGPreflightScreenCaptureAccess`, which shows no dialog, and ends if access is gone. A grant that macOS already holds turns nothing on. The windows are not listed until an application that is read was seen in the call. macOS can still ask by itself: recent versions ask from time to time whether an app may go on recording the screen, and that may come up during a call. If a live session starts in the moment between **Allow** and macOS's dialog, or while the dialog is open, it runs with the dialog on screen.
+
+**The window, or none.** The candidates belong to the applications that the call watcher saw using the microphone in this session (`call_prompt::Watcher::live_call`). A browser window counts only while its title names a Google Meet call, and a Zoom window only as "Zoom Meeting" or "Zoom Webinar". The browsers are Chrome, Edge, Brave, Firefox and Safari. Nothing else is read: in Teams a chat in its own window has the same form of title as a meeting, and for the other apps no title that marks a call is known. Browsers that can keep tabs, the address or chats at the side (Arc, Zen, Dia, Vivaldi, Opera) are left out. A display, the desktop, TalkQTE's own windows, minimised windows and small ones are never read. With no candidate, or more than one, nothing is read. The titles are known from ordinary use, not from a check of each app.
+
+**A tab can change under it.** `take` lists the windows right before and right after each sample and each full picture. If the window, its owner, title, size or visibility differs, or can't be read, the picture is dropped unread. A full picture must also look like the samples before it, which catches a tab shown only between the two lists if it looks different. What is left: a browser that shows another page before its title changes, a page that looks the same at 64 by 36 grey points, and anything the meeting's own window shows, such as a chat panel or a notice drawn inside it.
+
+**The page, not the browser.** A picture of a browser window also shows other tabs' titles, the address and bookmarks. After recognition, on the reader's thread, `page::text` looks for an address on meet.google.com where that browser keeps its address, by its height in points. Without one, as in full screen without a bar or with the bar at the side, nothing is kept, and that is no failure. With one, all text down to a strip below it goes: 56 points for bookmarks, 100 in Safari for favourites and tabs. That can cost the top line of a slide. The heights are from how these browsers usually look and were not measured; where they are wrong, nothing is kept, or a line of a taller bar is.
+
+**Known gap: what stands beside the page is kept.** Neither the text nor the picture tells these reliably from the page's own columns, so there is no rule for them:
+
+- a list of tabs at the side in Chrome, Edge, Brave or Firefox. It is often caught, because the address then stands higher than expected, but not if the browser still shows a title bar;
+- a side panel or sidebar with bookmarks, history, a reading list, chats or an assistant, also in Safari;
+- a second page beside the call in the same window (split view).
+
+With any of these open during a Google Meet call, private text from them can be kept with the meeting and sent with a question.
+
+**When.** A small grey sample every five seconds. Two that agree mean a settled screen, and one full picture is read, within the [limits](meeting-history.md#text-from-a-shared-screen). Neither **Mark** nor Ask causes a read.
+
+**On its own.** One thread, `talkqte-screen-reader`, takes samples and recognises text. It never takes the session lock, and no audio code knows its own small lock. The app's 200 ms tick (`Runtime::tend_screen_reader`) gives it the session's clock and applications, and takes text from a queue of two; a reading that finds the queue full is dropped. Stop, **Turn off**, quitting and deletion only set a flag: nobody waits for a slow capture or recognition, and what it gives later is dropped. A new session's reader waits until an earlier one is done. Three failures in a row end reading for that session. A resumed meeting's new part starts its own reader.
+
+**Removed stays removed.** `screen_text::Removed` remembers the lines of each screen the person removes, as hashes, in memory and for the running session. A reading is refused if more than half of its text is in them, so a clock or a changed name does not bring it back. It can come back if more than half of the window's text is new, or in a later session.
+
+**What is said.** Both windows get a state (`screenReading`) such as `reading` or `unsure`. No title, application name, text or picture is in a state, an error or a log. The text goes to [Ask](live-questions.md#text-from-a-shared-screen) and the [saved meeting](meeting-history.md#text-from-a-shared-screen) only. Three further commands list and remove screens, for the notebook window only, and no command adds one.
 
 ## Boundaries
 

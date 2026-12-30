@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Read the meeting window</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/provider-keys.css" />
+    <link rel="stylesheet" href="../../src/components/shared-screens.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 780px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+      .dock {
+        display: flex;
+        width: 320px;
+        max-width: 100%;
+        height: 76px;
+        margin-top: var(--space-12);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="settings-page">
+      <h1>Read the meeting window</h1>
+      <p>
+        macOS only, and off until Allow is pressed. Fictional content, shared
+        Direction C tokens and the app’s own component styles. Static specimens:
+        the app supplies the interactions. It has not been tried on a real call;
+        the installed app and VoiceOver remain unverified.
+      </p>
+      <article>
+        <h2 class="specimen-name">Before a decision</h2>
+        <p>
+          Settings → Capture &amp; prompts. Allow is the only thing that asks
+          macOS. If macOS already gives access, it only turns this on. Not shown
+          on Windows and Linux or in a lab run.
+        </p>
+        <section class="setting">
+          <div>
+            <div class="setting-header">
+              <h3 class="setting-heading">Read the meeting window</h3>
+            </div>
+            <div>
+              <p>
+                During a session, TalkQTE reads the text in the Google Meet or
+                Zoom window on this Mac, so Ask can use what was shown. No
+                picture is kept or sent.
+              </p>
+              <p>
+                The text is saved with the meeting, unencrypted, and goes to
+                Anthropic only with a question you send. Other people’s screens
+                can need their consent; telling them is up to you. In a browser,
+                what is beside the call is read too: tabs at the side, a side
+                panel or a second page.
+              </p>
+            </div>
+
+            <button type="button" class="secondary-button screen-reading-allow">
+              Allow
+            </button>
+            <details class="settings-more"><summary>Details</summary></details>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">On, macOS has not given access</h2>
+        <p>After Allow, and for as long as macOS reports no access.</p>
+        <section class="setting">
+          <div>
+            <div class="setting-header">
+              <h3 class="setting-heading">
+                <label for="r2">Read the meeting window</label>
+              </h3>
+              <input id="r2" type="checkbox" role="switch" checked />
+            </div>
+            <div>
+              <p>
+                During a session, TalkQTE reads the text in the Google Meet or
+                Zoom window on this Mac, so Ask can use what was shown. No
+                picture is kept or sent.
+              </p>
+              <p>
+                The text is saved with the meeting, unencrypted, and goes to
+                Anthropic only with a question you send. Other people’s screens
+                can need their consent; telling them is up to you. In a browser,
+                what is beside the call is read too: tabs at the side, a side
+                panel or a second page.
+              </p>
+            </div>
+            <p class="screen-reading-access">
+              <strong>macOS doesn’t allow it yet.</strong> Turn on TalkQTE in
+              System Settings → Privacy &amp; Security → Screen &amp; System
+              Audio Recording, then quit and reopen TalkQTE.
+            </p>
+
+            <details class="settings-more"><summary>Details</summary></details>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">On, with Details open</h2>
+        <p>The switch takes the place of Allow.</p>
+        <section class="setting">
+          <div>
+            <div class="setting-header">
+              <h3 class="setting-heading">
+                <label for="r3">Read the meeting window</label>
+              </h3>
+              <input id="r3" type="checkbox" role="switch" checked />
+            </div>
+            <div>
+              <p>
+                During a session, TalkQTE reads the text in the Google Meet or
+                Zoom window on this Mac, so Ask can use what was shown. No
+                picture is kept or sent.
+              </p>
+              <p>
+                The text is saved with the meeting, unencrypted, and goes to
+                Anthropic only with a question you send. Other people’s screens
+                can need their consent; telling them is up to you. In a browser,
+                what is beside the call is read too: tabs at the side, a side
+                panel or a second page.
+              </p>
+            </div>
+
+            <details class="settings-more" open>
+              <summary>Details</summary>
+              <p>
+                Allow uses the macOS permission Screen &amp; System Audio
+                Recording. TalkQTE asks for it only here.
+              </p>
+              <p>
+                TalkQTE reads Zoom, and Google Meet in Chrome, Edge, Brave,
+                Firefox or Safari. It doesn’t read Teams, Webex, Tuple, Around
+                or calls in other browsers. In a browser it looks at the whole
+                browser window on this Mac, keeps only text below the browser’s
+                own bar, and only while that bar shows a meet.google.com
+                address. So nothing is read in full screen without the bar. If
+                it can’t tell which window is the call, it reads none.
+              </p>
+              <p>
+                It reads once the window holds still. It can’t tell a slide from
+                the rest of that window: something shared by mistake, chat and
+                names can be read too, and words can be misread. Remove any
+                screen in Ask or in the saved meeting. Cues, the live list,
+                meeting notes and exports don’t use the text.
+              </p>
+              <p>
+                You can turn it off for one session in Ask. Turning it off here
+                stops it at once, and keeps what was already read.
+              </p>
+            </details>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Off</h2>
+        <p>Nothing is read. Turning it on again never asks macOS.</p>
+        <section class="setting">
+          <div>
+            <div class="setting-header">
+              <h3 class="setting-heading">
+                <label for="r4">Read the meeting window</label>
+              </h3>
+              <input id="r4" type="checkbox" role="switch" />
+            </div>
+            <div>
+              <p>
+                During a session, TalkQTE reads the text in the Google Meet or
+                Zoom window on this Mac, so Ask can use what was shown. No
+                picture is kept or sent.
+              </p>
+              <p>
+                The text is saved with the meeting, unencrypted, and goes to
+                Anthropic only with a question you send. Other people’s screens
+                can need their consent; telling them is up to you. In a browser,
+                what is beside the call is read too: tabs at the side, a side
+                panel or a second page.
+              </p>
+            </div>
+
+            <details class="settings-more"><summary>Details</summary></details>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Turned on during a session</h2>
+        <p>Until the session ends.</p>
+        <section class="setting">
+          <div>
+            <div class="setting-header">
+              <h3 class="setting-heading">
+                <label for="r5">Read the meeting window</label>
+              </h3>
+              <input id="r5" type="checkbox" role="switch" checked />
+            </div>
+            <div>
+              <p>
+                During a session, TalkQTE reads the text in the Google Meet or
+                Zoom window on this Mac, so Ask can use what was shown. No
+                picture is kept or sent.
+              </p>
+              <p>
+                The text is saved with the meeting, unencrypted, and goes to
+                Anthropic only with a question you send. Other people’s screens
+                can need their consent; telling them is up to you. In a browser,
+                what is beside the call is read too: tabs at the side, a side
+                panel or a second page.
+              </p>
+            </div>
+            <p>Starts with the next session.</p>
+
+            <details class="settings-more"><summary>Details</summary></details>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Refused</h2>
+        <p>
+          Allow during a session or microphone check. The words come from the
+          native side.
+        </p>
+        <section class="setting">
+          <div>
+            <div class="setting-header">
+              <h3 class="setting-heading">Read the meeting window</h3>
+            </div>
+            <div>
+              <p>
+                During a session, TalkQTE reads the text in the Google Meet or
+                Zoom window on this Mac, so Ask can use what was shown. No
+                picture is kept or sent.
+              </p>
+              <p>
+                The text is saved with the meeting, unencrypted, and goes to
+                Anthropic only with a question you send. Other people’s screens
+                can need their consent; telling them is up to you. In a browser,
+                what is beside the call is read too: tabs at the side, a side
+                panel or a second page.
+              </p>
+            </div>
+            <p role="alert" class="setting-error">
+              End the session or microphone check first.
+            </p>
+            <button type="button" class="secondary-button screen-reading-allow">
+              Allow
+            </button>
+            <details class="settings-more"><summary>Details</summary></details>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Before a call</h2>
+        <p>
+          One sentence under Ready for a meeting → Details, only when it is on.
+          The second is for missing access.
+        </p>
+        <p class="session-start-disclosure">
+          TalkQTE also reads the text in the Google Meet or Zoom window on this
+          Mac; no picture is kept or sent, and the text goes to Anthropic only
+          with a question you send.
+        </p>
+        <p class="session-start-disclosure">
+          The meeting window won’t be read: macOS doesn’t allow it yet. See
+          Settings → Capture &amp; prompts.
+        </p>
+      </article>
+      <article>
+        <h2 class="specimen-name">Companion: reading</h2>
+        <p>
+          A small muted word under the glyphs. No button, no change of height,
+          and nothing in the bar moves.
+        </p>
+        <div class="dock">
+          <div class="companion-shell">
+            <header class="companion-bar">
+              <div class="companion-status">
+                <span class="companion-capture is-on"
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <rect x="9" y="2" width="6" height="13" rx="3" /></svg
+                  ><span class="status-dot active"></span></span
+                ><span class="companion-screen">Screen</span>
+              </div>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Pause cues"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="6" y="4" width="4" height="16" />
+                  <rect x="14" y="4" width="4" height="16" />
+                </svg>
+              </button>
+            </header>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Companion: reading, with a cue word</h2>
+        <p>The longest word beside the glyphs keeps its room.</p>
+        <div class="dock">
+          <div class="companion-shell">
+            <header class="companion-bar">
+              <div class="companion-status">
+                <span class="companion-capture is-on"
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <rect x="9" y="2" width="6" height="13" rx="3" /></svg
+                  ><span class="status-dot active"></span></span
+                ><strong class="companion-title">Cues off</strong
+                ><span class="companion-screen">Screen</span>
+              </div>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Pause cues"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="6" y="4" width="4" height="16" />
+                  <rect x="14" y="4" width="4" height="16" />
+                </svg>
+              </button>
+            </header>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Companion: every other state</h2>
+        <p>
+          Looking, unsure, no access, failed and turned off show nothing here.
+        </p>
+        <div class="dock">
+          <div class="companion-shell">
+            <header class="companion-bar">
+              <div class="companion-status">
+                <span class="companion-capture is-on"
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <rect x="9" y="2" width="6" height="13" rx="3" /></svg
+                  ><span class="status-dot active"></span
+                ></span>
+              </div>
+              <button
+                type="button"
+                class="companion-control"
+                aria-label="Pause cues"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="6" y="4" width="4" height="16" />
+                  <rect x="14" y="4" width="4" height="16" />
+                </svg>
+              </button>
+            </header>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: reading</h2>
+        <p>Above the list of kept screens. The count changes quietly.</p>
+        <div class="screen-reading-line">
+          <div><p>Reading the meeting window on this Mac · 3 screens</p></div>
+          <button type="button" class="text-button">
+            Turn off for this session
+          </button>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: reading, nothing kept yet</h2>
+        <p></p>
+        <div class="screen-reading-line">
+          <div><p>Reading the meeting window on this Mac · no screens</p></div>
+          <button type="button" class="text-button">
+            Turn off for this session
+          </button>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: looking</h2>
+        <p>Reading can still begin, so it can be turned off here too.</p>
+        <div class="screen-reading-line">
+          <div>
+            <p>No Google Meet or Zoom window found yet, so nothing is read.</p>
+          </div>
+          <button type="button" class="text-button">
+            Turn off for this session
+          </button>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: unsure</h2>
+        <p></p>
+        <div class="screen-reading-line">
+          <div>
+            <p>More than one window could be the meeting, so none is read.</p>
+          </div>
+          <button type="button" class="text-button">
+            Turn off for this session
+          </button>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: no access</h2>
+        <p></p>
+        <div class="screen-reading-line">
+          <div>
+            <p>
+              macOS doesn’t allow reading the meeting window. See Settings →
+              Capture &amp; prompts.
+            </p>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: failed</h2>
+        <p></p>
+        <div class="screen-reading-line">
+          <div>
+            <p>
+              Reading the meeting window failed, so it is off for this session.
+            </p>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: turned off</h2>
+        <p>Said once when it is turned off. What was kept stays below.</p>
+        <div class="screen-reading-line">
+          <div>
+            <p>The meeting window is no longer read in this session.</p>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Ask: turning off was refused</h2>
+        <p>The button stays.</p>
+        <div class="screen-reading-line">
+          <div>
+            <p>Reading the meeting window on this Mac · 3 screens</p>
+            <p role="alert">Not turned off. Try again.</p>
+          </div>
+          <button type="button" class="text-button">
+            Turn off for this session
+          </button>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

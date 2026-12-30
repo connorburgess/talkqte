@@ -694,6 +694,10 @@ pub struct Snapshot {
     /// How many screens this meeting has kept. Absent without any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screens: Option<ScreenCount>,
+    /// How reading the meeting window stands. Absent unless it was on when
+    /// the session started, and from Stop on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_reading: Option<crate::screen_reader::ScreenReading>,
     /// Main-window invalidation only; proposal bodies never enter companion state.
     #[serde(default)]
     pub speaker_name_revision: u64,
@@ -995,6 +999,9 @@ pub struct CueSnapshot {
     pub model_lab: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transcription: Option<CloudTranscription>,
+    /// As in `Snapshot`: a state only, never a title or text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_reading: Option<crate::screen_reader::ScreenReading>,
 }
 
 /// The companion's indicator for a model connection.
@@ -1140,6 +1147,8 @@ pub struct Engine {
     screens_dropped: usize,
     /// The IDs of those the person removed. In memory only.
     screens_removed: Vec<String>,
+    /// What their text was, so that it is not read again in this session.
+    screens_removed_text: crate::screen_text::Removed,
     /// Screens kept or removed, so the recovery writer copies either.
     screen_edits: u64,
     /// Zero until Focus changes during this session. Distinguishes an
@@ -1268,6 +1277,7 @@ impl Engine {
                 speaker_merges: BTreeMap::new(),
                 marked_lines: Default::default(),
                 screens: None,
+                screen_reading: None,
                 speaker_name_revision: 0,
                 live_list: None,
                 shown_cues: vec![],
@@ -1307,6 +1317,7 @@ impl Engine {
             screens: Vec::new(),
             screens_dropped: 0,
             screens_removed: Vec::new(),
+            screens_removed_text: Default::default(),
             screen_edits: 0,
             focus_edits: 0,
             ended_automatically: None,
@@ -1722,6 +1733,7 @@ impl Engine {
             model_provider: self.model_provider(),
             model_lab: self.is_lab_evaluator(),
             transcription: self.state.transcription.clone(),
+            screen_reading: self.state.screen_reading,
             recording_audio: self.state.live
                 && self.state.status == Status::Running
                 && self
@@ -1891,6 +1903,7 @@ impl Engine {
         self.ended_marks.clear();
         self.mark_edits = 0;
         self.clear_screens();
+        self.state.screen_reading = None;
         self.focus_edits = 0;
         self.ended_automatically = None;
         self.microphone_backend = None;
@@ -1955,6 +1968,8 @@ impl Engine {
         self.speaker_suggestions.retire_all();
         self.revoke_processing();
         self.live_stopping = false;
+        self.state.screen_reading = None;
+        self.screens_removed_text.clear();
         self.invalidate_evaluation();
         self.evaluated_cue = None;
         self.state.status = Status::Ended;
@@ -2035,6 +2050,7 @@ impl Engine {
             // still holds; then processing closes as before.
             self.close_live_list();
             self.live_stopping = true;
+            self.state.screen_reading = None;
             self.speaker_suggestions.retire_all();
             self.revoke_processing();
             self.changed();
