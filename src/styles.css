@@ -3673,3 +3673,33 @@ svg {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A touch screen: the notebook's navigation, tabs, disclosure headings and
+   the text buttons under Prior context are 44px targets. With a mouse the
+   sizes above stand. */
+@media (pointer: coarse) {
+  .brand,
+  .nav-item,
+  .tabs button {
+    min-height: 44px;
+  }
+  .nav-item {
+    min-width: 44px;
+  }
+  /* The selected tab's underline stays on the rule under the taller tabs. */
+  .tabs button[aria-selected='true'] .tab-label {
+    text-underline-offset: 13px;
+  }
+  .microphone-more.is-unified-details > summary,
+  .live-header-primary .microphone-input summary {
+    padding: 12px 0;
+    min-height: 44px;
+  }
+  .focus-disclosure > summary,
+  .context-disclosure > summary {
+    min-height: 44px;
+    padding: 12px 0;
+  }
+  .context-panel .text-button {
+    min-height: 44px;
+  }
+}

@@ -3,7 +3,7 @@
 // pointer that cannot hover) and, beside each, with a mouse, where nothing
 // may change. Fictional stand-in only; a real phone or tablet is not checked
 // here.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { firstCue, firstLine, standIn, startLive } from './fixtures/stand-in';
 
 const card = (page: Page) =>
@@ -27,6 +27,112 @@ async function notebook(page: Page, width = 390) {
   await standIn(page, '/');
   await startLive(page);
 }
+
+/** Every control in view that is under 44px either way, as "name WxH".
+ * A tick box or a radio button is pressed by its label, so the label counts. */
+const underSize = (page: Page) =>
+  page.evaluate(() => {
+    const controls =
+      'a[href],button,summary,select,textarea,input:not([type="hidden"]),[role="separator"],[role="tab"]';
+    const found = new Set<string>();
+    for (const element of document.querySelectorAll<HTMLElement>(controls)) {
+      const pressed =
+        (element.matches('input[type="checkbox"],input[type="radio"]') &&
+          element.closest('label')) ||
+        element;
+      if (
+        !pressed.checkVisibility({ visibilityProperty: true }) ||
+        pressed.closest('[inert]')
+      )
+        continue;
+      const { width, height } = pressed.getBoundingClientRect();
+      if (width >= 43.99 && height >= 43.99) continue;
+      const name =
+        element.getAttribute('aria-label') ||
+        element.textContent?.trim().replace(/\s+/g, ' ').slice(0, 40) ||
+        element.className;
+      found.add(`${name} ${Math.round(width)}x${Math.round(height)}`);
+    }
+    return [...found];
+  });
+
+/** Width and height of one control, to the pixel. */
+async function size(control: Locator) {
+  const box = (await control.boundingBox())!;
+  return `${Math.round(box.width)}x${Math.round(box.height)}`;
+}
+async function height(control: Locator) {
+  return Math.round((await control.boundingBox())!.height);
+}
+
+/** Nothing in the companion's window is cut off or pushed out of it. */
+async function expectFits(page: Page) {
+  const overflow = await page.evaluate(() => {
+    const out: string[] = [];
+    if (document.documentElement.scrollWidth > innerWidth) out.push('page');
+    for (const element of document.querySelectorAll<HTMLElement>(
+      '.companion-shell button, .companion-shell h2, .companion-shell [role="separator"]',
+    )) {
+      const box = element.getBoundingClientRect();
+      if (box.left < 0 || box.right > innerWidth + 0.5)
+        out.push(element.getAttribute('aria-label') || element.innerText);
+    }
+    for (const head of document.querySelectorAll<HTMLElement>(
+      '.companion-transcript-head, .companion-list-head, .dock-notes-peek-head',
+    ))
+      if (head.scrollWidth > head.clientWidth) out.push(head.className);
+    return out;
+  });
+  expect(overflow, 'cut off or outside the window').toEqual([]);
+}
+
+const transcript = Array.from({ length: 30 }, (_, index) => ({
+  id: `t${index}`,
+  atMs: 1_000 * index,
+  speaker: index % 2 ? 'Ada' : 'You',
+  text: `Fictional line ${index} about seed trays and the greenhouse roof.`,
+}));
+const liveList = {
+  phase: 'on',
+  updatedAtMs: 130_000,
+  sections: ['topic'],
+  items: [
+    {
+      id: 'D1',
+      section: 'topic',
+      text: 'Fictional: seed tray labels',
+      state: 'open',
+      addedAtMs: 1,
+      changedAtMs: 1,
+      citations: [{ line: 't1', atMs: 1_000 }],
+      current: true,
+    },
+    {
+      id: 'D2',
+      section: 'topic',
+      text: 'Fictional: greenhouse roof',
+      state: 'open',
+      addedAtMs: 2,
+      changedAtMs: 2,
+      citations: [],
+    },
+  ],
+};
+const prepared = {
+  sessionMode: 'interview',
+  focus: ['Fictional: queue trade-off'],
+  notes: 'Fictional notes for the call.\n\nA second paragraph.',
+  priorNotes: [
+    {
+      provider: 'granola',
+      sourceId: 'g-fictional-1',
+      title: 'Fictional retro',
+      sourceDate: '2026-11-04',
+      excerpt: 'Fictional excerpt about the dry run.',
+      revision: 2,
+    },
+  ],
+};
 
 /** The pointer rests away from the card, on nothing. */
 const pointerAway = (page: Page) => page.mouse.move(1, 1);
@@ -80,4 +186,273 @@ for (const pointer of ['touch', 'mouse'] as const)
         await pointerAway(page);
         await expect(card(page).locator('.cue-hold')).toHaveCSS('opacity', '1');
       });
+
+    for (const text of ['standard', 'large'] as const)
+      test(`the live transcript peek's controls are ${
+        touch ? '44px targets' : 'the sizes they were'
+      }, in ${text} text`, async ({ page }) => {
+        await companion(page, text === 'large' ? 276 : 232);
+        await page.evaluate(
+          ([notes, lines, questionSize]) =>
+            window.liveTest.publish({
+              preparedNotes: notes,
+              transcript: lines,
+              questionSize,
+            } as never),
+          [prepared, transcript, text] as const,
+        );
+        await say(page);
+        await page.getByRole('button', { name: /^Live transcript/ }).click();
+        const peek = page.getByRole('region', { name: 'Live transcript' });
+        // Reading earlier lines: the way back to the newest one is offered.
+        await peek.getByRole('log').evaluate((log) => {
+          log.scrollTop = 0;
+        });
+        // The scroll is seen before the next line arrives.
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            ),
+        );
+        await page.evaluate(
+          (lines) => window.liveTest.publish({ transcript: lines }),
+          [
+            ...transcript,
+            {
+              id: 'tz',
+              atMs: 99_000,
+              speaker: 'Ada',
+              text: 'Fictional: newest.',
+            },
+          ],
+        );
+        const controls = {
+          open: peek.getByRole('button', { name: 'Open in notebook' }),
+          expand: peek.getByRole('button', {
+            name: 'Expand transcript height',
+          }),
+          close: peek.getByRole('button', { name: 'Close live transcript' }),
+          cue: peek.getByRole('button', { name: 'Show the current cue' }),
+          latest: peek.getByRole('button', { name: 'Latest' }),
+          handle: peek.getByRole('separator', {
+            name: 'Resize live transcript height',
+          }),
+        };
+        await expect(controls.latest).toBeVisible();
+        if (touch) {
+          expect(await underSize(page)).toEqual([]);
+          // The lines still have room to be read at the smallest height.
+          expect(await height(peek.getByRole('log'))).toBeGreaterThanOrEqual(
+            28,
+          );
+        } else {
+          expect(await height(controls.open)).toBe(32);
+          expect(await size(controls.expand)).toBe('36x40');
+          expect(await size(controls.close)).toBe('40x40');
+          expect(await height(controls.cue)).toBe(24);
+          expect(await height(controls.latest)).toBe(30);
+          expect(await height(controls.handle)).toBe(12);
+        }
+        // With a mouse, larger text already puts Close 3px past the edge of
+        // the peek; that is left as it was and reported.
+        if (touch || text === 'standard') await expectFits(page);
+        // Each still does its work under a finger or the pointer.
+        const press = (control: Locator) =>
+          touch ? control.tap() : control.click();
+        await press(controls.latest);
+        await expect(controls.latest).toHaveCount(0);
+        await press(controls.expand);
+        await expect(
+          peek.getByRole('button', { name: 'Compact transcript height' }),
+        ).toBeVisible();
+        await press(controls.cue);
+        await expect(card(page)).toBeVisible();
+      });
+
+    test(`the live list peek's controls are ${
+      touch ? '44px targets' : 'the sizes they were'
+    }`, async ({ page }) => {
+      await companion(page);
+      await page.evaluate(
+        (list) => window.liveTest.setLiveList(list as never),
+        liveList,
+      );
+      await say(page);
+      await page.getByRole('button', { name: /^Live list/ }).click();
+      const list = page.getByRole('region', { name: 'Live list' });
+      const row = list.getByRole('button', { name: /greenhouse roof/ });
+      await expect(row).toBeVisible();
+      if (touch) expect(await underSize(page)).toEqual([]);
+      else {
+        expect(
+          await height(list.getByRole('button', { name: 'Open in notebook' })),
+        ).toBe(32);
+        expect(
+          await size(list.getByRole('button', { name: 'Expand live list' })),
+        ).toBe('36x40');
+        expect(
+          await size(list.getByRole('button', { name: 'Close live list' })),
+        ).toBe('40x40');
+        expect(
+          await height(
+            list.getByRole('button', { name: 'Show the current cue' }),
+          ),
+        ).toBe(22);
+        expect(await height(row)).toBe(30);
+      }
+      await expectFits(page);
+    });
+
+    test(`the prepared notes' Details is ${
+      touch ? 'a 44px target' : 'the size it was'
+    }`, async ({ page }) => {
+      await companion(page);
+      await page.evaluate(
+        (notes) => window.liveTest.publish({ preparedNotes: notes } as never),
+        prepared,
+      );
+      await say(page);
+      await page.getByRole('button', { name: 'Prepared notes' }).click();
+      const details = page.locator('#dock-notes-peek summary');
+      await details.scrollIntoViewIfNeeded();
+      if (touch) expect(await underSize(page)).toEqual([]);
+      else expect(await height(details)).toBe(24);
+      await expectFits(page);
+      await (touch ? details.tap() : details.click());
+      await expect(page.locator('#dock-notes-peek')).toContainText(
+        'Read-only. Viewing sends nothing.',
+      );
+    });
+
+    for (const width of touch ? [390, 1320] : [1320])
+      test(`the live notebook's controls are ${
+        touch ? '44px targets' : 'the sizes they were'
+      } at ${width}px`, async ({ page }) => {
+        await notebook(page, width);
+        await page.evaluate(
+          ([list, lines]) =>
+            window.liveTest.publish({
+              liveList: list,
+              transcript: lines,
+            } as never),
+          [liveList, transcript.slice(0, 6)] as const,
+        );
+        await say(page);
+        await expect(card(page)).toBeVisible();
+        const openAll = async () => {
+          for (const heading of await page
+            .locator('details:not([open]) > summary')
+            .all())
+            if (await heading.isVisible()) await heading.click();
+        };
+        const tab = (name: string) =>
+          page.getByRole('tab', { name: new RegExp(`^${name}`) });
+        const source = page.getByRole('button', {
+          name: /^Show source for Fictional: seed tray labels/,
+        });
+        await expect(source).toBeVisible();
+        if (!touch) {
+          expect(await height(tab('Notes'))).toBe(36);
+          expect(
+            await height(page.getByRole('button', { name: 'Meetings' })),
+          ).toBe(36);
+          expect(await height(source)).toBe(24);
+          expect(
+            await height(
+              page.locator('summary', { hasText: 'Routing, input' }),
+            ),
+          ).toBe(32);
+          expect(
+            await height(page.locator('.context-disclosure > summary')),
+          ).toBe(36);
+          for (const name of ['Sidebar', 'Notes and transcript'])
+            expect(
+              (await page.getByRole('separator', { name }).boundingBox())!
+                .width,
+            ).toBe(28);
+          await openAll();
+          expect(
+            await height(
+              page.getByRole('button', { name: 'Use a local file path' }),
+            ),
+          ).toBe(28);
+          return;
+        }
+        // The panels keep their places under the wider dividers.
+        const places = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll('.editor-section, .companion')].map(
+              (panel) => {
+                const { left, width } = panel.getBoundingClientRect();
+                return [Math.round(left), Math.round(width)];
+              },
+            ),
+          );
+        const before = await places();
+        await openAll();
+        expect(await underSize(page)).toEqual([]);
+        await tab('Transcript').tap();
+        await openAll();
+        expect(await underSize(page)).toEqual([]);
+        for (const [tool, close] of [
+          ['Select lines', 'Cancel'],
+          ['Glossary', 'Close'],
+        ]) {
+          await page.getByRole('button', { name: tool, exact: true }).tap();
+          const way = page.getByRole('button', { name: close, exact: true });
+          await expect(way).toBeVisible();
+          expect(await underSize(page), tool).toEqual([]);
+          await way.tap();
+        }
+        await tab('Ask').tap();
+        await openAll();
+        expect(await underSize(page)).toEqual([]);
+        await tab('Notes').tap();
+        expect(await places()).toEqual(before);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          'no sideways scroll',
+        ).toBe(true);
+      });
   });
+
+test('the cue card is the same size and its controls are in the same places with a mouse and on a touch screen', async ({
+  browser,
+  baseURL,
+}) => {
+  const looks: Record<string, unknown> = {};
+  for (const hasTouch of [false, true])
+    for (const where of ['companion', 'notebook'] as const)
+      for (const text of ['standard', 'large'] as const) {
+        const context = await browser.newContext({ baseURL, hasTouch });
+        const page = await context.newPage();
+        await (where === 'companion'
+          ? companion(page, text === 'large' ? 276 : 232)
+          : notebook(page, 1320));
+        await page.evaluate(
+          (questionSize) => window.liveTest.setQuestionSize(questionSize),
+          text,
+        );
+        await say(page);
+        await expect(card(page)).toBeVisible();
+        // Each part's place inside the card: the notebook's own controls
+        // above it are taller on a touch screen.
+        const look = await card(page).evaluate((element) => {
+          const origin = element.getBoundingClientRect();
+          return [
+            element,
+            ...element.querySelectorAll('button, h2, .cue-source'),
+          ].map((part) => {
+            const { x, y, width, height } = part.getBoundingClientRect();
+            return [part.className, x - origin.x, y - origin.y, width, height];
+          });
+        });
+        const key = `${where}, ${text} text`;
+        if (hasTouch) expect(look, key).toEqual(looks[key]);
+        else looks[key] = look;
+        await context.close();
+      }
+});

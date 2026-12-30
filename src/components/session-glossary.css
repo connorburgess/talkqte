@@ -60,3 +60,10 @@
   flex-wrap: wrap;
   gap: var(--space-12);
 }
+@media (pointer: coarse) {
+  .session-glossary .dialog-heading .text-button,
+  .glossary-actions .text-button {
+    min-width: 44px;
+    justify-content: center;
+  }
+}

@@ -392,3 +392,11 @@
     transition: none;
   }
 }
+
+/* A touch screen: Details is a 44px target. With a mouse it stays a line. */
+@media (pointer: coarse) {
+  .dock-notes-peek-details > summary {
+    min-height: 44px;
+    padding-block: 13px;
+  }
+}

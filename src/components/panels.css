@@ -45,3 +45,19 @@
 .notebook-grid .companion {
   min-width: 0;
 }
+/* A touch screen: the dividers are 44px wide to take hold of, over the edges
+   of the panels beside them, so nothing in the layout moves. */
+@media (pointer: coarse) {
+  .panel-divider {
+    width: 44px;
+  }
+  .panel-divider::before {
+    inset: 0 21px;
+  }
+  .list-divider {
+    right: -22px;
+  }
+  .content-divider {
+    margin-inline: -8px;
+  }
+}
