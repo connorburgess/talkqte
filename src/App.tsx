@@ -1931,6 +1931,20 @@ function Notebook() {
   const freeFields = () => {
     if (!held()) setHold('');
   };
+  // The fields turn read-only with the next render. An edit made before it is
+  // stopped here: undone afterwards, it would leave the cursor at the end.
+  useEffect(() => {
+    const stop = (event: InputEvent) => {
+      if (
+        held() &&
+        (event.target === notesEditor.current ||
+          event.target === focusField.current)
+      )
+        event.preventDefault();
+    };
+    document.addEventListener('beforeinput', stop);
+    return () => document.removeEventListener('beforeinput', stop);
+  }, []);
   const holdFields = (reason: string, open: () => Promise<void>) => {
     // Notes are saved with each key, Focus on leaving it. Only the first hold
     // submits it: by the next, native may hold another meeting's text.
