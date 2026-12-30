@@ -224,7 +224,7 @@ Open last week's fair planning call. At the top are four moments: who said what,
 
 **Why open it?** See how a meeting went without rereading it, from moments that can each be checked against their line. Proposed by the owner on 30 December 2026.
 
-**Designed, not built.** Three to five real moments of a kept meeting, with no generated voice, picture or video. Marks and commitments come first and can make one with no provider request; otherwise one request chooses the rest. See the [design](rundown-design.md) and its [specimen sheet](brand/rundown.html). **U18** in the [roadmap](../ROADMAP.md#first-usable-version).
+**Designed, not built.** Three to five real moments of a kept meeting, with no generated voice, picture or video. Marks and commitments come first and can make one with no provider request; otherwise one request chooses the rest. See the [design](rundown-design.md) and its [specimen sheet](brand/rundown.html). **U19** in the [roadmap](../ROADMAP.md#first-usable-version).
 
 **Proof and stop** · A blind replay on invented and public meetings, with the bars set first: at least 60% of chosen moments among those a blind judge marked as important, at most 5% of captions wrong or misleading, and at most $0.01 per meeting hour. Not run. It is not on by default until that passes.
 
