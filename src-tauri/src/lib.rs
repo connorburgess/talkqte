@@ -3923,6 +3923,7 @@ fn run_application() {
             screen_reader_commands::screen_reading_status,
             screen_reader_commands::allow_screen_reading,
             screen_reader_commands::set_screen_reading,
+            screen_reader_commands::open_screen_reading_settings,
             screen_reader_commands::stop_screen_reading,
             meet_names_commands::meet_names_check,
             meet_names_commands::meet_names_request_access,

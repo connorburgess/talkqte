@@ -33,6 +33,10 @@ const setupOf = (value: unknown): ScreenReadingSetup => {
 export const stopScreenReading = (session: string) =>
   invoke<void>('stop_screen_reading', { session });
 
+/** macOS's page for the permission. Asks macOS for nothing. */
+export const openScreenReadingSettings = () =>
+  invoke<void>('open_screen_reading_settings');
+
 export interface ScreenReading {
   /** Null while unknown, and where it can't be known (a lab run). */
   setup: ScreenReadingSetup | null;
