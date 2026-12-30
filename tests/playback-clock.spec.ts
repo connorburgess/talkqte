@@ -374,11 +374,19 @@ for (const rate of [44100, 48000, 24000, 16000, 0])
             node.addEventListener('ended', release);
             node.stop = (when) => {
               // Measure after the scheduled fade and one queued Chromium block.
+              // The clock may already be past the fade's end when the player
+              // gets to stop: the output renders in bursts of several blocks,
+              // and a busy page takes longer between reading the clock and
+              // stopping. What was rendered before this call is not stale.
+              const called = Math.round(ctx.currentTime * ctx.sampleRate);
               probe.cut =
-                Math.ceil((when ?? ctx.currentTime) * ctx.sampleRate) + 128;
+                Math.max(
+                  Math.ceil((when ?? ctx.currentTime) * ctx.sampleRate),
+                  called,
+                ) + 128;
               probe.stop = {
                 requestedSeconds: when ?? null,
-                scheduledAtFrame: Math.round(ctx.currentTime * ctx.sampleRate),
+                scheduledAtFrame: called,
                 cut: probe.cut,
               };
               release();

@@ -937,6 +937,131 @@ test('an open form goes when its line changes, and says that what was typed is g
   await expect(section(page).getByRole('alert')).toHaveCount(0);
 });
 
+const FORM_CLOSED =
+  'That line changed while you were typing, so its form was closed and what you typed is gone. The page now shows the meeting as it is saved.';
+const heading = (page: Page) => section(page).getByRole('heading');
+const removeMeter = (page: Page) =>
+  section(page).getByRole('button', { name: 'Remove mark at 12:04' });
+/** The form's line changes, and both reads of the page are slow. */
+async function changeUnderForm(page: Page) {
+  await page.evaluate(() => {
+    window.historyTest.holdNextOpen();
+    window.historyTest.holdNextCommitments();
+  });
+  await changeLine(page, AT.deposit, { text: CHANGED });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.openHeld()))
+    .toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.commitmentsHeld()))
+    .toBe(true);
+}
+/** The meeting answers and is drawn; the commitments answer after it. */
+async function meetingThenCommitments(page: Page) {
+  await page.evaluate(() => window.historyTest.releaseOpen());
+  await expect(rowAt(page, AT.deposit)).toContainText(CHANGED);
+  await expect(form(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseCommitments());
+  await expect(section(page).getByRole('alert')).toHaveText(FORM_CLOSED);
+}
+
+test('focus goes to the Marks heading when the meeting is drawn before the commitments answer', async ({
+  page,
+}) => {
+  await open(page);
+  await action(page, '0:04').click();
+  await who(page).fill('Priya');
+  await expect(who(page)).toBeFocused();
+  await changeUnderForm(page);
+  // Nothing has answered: the form is as it was.
+  await expect(who(page)).toHaveValue('Priya');
+  await expect(who(page)).toBeFocused();
+  // The meeting alone: the form is gone, and the focus with it. It is on
+  // the heading from then on, not lost until the commitments answer.
+  await page.evaluate(() => window.historyTest.releaseOpen());
+  await expect(rowAt(page, AT.deposit)).toContainText(CHANGED);
+  await expect(form(page)).toHaveCount(0);
+  await expect(heading(page)).toBeFocused();
+  await page.evaluate(() => window.historyTest.releaseCommitments());
+  await expect(section(page).getByRole('alert')).toHaveText(FORM_CLOSED);
+  await expect(heading(page)).toBeFocused();
+  await expect(action(page, '0:04')).toBeVisible();
+  await expect(heading(page)).toBeFocused();
+});
+
+test('focus goes to the Marks heading when the commitments answer before the meeting', async ({
+  page,
+}) => {
+  await open(page);
+  await action(page, '0:04').click();
+  await who(page).fill('Priya');
+  await changeUnderForm(page);
+  // The commitments alone, drawn: the lines are not read yet, so the form
+  // is as it was.
+  await page.evaluate(() => window.historyTest.releaseCommitments());
+  await page.waitForTimeout(300);
+  await expect(who(page)).toHaveValue('Priya');
+  await expect(who(page)).toBeFocused();
+  await page.evaluate(() => window.historyTest.releaseOpen());
+  await expect(section(page).getByRole('alert')).toHaveText(FORM_CLOSED);
+  await expect(form(page)).toHaveCount(0);
+  await expect(rowAt(page, AT.deposit)).toContainText(CHANGED);
+  await expect(heading(page)).toBeFocused();
+});
+
+test('focus the person moved while the reads were out stays where they put it', async ({
+  page,
+}) => {
+  await open(page);
+  await action(page, '0:04').click();
+  await who(page).fill('Priya');
+  await changeUnderForm(page);
+  // The person leaves the form for another row's control meanwhile.
+  await removeMeter(page).focus();
+  await meetingThenCommitments(page);
+  await expect(removeMeter(page)).toBeFocused();
+  await expect(action(page, '0:04')).toBeVisible();
+  await expect(removeMeter(page)).toBeFocused();
+});
+
+test('focus that was not in the form when its line changed is not moved', async ({
+  page,
+}) => {
+  await open(page);
+  // On a control outside the form before the line changes.
+  await action(page, '0:04').click();
+  await who(page).fill('Priya');
+  await removeMeter(page).focus();
+  await changeUnderForm(page);
+  await meetingThenCommitments(page);
+  await expect(removeMeter(page)).toBeFocused();
+
+  // Put down on no control at all: the heading does not take it.
+  await action(page, '21:32').click();
+  await who(page).fill('Sasha');
+  // For two seconds after the form opens, focus that falls to the body is
+  // put back in its field by the next draw. This is later than that.
+  await page.waitForTimeout(2_100);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.evaluate(() => {
+    window.historyTest.holdNextOpen();
+    window.historyTest.holdNextCommitments();
+  });
+  await changeLine(page, AT.shed, { text: `${CHANGED} Too.` });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTest.commitmentsHeld()))
+    .toBe(true);
+  await page.evaluate(() => window.historyTest.releaseOpen());
+  await expect(rowAt(page, AT.shed)).toContainText('Too.');
+  await expect(form(page)).toHaveCount(0);
+  await page.evaluate(() => window.historyTest.releaseCommitments());
+  await expect(action(page, '21:32')).toBeVisible();
+  await expect(section(page).getByRole('alert')).toHaveText(FORM_CLOSED);
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement === document.body))
+    .toBe(true);
+});
+
 test('when only this page reads the meeting again, a tag and a form do not move to the changed words', async ({
   page,
 }) => {
