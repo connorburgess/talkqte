@@ -871,6 +871,7 @@ mod tests {
                 "keepRunningInMenuBarOn",
                 "liveListOn",
                 "meetSpeakerNames",
+                "meetingsForAiAppsOn",
                 "mentionCuesOn",
                 "notesModel",
                 "notesModelOverride",
