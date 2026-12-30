@@ -368,8 +368,16 @@ test('a status that could not be read says why the switch cannot be changed', as
   await settings(page);
   await expect(theSwitch(page)).toBeDisabled();
   const reason =
-    'This can’t be changed just now: TalkQTE could not read this setting.';
+    'This can’t be changed just now: TalkQTE could not read this setting, so it may be on or off.';
   await expect(section(page)).toContainText(reason);
+  // It does not say Off: the program an AI app starts reads the settings
+  // file by itself, so one that was on is still on.
+  const means =
+    'When on, AI apps can read the kept meetings you share, one by one, and no others. If it was on before, they still can.';
+  await expect(section(page)).toContainText(means);
+  await expect(section(page)).not.toContainText('Off.');
+  await expect(section(page).getByRole('status').first()).toHaveText('');
+  for (const words of [reason, means]) expect(sheet()).toContain(words);
   await expect(theSwitch(page)).toHaveAccessibleDescription(
     new RegExp(reason.slice(0, 40)),
   );

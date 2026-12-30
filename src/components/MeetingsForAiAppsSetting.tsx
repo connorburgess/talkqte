@@ -4,6 +4,7 @@ import { failure, keptMeetings } from '../lib/meetingHistory';
 import {
   AI_APPS_CAN_READ,
   AI_APPS_FIXED_REASON,
+  AI_APPS_MEANS,
   mcpEntry,
   setMeetingsForAiApps,
   sharedCount,
@@ -97,7 +98,8 @@ export function MeetingsForAiAppsSetting({
   };
 
   const text = status.executable ? mcpEntry(status.executable) : '';
-  const count = countText(status.on, shared);
+  // Nothing is counted for a switch that may be on or off.
+  const count = status.fixed === 'unread' ? '' : countText(status.on, shared);
 
   return (
     <section
@@ -133,9 +135,11 @@ export function MeetingsForAiAppsSetting({
         {error && <div role="alert">{error}</div>}
         <div className="ai-apps-terms" id={`${id}-help`}>
           <p className="history-help">
-            {status.on
-              ? 'AI apps can read the kept meetings you share, one by one, and no others.'
-              : 'Off. When on, AI apps can read the kept meetings you share, one by one, and no others.'}
+            {
+              AI_APPS_MEANS[
+                status.on ? 'on' : status.fixed === 'unread' ? 'unread' : 'off'
+              ]
+            }
           </p>
           <ul className="history-help">
             <li>

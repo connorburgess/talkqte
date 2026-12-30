@@ -28,12 +28,21 @@ export const AI_APPS_FIXED_REASON: Record<AiAppsFixed, string> = {
   noFolder:
     'This can’t be changed in this launch: TalkQTE has no folder to save settings in.',
   unread:
-    'This can’t be changed just now: TalkQTE could not read this setting.',
+    'This can’t be changed just now: TalkQTE could not read this setting, so it may be on or off.',
 };
 
 /** What a kept meeting's switch and mark say. */
 export const AI_APPS_CAN_READ = 'AI apps can read this meeting';
 export const AI_APPS_MARK = 'AI apps can read';
+/** What the switch means, under it. The program an AI app starts reads the
+ * settings file by itself at every request, so when this page could not read
+ * the setting, one that was on is still on. */
+export const AI_APPS_MEANS = {
+  on: 'AI apps can read the kept meetings you share, one by one, and no others.',
+  off: 'Off. When on, AI apps can read the kept meetings you share, one by one, and no others.',
+  unread:
+    'When on, AI apps can read the kept meetings you share, one by one, and no others. If it was on before, they still can.',
+};
 
 /** The entry a person adds to an AI app's MCP settings. */
 export function mcpEntry(executable: string) {

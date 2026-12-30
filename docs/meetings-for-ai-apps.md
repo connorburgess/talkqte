@@ -197,7 +197,7 @@ See the rows in the [release path](release-path.md#going-back-to-an-older-build)
 - **A choice that could not be saved** is said in Rust's own sentence, and the state is read again. For the switch that means AI apps read what they could before.
 - **Where it cannot be changed** the switch is there, off and not pressable, with the reason: a lab run, a settings file from a newer TalkQTE, or no folder for settings.
 - **A meeting deleted while its tick is pressed** is closed, and the list says it is no longer kept.
-- **Outside the desktop app, and when the state cannot be read,** it is shown as off and fixed, with the reason that the setting could not be read: nothing is offered that may fail. What the settings file holds still decides what an AI app can read.
+- **Outside the desktop app, and when the state cannot be read,** the switch is unticked and fixed, with the reason that the setting could not be read, so it may be on or off: nothing is offered that may fail. The words under it do not say Off. They say that if it was on before, AI apps still can read: the settings file decides, and `talkqte mcp` reads it by itself.
 
 Browser tests cover each of these on the native stand-in with made-up meetings, in Chromium and WebKit, with a mouse, a keyboard and a phone-sized touch screen (`tests/meetings-for-ai-apps.spec.ts`); the states are drawn in [the specimen sheet](brand/meetings-for-ai-apps.html). The stand-in answers the commands in memory, so these tests say nothing about the built app.
 
