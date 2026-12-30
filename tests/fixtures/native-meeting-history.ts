@@ -96,6 +96,8 @@ export const commands = [
   'edit_kept_meeting_notes',
   'set_kept_line_mark',
   'remove_kept_screens',
+  'kept_screen_picture',
+  'save_kept_screen_picture',
   'saved_notes_plan',
   'write_saved_notes',
   'cancel_saved_notes',
@@ -1497,6 +1499,10 @@ export function command(
         () => meetings.find((item) => item.id === (args as { id: string }).id),
         args,
       );
+    case 'kept_screen_picture':
+      return screens.picture(args);
+    case 'save_kept_screen_picture':
+      return screens.savePicture(args);
     case 'set_kept_line_mark': {
       if (holdEdit) {
         holdEdit = false;

@@ -6,6 +6,19 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## A place for pictures of shared screens — 29 December 2026
+
+The first step towards keeping what others show, as pictures (**U10**). The item stays open.
+
+- **What the person can do.** Nothing new: no part of TalkQTE takes a picture, so no meeting has one.
+- **What is built.** [The files and their limits](meeting-history.md#pictures-of-shared-screens), and the page of a saved meeting: a strip above the transcript, each picture at its moment, the full picture with its text, **Save picture…** and **Remove…**.
+
+**Evidence.** Rust tests with made-up pictures for each way a meeting is saved, left, resumed, deleted or interrupted, and Chromium and WebKit tests of the page. No screen was captured.
+
+**Capability and documentation review.** PRIVACY.md, [meeting history](meeting-history.md), [architecture](architecture.md#pictures-of-shared-screens), [Ask](live-questions.md), the [release path](release-path.md), the roadmap and the [specimen sheets](brand/index.html) were changed. README needs no change: it says nothing that this makes wrong.
+
+**Next readiness blocker (U10):** nothing takes a picture. **Acceptance check:** in a call in Meet and in Zoom, with the setting on, each new slide appears once at its moment, shows only what was shared, and is gone from the disk after **Remove…**.
+
 ## Reading the meeting window — 27 December 2026
 
 The second half of text from a shared screen (**U10**), macOS only. The item stays open.

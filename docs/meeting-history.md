@@ -161,6 +161,7 @@ A meeting has some only if **Settings → Capture & prompts → Read the meeting
 - **Before the meeting is saved** a picture waits in `.screens`, under the rules of the audio: Resume carries it, Discard and leaving the meeting delete it, a failed save keeps it with the recovery copy, and a crash leaves it to the next launch. It is not in `.recording`, because a session without audio has no folder there.
 - **Don't save.** No picture is written. The text stays in memory, as without one.
 - **Removing** a screen deletes the picture first, then the entry in the recovery copies, then the one in the meeting. If that stops halfway, the picture is gone, the entry is still there, and removing it again finishes. The same slide is not kept again in that session, also one without words. One limit: if TalkQTE restarted since, a picture without words from an earlier part isn't recognized.
+- **On the page.** A saved meeting with pictures shows **Shared screens** above its transcript, and each picture small at its moment in it. A search or a chosen speaker shows its own lines only. A click opens the full picture with its text beside it, and there are **Save picture…** and **Remove…**. The arrow keys go through them. Small pictures are made as they come near the screen, two at a time. If a file is missing, its place says so and its entry can be removed. A full meeting says that later screens have only their text. Without pictures nothing of this shows. The current meeting's list in Ask has the text only; its pictures show once it is saved.
 - **Deleting** the meeting, or all of them, deletes the pictures with the folder.
 - **Never in** Ask, cues, the live list, meeting notes, prior context, search, the Markdown export, logs, the companion or lab runs.
 
@@ -727,7 +728,8 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
 - **Rust, pictures of screens:** `screen_pictures_tests.rs` covers the format and
   the limits, and `kept_pictures_tests.rs` each way a meeting is saved, left,
   resumed, deleted or crashes, removal, the launch cleanup, an older build's
-  file and what a page can read. All pictures are made up.
+  file and what a page can read. `tests/screen-pictures.spec.ts` covers
+  the page in Chromium and WebKit. All pictures are made up.
 - **Rust, screen reader:** `screen_reader/tests.rs` runs the reader on made-up
   windows and pictures: which window is read, a tab switched around a picture,
   lost access, Stop and **Turn off** while macOS holds it up, a full queue and a
