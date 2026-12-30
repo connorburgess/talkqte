@@ -276,12 +276,16 @@ test('the live transcript is picked up by its heading, not by its lines, height 
     expect(await picksUp(part), String(part)).toBe(false);
 
   const height = () => page.evaluate(() => window.liveTest.transcriptHeight());
-  const before = (await height()) ?? 232;
+  const handle = peek.getByRole('separator');
+  // From the tallest, so that the drag goes up and stays inside the page:
+  // WebKit on Linux says nothing of a pointer that has left it.
+  await handle.press('End');
+  await expect.poll(height).toBe(520);
   const asked = await drags(page);
-  const { x, y } = await pressOn(peek.getByRole('separator'));
-  await page.mouse.move(x, y + 60, { steps: 3 });
+  const { x, y } = await pressOn(handle);
+  await page.mouse.move(x, y - 60, { steps: 3 });
   await page.mouse.up();
-  await expect.poll(height).toBeGreaterThan(before);
+  await expect.poll(height).toBe(460);
   expect(await drags(page)).toBe(asked);
 });
 
