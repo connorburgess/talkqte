@@ -72,6 +72,7 @@ pub struct Resumed {
     /// Which of the two the person had emptied by then.
     notes_emptied: bool,
     focus_emptied: bool,
+    samples: super::screens::Samples,
 }
 
 /// Where a part started at `later_started_at_ms` sits in `earlier`'s
@@ -395,6 +396,7 @@ impl Engine {
             stored,
             notes_emptied: self.notes_emptied,
             focus_emptied: self.focus_emptied,
+            samples: self.screen_samples.clone(),
         })
     }
 
@@ -406,6 +408,7 @@ impl Engine {
         self.stored_text = resumed.stored.clone();
         self.notes_emptied = resumed.notes_emptied;
         self.focus_emptied = resumed.focus_emptied;
+        self.screen_samples = resumed.samples.clone();
         self.resumed = Some(resumed);
         self.count_screens();
         self.changed();

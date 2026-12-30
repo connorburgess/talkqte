@@ -44,7 +44,8 @@ pub(super) fn clock(ms: u64) -> String {
 }
 
 /// The screens as numbered for a question. A number stays with its screen
-/// when older ones are left out.
+/// when older ones are left out. A screen is its text here: a picture is never
+/// sent, and one without words is not a screen to a question.
 pub(super) fn numbered(screens: &[Screen]) -> Vec<SentScreen> {
     let sent = |(index, screen): (usize, &Screen)| SentScreen {
         id: format!("screen-{}", index + 1),
@@ -52,7 +53,8 @@ pub(super) fn numbered(screens: &[Screen]) -> Vec<SentScreen> {
         at_ms: screen.at_ms,
         text: screen.text.clone(),
     };
-    screens.iter().enumerate().map(sent).collect()
+    let said = screens.iter().filter(|screen| screen.has_words());
+    said.enumerate().map(sent).collect()
 }
 
 pub(super) fn request_body(

@@ -152,6 +152,7 @@ mod provider_key_commands;
 pub mod provider_keys;
 mod recording_lifecycle;
 mod saved_meeting_notes;
+mod screen_pictures;
 mod screen_reader;
 mod screen_reader_commands;
 #[cfg(target_os = "macos")]
@@ -3861,6 +3862,8 @@ fn run_application() {
             meeting_history_commands::edit_kept_meeting_notes,
             meeting_history_commands::set_kept_line_mark,
             meeting_history_commands::remove_kept_screens,
+            meeting_history_commands::kept_screen_picture,
+            meeting_history_commands::save_kept_screen_picture,
             meeting_history_commands::session_screens,
             meeting_history_commands::remove_session_screens,
             saved_meeting_notes::commands::saved_notes_plan,

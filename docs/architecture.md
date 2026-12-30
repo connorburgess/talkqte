@@ -99,7 +99,7 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 ## Screen text boundary
 
-On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. Text is kept with the meeting; a picture never is. Windows and Linux builds report `supported: false` and have no reader. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
+On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. The reader keeps text with the meeting and never a picture. A place for [pictures](#pictures-of-shared-screens) exists, and nothing in the app fills it yet. Windows and Linux builds report `supported: false` and have no reader. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
 
 | Part                             | Holds                                                                                                                                                            |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -133,6 +133,21 @@ With any of these open during a Google Meet call, private text from them can be 
 **Removed stays removed.** `screen_text::Removed` remembers the lines of each screen the person removes, as hashes, in memory and for the running session. A reading is refused if more than half of its text is in them, so a clock or a changed name does not bring it back. It can come back if more than half of the window's text is new, or in a later session.
 
 **What is said.** Both windows get a state (`screenReading`) such as `reading` or `unsure`. No title, application name, text or picture is in a state, an error or a log. The text goes to [Ask](live-questions.md#text-from-a-shared-screen) and the [saved meeting](meeting-history.md#text-from-a-shared-screen) only. Three further commands list and remove screens, for the notebook window only, and no command adds one.
+
+### Pictures of shared screens
+
+**Nothing in the app takes one.** A kept screen can have a picture, and everything after taking it is built: the files, their limits, and what a save, a crash, a removal and a deletion do with them. `screen_pictures::keep` is the one way in. Only tests call it; the text reader does not.
+
+| Part                                 | Holds                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `screen_pictures.rs`                 | What a picture is (`Jpeg` can hold nothing else), the limits, and `keep`                   |
+| `engine/screens.rs`                  | Whether the running session takes it: spacing, the hour, the last screen, what was removed |
+| `meeting_history/screen_pictures.rs` | The files: waiting, joining a saved meeting, removal, and which are orphans at launch      |
+
+- **Order.** A picture is written before anything names it, and joins its meeting after the meeting's file names it. It is removed before its entry. So a crash leaves a file that a launch can place or prove to be an orphan, or an entry whose picture is gone, which the page can say and remove.
+- **Orphans.** A launch deletes a waiting file only if no recovery copy and no meeting names it, all of them could be read, and no other running copy of the app has the folder's lock. Otherwise all of them stay for a later launch.
+- **Access.** `kept_screen_picture` gives the notebook window one picture as bytes, and `save_kept_screen_picture` saves one where the person chooses. Both take two IDs and no path. Links are not followed, and a file that is no JPEG within the limits is not read out.
+- **Where it can't go.** A picture's bytes leave the store through those two commands only. Requests, exports, prior context, logs, the live state and the companion have no field for them.
 
 ## Boundaries
 

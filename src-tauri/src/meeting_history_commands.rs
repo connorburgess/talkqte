@@ -1247,6 +1247,68 @@ pub(crate) async fn kept_meeting_audio(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// The picture of a shared screen in kept meeting `id`, as bytes for the
+/// notebook's review only. Never a path or a URL.
+#[tauri::command]
+pub(crate) async fn kept_screen_picture(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    screen: String,
+) -> Result<tauri::ipc::Response, String> {
+    main_only(&window)?;
+    let jpeg = blocking(&app, move |store| store.screen_picture(&id, &screen))
+        .await?
+        .map_err(message)?;
+    Ok(tauri::ipc::Response::new(jpeg.into_bytes()))
+}
+
+/// Saves that picture where the person chooses. False if they chose nothing.
+#[tauri::command]
+pub(crate) async fn save_kept_screen_picture(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    id: String,
+    screen: String,
+) -> Result<bool, String> {
+    main_only(&window)?;
+    let jpeg = blocking(&app, move |store| store.screen_picture(&id, &screen))
+        .await?
+        .map_err(message)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<bool, String> {
+        use tauri_plugin_dialog::DialogExt;
+        let Some(file) = app
+            .dialog()
+            .file()
+            .add_filter("JPEG", &["jpg"])
+            .set_file_name("talkqte-screen.jpg")
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "Choose a local file destination.")?;
+        save_picture(&path, &jpeg)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|_| "Could not open the save dialog.")?
+}
+
+fn save_picture(
+    path: &std::path::Path,
+    jpeg: &crate::screen_pictures::Jpeg,
+) -> Result<(), &'static str> {
+    use crate::export_file::{write_bytes, FULL};
+    write_bytes(path, jpeg.bytes()).map_err(|error| match error {
+        FULL => {
+            "There is not enough space to save the picture. Free some space or choose another disk."
+        }
+        other => other,
+    })
+}
+
 /// Explicit local-only edit, scoped to the revision the person reviewed.
 #[tauri::command]
 pub(crate) async fn edit_kept_meeting_notes(

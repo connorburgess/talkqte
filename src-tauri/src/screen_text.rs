@@ -3,8 +3,9 @@
 //!
 //! `screen_reader` reads the meeting's window and hands over text with
 //! positions (`reader`); `settle` says when, `pieces` makes lines of it, and
-//! `Engine::keep_screen` is the only function that adds a screen. A picture
-//! never comes this far.
+//! `Engine::keep_screen` is the only function that adds one. It never has a
+//! picture. A screen can hold one (`screen_pictures`), but nothing in the app
+//! takes any yet.
 //!
 //! What happens at each limit:
 //!
@@ -18,7 +19,8 @@
 //!   counted as JSON writes it, which is how both the file and a request hold
 //!   it. That is a sixty-fourth of the meeting's file and half of the largest
 //!   Ask request; Ask leaves out more of them when the transcript needs the
-//!   room (`meeting_qa/screens.rs`).
+//!   room (`meeting_qa/screens.rs`). A screen with a picture stays: once no
+//!   other is left to go, the oldest of these lose their text only.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -32,6 +34,13 @@ pub const MAX_PER_HOUR: usize = 120;
 pub const MAX_SCREENS: usize = 480;
 pub const MAX_BYTES: usize = 256 * 1024;
 
+/// Stands for the text of a picture in which none was read. An entry without
+/// text would not be valid to builds from before pictures: they would show
+/// nothing of it, and drop it at the next change of the meeting.
+pub(crate) const NO_TEXT: &str = "No text was read from this picture.";
+/// The same for text that went to make room for later screens.
+pub(crate) const TEXT_LEFT_OUT: &str = "The text of this picture was left out to make room.";
+
 /// One kept screen: its text, and when it was shown on the meeting's clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,9 +49,23 @@ pub struct Screen {
     pub id: String,
     pub at_ms: u64,
     pub text: String,
+    /// The size of its picture, if it has one. Absent without, so such a
+    /// screen is written as before there were any.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::screen_pictures::lenient"
+    )]
+    pub picture: Option<crate::screen_pictures::Picture>,
 }
 
 impl Screen {
+    /// Whether its text is what a screen said, and not one of the two notes
+    /// above. Ask sends no other.
+    pub(crate) fn has_words(&self) -> bool {
+        self.text != NO_TEXT && self.text != TEXT_LEFT_OUT
+    }
+
     pub(crate) fn valid(&self) -> bool {
         crate::meeting_history::valid_id(&self.id)
             && !self.text.trim().is_empty()
@@ -66,32 +89,64 @@ pub(crate) fn valid(screens: &[Screen]) -> bool {
         && screens.iter().map(Screen::bytes).sum::<usize>() <= MAX_BYTES
 }
 
-/// Drops the oldest screens until the rest are within a meeting's bounds.
-/// Returns how many went.
+/// Makes room until the rest are within a meeting's bounds: the oldest screens
+/// without a picture go first, then the text of the oldest pictures. Returns
+/// how many screens or texts went.
 pub(crate) fn fit(screens: &mut Vec<Screen>) -> usize {
     screens.sort_by_key(|screen| screen.at_ms);
+    let mut count = screens.len();
     let mut bytes: usize = screens.iter().map(Screen::bytes).sum();
     let mut gone = 0;
-    while screens.len() - gone > MAX_SCREENS || bytes > MAX_BYTES {
-        bytes -= screens[gone].bytes();
-        gone += 1;
+    screens.retain(|screen| {
+        let goes = screen.picture.is_none() && (count > MAX_SCREENS || bytes > MAX_BYTES);
+        if goes {
+            count -= 1;
+            bytes -= screen.bytes();
+            gone += 1;
+        }
+        !goes
+    });
+    for screen in screens.iter_mut() {
+        if bytes <= MAX_BYTES {
+            break;
+        }
+        let freed = leave_out_text(screen);
+        bytes -= freed;
+        gone += usize::from(freed > 0);
     }
-    screens.drain(..gone);
+    // Far more pictures than a meeting takes: a file changed by hand.
+    screens.drain(..screens.len().saturating_sub(MAX_SCREENS));
     gone
 }
 
-/// Drops the oldest screens until at least `excess` bytes went with them.
+/// Leaves out the text of a screen with a picture. Returns the bytes freed.
+fn leave_out_text(screen: &mut Screen) -> usize {
+    let before = screen.bytes();
+    if screen.has_words() && screen.text.len() > TEXT_LEFT_OUT.len() {
+        screen.text = TEXT_LEFT_OUT.into();
+    }
+    before - screen.bytes()
+}
+
+/// As `fit`, until at least `excess` bytes went. In the end the pictures'
+/// entries go too: no screen costs a meeting its save.
 pub(crate) fn shed(screens: &mut Vec<Screen>, excess: usize) {
     let mut freed = 0;
-    let gone = screens
-        .iter()
-        .take_while(|screen| {
-            let more = freed < excess;
-            freed += screen.bytes();
-            more
-        })
-        .count();
-    screens.drain(..gone);
+    screens.retain(|screen| {
+        let goes = screen.picture.is_none() && freed < excess;
+        freed += if goes { screen.bytes() } else { 0 };
+        !goes
+    });
+    for screen in screens.iter_mut() {
+        if freed < excess {
+            freed += leave_out_text(screen);
+        }
+    }
+    screens.retain(|screen| {
+        let goes = freed < excess;
+        freed += if goes { screen.bytes() } else { 0 };
+        !goes
+    });
 }
 
 /// Screens are an extra: whatever is wrong with them, the meeting is read.
@@ -133,19 +188,20 @@ pub(crate) enum NotKept {
     TooSoon,
     HourFull,
     TooFewWords,
-    /// The last kept screen says the same.
+    /// The last kept screen says, or shows, the same.
     Same,
-    /// The person removed most of this text in this session.
+    /// The person removed most of this text, or this picture, in this session.
     Removed,
 }
 
-/// The text the person removed in the running session, so that the same
-/// slide, still shown, is not kept again. Holds a number for each line and
-/// not the line. In memory only.
+/// What the person removed in the running session, so that the same slide,
+/// still shown, is not kept again. Holds a number for each line and not the
+/// line, and of a picture its coarse sample. In memory only.
 #[derive(Default)]
 pub(crate) struct Removed {
     keys: std::hash::RandomState,
     lines: std::collections::HashSet<u64>,
+    samples: Vec<settle::Sample>,
 }
 
 impl Removed {
@@ -166,8 +222,18 @@ impl Removed {
         gone * 2 > all
     }
 
+    /// For a chart or a photo, which has no words to know it by.
+    pub(crate) fn add_picture(&mut self, sample: settle::Sample) {
+        self.samples.push(sample);
+    }
+
+    pub(crate) fn covers_picture(&self, sample: &settle::Sample) -> bool {
+        self.samples.iter().any(|gone| gone.agrees(sample))
+    }
+
     pub(crate) fn clear(&mut self) {
         self.lines.clear();
+        self.samples.clear();
     }
 
     /// Each piece of each line, without case, spaces and signs, which
@@ -187,6 +253,15 @@ impl Removed {
 
 /// Whether a screen with `text`, shown at `at_ms`, may join `kept`.
 pub(crate) fn admit(kept: &[Screen], at_ms: u64, text: &str) -> Result<(), NotKept> {
+    admit_at(kept, at_ms)?;
+    if kept.last().is_some_and(|last| last.text == text) {
+        return Err(NotKept::Same);
+    }
+    Ok(())
+}
+
+/// Whether the limits on how often leave room for a screen at `at_ms`.
+pub(crate) fn admit_at(kept: &[Screen], at_ms: u64) -> Result<(), NotKept> {
     const HOUR_MS: u64 = 3_600_000;
     let Some(last) = kept.last() else {
         return Ok(());
@@ -199,9 +274,6 @@ pub(crate) fn admit(kept: &[Screen], at_ms: u64, text: &str) -> Result<(), NotKe
         .filter(|screen| screen.at_ms.saturating_add(HOUR_MS) > at_ms);
     if recent.count() >= MAX_PER_HOUR {
         return Err(NotKept::HourFull);
-    }
-    if last.text == text {
-        return Err(NotKept::Same);
     }
     Ok(())
 }

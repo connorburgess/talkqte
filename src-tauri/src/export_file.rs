@@ -13,8 +13,13 @@ pub const FULL: &str =
 
 /// Writes `text` to `path` atomically, with a fixed message on failure.
 pub fn write(path: &Path, text: &str) -> Result<(), &'static str> {
+    write_bytes(path, text.as_bytes())
+}
+
+/// As `write`, for a file that is not text.
+pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), &'static str> {
     let temp = temporary(path).ok_or(UNWRITABLE)?;
-    let result = write_then_rename(&temp, path, text.as_bytes());
+    let result = write_then_rename(&temp, path, bytes);
     if let Err(error) = result {
         let _ = std::fs::remove_file(&temp);
         return Err(message(&error));

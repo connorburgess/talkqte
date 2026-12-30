@@ -18,7 +18,7 @@ const BLOCKS: usize = CELLS / (BLOCK * BLOCK);
 
 /// The brightness of each cell of a coarse grid over the window. Too coarse
 /// to read anything from, and never kept with the meeting, sent or logged.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Sample(pub [u8; CELLS]);
 
 impl Sample {

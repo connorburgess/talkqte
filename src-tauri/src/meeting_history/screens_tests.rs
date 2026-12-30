@@ -12,6 +12,7 @@ fn screen(n: usize, at_ms: u64) -> Screen {
         id: format!("{n:032x}"),
         at_ms,
         text: format!("{SHOWN} slide {n}\nCafé | 14 March"),
+        picture: None,
     }
 }
 

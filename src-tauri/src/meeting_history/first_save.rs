@@ -159,6 +159,26 @@ fn temporaries(dir: &Path, name: &str) -> std::io::Result<Vec<(PathBuf, u32)>> {
     Ok(found)
 }
 
+/// Whether a replacement for `name` in `dir` was never put in place. `None` if
+/// that is not known.
+pub(super) fn unplaced(dir: &Path, name: &str) -> Option<bool> {
+    temporaries(dir, name).ok().map(|found| !found.is_empty())
+}
+
+/// Deletes those of `paths`, replacements never put in place, that no other
+/// running copy of the app may still be writing.
+pub(super) fn drop_dead(paths: Vec<PathBuf>) {
+    for path in paths {
+        let process = path
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_suffix(".tmp")?.rsplit_once('.'))
+            .and_then(|(_, process)| process.parse().ok());
+        if process.is_some_and(|process| !running(process)) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// Whether a recovery copy waits for its place. True also when the folder
 /// cannot be listed: that is not known.
 pub(super) fn unplaced_checkpoint(root: &Path) -> bool {
