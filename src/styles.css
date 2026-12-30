@@ -3702,4 +3702,16 @@ svg {
   .context-panel .text-button {
     min-height: 44px;
   }
+  /* What a speaker said, to name them by: all of it, as no pointer can rest
+     on it for the rest. */
+  .speaker-list-row > .small {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Previous and Next beside the find field. */
+  .text-button[data-steps] {
+    min-width: 44px;
+    justify-content: center;
+  }
 }

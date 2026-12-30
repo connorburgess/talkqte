@@ -405,6 +405,21 @@ for (const pointer of ['touch', 'mouse'] as const)
           expect(await underSize(page), tool).toEqual([]);
           await way.tap();
         }
+        // Finding a word: Previous and Next stand for Shift+Enter and Enter.
+        const find = page.getByRole('searchbox', {
+          name: 'Find in live transcript',
+        });
+        await find.fill('seed');
+        const next = page.getByRole('button', { name: 'Next', exact: true });
+        await expect(next).toBeVisible();
+        expect(await underSize(page), 'finding').toEqual([]);
+        const count = page
+          .locator('.editor-heading, .editor-section')
+          .getByText(/^\d+ of \d+$/);
+        const before2 = await count.first().innerText();
+        await next.tap();
+        await expect(count.first()).not.toHaveText(before2);
+        await find.fill('');
         await tab('Ask').tap();
         await openAll();
         expect(await underSize(page)).toEqual([]);
@@ -495,6 +510,46 @@ for (const pointer of ['touch', 'mouse'] as const)
       await page.evaluate(() => window.liveTest.putDown());
       await expect(shell).not.toHaveClass(/is-in-hand/);
       expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+    });
+
+    test(`Name speakers shows ${
+      touch ? 'all of what a speaker said' : 'one line of what a speaker said'
+    }`, async ({ page }) => {
+      await notebook(page, 390);
+      const said =
+        'Fictional: the seed trays arrive on Tuesday, and the greenhouse roof is checked before the frost on Friday.';
+      await page.evaluate(
+        (text) =>
+          window.liveTest.publish({
+            transcript: [
+              {
+                id: 't0',
+                atMs: 1_000,
+                speaker: 'You',
+                text: 'Fictional hello.',
+              },
+              {
+                id: 't1',
+                atMs: 2_000,
+                speaker: 'Speaker 1',
+                speakerId: 0,
+                text,
+              },
+            ],
+          }),
+        said,
+      );
+      await page.getByRole('tab', { name: /^Transcript/ }).click();
+      await page.getByRole('button', { name: 'Name speakers (1)' }).click();
+      const line = page
+        .getByRole('region', { name: 'Name speakers' })
+        .getByText(said);
+      await expect(line).toBeVisible();
+      const cut = await line.evaluate(
+        (element) => element.scrollWidth > element.clientWidth,
+      );
+      expect(cut).toBe(!touch);
+      if (touch) await expect(line).toBeInViewport({ ratio: 1 });
     });
   });
 
