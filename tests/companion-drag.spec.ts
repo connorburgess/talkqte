@@ -251,7 +251,7 @@ test('a cue long enough to scroll keeps its scrolling, and the bar still moves i
   );
 });
 
-test('the live transcript is picked up by its heading, not by its lines, height handle or buttons', async ({
+test('the live transcript is picked up by its heading, not by its lines or buttons', async ({
   page,
 }) => {
   await page.evaluate(() =>
@@ -274,18 +274,49 @@ test('the live transcript is picked up by its heading, not by its lines, height 
     peek.getByRole('button', { name: 'Open in notebook' }),
   ])
     expect(await picksUp(part), String(part)).toBe(false);
+});
 
+test('the height handle of the live transcript changes its height and does not pick the companion up', async ({
+  page,
+}) => {
+  await page.locator('.companion-transcript-toggle').click();
+  // At the bottom of the screen the handle is the transcript's top edge.
+  await page.evaluate(() => window.liveTest.anchor('bottom'));
+  const handle = page
+    .getByRole('region', { name: 'Live transcript' })
+    .getByRole('separator');
+  await expect(handle).toHaveClass(/is-top-edge/);
   const height = () => page.evaluate(() => window.liveTest.transcriptHeight());
-  const handle = peek.getByRole('separator');
-  // From the tallest, so that the drag goes up and stays inside the page:
-  // WebKit on Linux says nothing of a pointer that has left it.
   await handle.press('End');
   await expect.poll(height).toBe(520);
+  // What reaches the page, for when a browser handles this press differently.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    for (const type of [
+      'pointerdown',
+      'pointerup',
+      'pointercancel',
+      'mousedown',
+      'dragstart',
+    ])
+      window.addEventListener(
+        type,
+        (event) =>
+          seen.push(
+            `${type} on ${(event.target as Element).className || (event.target as Element).nodeName}`,
+          ),
+        true,
+      );
+  });
   const asked = await drags(page);
   const { x, y } = await pressOn(handle);
-  await page.mouse.move(x, y - 60, { steps: 3 });
+  await page.mouse.move(x, y + 40);
   await page.mouse.up();
-  await expect.poll(height).toBe(460);
+  const seen = await page.evaluate(() =>
+    (window as unknown as { seen: string[] }).seen.join(', '),
+  );
+  await expect.poll(height, `the page saw: ${seen || 'nothing'}`).toBe(480);
   expect(await drags(page)).toBe(asked);
 });
 
