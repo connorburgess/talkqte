@@ -19,7 +19,8 @@
 //!   that does not exist.
 //!
 //! Both are off by default. `meetings_for_ai_apps_commands.rs` holds the
-//! commands that set them; no window may call those yet.
+//! switch's commands and `meeting_history_commands.rs` the one for a meeting;
+//! only the notebook window may call them.
 //!
 //! - `protocol.rs`: JSON-RPC lines and the two generations of the protocol.
 //! - `tools.rs`: the three read-only tools and what each answer holds.
