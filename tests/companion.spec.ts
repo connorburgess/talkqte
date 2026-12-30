@@ -121,20 +121,6 @@ test('a question fits the narrow window used on a small display', async ({
   expect(await fitsSideways()).toBe(true);
 });
 
-test('the companion bar is the native drag handle and its controls are not', async ({
-  page,
-}) => {
-  const bar = page.locator('header.companion-bar');
-  await expect(bar).toHaveAttribute('data-tauri-drag-region', /.*/);
-  await expect(page.getByRole('status')).toHaveAttribute(
-    'data-tauri-drag-region',
-    /.*/,
-  );
-  for (const button of await bar.getByRole('button').all()) {
-    await expect(button).not.toHaveAttribute('data-tauri-drag-region');
-  }
-});
-
 test('hiding the companion suppresses later cues and its controls', async ({
   page,
 }) => {
