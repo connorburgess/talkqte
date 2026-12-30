@@ -417,6 +417,85 @@ for (const pointer of ['touch', 'mouse'] as const)
           'no sideways scroll',
         ).toBe(true);
       });
+
+    for (const [name, offer, words, answer, command] of [
+      [
+        'Call ended',
+        { callEndPrompt: { id: 11 } },
+        'Camera and mic look inactive.',
+        'Stop & save',
+        'respond_to_call_end_prompt',
+      ],
+      [
+        'a call offer',
+        {
+          callPrompt: { id: 7, application: 'Fictional Call', kind: 'meeting' },
+        },
+        'Call in Fictional Call',
+        'Start',
+        'respond_to_call_prompt',
+      ],
+    ] as const)
+      test(`a ${touch ? 'tap' : 'click'} on the words of ${name} picks nothing up, and ${answer} right after it counts`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.setViewportSize({ width: 320, height: 232 });
+        await standIn(
+          page,
+          name === 'Call ended' ? '/?window=cue&live' : '/?window=cue',
+        );
+        if (name === 'Call ended') await startLive(page);
+        await page.evaluate(
+          (value) => window.liveTest.publish(value as never),
+          offer,
+        );
+        const text = page.getByText(words);
+        const button = page.getByRole('button', { name: answer, exact: true });
+        await expect(button).toBeVisible();
+        const asked = (what: string) =>
+          page.evaluate(
+            (wanted) =>
+              window.microphoneTest.calls.filter((call) => call === wanted)
+                .length,
+            what,
+          );
+        if (touch) {
+          await text.tap({ position: { x: 6, y: 4 } });
+          await button.tap();
+        } else {
+          await text.click({ position: { x: 6, y: 4 } });
+          await button.click();
+        }
+        await expect.poll(() => asked(command)).toBe(1);
+        expect(await asked('drag_companion')).toBe(0);
+        await expect(page.locator('.companion-shell')).not.toHaveClass(
+          /is-in-hand/,
+        );
+      });
+
+    test(`the Call ended card is still picked up by its words once the press has travelled 4px (${pointer})`, async ({
+      page,
+    }) => {
+      await companion(page);
+      await page.evaluate(() =>
+        window.liveTest.publish({ callEndPrompt: { id: 11 } }),
+      );
+      const text = page.getByText('Camera and mic look inactive.');
+      const box = (await text.boundingBox())!;
+      const shell = page.locator('.companion-shell');
+      await page.mouse.move(box.x + 6, box.y + 4);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 9, box.y + 4);
+      await expect(shell).not.toHaveClass(/is-in-hand/);
+      await page.mouse.move(box.x + 11, box.y + 4);
+      await expect(shell).toHaveClass(/is-in-hand/);
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      await page.evaluate(() => window.liveTest.putDown());
+      await expect(shell).not.toHaveClass(/is-in-hand/);
+      expect(await page.evaluate(() => getSelection()!.toString())).toBe('');
+    });
   });
 
 test('the cue card is the same size and its controls are in the same places with a mouse and on a touch screen', async ({
