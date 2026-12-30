@@ -28,7 +28,12 @@ const CONTROLS = [
 
 /** A control that a press may also drag the companion by. */
 const TRAVELS = '[data-drags]';
-/** How far the pointer travels before such a press is a drag. */
+/** The cue card. A tap on its words is not a drag either: the card would be
+ * held for a moment, and a press on Dismiss right after it would be lost. The
+ * bar and the peeks' headings are picked up at once, so that a card arriving
+ * under a still press on them waits for the drop. */
+const CARD = '.cue-card';
+/** How far the pointer travels before a press on either is a drag. */
 const TRAVEL_PX = 4;
 
 function afterTravel(from: MouseEvent, begin: () => void) {
@@ -135,7 +140,9 @@ export function useCompanionDrag() {
     // `data-tauri-drag-region` does not start a second drag.
     event.preventDefault();
     event.stopPropagation();
-    pickUp();
+    if (event.target instanceof Element && event.target.closest(CARD))
+      afterTravel(event.nativeEvent, pickUp);
+    else pickUp();
   };
   // The window follows the pointer, so the button comes up over whatever was
   // pressed. That is the end of a drag, not a press on it.
