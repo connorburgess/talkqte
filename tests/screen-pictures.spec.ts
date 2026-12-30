@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import type { KeptScreen } from '../src/lib/meetingHistory';
+import { doubleClickInPlace, holdKey } from './fixtures/held-keys';
 import { standIn } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 import type {} from './fixtures/native-screens';
@@ -296,6 +297,78 @@ test('the keyboard goes through the strip, the pictures and back', async ({
   await expect(inTranscript(page).nth(1)).toBeFocused();
 });
 
+for (const [name, opens, closes] of [
+  ['the picture', 'Shared screen at 1:05', 'Close shared screen'],
+  ['the export', 'Export Markdown…', 'Close export preview'],
+  ['the export by Cancel', 'Export Markdown…', 'Cancel'],
+] as const)
+  test(`a double click that closes ${name} presses nothing on the page behind it`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 880 });
+    await open(page);
+    await page.getByRole('button', { name: 'Show text' }).click();
+    await page.getByRole('button', { name: opens }).first().click();
+    const close = act(page, closes);
+    await expect(close).toBeVisible();
+    await pause(page);
+    // A row's Remove is put exactly behind it: it would act at once.
+    await close.scrollIntoViewIfNeeded();
+    const box = (await close.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2 - 22, box.y + box.height / 2 - 22];
+    const behind = page.locator('.shared-screens [data-screen] button').last();
+    await behind.evaluate(
+      (button, [x, y]) =>
+        Object.assign(button.style, {
+          position: 'fixed',
+          left: `${x}px`,
+          top: `${y}px`,
+        }),
+      [x, y],
+    );
+    await doubleClickInPlace(page, close);
+    await expect(dialog(page)).toHaveCount(0);
+    await pause(page);
+    expect(await calls(page, 'remove_kept_screens')).toEqual([]);
+    // A press of its own there still counts.
+    await behind.click();
+    await expect
+      .poll(async () => (await calls(page, 'remove_kept_screens')).length)
+      .toBe(1);
+  });
+
+for (const [how, press] of [
+  ['held', (page: Page) => holdKey(page)],
+  [
+    'pressed twice',
+    async (page: Page) => {
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(150);
+      await page.keyboard.press('Enter');
+    },
+  ],
+] as const)
+  test(`Enter ${how} on Close does not open the picture again`, async ({
+    page,
+  }) => {
+    await open(page);
+    for (const from of [inStrip(page, '4:05'), inTranscript(page).nth(1)]) {
+      await from.focus();
+      await pause(page);
+      await page.keyboard.press('Enter');
+      await expect(heading(page)).toBeFocused();
+      await pause(page);
+      await act(page, 'Close shared screen').focus();
+      await press(page);
+      await pause(page);
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(from).toBeFocused();
+    }
+    // A press of its own opens it.
+    await page.keyboard.press('Enter');
+    await expect(heading(page)).toBeVisible();
+  });
+
 test('Save picture asks for one picture and says how it went', async ({
   page,
 }) => {
@@ -344,6 +417,8 @@ test('removing one asks first, and goes on to the next', async ({ page }) => {
     (await calls(page, 'remove_kept_screens')).map((call) => call.screen),
   ).toEqual([id(2)]);
   await act(page, 'Close shared screen').click();
+  // Back in the strip, though the picture opened there is gone.
+  await expect(inStrip(page, '12:05')).toBeFocused();
   await expect(strip(page).locator('time')).toHaveText(['1:05', '12:05']);
   await expect(inTranscript(page)).toHaveCount(2);
   await expect(
@@ -363,6 +438,22 @@ test('removing the last one closes the picture and leaves no strip', async ({
   await act(page, 'Remove').click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(strip(page)).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: /^Transcript/ }),
+  ).toBeFocused();
+});
+
+test('removing the last one from the strip by keyboard goes to the transcript', async ({
+  page,
+}) => {
+  await open(page, [three[0]]);
+  await inStrip(page, '1:05').press('Enter');
+  await expect(dialog(page).getByRole('img')).toBeVisible();
+  await pause(page);
+  await act(page, 'Remove…').press('Enter');
+  await pause(page);
+  await act(page, 'Remove').press('Enter');
+  await expect(dialog(page)).toHaveCount(0);
   await expect(
     page.getByRole('heading', { name: /^Transcript/ }),
   ).toBeFocused();
