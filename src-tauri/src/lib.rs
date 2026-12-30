@@ -6750,7 +6750,7 @@ mod prepared_meeting_lifecycle_tests {
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("prepared-meetings.json");
         let store = prepared_meetings::Store::open(Some(file.clone()));
-        let now = 1_796_000_000;
+        let now = prepared_meetings::now_s();
         let plan = SeriesFingerprint::of(
             Provider::Google,
             "acct-fictional",
