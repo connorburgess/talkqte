@@ -173,7 +173,7 @@ With it on, when a session prepared from a repeating Google Calendar event is sa
 
 ## Screen sharing
 
-**Settings → Cues & companion → Show the companion** turns the companion on or off, and **Hide companion** in its bar hides it. The companion can also ask which edge of its window stays put (top or bottom), so it can draw its bar there; the answer comes from the placement preset and whether the window was dragged, and carries no conversation, notes or screen position. Capture exclusion is not implemented. Do not assume the overlay is invisible to screen sharing. Cross-app focus, Spaces, full-screen meetings, and different sharing methods still require native testing.
+**Settings → Cues & companion → Show the companion** turns the companion on or off, and **Hide companion** in its bar hides it. The companion can also ask which edge of its window stays put (top or bottom), so it can draw its bar there; the answer comes from the placement preset and where the window was dragged, and carries no conversation, notes or screen position. It can ask to be moved with the pointer while the mouse button is down; that request carries nothing, and the answer says only whether the drag began. TalkQTE saves where you put it and which display that was (`companionDragged` and `companionDraggedDisplay`: two screen positions, nothing about what is on the screen), and forgets both when you choose a position in Settings. Capture exclusion is not implemented. Do not assume the overlay is invisible to screen sharing. Cross-app focus, Spaces, full-screen meetings, and different sharing methods still require native testing.
 
 ## Optional integrations
 

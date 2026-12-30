@@ -17,6 +17,23 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE},
 };
 
+#[link(name = "user32")]
+extern "system" {
+    fn GetAsyncKeyState(key: i32) -> i16;
+}
+
+/// Whether a main mouse button is down now. The two are read as one, because
+/// this asks about the physical buttons, which Windows lets a person swap.
+pub fn button_down() -> bool {
+    const VK_LBUTTON: i32 = 1;
+    const VK_RBUTTON: i32 = 2;
+    // SAFETY: takes a key code and returns its state; no pointers.
+    // The sign bit is set while the button is down.
+    [VK_LBUTTON, VK_RBUTTON]
+        .into_iter()
+        .any(|key| unsafe { GetAsyncKeyState(key) } < 0)
+}
+
 fn handle(window: &tauri::WebviewWindow) -> tauri::Result<HWND> {
     window.hwnd().map(|hwnd| hwnd.0)
 }

@@ -70,7 +70,15 @@ pub(crate) fn load(app: &tauri::AppHandle) {
     if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
         apply(&mut runtime, &settings);
     }
-    crate::companion::restore_drag(app, settings.companion_dragged);
+    crate::companion::restore_drag(
+        app,
+        settings
+            .companion_dragged
+            .map(|bar| crate::companion::Place {
+                bar,
+                display: settings.companion_dragged_display,
+            }),
+    );
     app.manage(store);
 }
 
