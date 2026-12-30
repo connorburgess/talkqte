@@ -2620,6 +2620,20 @@ function Notebook() {
     setMeetingsTab('imported');
     setView('meetings');
   };
+  /** Opens the list of saved meetings from a button on another page. That
+   * button goes with its page, so the keyboard is put on the page it opened
+   * and not left on nothing. */
+  const openSavedMeetings = () => {
+    setMeetingsTab('saved');
+    setView('meetings');
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      (
+        document.querySelector<HTMLElement>('.history-page-head h1') ??
+        notebookNav.current
+      )?.focus();
+    });
+  };
   // Home's "Calendar settings" lands on the start of the Calendars group
   // (Connected calendars, Apple Calendar prompts and agenda), with its heading
   // at the top and focused, rather than mid-page on the agenda block.
@@ -7167,10 +7181,7 @@ function Notebook() {
                   onError={setError}
                   onNotice={setNotice}
                   onGranola={granolaChanged}
-                  onOpenMeetings={() => {
-                    setMeetingsTab('saved');
-                    setView('meetings');
-                  }}
+                  onOpenMeetings={openSavedMeetings}
                   onOpenImportedContext={openImportedContext}
                   onOpenSettings={() => openSettingsSection('meetings')}
                 />
@@ -7815,20 +7826,7 @@ function Notebook() {
               <MeetingsForAiAppsSetting
                 key={`ai-apps-${settingsEpoch}`}
                 reread={`${historyRevision}:${view === 'settings' && settingsSection === 'meetings'}`}
-                onOpenMeetings={() => {
-                  setMeetingsTab('saved');
-                  setView('meetings');
-                  // The button that was pressed goes with Settings, so the
-                  // keyboard is put on the page it opened.
-                  requestAnimationFrame(() => {
-                    if (document.activeElement !== document.body) return;
-                    (
-                      document.querySelector<HTMLElement>(
-                        '.history-page-head h1',
-                      ) ?? notebookNav.current
-                    )?.focus();
-                  });
-                }}
+                onOpenMeetings={openSavedMeetings}
               />
             </div>
 
