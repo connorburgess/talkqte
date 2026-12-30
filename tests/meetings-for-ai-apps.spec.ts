@@ -4,6 +4,7 @@
 // may not call these commands, is tested in Rust.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { standIn } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -369,13 +370,14 @@ test('a meeting’s tick that could not be saved is said and shows what is saved
   await open(page);
   await page.evaluate(() => window.historyTest.setAiApps({ on: true }));
   await openMeeting(page, 'Supplier call');
-  await page.evaluate(() =>
-    window.historyTest.failNext('The meeting could not be saved.'),
+  // Rust's sentence for a meeting it could not write.
+  const refusal = 'The meeting could not be saved. Nothing was changed.';
+  await page.evaluate(
+    (message) => window.historyTest.failNext(message),
+    refusal,
   );
   await tick(page).click();
-  await expect(page.getByRole('alert')).toHaveText(
-    'The meeting could not be saved.',
-  );
+  await expect(page.getByRole('alert')).toHaveText(refusal);
   await expect(tick(page)).not.toBeChecked();
   await expect(mark(page)).toHaveCount(0);
   expect(
@@ -383,6 +385,21 @@ test('a meeting’s tick that could not be saved is said and shows what is saved
       (meeting) => meeting.sharedWithAiApps,
     ),
   ).toBe(false);
+});
+
+test('every refusal the specimen sheet shows is a sentence the app sends', () => {
+  const file = (path: string) => readFileSync(path, 'utf8');
+  const sent =
+    file('src-tauri/src/meeting_history.rs') +
+    file('src-tauri/src/meetings_for_ai_apps_commands.rs');
+  const shown = [
+    ...file('docs/brand/meetings-for-ai-apps.html').matchAll(
+      /<p role="alert">([^<]+)<\/p>/g,
+    ),
+  ].map(([, words]) => words.trim().replace(/\s+/g, ' '));
+  // The switch that was not saved, and the tick that was not.
+  expect(shown).toHaveLength(2);
+  for (const words of shown) expect(sent).toContain(`"${words}"`);
 });
 
 test('a meeting deleted while its tick is being pressed is closed, with the reason', async ({
