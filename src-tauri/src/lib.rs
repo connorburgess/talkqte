@@ -1497,9 +1497,6 @@ fn export_preview(
         .prepare_export_with_selection(selection.as_ref())
 }
 
-/// The person's choice, for this session only, to include its transcript
-/// and the cues shown in the export. Changing it drops any earlier preview,
-/// so only a preview of the new content can be saved.
 /// The person's answer about a line suppressed as a likely echo: keep it as
 /// theirs, or remove it from the transcript and the kept meeting. Notebook
 /// only. A line kept is still never sent to a cue model.

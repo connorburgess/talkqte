@@ -1239,8 +1239,6 @@ function FloatingQuestion() {
   );
 }
 
-/** The transcript as shown: its lines and any microphone lines suppressed
- * as a likely echo, in time order. */
 /** Whether a saved meeting carries the same title as a calendar meeting:
  * case, spacing and punctuation aside. */
 function sameMeetingTitle(a: string, b: string) {

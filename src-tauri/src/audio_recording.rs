@@ -1,6 +1,6 @@
 //! The local audio recording of a live session, when the person turns it on
-//! (Settings → Capture, off by default). Kept only on this Mac: never sent to
-//! a transcription or cue provider, a model, an export or the companion.
+//! (Settings → Capture & prompts, off by default). Kept only on this Mac: never
+//! sent to a transcription or cue provider, a model, an export or the companion.
 //!
 //! Two tracks, `microphone` and `call` (system or application audio), each
 //! AAC-LC mono at 16 kHz in ADTS (`.aac`), about 24 kbit/s: roughly 11 MB an
