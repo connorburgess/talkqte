@@ -311,3 +311,33 @@
     transition: none;
   }
 }
+
+/* A touch screen: every control is a 44px target. With a mouse the sizes
+   above stand. The window keeps its size, so the list gets less room. */
+@media (pointer: coarse) {
+  .companion-list-head {
+    min-height: 44px;
+    padding-left: 8px;
+  }
+  /* In larger text the heading has no room for it on one line. */
+  .companion-list-open {
+    flex: 0 1 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 4px;
+    line-height: 1.2;
+    text-align: right;
+    white-space: normal;
+  }
+  .companion-list-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .companion-list-cue-return {
+    min-height: 44px;
+  }
+  .companion-list-row,
+  .companion-list-peek.is-large .companion-list-row {
+    min-height: 44px;
+  }
+}

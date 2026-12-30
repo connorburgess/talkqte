@@ -2,7 +2,7 @@
 
 ## Name speakers
 
-Open **Name speakers** above the transcript to see unnamed remote speakers in the order first heard. Each row shows the longest of that speaker’s last ten confirmed lines. New speakers join the end while you edit. Select the speaker label to type a name or use a quick label. Press Enter to save or Escape to cancel the edit. Escape outside the editor closes the list.
+Open **Name speakers** above the transcript to see unnamed remote speakers in the order first heard. Each row shows the longest of that speaker’s last ten confirmed lines. With a mouse a long line is cut to one line and the rest shows under the pointer; on a touch screen the whole line is shown. New speakers join the end while you edit. Select the speaker label to type a name or use a quick label. **Save** and **Cancel** end the edit, as Enter and Escape do. **Name speakers** closes the list, as Escape outside the editor does.
 
 In a saved meeting with audio, **Play** uses the meeting player to replay the excerpt. Older transcripts can have approximate boundaries. Without a usable end time, playback of that excerpt is unavailable. Live meetings and meetings without saved audio have no excerpt player.
 

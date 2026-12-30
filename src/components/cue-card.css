@@ -277,8 +277,8 @@
   font-size: var(--text-micro);
   letter-spacing: 0.04em;
 }
-/* The word sits over the end of the line: shown when held, and when the
-   pointer or the keyboard is on the card. */
+/* The word sits over the end of the line: shown when held, when the
+   pointer or the keyboard is on the card, and always on a touch screen. */
 .cue-card .cue-hold {
   position: absolute;
   right: 0;
@@ -302,6 +302,13 @@
 }
 .cue-card.is-held .cue-hold {
   color: var(--cue-lead);
+}
+/* A touch screen has no pointer to rest on the card, so the word is always
+   there. Some phones say they hover; a coarse pointer counts either way. */
+@media (hover: none), (pointer: coarse) {
+  .cue-card .cue-hold {
+    opacity: 1;
+  }
 }
 .cue-card .cue-time:hover:not([aria-disabled='true']) .cue-fill {
   background: var(--cue-ink);

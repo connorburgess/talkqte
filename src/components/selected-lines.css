@@ -149,3 +149,9 @@
     outline-offset: -2px;
   }
 }
+@media (pointer: coarse) {
+  .select-lines-head .text-button {
+    min-width: 44px;
+    justify-content: center;
+  }
+}

@@ -240,3 +240,9 @@
     line-height: 1.45;
   }
 }
+/* A touch screen: a 44px target. With a mouse it stays a line of text. */
+@media (pointer: coarse) {
+  .context-details-toggle {
+    min-height: 44px;
+  }
+}
