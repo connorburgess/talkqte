@@ -380,9 +380,8 @@ impl Store {
                     return;
                 }
             }
-            // The other copies no longer count this one.
             if let Some(root) = &self.root {
-                self.drop_waiting(root, &screens::ids(&copy.content.screens));
+                self.drop_waiting(root, &screens::ids(&copy.content.screens), Some(path));
             }
             let _ = fs::remove_file(path);
         }
@@ -621,7 +620,7 @@ impl Store {
         let keeps_audio = saved && self.checkpoint_keeps_audio(&copy);
         if !keeps_audio && copy.is_offered_as(offer) {
             let _ = fs::remove_file(root.join(RECOVERY));
-            self.drop_waiting(root, &screens::ids(&copy.content.screens));
+            self.drop_waiting(root, &screens::ids(&copy.content.screens), None);
         }
     }
 

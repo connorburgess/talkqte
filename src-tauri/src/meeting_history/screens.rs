@@ -142,7 +142,8 @@ impl Store {
     /// last: until that is written the meeting still shows the screen, so an
     /// error or a crash never leaves a picture or text on the disk that nothing
     /// shows. An error means that the meeting still has the entry.
-    /// `PictureGone` says that its picture is deleted all the same.
+    /// `PictureGone` and `PicturesGone` say that pictures are deleted all the
+    /// same.
     pub(crate) fn remove_screens(
         &self,
         id: &str,
@@ -174,7 +175,13 @@ impl Store {
         }
         let pictures = self.delete_pictures(&root, Some(id), &files, all)?;
         self.finish_removal(&root, meeting, gone, changes, all)
-            .map_err(|error| if pictures { Error::PictureGone } else { error })
+            .map_err(|error| {
+                if pictures {
+                    Error::pictures_gone(all)
+                } else {
+                    error
+                }
+            })
     }
 
     /// The rest of `remove_screens`, once the pictures are deleted.
@@ -245,7 +252,13 @@ impl Store {
         };
         let _guard = self.lock.lock().map_err(|_| Error::Unreadable)?;
         self.ensure_current_deletion_epoch(&root)?;
-        let pictures = self.delete_pictures(&root, None, ids, false)?;
+        let gone = || Error::pictures_gone(all);
+        let pictures =
+            self.delete_pictures(&root, None, ids, false)
+                .map_err(|error| match error {
+                    Error::PictureGone => gone(),
+                    error => error,
+                })?;
         let rest = || {
             if !ids.is_empty() {
                 self.clear_refused_saves(&root, recordings)?;
@@ -256,7 +269,7 @@ impl Store {
             };
             self.scrub_copies(&root, ids, all.then_some(&whose))
         };
-        rest().map_err(|error| if pictures { Error::PictureGone } else { error })
+        rest().map_err(|error| if pictures { gone() } else { error })
     }
 
     /// Rewrites every recovery copy that holds one of the screens `ids`, and

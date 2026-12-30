@@ -697,7 +697,7 @@ fn a_launch_deletes_nothing_while_something_cannot_be_read() {
         fs::write(&path, jpeg(SEEN).bytes()).unwrap();
         path
     };
-    for damaged in ["copy", "queued copy", "meeting", "unplaced copy", "nothing"] {
+    for damaged in ["copy", "queued copy", "meeting", "nothing"] {
         let app = with_pictures(0);
         app.stop_as_app(AfterSessionKeep::Auto, false);
         let id = only_meeting(&app);
@@ -706,7 +706,6 @@ fn a_launch_deletes_nothing_while_something_cannot_be_read() {
             "copy" => app.root().join("recovery.json"),
             "queued copy" => app.root().join("undecided").join("d".repeat(32)),
             "meeting" => app.root().join(&id).join("meeting.json"),
-            "unplaced copy" => app.root().join(format!(".recovery.json.{ENDED}.tmp")),
             _ => app.root().join("fictional"),
         };
         let before = fs::read(&path).ok();
@@ -874,4 +873,300 @@ fn a_saved_picture_is_the_file_and_a_refused_place_gets_nothing() {
     let nowhere = app.root().join("no folder").join("talkqte-screen.jpg");
     assert!(save_picture(&nowhere, &made).is_err());
     assert!(!nowhere.exists());
+}
+
+/// A saved meeting with one picture, and the offer of a resumed part of it
+/// with another, which waits in the queue behind a later meeting.
+fn queued_part() -> (App, String, String) {
+    let app = with_pictures(1);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    app.start(Some(RECOVERED), true, true);
+    let second = look(&app, 2);
+    app.checkpoint();
+    let app = relaunched(app, ASK);
+    app.start(Some("Marlgate"), true, false);
+    app.checkpoint();
+    app.stop_as_app(AfterSessionKeep::Off, false);
+    assert_eq!(waiting(&app), BTreeSet::from([second.clone()]));
+    assert_eq!(files(&app.root().join("undecided")).len(), 1);
+    (app, id, second)
+}
+
+#[test]
+fn deleting_a_meeting_takes_the_pictures_of_its_queued_copy() {
+    let (app, id, _) = queued_part();
+    delete_meeting_in(&app.store, &app.state, &id).unwrap();
+    assert_eq!(pictures(&app), 0);
+    assert_whole(&app, "deleted");
+}
+
+/// Two copies of the deleted meeting name the picture, or another meeting's
+/// copy does. Only the last one takes it.
+#[test]
+fn a_deletion_leaves_a_picture_that_another_copy_names() {
+    for deleted_too in [false, true] {
+        let (app, id, second) = queued_part();
+        let queue = app.root().join("undecided");
+        let copy = files(&queue).into_keys().next().unwrap();
+        let mut other: serde_json::Value =
+            serde_json::from_slice(&fs::read(copy).unwrap()).unwrap();
+        if !deleted_too {
+            other["keptId"] = serde_json::Value::Null;
+            other["content"]["recordingIds"] = serde_json::json!(["e".repeat(32)]);
+        }
+        let other_path = queue.join("e".repeat(32));
+        fs::write(&other_path, serde_json::to_vec(&other).unwrap()).unwrap();
+        delete_meeting_in(&app.store, &app.state, &id).unwrap();
+        assert_eq!(other_path.exists(), !deleted_too);
+        assert_eq!(waiting(&app).contains(&second), !deleted_too);
+        assert_whole(&app, "another copy");
+    }
+}
+
+/// The copy cannot be set aside first, so it is discarded where it is.
+#[cfg(unix)]
+#[test]
+fn a_discard_takes_the_pictures_when_its_copy_cannot_be_set_aside() {
+    let app = with_pictures(2);
+    app.checkpoint();
+    app.stop(ASK, false);
+    let queue = app.root().join("undecided");
+    std::os::unix::fs::symlink(app.root().join("nowhere"), &queue).unwrap();
+    // As after a restart: only the copy still knows them.
+    let ids = {
+        let runtime = app.state.0.lock().unwrap();
+        runtime
+            .engine
+            .keepable_meeting(false)
+            .unwrap()
+            .recording_ids
+    };
+    let store = Store::open(Some(app.root()), false);
+    store.discard_copies(&ids).unwrap();
+    fs::remove_file(queue).unwrap();
+    assert!(!app.root().join("recovery.json").exists());
+    assert_eq!(pictures(&app), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_or_meeting_that_cannot_be_opened_may_still_name_a_picture() {
+    use std::os::unix::fs::PermissionsExt;
+    let allow = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for what in ["copy", "meeting"] {
+        let (app, id, second) = queued_part();
+        let path = if what == "copy" {
+            app.root().join("undecided").join("e".repeat(32))
+        } else {
+            let dir = app.root().join("e".repeat(32));
+            fs::create_dir(&dir).unwrap();
+            dir.join("meeting.json")
+        };
+        fs::write(&path, format!("{{\"id\":\"{second}\"}}")).unwrap();
+        allow(&path, 0o000);
+        delete_meeting_in(&app.store, &app.state, &id).unwrap();
+        allow(&path, 0o600);
+        assert!(waiting(&app).contains(&second), "{what}");
+    }
+}
+
+/// A process that ended while it changed something never finishes that write.
+/// One that runs may.
+#[cfg(unix)]
+#[test]
+fn a_file_that_an_ended_process_left_does_not_stop_the_launch_cleanup() {
+    let running = std::os::unix::process::parent_id();
+    let (orphan, held) = ("c".repeat(32), "d".repeat(32));
+    for (what, process) in [
+        ("meeting", ENDED),
+        ("meeting", running),
+        ("lost meeting", ENDED),
+        ("lost meeting", running),
+        ("copy", ENDED),
+        ("copy", running),
+    ] {
+        let tag = format!("{what} {process}");
+        let app = with_pictures(0);
+        app.stop_as_app(AfterSessionKeep::Auto, false);
+        let dir = app.root().join(only_meeting(&app));
+        let left = match what {
+            "copy" => app.root().join(format!(".recovery.json.{process}.tmp")),
+            _ => dir.join(format!(".meeting.json.{process}.tmp")),
+        };
+        if what == "lost meeting" {
+            fs::remove_file(dir.join("meeting.json")).unwrap();
+        }
+        fs::write(&left, format!("{{\"id\":\"{held}\"}}")).unwrap();
+        let waits = app.root().join(".screens");
+        fs::create_dir_all(&waits).unwrap();
+        for id in [&orphan, &held] {
+            fs::write(waits.join(format!("{id}.jpg")), jpeg(SEEN).bytes()).unwrap();
+        }
+        app.store.clean_pictures();
+        let ended = process == ENDED;
+        assert_eq!(waiting(&app).contains(&orphan), !ended, "{tag}");
+        // What it holds is out of date once the meeting's file is in place.
+        // Otherwise it may be all that names the picture.
+        let stays = !ended || what != "meeting";
+        assert_eq!(waiting(&app).contains(&held), stays, "{tag}");
+        assert_eq!(left.exists(), stays, "{tag}");
+    }
+}
+
+/// A folder in the way of a picture's file cannot be deleted as one.
+#[test]
+fn a_removal_that_is_refused_after_some_pictures_went_says_so() {
+    for saved in [false, true] {
+        for refused_first in [false, true] {
+            let app = with_pictures(3);
+            let (dir, id) = if saved {
+                app.stop_as_app(AfterSessionKeep::Auto, false);
+                let id = only_meeting(&app);
+                (app.root().join(&id).join("screens"), id)
+            } else {
+                (app.root().join(".screens"), String::new())
+            };
+            let screens = {
+                let runtime = app.state.0.lock().unwrap();
+                runtime.engine.session_screens().screens
+            };
+            let at = if refused_first { 0 } else { 1 };
+            let blocked = dir.join(format!("{}.jpg", screens[at].id));
+            fs::remove_file(&blocked).unwrap();
+            fs::create_dir(&blocked).unwrap();
+            let remove = || {
+                if saved {
+                    remove_kept(&app, &id, None).map(|_| ())
+                } else {
+                    remove_live(&app, None).map(|_| ())
+                }
+            };
+            let expected = if refused_first {
+                Error::Write
+            } else {
+                Error::PicturesGone
+            };
+            assert_eq!(remove(), Err(expected), "{saved} {refused_first}");
+            fs::remove_dir(&blocked).unwrap();
+            remove().unwrap();
+            assert_eq!(pictures(&app), 0);
+            assert_whole(&app, "removed at last");
+        }
+    }
+}
+
+/// The disk refuses the move into the meeting's folder.
+#[test]
+fn a_picture_whose_move_was_refused_joins_later_or_goes_with_its_meeting() {
+    for way in ["looked at", "launch", "removed", "deleted"] {
+        let app = with_pictures(1);
+        let one = waiting(&app).pop_first().unwrap();
+        let root = app.root();
+        let blocked = std::rc::Rc::new(std::cell::RefCell::new(PathBuf::new()));
+        let block = blocked.clone();
+        app.store
+            .during_for_test("before a picture joins its meeting", move || {
+                let folders = fs::read_dir(&root).unwrap().flatten();
+                let mut folders = folders.filter(|e| e.path().join("meeting.json").exists());
+                let path = folders.next().unwrap().path().join("screens");
+                fs::write(&path, "in the way").unwrap();
+                *block.borrow_mut() = path;
+            });
+        app.stop_as_app(AfterSessionKeep::Auto, false);
+        let id = only_meeting(&app);
+        assert_eq!(waiting(&app), BTreeSet::from([one.clone()]), "{way}");
+        let missing = app.store.screen_picture(&id, &one).err();
+        assert_eq!(missing, Some(Error::PictureMissing), "{way}");
+        // Another session does not take it for its own.
+        app.start(Some("Marlgate"), true, false);
+        app.stop_as_app(AfterSessionKeep::Off, false);
+        assert_eq!(waiting(&app).len(), 1, "{way}");
+        match way {
+            "removed" => {
+                remove_kept(&app, &id, Some(&one)).unwrap();
+                assert_eq!(pictures(&app), 0);
+                continue;
+            }
+            "deleted" => {
+                delete_meeting_in(&app.store, &app.state, &id).unwrap();
+                assert_eq!(pictures(&app), 0);
+                continue;
+            }
+            _ => fs::remove_file(blocked.borrow().as_path()).unwrap(),
+        }
+        let app = if way == "launch" {
+            relaunched(app, ASK)
+        } else {
+            app.store.screen_picture(&id, &one).unwrap();
+            app
+        };
+        assert_eq!(joined(&app, &id), BTreeSet::from([one]), "{way}");
+        assert_whole(&app, way);
+    }
+}
+
+/// The new meeting cannot be read again right after it was saved.
+#[test]
+fn a_picture_belongs_to_its_new_meeting_even_if_that_cannot_be_read_yet() {
+    let app = with_pictures(1);
+    let (index, aside) = (app.root().join("index.json"), app.root().join("aside"));
+    let paths = (index.clone(), aside.clone());
+    app.store
+        .during_for_test("before new pictures join their meeting", move || {
+            fs::rename(&paths.0, &paths.1).unwrap();
+            fs::write(&paths.0, "{ damaged").unwrap();
+        });
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    assert_eq!(waiting(&app).len(), 1);
+    fs::rename(aside, index).unwrap();
+    app.start(Some("Marlgate"), true, false);
+    app.stop_as_app(AfterSessionKeep::Off, false);
+    assert_eq!(pictures(&app), 1);
+    let app = relaunched(app, ASK);
+    assert_eq!(joined(&app, &only_meeting(&app)).len(), 1);
+    assert_whole(&app, "read later");
+}
+
+/// An older build dropped the sizes and filled the room they took.
+#[test]
+fn a_full_meeting_that_an_older_build_changed_can_still_be_changed() {
+    let app = with_pictures(3);
+    app.stop_as_app(AfterSessionKeep::Auto, false);
+    let id = only_meeting(&app);
+    let path = app.root().join(&id).join("meeting.json");
+    let mut file: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let held = file["screens"].as_array_mut().unwrap();
+    for screen in held.iter_mut() {
+        screen.as_object_mut().unwrap().remove("picture").unwrap();
+    }
+    let last = held.last().unwrap()["atMs"].as_u64().unwrap();
+    let size = |held: &[serde_json::Value]| -> usize {
+        let bytes = |s: &serde_json::Value| serde_json::to_vec(s).unwrap().len() + 1;
+        held.iter().map(bytes).sum()
+    };
+    let max = crate::screen_text::MAX_BYTES;
+    for n in 0.. {
+        let mut text = "Fictional budget line ".repeat(90);
+        let empty = serde_json::json!({"id": format!("{n:032x}"), "atMs": last, "text": ""});
+        let room = max - size(held) - size(std::slice::from_ref(&empty));
+        text.truncate(room.min(text.len()));
+        let mut screen = empty;
+        screen["text"] = text.trim_end().into();
+        held.push(screen);
+        if max - size(held) < 150 {
+            break;
+        }
+    }
+    assert!(size(held) <= max);
+    fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+    let meeting = app.store.open_meeting(&id).unwrap();
+    assert_eq!(named(&meeting.content).len(), 3);
+    app.store.rename(&id, "Fictional review").unwrap();
+    let one = joined(&app, &id).pop_first().unwrap();
+    remove_kept(&app, &id, Some(&one)).unwrap();
+    assert_eq!(pictures(&app), 2);
+    assert_whole(&app, "full");
 }

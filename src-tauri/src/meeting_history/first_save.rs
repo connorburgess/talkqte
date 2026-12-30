@@ -159,10 +159,15 @@ fn temporaries(dir: &Path, name: &str) -> std::io::Result<Vec<(PathBuf, u32)>> {
     Ok(found)
 }
 
-/// Whether a replacement for `name` in `dir` was never put in place. `None` if
-/// that is not known.
-pub(super) fn unplaced(dir: &Path, name: &str) -> Option<bool> {
-    temporaries(dir, name).ok().map(|found| !found.is_empty())
+/// What the replacements for `name` in `dir` hold that were never put in place.
+/// `None` if one cannot be read, or another running copy of the app may still
+/// be writing it.
+pub(super) fn left_behind(dir: &Path, name: &str, limit: u64) -> Option<Vec<Vec<u8>>> {
+    let found = temporaries(dir, name).ok()?;
+    let body = |(path, process): (PathBuf, u32)| {
+        (!running(process)).then(|| read_whole(&path, limit).ok().flatten())?
+    };
+    found.into_iter().map(body).collect()
 }
 
 /// Deletes those of `paths`, replacements never put in place, that no other

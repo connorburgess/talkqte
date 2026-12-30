@@ -1296,9 +1296,20 @@ pub enum Error {
     PictureMissing,
     /// A removal deleted the picture, and then could not remove its entry.
     PictureGone,
+    /// As `PictureGone`, of all of them: some are deleted, or every one.
+    PicturesGone,
 }
 
 impl Error {
+    /// Pictures were deleted and the rest of the removal was refused.
+    fn pictures_gone(all: bool) -> Self {
+        if all {
+            Self::PicturesGone
+        } else {
+            Self::PictureGone
+        }
+    }
+
     pub fn message(self) -> &'static str {
         match self {
             Error::CurrentMeeting => "The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.",
@@ -1322,6 +1333,7 @@ impl Error {
             Error::MarkRevision => "This meeting changed, so its marks were left as they are. Try again.",
             Error::PictureMissing => concat!("This picture is no longer on ", crate::platform::this_device!(), "."),
             Error::PictureGone => "The picture was deleted, but the rest could not be. Remove it again.",
+            Error::PicturesGone => "Pictures were deleted, but not everything could be. Remove all again.",
             Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
             Error::Invalid => "This meeting is too large to keep.",
@@ -2502,9 +2514,10 @@ impl Store {
         bind: impl FnOnce(&str) -> Result<P, Error>,
     ) -> Result<Summary, Error> {
         let pictures = content.screens.iter().any(|s| s.picture.is_some());
+        let ids = screens::ids(&content.screens);
         let summary = self.publish(title, content, reviewed, bind)?;
         if pictures {
-            self.settle_new_pictures(&summary.id);
+            self.settle_new_pictures(&summary.id, &ids);
         }
         Ok(summary)
     }
@@ -3551,7 +3564,7 @@ impl Store {
         }
         self.remove_deleted_copies(&root, &deleted);
         // Those a refused move left outside the meeting's folder.
-        self.drop_waiting(&root, &pictures);
+        self.drop_waiting(&root, &pictures, None);
         first_save::drop_deleted(&root, &deleted, &index_data.meetings);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.

@@ -17,7 +17,9 @@
 //! on `.screens/.lock` until it ends. A launch deletes waiting files only when
 //! it holds that lock alone and has read every recovery copy and every
 //! meeting's file, in that order: a Keep moves a name from the first to the
-//! second. If any of them cannot be read, all files stay.
+//! second. If any of them cannot be read, or a running process may still be
+//! writing one, all files stay. What a process that ended left unfinished only
+//! keeps the pictures that it names.
 use super::*;
 use crate::screen_pictures::{Jpeg, Picture, MAX_PICTURE_BYTES};
 use crate::screen_text::Screen;
@@ -130,6 +132,9 @@ impl Content {
             let path = picture_path(&dir, &screen.id);
             screen.picture = is_file(&path).then(|| Picture::of_file(&path)).flatten();
         }
+        // That build may have filled the room the sizes took. A meeting over
+        // the bounds could be opened and not changed.
+        crate::screen_text::fit(&mut self.screens);
     }
 }
 
@@ -263,10 +268,11 @@ impl Store {
         }
     }
 
-    /// Deletes the waiting pictures among `ids`, of a copy that is gone or
-    /// going, unless another copy, a meeting or the session open now has them.
+    /// Deletes the waiting pictures among `ids`, of a copy that is gone or is
+    /// `going` next, unless another copy, a meeting or the session open now has
+    /// them. If one of those cannot be read, it may: then a launch decides.
     /// Call under the store's lock.
-    pub(super) fn drop_waiting(&self, root: &Path, ids: &[String]) {
+    pub(super) fn drop_waiting(&self, root: &Path, ids: &[String], going: Option<&Path>) {
         let dir = root.join(WAITING);
         let mut gone: Vec<&String> = ids
             .iter()
@@ -279,19 +285,24 @@ impl Store {
             return;
         };
         gone.retain(|id| !own.contains(*id));
-        let copies = Self::copies(root).unwrap_or_default();
-        let limit = |path: &PathBuf| read_bounded(path, MAX_RECOVERY_BYTES);
-        for bytes in copies.iter().filter_map(limit) {
-            let named = ids_in(&bytes);
-            gone.retain(|id| !named.contains(*id));
-        }
-        for (_, folder) in meeting_folders(root).unwrap_or_default() {
+        let (Some(copies), Some(meetings)) = (Self::copies(root), meeting_folders(root)) else {
+            return;
+        };
+        let copies = copies.into_iter().filter(|path| Some(&**path) != going);
+        let copies = copies.map(|path| (path, MAX_RECOVERY_BYTES));
+        let meetings = meetings.into_iter();
+        let meetings = meetings.map(|(_, dir)| (dir.join(MEETING), MAX_MEETING_BYTES));
+        for (path, limit) in copies.chain(meetings) {
             if gone.is_empty() {
                 return;
             }
-            if let Some(bytes) = read_bounded(&folder.join(MEETING), MAX_MEETING_BYTES) {
-                let named = ids_in(&bytes);
-                gone.retain(|id| !named.contains(*id));
+            match try_read_bounded(&path, limit) {
+                Ok(Some(bytes)) => {
+                    let named = ids_in(&bytes);
+                    gone.retain(|id| !named.contains(*id));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(None) | Err(_) => return,
             }
         }
         for id in gone {
@@ -328,14 +339,20 @@ impl Store {
         }
     }
 
-    /// As `settle_pictures`, after a new meeting was published.
-    pub(super) fn settle_new_pictures(&self, id: &str) {
+    /// As `settle_pictures`, after a new meeting was published from content
+    /// with the screens `ids`.
+    pub(super) fn settle_new_pictures(&self, id: &str, ids: &[String]) {
         let Some(root) = self.root.as_deref() else {
             return;
         };
         let _guard = self.lock.lock();
-        if let Ok(meeting) = self.open_meeting_locked(id) {
-            self.settle_pictures(root, id, &meeting.content.screens);
+        #[cfg(test)]
+        recovery_guard::interrupt("before new pictures join their meeting");
+        match self.open_meeting_locked(id) {
+            Ok(meeting) => self.settle_pictures(root, id, &meeting.content.screens),
+            // They are the meeting's all the same, and join it at the next look
+            // at it. The session must not take them along when it goes.
+            Err(_) => self.forget_waiting(ids.iter().map(String::as_str)),
         }
     }
 
@@ -401,7 +418,8 @@ impl Store {
 
     /// Deletes the pictures of the screens `ids`, waiting or in meeting `id`,
     /// and with `all` whatever else of them its folder holds. True if any was
-    /// there. Call under the store's lock, before anything stops naming them.
+    /// there. An error says whether some are gone. Call under the store's lock,
+    /// before anything stops naming them.
     pub(super) fn delete_pictures(
         &self,
         root: &Path,
@@ -412,15 +430,22 @@ impl Store {
         let own = id.map(|id| root.join(id).join(SCREENS));
         let waiting = root.join(WAITING);
         let mut any = false;
+        let refused = |any, error| {
+            if any {
+                Error::pictures_gone(all)
+            } else {
+                error
+            }
+        };
         for dir in own.iter().chain([&waiting]).filter(|dir| real_dir(dir)) {
             for screen in ids.iter().filter(|screen| valid_id(screen)) {
-                any |= remove(&picture_path(dir, screen))?;
+                any |= remove(&picture_path(dir, screen)).map_err(|e| refused(any, e))?;
             }
         }
         if let Some(own) = own.filter(|dir| all && real_dir(dir)) {
             let (pictures, unfinished) = files_in(&own);
             for path in pictures.into_iter().map(|(_, path)| path).chain(unfinished) {
-                any |= remove(&path)?;
+                any |= remove(&path).map_err(|e| refused(any, e))?;
             }
             let _ = fs::remove_dir(own);
         }
@@ -496,17 +521,30 @@ impl Store {
         let mut all = copies.unwrap_or_default();
         for (id, folder) in meeting_folders(root)? {
             let path = folder.join(MEETING);
-            // A first save that a crash interrupted has a file of another name.
-            known &= first_save::unplaced(&folder, MEETING) == Some(false);
+            let mut left = || match first_save::left_behind(&folder, MEETING, MAX_MEETING_BYTES) {
+                Some(bodies) => all.extend(bodies.iter().flat_map(|body| ids_in(body))),
+                None => known = false,
+            };
             let bytes = match try_read_bounded(&path, MAX_MEETING_BYTES) {
                 Ok(Some(bytes)) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                // A first save that a crash interrupted has a file of another
+                // name, and a later launch can put it in place.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    left();
+                    continue;
+                }
                 Ok(None) | Err(_) => {
                     known = false;
                     continue;
                 }
             };
-            known &= serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_ok();
+            let sound = serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_ok();
+            if sound {
+                // Changes that were never made.
+                first_save::drop_unplaced(&folder, MEETING);
+            }
+            left();
+            known &= sound;
             let held = ids_in(&bytes);
             if listed.iter().any(|entry| entry.id == id)
                 && pictures.iter().any(|(picture, _)| held.contains(picture))
@@ -556,12 +594,11 @@ impl Store {
     }
 }
 
-/// The IDs in every recovery copy. `None` if one cannot be read, or a crash kept one from its place.
+/// The IDs in every recovery copy, and in one that a crash kept from its place.
+/// `None` if one cannot be read or may still be written.
 fn named_by_copies(root: &Path) -> Option<HashSet<String>> {
-    if first_save::unplaced_checkpoint(root) {
-        return None;
-    }
-    let mut named = HashSet::new();
+    let left = first_save::left_behind(root, RECOVERY, MAX_RECOVERY_BYTES)?;
+    let mut named: HashSet<_> = left.iter().flat_map(|body| ids_in(body)).collect();
     for path in Store::copies(root)? {
         let bytes = read_bounded(&path, MAX_RECOVERY_BYTES)?;
         serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).ok()?;
