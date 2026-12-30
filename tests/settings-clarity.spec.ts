@@ -209,7 +209,7 @@ test('each Settings section reads as one outline: section, then setting or group
       '4 Meeting prompts',
       '4 Notebook Calendar agenda',
     ],
-    'Meetings & storage': ['3 Meetings'],
+    'Meetings & storage': ['3 Meetings', '3 AI apps'],
     Integrations: [
       '3 Granola & Fireflies Context Integrations',
       '4 Granola',
