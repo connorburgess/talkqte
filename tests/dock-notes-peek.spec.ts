@@ -378,7 +378,7 @@ test('long notes and undated unconfirmed prior notes scroll internally, Escape c
   await expect(peek).toHaveCount(0);
 });
 
-test('a new live cue closes open peek automatically, while opening peek over an existing cue preserves Show cue', async ({
+test('a new live cue closes open peek automatically, while opening peek over an existing cue preserves the way back to it', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 232 });
@@ -410,11 +410,11 @@ test('a new live cue closes open peek automatically, while opening peek over an 
   );
 
   // Explicitly opening peek while that existing cue is visible preserves the
-  // cue and offers the explicit Show cue return control.
+  // cue and offers the explicit way back to it.
   await toggle.click();
   await expect(peek).toBeVisible();
   const showCue = peek.getByRole('button', {
-    name: 'Live cue waiting · Show cue',
+    name: 'Show the current cue',
     exact: true,
   });
   await expect(showCue).toBeVisible();
@@ -422,7 +422,7 @@ test('a new live cue closes open peek automatically, while opening peek over an 
   expect(showCueBox.height).toBeGreaterThanOrEqual(44);
   await expectFitsViewport(page, 'peek with waiting cue');
 
-  // Clicking Show cue closes peek and immediately reveals the intact cue.
+  // Clicking it closes peek and immediately reveals the intact cue.
   await showCue.click();
   await expect(peek).toHaveCount(0);
   await expect(question).toBeVisible();

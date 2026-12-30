@@ -91,7 +91,7 @@ import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
 import { pictured, placeScreens, ScreenPictures } from '../lib/screenPictures';
-import { dropSecondPress, settle } from '../lib/secondPress';
+import { dropSecondPress, focusQuietly, settle } from '../lib/secondPress';
 import {
   lineNow,
   TRAY_LIMIT,
@@ -956,24 +956,26 @@ export function MeetingHistory({
   const screens = selected?.screens;
   const picturedScreens = useMemo(() => pictured(screens ?? []), [screens]);
   const [shownPicture, setShownPicture] = useState<string | null>(null);
-  const pictureOpener = useRef<HTMLElement | null>(null);
+  const pictureOpener = useRef<{ from: HTMLElement; place: string }>(null);
   const [openPicture] = useState(() => (screen: string, from: HTMLElement) => {
-    pictureOpener.current = from;
+    // Kept as words: once its picture is removed, `from` is in no page.
+    pictureOpener.current = {
+      from,
+      place: from.closest('.screen-strip') ? '.screen-strip' : '.transcript',
+    };
     setShownPicture(screen);
   });
   // Back to where it was opened, or to the last one shown there.
   const leavePicture = (last: string | undefined) => {
     const opener = pictureOpener.current;
-    const strip = opener?.closest('.screen-strip');
-    const place = strip ?? document.querySelector('.transcript');
-    const picture = place?.querySelector<HTMLElement>(
-      `[data-picture="${last}"]`,
+    const picture = document.querySelector<HTMLElement>(
+      `${opener?.place} [data-picture="${last}"]`,
     );
     const target =
       picture ??
-      (opener?.isConnected ? opener : null) ??
+      (opener?.from.isConnected ? opener.from : null) ??
       document.querySelector<HTMLElement>('#saved-meeting-transcript h2');
-    target?.focus({ preventScroll: true });
+    focusQuietly(target, { preventScroll: true });
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
@@ -2911,7 +2913,10 @@ export function MeetingHistory({
               type="button"
               className="icon-button"
               aria-label="Close export preview"
-              onClick={() => setExportPreview(null)}
+              onClick={(event) => {
+                dropSecondPress(event.nativeEvent);
+                setExportPreview(null);
+              }}
             >
               <X size={20} />
             </button>
@@ -2941,7 +2946,10 @@ export function MeetingHistory({
             <button
               type="button"
               className="secondary-button"
-              onClick={() => setExportPreview(null)}
+              onClick={(event) => {
+                dropSecondPress(event.nativeEvent);
+                setExportPreview(null);
+              }}
             >
               Cancel
             </button>

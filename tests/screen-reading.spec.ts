@@ -514,6 +514,25 @@ test('a refused turn-off says so and can be tried again', async ({ page }) => {
   await expect(line(page).getByRole('alert')).toHaveCount(0);
 });
 
+for (const next of ['noAccess', 'failed'] as const)
+  test(`the keyboard stays on the line when its button goes by itself: ${next}`, async ({
+    page,
+  }) => {
+    await call(page);
+    await state(page, 'reading');
+    await turnOff(page).focus();
+    await state(page, next);
+    await expect(turnOff(page)).toHaveCount(0);
+    await expect(line(page)).toBeFocused();
+    // Not when the person is elsewhere.
+    await state(page, 'reading');
+    const question = page.getByRole('textbox', { name: 'Your question' });
+    await question.focus();
+    await state(page, next);
+    await expect(turnOff(page)).toHaveCount(0);
+    await expect(question).toBeFocused();
+  });
+
 test('nothing is said about reading once the session has ended', async ({
   page,
 }) => {

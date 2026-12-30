@@ -76,6 +76,8 @@ export const ScreenThumb = memo(
         data-picture={screen.id}
         tabIndex={tabIndex}
         aria-label={`Shared screen at ${clockTime(screen.atMs)}${missing ? ', picture missing' : ''}`}
+        // A key held on Close comes here with the focus.
+        onKeyDown={dropHeldPresses}
         onClick={(event) => {
           dropSecondPress(event.nativeEvent);
           open(screen.id, event.currentTarget);
@@ -361,7 +363,11 @@ export function ScreenDialog({
               type="button"
               className="icon-button"
               aria-label="Close shared screen"
-              onClick={close}
+              onClick={(event) => {
+                // The page is under the pointer now, with its own buttons.
+                dropSecondPress(event.nativeEvent);
+                close();
+              }}
             >
               <X size={20} aria-hidden="true" />
             </button>
