@@ -128,6 +128,9 @@ export function MeetingsForAiAppsSetting({
             {AI_APPS_FIXED_REASON[status.fixed]}
           </p>
         )}
+        {/* Under the switch it belongs to. Not a paragraph: a paragraph right
+            after the label is drawn as the label's help. */}
+        {error && <div role="alert">{error}</div>}
         <div className="ai-apps-terms" id={`${id}-help`}>
           <p className="history-help">
             {status.on
@@ -166,7 +169,6 @@ export function MeetingsForAiAppsSetting({
             </button>
           </div>
         )}
-        {error && <p role="alert">{error}</p>}
         {status.on && (
           <div
             className="ai-apps-connect"

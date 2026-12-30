@@ -299,6 +299,18 @@ test('a choice that could not be saved is said, and the switch shows what is sav
   await expect(section(page).getByRole('alert')).toHaveText(refusal);
   await expect(theSwitch(page)).toBeChecked();
   await expect(entry(page)).toBeVisible();
+  // The refusal is directly under the switch that was pressed: above what
+  // the switch means, the count and where to choose.
+  const top = async (part: ReturnType<typeof section>) =>
+    (await part.boundingBox())!.y;
+  const refused = await top(section(page).getByRole('alert'));
+  expect(refused).toBeGreaterThan(await top(theSwitch(page)));
+  for (const below of [
+    section(page).getByText('AI apps can read the kept meetings you share'),
+    section(page).getByRole('status').first(),
+    section(page).getByRole('button', { name: 'Choose in Meetings' }),
+  ])
+    expect(refused).toBeLessThan(await top(below));
 });
 
 for (const [fixed, reason] of [
@@ -394,7 +406,7 @@ test('every refusal the specimen sheet shows is a sentence the app sends', () =>
     file('src-tauri/src/meetings_for_ai_apps_commands.rs');
   const shown = [
     ...file('docs/brand/meetings-for-ai-apps.html').matchAll(
-      /<p role="alert">([^<]+)<\/p>/g,
+      /<(?:p|div) role="alert">([^<]+)<\/(?:p|div)>/g,
     ),
   ].map(([, words]) => words.trim().replace(/\s+/g, ' '));
   // The switch that was not saved, and the tick that was not.

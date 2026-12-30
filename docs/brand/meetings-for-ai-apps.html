@@ -502,7 +502,8 @@
         <h2 class="specimen-name">The choice could not be saved</h2>
         <p>
           The switch shows what the settings file holds: here it stays on, and
-          AI apps read as before.
+          AI apps read as before. The refusal is said directly under the switch
+          that was pressed.
         </p>
         <section class="setting">
           <div class="history-settings ai-apps-setting">
@@ -511,6 +512,10 @@
               <input type="checkbox" role="switch" checked />
               <span>Let AI apps on this computer read meetings you share</span>
             </label>
+            <div role="alert">
+              That could not be saved, so nothing changed: AI apps can read what
+              they could before.
+            </div>
             <div class="ai-apps-terms">
               <p class="history-help">
                 AI apps can read the kept meetings you share, one by one, and no
@@ -540,10 +545,6 @@
                 Choose in Meetings
               </button>
             </div>
-            <p role="alert">
-              That could not be saved, so nothing changed: AI apps can read what
-              they could before.
-            </p>
           </div>
         </section>
       </article>
