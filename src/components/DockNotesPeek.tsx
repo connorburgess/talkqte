@@ -151,7 +151,7 @@ export function DockNotesPeek({
           className="dock-notes-peek-cue-return"
           onClick={() => (onShowLiveCue ? onShowLiveCue() : onClose())}
         >
-          Live cue waiting · Show cue
+          Show the current cue
         </button>
       )}
 
