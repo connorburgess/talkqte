@@ -61,6 +61,8 @@ test('the export preview opens, keeps focus inside, and returns it to Export Mar
   await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
   await expect(dialog).toBeHidden();
   await expect(exportButton).toBeFocused();
+  // A new press, not the second of a double press.
+  await page.waitForTimeout(650);
   await exportButton.press('Enter');
   await dialog
     .getByRole('button', { name: 'Close export preview' })

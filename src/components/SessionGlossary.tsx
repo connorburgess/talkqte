@@ -1,6 +1,7 @@
 import { useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { glossaryMatch } from '../lib/sessionGlossary';
+import { dropSecondPress, focusQuietly } from '../lib/secondPress';
 import { clockTime, type Segment } from '../lib/types';
 import './session-glossary.css';
 
@@ -49,7 +50,7 @@ export function useSessionGlossary(session?: string) {
             close={() => {
               setLookup(null);
               const button = origin.current;
-              (button?.isConnected ? button : trigger.current)?.focus({
+              focusQuietly(button?.isConnected ? button : trigger.current, {
                 preventScroll: true,
               });
               origin.current = null;
@@ -159,7 +160,15 @@ function GlossaryDialog({
     >
       <div className="dialog-heading">
         <h2>{title}</h2>
-        <button type="button" className="text-button" onClick={dismiss}>
+        <button
+          type="button"
+          className="text-button"
+          onClick={(event) => {
+            // The page is under the pointer now, with its own buttons.
+            dropSecondPress(event.nativeEvent);
+            dismiss();
+          }}
+        >
           Close
         </button>
       </div>

@@ -107,6 +107,17 @@ export async function removeKept(
   return structuredClone(meeting);
 }
 
+/** One turn of the event loop. Not a timer, so a held clock does not stop it. */
+const turn = () =>
+  new Promise<void>((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done();
+    };
+    port2.postMessage(null);
+  });
+
 /** Pictures whose file is gone. */
 const missing = new Set<string>();
 let reading = 0;
@@ -142,10 +153,13 @@ export async function picture(args: unknown) {
     paint.fillStyle = ink;
     for (let line = 0; line < 5 && canvas.width > 1000; line += 1)
       paint.fillRect(960, 340 + line * 84, 300 + ((n + line) % 3) * 90, 14);
-    const blob = await new Promise<Blob | null>((done) =>
-      canvas.toBlob(done, 'image/jpeg', 0.8),
-    );
-    return await blob!.arrayBuffer();
+    // Encoded at once. `toBlob` waits until the browser is idle, and on a busy
+    // machine a picture then came later than a test waits for it.
+    const data = atob(canvas.toDataURL('image/jpeg', 0.8).split(',')[1]);
+    const bytes = Uint8Array.from(data, (one) => one.charCodeAt(0));
+    // A read still ends in a later turn, so that reads can overlap.
+    await turn();
+    return bytes.buffer;
   } finally {
     reading -= 1;
   }

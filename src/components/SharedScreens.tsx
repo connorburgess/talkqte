@@ -7,10 +7,12 @@ import {
   focusQuietly,
   settle,
 } from '../lib/secondPress';
+import { ASK_REMOVE_PICTURE } from '../lib/screenPictures';
 import { clockTime } from '../lib/types';
 import './shared-screens.css';
 
 const count = (n: number) => `${n} ${n === 1 ? 'screen' : 'screens'}`;
+const ALL = 'all';
 const rowOf = (id: string) => `[data-screen="${id}"] button`;
 
 /** One kept screen. Its text is other people's: shown as plain text only. */
@@ -19,37 +21,83 @@ const Row = memo(
     screen,
     part,
     off,
+    asking,
+    removing,
     remove,
+    leave,
   }: {
     screen: KeptScreen;
     part: string;
     off: boolean;
-    remove: (screen: KeptScreen, press: Event) => void;
+    /** Its question is open: it has a picture, and × was pressed. */
+    asking: boolean;
+    removing: boolean;
+    /** Asks first, or removes it if `sure`. */
+    remove: (screen: KeptScreen, press: Event, sure?: boolean) => void;
+    leave: (press?: Event) => void;
   }) {
+    const ask = useId();
     return (
       <li data-screen={screen.id}>
         <time>{clockTime(screen.atMs)}</time>
         <p dir="auto">{screen.text}</p>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Remove screen at ${clockTime(screen.atMs)}${part}`}
-          title="Remove screen"
-          aria-disabled={off}
-          onClick={(event) => remove(screen, event.nativeEvent)}
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
+        {!asking && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={`Remove screen at ${clockTime(screen.atMs)}${part}`}
+            title="Remove screen"
+            aria-disabled={off}
+            onClick={(event) => remove(screen, event.nativeEvent)}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+        {asking && (
+          <div
+            className="history-confirm"
+            role="group"
+            aria-labelledby={ask}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || off) return;
+              event.preventDefault();
+              leave();
+            }}
+          >
+            <p id={ask}>{ASK_REMOVE_PICTURE}</p>
+            <div className="history-actions">
+              <button
+                type="button"
+                className="secondary-button shared-screens-keep"
+                aria-describedby={ask}
+                aria-disabled={off}
+                onClick={(event) => leave(event.nativeEvent)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="secondary-button history-danger"
+                aria-disabled={off}
+                onClick={(event) => remove(screen, event.nativeEvent, true)}
+              >
+                {removing ? 'Removing…' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        )}
       </li>
     );
   },
   // Each read brings new objects for the same screens. A kept screen is never
-  // edited, and `remove` always acts on what the page holds now.
+  // edited, and `remove` and `leave` always act on what the page holds now.
   (was, now) =>
     was.screen.id === now.screen.id &&
     was.screen.atMs === now.screen.atMs &&
     was.part === now.part &&
-    was.off === now.off,
+    was.off === now.off &&
+    was.asking === now.asking &&
+    was.removing === now.removing,
 );
 
 /** The text from shared screens kept with a meeting, to read and remove.
@@ -75,7 +123,8 @@ export function SharedScreens({
   const id = useId();
   const section = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
-  const [asking, setAsking] = useState(false);
+  /** What the open question is about: all of them, or the ID of one. */
+  const [asking, setAsking] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   // Set before the page renders again, so one press starts one removal.
   const started = useRef(false);
@@ -111,7 +160,7 @@ export function SharedScreens({
     const message = await remove(screen);
     started.current = false;
     setRemoving(false);
-    setAsking(false);
+    setAsking(null);
     // What is under the pointer now is not what was pressed.
     settle();
     if (message) setRefused(message);
@@ -125,8 +174,17 @@ export function SharedScreens({
           : '.shared-screens-all'
         : next;
   };
-  const removeOne = (screen: KeptScreen, press: Event) => {
+  const ask = (what: string, press: Event) => {
+    if (!idle()) return;
+    dropSecondPress(press);
+    setSaid('');
+    setRefused('');
+    setAsking(what);
+    focusNext.current = '.shared-screens-keep';
+  };
+  const removeOne = (screen: KeptScreen, press: Event, sure = false) => {
     const at = all.findIndex((item) => item.id === screen.id);
+    if (all[at]?.picture && !sure) return ask(screen.id, press);
     const next = all[at + 1] ?? all[at - 1];
     void run(
       press,
@@ -136,32 +194,29 @@ export function SharedScreens({
     );
   };
   // Rows are not drawn again for this alone.
-  const latest = useRef(removeOne);
-  latest.current = removeOne;
-  const [removeRow] = useState(
-    () => (screen: KeptScreen, press: Event) => latest.current(screen, press),
-  );
-  const leave = () => {
-    setAsking(false);
-    focusNext.current = '.shared-screens-all';
+  const leave = (press?: Event) => {
+    if (!idle() || !asking) return;
+    if (press) dropSecondPress(press);
+    setAsking(null);
+    focusNext.current = asking === ALL ? '.shared-screens-all' : rowOf(asking);
   };
+  const latest = useRef({ removeOne, leave });
+  latest.current = { removeOne, leave };
+  const [row] = useState(() => ({
+    remove: (screen: KeptScreen, press: Event, sure?: boolean) =>
+      latest.current.removeOne(screen, press, sure),
+    leave: (press?: Event) => latest.current.leave(press),
+  }));
 
   if (!total && !skipped && !said && !refused) return null;
   const shown = open && total > 0;
-  const confirming = asking && (total > 0 || skipped);
+  const confirming = asking === ALL && (total > 0 || skipped);
   const removeAll = !confirming && (shown || (!total && skipped)) && (
     <button
       type="button"
       className="secondary-button history-danger shared-screens-all"
       aria-disabled={off}
-      onClick={(event) => {
-        if (!idle()) return;
-        dropSecondPress(event.nativeEvent);
-        setSaid('');
-        setRefused('');
-        setAsking(true);
-        focusNext.current = '.shared-screens-keep';
-      }}
+      onClick={(event) => ask(ALL, event.nativeEvent)}
     >
       Remove all…
     </button>
@@ -174,7 +229,9 @@ export function SharedScreens({
           screen={screen}
           part={part}
           off={off}
-          remove={removeRow}
+          asking={asking === screen.id}
+          removing={removing && asking === screen.id}
+          {...row}
         />
       ))}
     </ul>
@@ -199,7 +256,7 @@ export function SharedScreens({
               onClick={(event) => {
                 dropSecondPress(event.nativeEvent);
                 setOpen(!open);
-                setAsking(false);
+                setAsking(null);
               }}
             >
               {open ? 'Hide text' : 'Show text'}
@@ -223,7 +280,7 @@ export function SharedScreens({
           role="group"
           aria-labelledby={`${id}-ask`}
           onKeyDown={(event) => {
-            if (event.key !== 'Escape' || !idle()) return;
+            if (event.key !== 'Escape' || off) return;
             event.preventDefault();
             leave();
           }}
@@ -240,11 +297,7 @@ export function SharedScreens({
               className="secondary-button shared-screens-keep"
               aria-describedby={`${id}-ask`}
               aria-disabled={off}
-              onClick={(event) => {
-                if (!idle()) return;
-                dropSecondPress(event.nativeEvent);
-                leave();
-              }}
+              onClick={(event) => leave(event.nativeEvent)}
             >
               Cancel
             </button>

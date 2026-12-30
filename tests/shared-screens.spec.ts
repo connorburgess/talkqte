@@ -459,6 +459,83 @@ for (const where of ['saved', 'current'] as const) {
   });
 }
 
+for (const width of [390, 1320])
+  test(`a screen with a picture asks before it goes, one without does not, at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 880 });
+    const picture = { width: 1600, height: 900, bytes: 180_000 };
+    await saved(page, {
+      screens: [three[0], { ...three[1], picture }, { ...three[2], picture }],
+    });
+    await button(page, 'Show text').click();
+    await pause(page);
+    const ask = section(page).getByRole('group');
+    // A double click opens the question and answers nothing.
+    await doubleClickInPlace(page, removeAt(page, '4:05'));
+    await expect(ask).toHaveAccessibleName(
+      'Remove this picture and its text from the meeting? This cannot be undone.',
+    );
+    await expect(rows(page).nth(1).getByRole('group')).toHaveCount(1);
+    await expect(button(page, 'Cancel')).toBeFocused();
+    await expect(removeAt(page, '4:05')).toHaveCount(0);
+    expect(await fits(page)).toBe(true);
+    const axe = await new AxeBuilder({ page })
+      .include('.shared-screens')
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    await pause(page);
+    expect(await removals(page)).toEqual([]);
+    // Cancel and Escape both leave it, with the focus back on its button.
+    await button(page, 'Cancel').click();
+    await expect(ask).toHaveCount(0);
+    await expect(removeAt(page, '4:05')).toBeFocused();
+    await pause(page);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(ask).toHaveCount(0);
+    await expect(removeAt(page, '4:05')).toBeFocused();
+    expect(await removals(page)).toEqual([]);
+
+    // One without a picture goes at once, also while another asks.
+    await pause(page);
+    await removeAt(page, '12:05').click();
+    await expect(ask).toHaveCount(1);
+    await pause(page);
+    await removeAt(page, '1:05').click();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(ask).toHaveCount(0);
+    expect(await removals(page)).toEqual([three[0].id]);
+
+    // A refusal says so and keeps it; the next yes removes it, once.
+    await pause(page);
+    await page.evaluate(() =>
+      window.screensTest.failNext('The meeting could not be saved.'),
+    );
+    await removeAt(page, '4:05').click();
+    await pause(page);
+    await button(page, 'Remove').click();
+    await expect(section(page).getByRole('alert')).toHaveText(
+      'Not removed. The meeting could not be saved.',
+    );
+    await expect(ask).toHaveCount(0);
+    await expect(removeAt(page, '4:05')).toBeFocused();
+    await pause(page);
+    await removeAt(page, '4:05').click();
+    await pause(page);
+    await doubleClickInPlace(page, button(page, 'Remove'));
+    await expect(section(page).getByRole('status')).toHaveText(
+      'Screen at 4:05 removed.',
+    );
+    await expect(rows(page)).toHaveCount(1);
+    await expect(removeAt(page, '12:05')).toBeFocused();
+    expect(await removals(page)).toEqual([
+      three[0].id,
+      three[1].id,
+      three[1].id,
+    ]);
+  });
+
 test('a meeting changed elsewhere is read again, and nothing is removed', async ({
   page,
 }) => {

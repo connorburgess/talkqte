@@ -17,6 +17,7 @@ import {
   type MeetingRef,
   type MeetingSeries,
 } from '../lib/meetingHistory';
+import { dropSecondPress } from '../lib/secondPress';
 import { useBodyEscape } from '../lib/useBodyEscape';
 import './meeting-series.css';
 
@@ -201,7 +202,11 @@ export function MeetingSeriesPicker({
           type="button"
           className="text-button"
           disabled={busy}
-          onClick={dismiss}
+          onClick={(event) => {
+            // The page is under the pointer now, with its own buttons.
+            dropSecondPress(event.nativeEvent);
+            dismiss();
+          }}
           aria-label="Close Link meetings"
         >
           <X size={16} aria-hidden="true" />
@@ -381,7 +386,10 @@ export function MeetingSeriesPicker({
             type="button"
             className="secondary-button"
             disabled={busy}
-            onClick={dismiss}
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
+              dismiss();
+            }}
           >
             Cancel
           </button>

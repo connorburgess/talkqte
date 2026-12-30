@@ -25,6 +25,14 @@ The first half of **U18**, which was a later candidate until the owner approved 
 
 **Next readiness blocker (U18):** the two switches in the app. **Acceptance check:** with the installed app and made-up meetings, share one of two meetings, connect one MCP client, and see that it lists and reads that one only; unshare it and ask again without restarting the client; turn the feature off and ask again.
 
+## Phone cue test page — 30 December 2026
+
+The first phone experiment (**M1**) had been blocked since 14 November 2026 for want of a page that shows a cue. A development-only [phone cue test page](mobile.md#the-phone-cue-test-page) now shows the companion's card with one invented cue at phone size. It reaches no session, audio, capture or provider, and the build fails if the built app contains it. Nothing here closes a roadmap item, and nothing here says TalkQTE works on a phone.
+
+**Evidence.** Chromium and WebKit tests on a desktop computer with a phone-sized viewport and touch input (`tests/phone-cue.spec.ts`), and a test of the build check. That is emulation. No phone has opened the page, and serving it to another device has not been tried.
+
+**Next readiness blocker (M1):** nobody has seen the cue on a phone beside a call. **Acceptance check:** the [next experiment](mobile.md#next-experiment) run on at least one iPhone and one Android phone beside a fictional Google Meet call, with every line of its record filled in for each phone, OS version, browser and Meet mode, and the server stopped afterwards.
+
 ## Moving the companion, and the docs after #1020 — 30 December 2026
 
 Reviewed the diffs and source of [#1021 to #1036](https://github.com/connorburgess/talkqte/compare/61da42ed...f0628b41) (P3, U6, U10, U13, U17, V4). All are merged. The two entries below cover the meeting window (#1023, #1034) and pictures (#1035). Nothing here closes a roadmap item.
@@ -997,7 +1005,7 @@ Readiness blocker. Until 14 November 2026 the pending native checks of the compa
 What each check needs now:
 
 - **Desktop companion checks** can use a current own-key live build with separately authorized fictional speech, applicable source permissions and disclosed provider costs, or a separately validated development-only fictional source. A debug feature/token-file path is no longer the only live option. A browser stand-in does not establish native focus or microphone release.
-- **The phone experiment** needs a page that shows the companion with a fictional cue. The browser preview alone no longer provides one.
+- **The phone experiment** needs a page that shows the companion with a fictional cue. The browser preview alone no longer provides one. Since 30 December 2026 the [phone cue test page](mobile.md#the-phone-cue-test-page) is that page; see [the note above](#phone-cue-test-page--30-december-2026).
 
 What would unblock them without a microphone: a development-only way to feed the built app or a served page a fictional, clearly labelled simulated session, as the lab's recording stage already does for the companion in a desktop browser through the browser tests' stand-in. That state must never ship as reachable in an ordinary build, never say Live or claim a microphone, and never read real content. Acceptance: one fictional cue appears in the native companion of a development build with no microphone permission requested, labelled as simulated in the app's own words, and the same build's ordinary configuration cannot reach it. Not built; no decision has been made to build it.
 
