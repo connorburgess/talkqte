@@ -1710,7 +1710,7 @@ pub(crate) async fn position_kept_meeting(
 
 /// Lets AI apps on this computer read one kept meeting, or stops that
 /// (`meetings_for_ai_apps`). The meeting's own file holds the choice, and
-/// that mode reads it again at every request. No window may call this yet.
+/// that mode reads it again at every request. Only the notebook may call it.
 #[tauri::command]
 pub(crate) async fn set_kept_meeting_shared_with_ai_apps(
     window: tauri::WebviewWindow,

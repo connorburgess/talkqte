@@ -225,3 +225,81 @@ fn started_with_mcp_the_executable_answers_over_pipes_writes_nothing_and_ends_wh
     assert!(replies.is_empty() && stderr.is_empty());
     assert_eq!(folder.snapshot(), before);
 }
+
+/// Writes three made-up data folders for trying a real MCP client by hand
+/// against a debug build (`TALKQTE_DEV_MCP_DATA_DIR`): the feature off, on
+/// with nothing shared, and on with one of two meetings shared. Run it with
+/// `TALKQTE_CLIENT_CHECK_DIR` naming a folder that is empty or not there
+/// yet: it refuses any other, so that it cannot write into a real one.
+/// `docs/meetings-for-ai-apps.md` says how it was used.
+#[test]
+#[ignore = "writes made-up folders for a manual client check"]
+fn write_made_up_folders_for_a_client_check() {
+    let root = PathBuf::from(
+        std::env::var_os("TALKQTE_CLIENT_CHECK_DIR").expect("TALKQTE_CLIENT_CHECK_DIR is set"),
+    );
+    std::fs::create_dir_all(&root).unwrap();
+    assert!(
+        std::fs::read_dir(&root).unwrap().next().is_none(),
+        "{} is not empty",
+        root.display()
+    );
+    let content = |started_at_ms: u64, lines: &[&str]| Content {
+        started_at_ms,
+        duration_ms: 600_000,
+        notes: "Made-up notes for a client check.".into(),
+        transcript: lines
+            .iter()
+            .enumerate()
+            .map(|(index, text)| Line {
+                at_ms: 4_000 * (index as u64 + 1),
+                end_ms: None,
+                label: None,
+                echo: false,
+                marked: index == 0,
+                speaker_id: None,
+                text: (*text).into(),
+            })
+            .collect(),
+        ..Content::default()
+    };
+    for (name, on, share) in [
+        ("off", false, false),
+        ("on-none-shared", true, false),
+        ("on-one-shared", true, true),
+    ] {
+        let data = root.join(name);
+        std::fs::create_dir_all(&data).unwrap();
+        let app = Store::open(Some(data.join("meetings")), false);
+        let supplier = app
+            .keep(
+                "Supplier call",
+                content(
+                    1_772_550_000_000,
+                    &["We go with Marlow Kitchen.", "Marlow ships on Thursday."],
+                ),
+            )
+            .unwrap()
+            .id;
+        app.keep(
+            "Private review",
+            content(1_772_700_000_000, &["Marlow is over budget."]),
+        )
+        .unwrap();
+        if share {
+            app.set_shared_with_ai_apps(&supplier, true).unwrap();
+        }
+        if on {
+            settings::write(
+                &data.join(settings::FILE_NAME),
+                &settings::Settings {
+                    meetings_for_ai_apps: true,
+                    ..settings::Settings::default()
+                },
+            )
+            .unwrap();
+        }
+        // For the person running the check: the ID to ask for.
+        println!("{name}: Supplier call is {supplier}");
+    }
+}
