@@ -122,7 +122,8 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | Transcript, times from the start                                                                                                                                                                                | The person's name setting                          |
 | You/Them labels, 0-based remote speaker IDs, and custom speaker names                                                                                                                                           | Imported notes and note reminders                  |
 | Likely-echo marks, for lines neither removed nor kept as their own                                                                                                                                              |                                                    |
-| Lines the person marked during the call (`marked` on the line; excluded from exports, search results, Ask, Prior context, providers and companion)                                                              |                                                    |
+| Lines the person marked during the call (`marked` on the line; excluded from exports, search results, Ask, Prior context, providers and companion; [AI apps](meetings-for-ai-apps.md) see a shared meeting's)   |                                                    |
+| Whether [AI apps on this computer](meetings-for-ai-apps.md) may read the meeting (`sharedWithAiApps`; absent unless turned on, and nothing in the app turns it on yet)                                          |                                                    |
 | The person's notes, and the meeting's focus lines (read-only)                                                                                                                                                   | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted                                                                                                                                                     | Cue spend, request text or provider replies        |
 | Counts of the session's cue outcomes (including optional fixed-category quiet-reason counts; no free text or content)                                                                                           |                                                    |
@@ -716,6 +717,8 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `remove_meeting_commitment`      | Removes one commitment, of either kind, from its source `meeting.json`                                                                                                                                                                           |
 | `undo_remove_meeting_commitment` | [Puts the last removed commitment back](#undo-after-removing-a-commitment) as it was, from memory; takes only its ID                                                                                                                             |
 | `list_meeting_commitments`       | Lists surviving commitments of both kinds newest-first across kept meetings with exact-match person filter options                                                                                                                               |
+
+`set_kept_meeting_shared_with_ai_apps` shares a kept meeting with [AI apps on this computer](meetings-for-ai-apps.md), or stops that. It is registered, and no window may call it until its switch is built.
 
 ## Evidence
 

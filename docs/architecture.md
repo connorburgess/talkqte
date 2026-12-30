@@ -149,6 +149,25 @@ With any of these open during a Google Meet call, private text from them can be 
 - **Access.** `kept_screen_picture` gives the notebook window one picture as bytes, and `save_kept_screen_picture` saves one where the person chooses. Both take two IDs and no path. Links are not followed, and a file that is no JPEG within the limits is not read out.
 - **Where it can't go.** A picture's bytes leave the store through those two commands only. Requests, exports, prior context, logs, the live state and the companion have no field for them.
 
+## Meetings for AI apps boundary
+
+`talkqte mcp` is a second program in the same executable. `run` in `lib.rs` asks `meetings_for_ai_apps::asked` first, before a Tauri builder, a window, a state or a plugin exists; only the exact first argument `mcp` selects it, and without it the app starts as before. The mode then serves the Model Context Protocol over standard input and output until input closes. It is off until the person turns it on, and no window can do that yet. [What it reads, its limits and what it does not protect](meetings-for-ai-apps.md).
+
+| Part                               | Holds                                                                                                                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meetings_for_ai_apps.rs`          | The argument, the data folder found without Tauri, and the loop over lines. A panic is caught and its message goes nowhere                                        |
+| `meetings_for_ai_apps/protocol.rs` | JSON-RPC and the protocol's two generations, hand-written: a bounded line, the handshake or per-request versions, tools only, the error for everything else       |
+| `meetings_for_ai_apps/tools.rs`    | Three read-only tools and the fixed bounds of each answer. The one place that decides which fields of a meeting leave                                             |
+| `meeting_history/shared.rs`        | `SharedReader`: the meetings folder opened from another process, read-only, giving shared meetings and nothing else. Also the store's setter for a meeting's flag |
+| `meetings_for_ai_apps_commands.rs` | The commands for the switch in Settings. The setter for one meeting is with the other kept-meeting commands. All three are registered and closed to every window  |
+
+- **No write, by construction.** The mode never calls `Store::open`, whose launch work finishes interrupted saves and deletions. `SharedReader` holds a store without that work and exposes two methods, both reads. It takes no lock file and makes no folder. A test compares the data folder byte for byte around every kind of request, and another starts the real executable and checks the same.
+- **No network, key, capture or update.** Nothing in the three modules reaches `provider_keys`, a transport, a capture adapter or the updater, and Tauri is never started. This is by what the code calls, not by a sandbox: nothing confines the process.
+- **Read again at every call.** `settings.json` and each meeting's `meeting.json` are read for each tool call; nothing is cached between calls. The meeting's own file decides whether it is shared. The copy of that flag in `index.json` is for the notebook's list and is never read for access, because an older build rewrites that list without it.
+- **The same reading path.** One meeting is opened through `Store::open_meeting`, as the export and the saved meeting's Ask open it. Lines come from `meeting_qa::saved_lines` and labels from `Content::line_label`, which the Markdown export now also uses.
+- **Two processes, one folder.** The app replaces a file by renaming a finished copy over it, so the reader sees the old file or the new one. The reader's in-process lock means nothing to the app. Between the app's two renames for one change (the meeting, then the list) the reader can see the new meeting file with the old list. The list tells it only which meetings exist and their order, so the answer is the meeting as it now is. Not checked on Windows outside CI.
+- **The setting follows the file.** The other process reads the file, so `set_meetings_for_ai_apps` undoes and reports a choice that could not be written, where other settings stay in effect until quit.
+
 ## Boundaries
 
 ### Current prototype

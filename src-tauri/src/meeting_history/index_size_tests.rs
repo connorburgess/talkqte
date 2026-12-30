@@ -30,6 +30,7 @@ fn entry(id: String, recordings: usize) -> Summary {
         has_notes: false,
         folder: Some(wide(0, MAX_FOLDER_CHARS)),
         archived: false,
+        shared_with_ai_apps: false,
     }
 }
 
