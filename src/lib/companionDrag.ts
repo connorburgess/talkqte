@@ -27,7 +27,7 @@ const CONTROLS = [
 ].join(',');
 
 /** A control that a press may also drag the companion by: Hold's target,
- * and the bar's status area, which shows its words on a press that stays. */
+ * and on a touch screen the bar's status area, which shows its words on a tap. */
 const TRAVELS = '[data-drags]';
 /** The cue card and the cards that ask something ("Call ended", a call or
  * calendar offer, the end of a session). A tap on a card's words is not a

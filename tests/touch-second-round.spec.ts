@@ -204,72 +204,81 @@ for (const pointer of ['touch', 'mouse'] as const)
       ).toBe(touch);
     });
 
-    test(`a ${touch ? 'tap' : 'click'} on the bar's status shows why cues stopped, in the bar, and a second one puts the bar back`, async ({
-      page,
-    }) => {
-      await stoppedCompanion(page);
-      const status = page.locator('.companion-status');
-      const words = page.locator('.companion-status-words');
-      const word = status.getByText('Limit', { exact: true });
-      const places = () =>
-        page.evaluate(() =>
-          ['.companion-shell', '.companion-bar', '.cue-card'].map(
-            (selector) => {
-              const { x, y, width, height } = document
-                .querySelector(selector)!
-                .getBoundingClientRect();
-              return [selector, x, y, width, height];
-            },
-          ),
+    // The press is for a touch screen: a desktop window is dragged by its
+    // bar, status area included, and a click there does nothing.
+    if (touch)
+      test(`a tap on the bar's status shows why cues stopped, in the bar, and a second one puts the bar back`, async ({
+        page,
+      }) => {
+        await stoppedCompanion(page);
+        const status = page.locator('.companion-status');
+        const words = page.locator('.companion-status-words');
+        const word = status.getByText('Limit', { exact: true });
+        const places = () =>
+          page.evaluate(() =>
+            ['.companion-shell', '.companion-bar', '.cue-card'].map(
+              (selector) => {
+                const { x, y, width, height } = document
+                  .querySelector(selector)!
+                  .getBoundingClientRect();
+                return [selector, x, y, width, height];
+              },
+            ),
+          );
+        const asked = () =>
+          page.evaluate(() => window.microphoneTest.calls.length);
+        const before = await places();
+        const calls = await asked();
+        await expect(words).toHaveCount(0);
+
+        await press(word);
+        await expect(words).toBeVisible();
+        await expect(words).toContainText(REASON);
+        await expect(words).toContainText('Mic on');
+        // In the bar and nowhere else: the window, the bar and the waiting cue
+        // are where they were, and nothing was asked of the app.
+        const bar = (await page.locator('.companion-bar').boundingBox())!;
+        const shown = (await words.boundingBox())!;
+        expect(shown.y).toBeGreaterThanOrEqual(bar.y);
+        expect(shown.y + shown.height).toBeLessThanOrEqual(bar.y + bar.height);
+        expect(await places()).toEqual(before);
+        await expect(card(page)).toBeVisible();
+        await expect(page.locator('.companion-shell')).not.toHaveClass(
+          /is-in-hand/,
         );
-      const asked = () =>
-        page.evaluate(() => window.microphoneTest.calls.length);
-      const before = await places();
-      const calls = await asked();
-      await expect(words).toHaveCount(0);
+        expect(await asked()).toBe(calls);
 
-      await press(word);
-      await expect(words).toBeVisible();
-      await expect(words).toContainText(REASON);
-      await expect(words).toContainText('Mic on');
-      // In the bar and nowhere else: the window, the bar and the waiting cue
-      // are where they were, and nothing was asked of the app.
-      const bar = (await page.locator('.companion-bar').boundingBox())!;
-      const shown = (await words.boundingBox())!;
-      expect(shown.y).toBeGreaterThanOrEqual(bar.y);
-      expect(shown.y + shown.height).toBeLessThanOrEqual(bar.y + bar.height);
-      expect(await places()).toEqual(before);
-      await expect(card(page)).toBeVisible();
-      await expect(page.locator('.companion-shell')).not.toHaveClass(
-        /is-in-hand/,
-      );
-      expect(await asked()).toBe(calls);
-
-      // A second press in the same place: the bar is back, and no control
-      // under the words was pressed.
-      const at = (await word.boundingBox())!;
-      if (touch) await page.touchscreen.tap(at.x + 4, at.y + 4);
-      else await page.mouse.click(at.x + 4, at.y + 4);
-      await expect(words).toHaveCount(0);
-      const pause = page.getByRole('button', { name: 'Pause cues' });
-      const over = (await pause.boundingBox())!;
-      await press(word);
-      await expect(words).toBeVisible();
-      if (touch) await page.touchscreen.tap(over.x + 20, over.y + 20);
-      else await page.mouse.click(over.x + 20, over.y + 20);
-      await expect(words).toHaveCount(0);
-      await expect(pause).toBeVisible();
-      expect(await asked()).toBe(calls);
-      expect(await places()).toEqual(before);
-    });
+        // A second press in the same place: the bar is back, and no control
+        // under the words was pressed.
+        const at = (await word.boundingBox())!;
+        if (touch) await page.touchscreen.tap(at.x + 4, at.y + 4);
+        else await page.mouse.click(at.x + 4, at.y + 4);
+        await expect(words).toHaveCount(0);
+        const pause = page.getByRole('button', { name: 'Pause cues' });
+        const over = (await pause.boundingBox())!;
+        await press(word);
+        await expect(words).toBeVisible();
+        if (touch) await page.touchscreen.tap(over.x + 20, over.y + 20);
+        else await page.mouse.click(over.x + 20, over.y + 20);
+        await expect(words).toHaveCount(0);
+        await expect(pause).toBeVisible();
+        expect(await asked()).toBe(calls);
+        expect(await places()).toEqual(before);
+      });
 
     test(`the bar's words go by themselves (${pointer})`, async ({ page }) => {
       await stoppedCompanion(page);
       await page.clock.install();
       const words = page.locator('.companion-status-words');
-      await press(
-        page.locator('.companion-status').getByText('Limit', { exact: true }),
-      );
+      if (touch)
+        await page
+          .locator('.companion-status')
+          .getByText('Limit', { exact: true })
+          .tap();
+      else {
+        await page.getByRole('button', { name: 'Status in words' }).focus();
+        await page.keyboard.press('Space');
+      }
       await expect(words).toBeVisible();
       await page.clock.fastForward(4_000);
       await expect(words).toBeVisible();
@@ -321,31 +330,75 @@ for (const pointer of ['touch', 'mouse'] as const)
       ]);
     });
 
-    test(`a press on the bar's status that travels still picks the companion up, and shows no words (${pointer})`, async ({
-      page,
-    }) => {
+    test(`a press on the bar's status ${
+      touch
+        ? 'that travels still picks the companion up, and shows no words'
+        : 'picks the companion up at once as before, and a click there shows no words and changes nothing'
+    }`, async ({ page }) => {
       await stoppedCompanion(page);
       const shell = page.locator('.companion-shell');
       const words = page.locator('.companion-status-words');
-      const at = (await page
+      const word = page
         .locator('.companion-status')
-        .getByText('Limit', { exact: true })
-        .boundingBox())!;
-      const dragged = () =>
+        .getByText('Limit', { exact: true });
+      const at = (await word.boundingBox())!;
+      const calls = (name?: string) =>
         page.evaluate(
-          () =>
+          (wanted) =>
             window.microphoneTest.calls.filter(
-              (call) => call === 'drag_companion',
+              (call) => !wanted || call === wanted,
             ).length,
+          name,
         );
+      const places = () =>
+        page.evaluate(() =>
+          ['.companion-shell', '.companion-bar', '.cue-card'].map(
+            (selector) => {
+              const { x, y, width, height } = document
+                .querySelector(selector)!
+                .getBoundingClientRect();
+              return [selector, x, y, width, height];
+            },
+          ),
+        );
+      // The system drags by this attribute in the installed app.
+      expect(
+        await word.evaluate(
+          (element) =>
+            !!element.closest('[data-tauri-drag-region]:not(header)'),
+        ),
+      ).toBe(!touch);
+      if (!touch) {
+        const before = await places();
+        const asked = await calls();
+        await page.mouse.move(at.x + 4, at.y + 4);
+        await page.mouse.down();
+        await expect(shell).toHaveClass(/is-in-hand/);
+        expect(await calls('drag_companion')).toBe(1);
+        await page.mouse.up();
+        await page.evaluate(() => window.liveTest.putDown());
+        await expect(shell).not.toHaveClass(/is-in-hand/);
+        // The click that ended it showed nothing and asked for nothing else.
+        await expect(words).toHaveCount(0);
+        expect(await calls()).toBe(asked + 1);
+        expect(await places()).toEqual(before);
+        await expect(
+          page.getByRole('button', { name: 'Pause cues' }),
+        ).toBeVisible();
+        // Nor does a click once it is put down.
+        await page.mouse.click(at.x + 4, at.y + 4);
+        await page.evaluate(() => window.liveTest.putDown());
+        await expect(words).toHaveCount(0);
+        return;
+      }
       await page.mouse.move(at.x + 4, at.y + 4);
       await page.mouse.down();
       await page.mouse.move(at.x + 7, at.y + 4);
       await expect(shell).not.toHaveClass(/is-in-hand/);
-      expect(await dragged()).toBe(0);
+      expect(await calls('drag_companion')).toBe(0);
       await page.mouse.move(at.x + 10, at.y + 4);
       await expect(shell).toHaveClass(/is-in-hand/);
-      expect(await dragged()).toBe(1);
+      expect(await calls('drag_companion')).toBe(1);
       await page.mouse.up();
       await page.evaluate(() => window.liveTest.putDown());
       await expect(shell).not.toHaveClass(/is-in-hand/);

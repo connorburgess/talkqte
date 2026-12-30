@@ -78,6 +78,7 @@ import { useScreenReading } from './lib/screenReading';
 import { MeetNamesCheck } from './components/MeetNamesCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { copyMarkdownToClipboard } from './lib/copyMarkdown';
+import { useTouchScreen } from './lib/touchScreen';
 import { KeepInHistory } from './components/KeepInHistory';
 import {
   cannotSaveAfterStop,
@@ -599,6 +600,10 @@ function FloatingQuestion() {
       ].filter(Boolean);
   const statusWordsText = statusWords.join(' ');
   const [statusWordsShown, setStatusWordsShown] = useState(false);
+  // A press on the status area is for a touch screen. With a mouse the area
+  // and its glyphs stay the native drag region.
+  const touch = useTouchScreen();
+  const dragRegion = touch ? {} : { 'data-tauri-drag-region': true };
   // They go by themselves: after five seconds, or longer for more words.
   useEffect(() => {
     if (!statusWordsShown) return;
@@ -723,11 +728,17 @@ function FloatingQuestion() {
                 className={`companion-status${
                   live && state.recordingAudio ? ' is-recording' : ''
                 }`}
-                // The status area takes a press: its glyphs' words show in
-                // the bar for a few seconds. A press that travels still picks
-                // the companion up, so nothing here is a native drag region.
-                data-drags
-                onClick={() => setStatusWordsShown((shown) => !shown)}
+                // On a touch screen the status area takes a press: its
+                // glyphs' words show in the bar for a few seconds, and a press
+                // that travels still picks the companion up. With a mouse it
+                // is the native drag region it always was, and a click on it
+                // does nothing.
+                {...(touch
+                  ? {
+                      'data-drags': true,
+                      onClick: () => setStatusWordsShown((shown) => !shown),
+                    }
+                  : dragRegion)}
               >
                 {/* What is being captured, as a glyph with a dot while it
                     is on. Nothing here when nothing is captured. */}
@@ -741,6 +752,7 @@ function FloatingQuestion() {
                         : ''
                     }`}
                     title={statusText}
+                    {...dragRegion}
                   >
                     {appAudio || callOnly ? (
                       <AudioLines size={16} aria-hidden="true" />
@@ -752,6 +764,7 @@ function FloatingQuestion() {
                         className={`status-dot ${
                           listening ? (mic?.activity ?? 'quiet') : 'active'
                         }`}
+                        {...dragRegion}
                         role="img"
                         aria-label={
                           appAudio
@@ -771,11 +784,13 @@ function FloatingQuestion() {
                   <span
                     className="companion-recording"
                     title={`Recording audio on ${thisDevice(platform)}`}
+                    {...dragRegion}
                   >
                     <span
                       className="status-dot is-recording"
                       role="img"
                       aria-label={`Recording audio on ${thisDevice(platform)}`}
+                      {...dragRegion}
                     />
                     {/* The dot is the signal and never leaves while the
                         session records; the word is only shown when no
@@ -784,6 +799,7 @@ function FloatingQuestion() {
                       <strong
                         className="companion-title companion-recording-label"
                         aria-hidden="true"
+                        {...dragRegion}
                       >
                         Rec
                       </strong>
@@ -809,6 +825,7 @@ function FloatingQuestion() {
                         : 'companion-capture'
                     }
                     aria-hidden="true"
+                    {...dragRegion}
                   >
                     {state.modelIssue ? (
                       <CloudAlert size={16} />
@@ -828,6 +845,7 @@ function FloatingQuestion() {
                         modelProvider,
                         state.modelLab,
                       )}
+                      {...dragRegion}
                     >
                       <span aria-hidden="true">
                         {processingIssueWord(state.modelIssue)}
@@ -848,6 +866,7 @@ function FloatingQuestion() {
                           ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
                           : `Cues off: no lines go to ${modelProvider}.`
                       }
+                      {...dragRegion}
                     >
                       {/* The crossed cloud says "cues" for the eye, so one
                           word fits beside it on the 320px bar, where "Cues
@@ -874,6 +893,7 @@ function FloatingQuestion() {
                         ? `Sending recent lines to ${modelProvider}`
                         : `Model cues on: recent lines go to ${modelProvider}`
                     }
+                    {...dragRegion}
                   >
                     {state.model === 'sending' ? (
                       <CloudUpload size={16} aria-hidden="true" />
@@ -883,7 +903,7 @@ function FloatingQuestion() {
                   </span>
                 )}
                 {(microphoneControl || (live && state.cuesPaused)) && (
-                  <strong className="companion-title">
+                  <strong className="companion-title" {...dragRegion}>
                     {microphoneControl ? 'Mic only' : 'Cues off'}
                   </strong>
                 )}
@@ -895,6 +915,7 @@ function FloatingQuestion() {
                     <strong
                       className="companion-title companion-listening"
                       title="Listening: the session started when the call began"
+                      {...dragRegion}
                     >
                       {/* The microphone and its dot already say capture is
                           on; one short word says the session is live, so it
@@ -912,6 +933,7 @@ function FloatingQuestion() {
                   <span
                     className="companion-screen"
                     title="Reading the meeting window on this Mac"
+                    {...dragRegion}
                   >
                     <span aria-hidden="true">Screen</span>
                     <span className="visually-hidden">
@@ -925,11 +947,13 @@ function FloatingQuestion() {
                 <span
                   role="status"
                   className={capturing ? 'visually-hidden' : undefined}
+                  {...dragRegion}
                 >
                   {statusText}
                 </span>
-                {/* For the keyboard and assistive technology. A pointer goes
-                    through it to the glyphs, so their tooltips stay. */}
+                {/* For the keyboard and assistive technology, with a mouse or
+                    on a touch screen. A pointer goes through it to the
+                    glyphs, so their tooltips stay. */}
                 <button
                   type="button"
                   className="companion-status-press"
@@ -938,6 +962,10 @@ function FloatingQuestion() {
                   aria-controls={
                     statusWordsShown ? 'companion-status-words' : undefined
                   }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setStatusWordsShown((shown) => !shown);
+                  }}
                 />
               </div>
               {/* What the glyphs mean, over the bar and inside it: the
