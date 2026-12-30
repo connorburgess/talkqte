@@ -42,9 +42,9 @@ export const ScreenThumb = memo(
     showTime?: boolean;
   }) {
     const button = useRef<HTMLButtonElement>(null);
-    const [loaded, setLoaded] = useState<Loaded | undefined>(() =>
-      pictures.known(screen.id),
-    );
+    const [last, setLast] = useState<{ of: ScreenPictures; loaded: Loaded }>();
+    const loaded =
+      last?.of === pictures ? last.loaded : pictures.known(screen.id);
     const seen = !!loaded;
     useEffect(() => {
       if (seen || !button.current) return;
@@ -53,7 +53,9 @@ export const ScreenThumb = memo(
         ([entry]) => {
           stop();
           stop = entry.isIntersecting
-            ? pictures.want(screen.id, setLoaded)
+            ? pictures.want(screen.id, (loaded) =>
+                setLast({ of: pictures, loaded }),
+              )
             : () => {};
         },
         { rootMargin: '300px' },
@@ -195,6 +197,7 @@ export function ScreenDialog({
   pictures,
   busy,
   show,
+  closed,
   remove,
 }: {
   meeting: string;
@@ -204,13 +207,14 @@ export function ScreenDialog({
   pictures: ScreenPictures;
   busy: boolean;
   show: (screen: string | null) => void;
+  /** It has closed, with this one on screen last. */
+  closed: (screen: string | undefined) => void;
   /** Resolves to a message if it was not removed. */
   remove: (screen: string) => Promise<string | undefined>;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [full, setFull] = useState<{ of: string; loaded: Loaded }>();
-  const [reads, setReads] = useState(0);
   const [asking, setAsking] = useState(false);
   const [working, setWorking] = useState<'save' | 'remove' | null>(null);
   const started = useRef(false);
@@ -235,7 +239,11 @@ export function ScreenDialog({
       element.showModal();
       element.querySelector<HTMLElement>('h2')?.focus();
     }
-    if (!isOpen && element.open) element.close();
+    if (!isOpen && element.open) {
+      element.close();
+      // Only now can the page behind it take the focus.
+      closed(last.current?.screen.id);
+    }
   }, [isOpen]);
   useEffect(() => {
     setAsking(false);
@@ -250,7 +258,7 @@ export function ScreenDialog({
     return () => {
       wanted = false;
     };
-  }, [shown, pictures, reads]);
+  }, [shown, pictures]);
   useLayoutEffect(() => {
     const target = focusNext.current;
     if (!target) return;
@@ -304,9 +312,6 @@ export function ScreenDialog({
     setWorking(null);
     settle();
     if (message) {
-      // Its file can be gone all the same.
-      pictures.forget(screen.id);
-      setReads((count) => count + 1);
       setRefused(message);
       setAsking(false);
       focusNext.current = '.screen-dialog-remove';

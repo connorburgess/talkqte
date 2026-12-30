@@ -50,7 +50,9 @@ const whole = async (bytes: ArrayBuffer) => {
 /** A picture to show, or why there is none. */
 export type Loaded = { src: string } | { problem: string };
 
-/** The pictures of one saved meeting. Small ones are made one after another as
+/** The pictures of one saved meeting, as its files are now. If some may be gone,
+ * the page makes a new one, and everything that shows a picture reads it again.
+ * Small ones are made one after another as
  * they come near the screen, the latest wanted first, and kept as small files.
  * A full one is read when it is opened and not kept. */
 export class ScreenPictures {
@@ -94,9 +96,11 @@ export class ScreenPictures {
     return this.load(screen, whole);
   }
 
-  /** After a removal that did not finish: its file can be gone. */
-  forget(screen: string) {
-    this.made.delete(screen);
+  /** After a removal: lets go of the small pictures of all other screens. */
+  keepOnly(screens: readonly KeptScreen[]) {
+    const kept = new Set(screens.map(({ id }) => id));
+    for (const screen of this.made.keys())
+      if (!kept.has(screen)) this.made.delete(screen);
   }
 
   private async load(

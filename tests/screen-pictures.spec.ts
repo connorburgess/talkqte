@@ -83,6 +83,17 @@ const heading = (page: Page) =>
   dialog(page).getByRole('heading', { level: 2, name: /^Shared screen at/ });
 const act = (page: Page, name: string) =>
   dialog(page).getByRole('button', { name, exact: true });
+/** In the strip and in the transcript alike, once each has come into view. */
+const missingOnPage = async (page: Page, missing: number, shown: number) => {
+  for (const place of [strip(page), page.locator('.transcript')]) {
+    const all = place.locator('.screen-thumb');
+    await expect(all).toHaveCount(missing + shown);
+    for (const picture of await all.all())
+      await picture.evaluate((one) => one.scrollIntoView({ block: 'center' }));
+    await expect(all.locator('img')).toHaveCount(shown);
+    await expect(all.filter({ hasText: 'Missing' })).toHaveCount(missing);
+  }
+};
 const calls = (page: Page, command: string) =>
   page.evaluate(
     (command) =>
@@ -380,11 +391,36 @@ test('a removal that stopped halfway says so and can be finished', async ({
     'This picture is no longer on this Mac. You can remove what is left of it.',
   );
   await expect(act(page, 'Remove…')).toBeFocused();
+  await missingOnPage(page, 1, 2);
   await pause(page);
   await act(page, 'Remove…').click();
   await pause(page);
   await act(page, 'Remove').click();
   await expect(heading(page)).toHaveText('Shared screen at 4:05');
+  await missingOnPage(page, 0, 2);
+});
+
+test('Remove all that stopped halfway leaves no deleted picture on the page', async ({
+  page,
+}) => {
+  await open(page);
+  await missingOnPage(page, 0, 3);
+  await page.getByRole('button', { name: 'Show text' }).click();
+  await pause(page);
+  await page.getByRole('button', { name: 'Remove all…' }).click();
+  await pause(page);
+  const refusal =
+    'Pictures were deleted, but not everything could be. Remove all again.';
+  await page.evaluate(
+    ({ lost, refusal }) => {
+      window.screensTest.lose(...lost);
+      window.screensTest.failNext(refusal);
+    },
+    { lost: [id(1), id(2)], refusal },
+  );
+  await page.getByRole('button', { name: 'Remove all', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(`Not removed. ${refusal}`);
+  await missingOnPage(page, 2, 1);
 });
 
 test('a missing picture is said in the strip and explained when opened', async ({

@@ -946,13 +946,13 @@ export function MeetingHistory({
   };
 
   const pictureOwner = selected?.id;
-  const pictures = useMemo(
-    () =>
-      new ScreenPictures((screen) =>
-        keptScreenPicture(pictureOwner ?? '', screen),
-      ),
-    [pictureOwner],
-  );
+  const readPictures = () =>
+    new ScreenPictures((screen) =>
+      keptScreenPicture(pictureOwner ?? '', screen),
+    );
+  // Counts the removals that did not finish: files can be gone all the same.
+  const [pictureReads, setPictureReads] = useState(0);
+  const pictures = useMemo(readPictures, [pictureOwner, pictureReads]);
   const screens = selected?.screens;
   const picturedScreens = useMemo(() => pictured(screens ?? []), [screens]);
   const [shownPicture, setShownPicture] = useState<string | null>(null);
@@ -961,25 +961,20 @@ export function MeetingHistory({
     pictureOpener.current = from;
     setShownPicture(screen);
   });
-  const showPicture = (screen: string | null) => {
-    if (screen) return setShownPicture(screen);
-    const last = shownPicture;
-    setShownPicture(null);
-    // Back to where it was opened, or to the last one shown there.
-    requestAnimationFrame(() => {
-      const opener = pictureOpener.current;
-      const strip = opener?.closest('.screen-strip');
-      const place = strip ?? document.querySelector('.transcript');
-      const picture = place?.querySelector<HTMLElement>(
-        `[data-picture="${last}"]`,
-      );
-      const target =
-        picture ??
-        (opener?.isConnected ? opener : null) ??
-        document.querySelector<HTMLElement>('#saved-meeting-transcript h2');
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    });
+  // Back to where it was opened, or to the last one shown there.
+  const leavePicture = (last: string | undefined) => {
+    const opener = pictureOpener.current;
+    const strip = opener?.closest('.screen-strip');
+    const place = strip ?? document.querySelector('.transcript');
+    const picture = place?.querySelector<HTMLElement>(
+      `[data-picture="${last}"]`,
+    );
+    const target =
+      picture ??
+      (opener?.isConnected ? opener : null) ??
+      document.querySelector<HTMLElement>('#saved-meeting-transcript h2');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
   // The revision a removed screen left, for what is typed in Ask.
@@ -993,6 +988,7 @@ export function MeetingHistory({
     try {
       const updated = await removeKeptScreens(meetingId, revision, screen);
       if (generation === openRequestRef.current) {
+        pictures.keepOnly(updated.screens ?? []);
         setScreensRemovedAt(updated.revision);
         setSelected((current) =>
           current?.id === meetingId && updated.revision >= current.revision
@@ -1016,6 +1012,8 @@ export function MeetingHistory({
       } catch {
         // The refusal below still says that nothing was removed.
       }
+      if (generation === openRequestRef.current)
+        setPictureReads((count) => count + 1);
       return now === revision
         ? `Not removed. ${failure(problem, 'Try again.')}`
         : 'Not removed: this meeting changed since the page was read. It is shown now as it is saved.';
@@ -2193,7 +2191,8 @@ export function MeetingHistory({
           shown={shownPicture}
           pictures={pictures}
           busy={busy}
-          show={showPicture}
+          show={setShownPicture}
+          closed={leavePicture}
           remove={removeScreens}
         />
 
