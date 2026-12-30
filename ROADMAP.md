@@ -275,7 +275,7 @@ Windows is the next planned desktop platform after the macOS foundation. Paralle
 
 Support joining Google Meet on a phone and receiving prompts during the call. Obtaining the conversation and presenting a prompt are separate capabilities; neither is implemented on mobile. See the [mobile feasibility and acceptance plan](docs/mobile.md).
 
-- [ ] **M1** Validate a readable mobile cue and its controls with fictional context; selected imports may support context, while notes and saving need a separate demonstrated use case.
+- [ ] **M1** Validate a readable mobile cue and its controls with fictional context; selected imports may support context, while notes and saving need a separate demonstrated use case. Since 30 December 2026 a development-only [phone cue test page](docs/mobile.md#the-phone-cue-test-page) shows the companion's card with one invented cue at phone size, with Hold always in view and nothing that needs a key or a hover; it is served only by the development server and the build fails if the built app contains it. Checked in Chromium and WebKit with a phone-sized viewport and touch (`tests/phone-cue.spec.ts`), which is emulation, not a phone. Still open, and what M1 needs: the [next experiment](docs/mobile.md#next-experiment) on real phones beside Google Meet, with each phone, OS version, browser and Meet mode recorded. No phone has opened the page.
 - [ ] **M2** Prove a foreground mobile companion receiving an authenticated, explicitly paired live session feed.
 - [ ] **M3** Validate Meet's own picture-in-picture alongside the companion where the device and app support it.
 - [ ] **M4** Investigate same-phone capture on real devices, with explicit unsupported states when either side of the call is unavailable.

@@ -1,0 +1,249 @@
+/* The phone cue test page (development only; see docs/mobile.md).
+
+   The card is the app's own cue card with the companion's rules. Everything
+   here sits under .phone-cue-page, so nothing in the app changes. The rules
+   under "The card, for touch" are what a phone needs from the card itself;
+   docs/mobile.md lists them as candidates to move into the shared card. */
+
+.phone-cue-page {
+  /* The notch, the rounded corners and the home indicator. Named, so a test
+     can stand in for a device's insets. */
+  --phone-cue-top: env(safe-area-inset-top, 0px);
+  --phone-cue-right: env(safe-area-inset-right, 0px);
+  --phone-cue-bottom: env(safe-area-inset-bottom, 0px);
+  --phone-cue-left: env(safe-area-inset-left, 0px);
+  --phone-cue-pad-top: max(12px, var(--phone-cue-top));
+  --phone-cue-pad-bottom: max(16px, var(--phone-cue-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: 34rem;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: var(--phone-cue-pad-top) max(12px, var(--phone-cue-right))
+    var(--phone-cue-pad-bottom) max(12px, var(--phone-cue-left));
+  background: var(--paper);
+}
+
+/* The companion: its dark shell around the white card, at one height for
+   every state. Sizes that hold text are in rem, so they grow with it. */
+.phone-cue-page .phone-cue-shell {
+  flex: none;
+  box-sizing: border-box;
+  height: min(19rem, 62vh);
+  height: min(19rem, 62dvh);
+  min-height: 11rem;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--companion-border);
+  border-radius: var(--radius-dock);
+  box-shadow: var(--shadow-dock);
+}
+/* While the page is away nothing is drawn in the shell, so the picture a
+   browser keeps of a suspended page holds no cue. */
+.phone-cue-page .phone-cue-shell[data-away] > * {
+  visibility: hidden;
+}
+.phone-cue-page .phone-cue-empty {
+  margin: auto;
+  padding: 16px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--companion-muted);
+}
+.phone-cue-page .phone-cue-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The card, for touch. */
+
+/* Type in rem: a larger text setting enlarges the cue, and the card scrolls
+   inside its one height. The cue is a little larger than on the desktop,
+   where it is set close to a meeting's captions; no label is under 12px. */
+.phone-cue-page .phone-cue-shell .cue-card .cue-scroll {
+  padding: 14px 16px;
+}
+.phone-cue-page .phone-cue-shell .cue-card .cue-lead {
+  margin-bottom: 0.375rem;
+  /* Clear of Dismiss, whose target does not shrink. */
+  padding-right: 32px;
+  font-size: 0.75rem;
+}
+.phone-cue-page .phone-cue-shell .cue-card .cue-line {
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.phone-cue-page .phone-cue-shell .cue-card.cue-long .cue-line {
+  font-size: 1.125rem;
+}
+.phone-cue-page .phone-cue-shell .cue-card.cue-longer .cue-line {
+  font-size: 1rem;
+}
+.phone-cue-page .phone-cue-shell .cue-card .cue-source {
+  font-size: 0.9375rem;
+  line-height: 1.42;
+}
+.phone-cue-page .phone-cue-shell .cue-card .cue-source-label,
+.phone-cue-page .phone-cue-shell .cue-card .question-warning {
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+/* Hold is always in view: there is no pointer to rest on the card. Its
+   target keeps 44px and gives the lines either side a little more room. */
+.phone-cue-page .phone-cue-shell .cue-card .cue-hold {
+  font-size: 0.75rem;
+  opacity: 1;
+}
+.phone-cue-page .phone-cue-shell .cue-card .cue-time {
+  margin-block: -6px;
+  touch-action: manipulation;
+}
+.phone-cue-page .phone-cue-shell .cue-card .dismiss-question {
+  touch-action: manipulation;
+}
+/* The line the cue cites is shown whole; a long one scrolls with the card. */
+.phone-cue-page .phone-cue-shell .cue-card .cue-quote {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+/* A press is shown while it lasts. Where nothing can hover, the hover looks
+   would stay on after a tap, so they are taken back. */
+@media (hover: none) {
+  .phone-cue-page
+    .phone-cue-shell
+    .cue-card
+    .cue-time:hover:not([aria-disabled='true'])
+    .cue-track {
+    height: 3px;
+  }
+  .phone-cue-page
+    .phone-cue-shell
+    .cue-card
+    .cue-time:hover:not([aria-disabled='true'])
+    .cue-fill {
+    background: var(--cue-bar);
+  }
+  .phone-cue-page
+    .phone-cue-shell
+    .cue-card
+    .dismiss-question:hover:not(:disabled) {
+    color: var(--cue-lead);
+    background: transparent;
+  }
+  .phone-cue-page
+    .phone-cue-shell
+    .cue-card
+    .dismiss-question:hover:not(:disabled)
+    svg {
+    rotate: none;
+  }
+}
+.phone-cue-page
+  .phone-cue-shell
+  .cue-card
+  .cue-time:active:not([aria-disabled='true'])
+  .cue-track {
+  height: 5px;
+}
+.phone-cue-page
+  .phone-cue-shell
+  .cue-card
+  .cue-time:active:not([aria-disabled='true'])
+  .cue-fill {
+  background: var(--cue-ink);
+}
+.phone-cue-page
+  .phone-cue-shell
+  .cue-card
+  .dismiss-question:active:not(:disabled) {
+  color: var(--cue-ink);
+  background: var(--hover);
+}
+
+/* The test controls: around the card, never on it, and drawn as a
+   development fixture (a dashed outline all round, as the app marks
+   development-only controls). */
+.phone-cue-page .phone-cue-controls {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-panel);
+}
+.phone-cue-page .phone-cue-controls h1 {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+.phone-cue-page .phone-cue-controls p {
+  max-width: 68ch;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.phone-cue-page .phone-cue-controls .phone-cue-status {
+  color: var(--ink);
+}
+.phone-cue-page .phone-cue-states {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr));
+  gap: 8px;
+}
+.phone-cue-page .phone-cue-states button {
+  min-height: 2.75rem;
+  padding: 6px 10px;
+  font-size: 0.875rem;
+  white-space: normal;
+  touch-action: manipulation;
+}
+.phone-cue-page .phone-cue-states button[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ink-inverse);
+}
+@media (forced-colors: active) {
+  .phone-cue-page .phone-cue-states button[aria-pressed='true'] {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
+
+/* A phone on its side: the card and the controls sit side by side, and the
+   card takes the height there is. */
+@media (orientation: landscape) and (min-width: 36rem) and (max-height: 32rem) {
+  .phone-cue-page {
+    flex-direction: row;
+    align-items: flex-start;
+    max-width: none;
+  }
+  .phone-cue-page .phone-cue-shell {
+    flex: 1 1 0;
+    min-width: 0;
+    height: min(
+      19rem,
+      100vh - var(--phone-cue-pad-top) - var(--phone-cue-pad-bottom)
+    );
+    height: min(
+      19rem,
+      100dvh - var(--phone-cue-pad-top) - var(--phone-cue-pad-bottom)
+    );
+  }
+  .phone-cue-page .phone-cue-controls {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
