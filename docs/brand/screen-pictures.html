@@ -304,7 +304,9 @@
         <h2 class="specimen-name">Open</h2>
         <p>
           Its text beside it, or under it in a narrow window. The left and right
-          arrow keys go to the one before and after.
+          arrow keys go to the one before and after. Every picture is shown
+          whole in a space of one size, and a long text scrolls, so the buttons
+          stay where they are.
         </p>
         <dialog open class="export-dialog screen-dialog" aria-labelledby="p4">
           <div class="dialog-heading">
@@ -365,6 +367,96 @@
                   <path d="m15 18-6-6 6-6" />
                 </svg></button
               ><span aria-hidden="true">1 of 3</span
+              ><button
+                type="button"
+                class="icon-button"
+                aria-label="Next shared screen"
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+            <button type="button" class="secondary-button history-danger">
+              Remove…</button
+            ><button type="button" class="secondary-button">
+              Save picture…
+            </button>
+          </div>
+        </dialog>
+      </article>
+      <article class="history">
+        <h2 class="specimen-name">A tall picture</h2>
+        <p>
+          The same space as a wide one: Next, Previous and Remove… have not
+          moved.
+        </p>
+        <dialog open class="export-dialog screen-dialog" aria-labelledby="p4b">
+          <div class="dialog-heading">
+            <h2 id="p4b">Shared screen at 8:05</h2>
+            <button
+              type="button"
+              class="icon-button"
+              aria-label="Close shared screen"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <div class="screen-dialog-body">
+            <div class="screen-dialog-picture">
+              <img
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27900%27%20height%3D%271200%27%20viewBox%3D%270%200%20900%201200%27%3E%3Crect%20width%3D%27900%27%20height%3D%271200%27%20fill%3D%27%23eef4f2%27%2F%3E%3Ctext%20x%3D%2780%27%20y%3D%27180%27%20font-family%3D%27sans-serif%27%20font-size%3D%2772%27%20fill%3D%27%231c2733%27%3ESite%20checklist%3C%2Ftext%3E%3C%2Fsvg%3E"
+                width="900"
+                height="1200"
+                alt="Shared screen at 8:05. Its text follows."
+              />
+            </div>
+            <section
+              class="screen-dialog-text"
+              aria-labelledby="t4b"
+              tabindex="0"
+            >
+              <h3 id="t4b">Text on this screen</h3>
+              <p dir="auto">Site checklist</p>
+            </section>
+          </div>
+          <div class="dialog-actions">
+            <div class="screen-dialog-steps">
+              <button
+                type="button"
+                class="icon-button"
+                aria-label="Previous shared screen"
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="m15 18-6-6 6-6" />
+                </svg></button
+              ><span aria-hidden="true">2 of 3</span
               ><button
                 type="button"
                 class="icon-button"
@@ -505,7 +597,7 @@
           </div>
           <div class="screen-dialog-body">
             <div class="screen-dialog-picture">
-              <div class="screen-dialog-empty" style="aspect-ratio: 1600 / 900">
+              <div class="screen-dialog-empty">
                 <p>Opening…</p>
               </div>
             </div>
@@ -593,7 +685,7 @@
           </div>
           <div class="screen-dialog-body">
             <div class="screen-dialog-picture">
-              <div class="screen-dialog-empty" style="aspect-ratio: 1600 / 900">
+              <div class="screen-dialog-empty">
                 <p>
                   <svg
                     width="20"
@@ -1180,7 +1272,7 @@
           </div>
           <div class="screen-dialog-body">
             <div class="screen-dialog-picture">
-              <div class="screen-dialog-empty" style="aspect-ratio: 1600 / 900">
+              <div class="screen-dialog-empty">
                 <p>
                   <svg
                     width="20"

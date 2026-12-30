@@ -387,12 +387,7 @@ export function ScreenDialog({
                   }
                 />
               ) : (
-                <div
-                  className="screen-dialog-empty"
-                  style={{
-                    aspectRatio: `${screen.picture.width} / ${screen.picture.height}`,
-                  }}
-                >
+                <div className="screen-dialog-empty">
                   {loaded ? (
                     <p>
                       <ImageOff size={20} aria-hidden="true" />
