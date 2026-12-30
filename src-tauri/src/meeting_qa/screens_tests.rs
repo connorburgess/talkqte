@@ -24,6 +24,7 @@ fn kept(texts: &[&str]) -> Vec<Screen> {
         id: format!("{:032x}", n + 1),
         at_ms: 60_000 * (n as u64 + 1) + 5_000,
         text: (*text).into(),
+        picture: None,
     };
     texts.iter().enumerate().map(screen).collect()
 }
@@ -120,6 +121,38 @@ fn a_question_carries_the_screens_beside_the_whole_transcript() {
         let system = |text: &str| serde_json::to_string(text).unwrap();
         assert!(plain.contains(&system(SYSTEM)) && !plain.contains("screens"));
         assert!(p.body().to_string().contains(&system(&super::system())));
+    }
+}
+
+/// A question gets the text, as if the screens had no pictures. One without
+/// words is no screen to it, so neither note that stands for text is sent.
+#[test]
+fn a_question_never_carries_a_picture() {
+    use crate::screen_text::{NO_TEXT, TEXT_LEFT_OUT};
+    let picture = crate::screen_pictures::Picture {
+        width: 1_600,
+        height: 900,
+        bytes: 2_000,
+    };
+    for provider in 0..3 {
+        let target = target(provider);
+        let plain = kept(&["Café reopens | 14 March", "Budget | £4,200"]);
+        let mut shown = kept(&[
+            "Café reopens | 14 March",
+            "Budget | £4,200",
+            NO_TEXT,
+            TEXT_LEFT_OUT,
+        ]);
+        for screen in &mut shown {
+            screen.picture = Some(picture);
+        }
+        let body = |screens: &[Screen]| {
+            let prepared = asked(screens, "When does it reopen?", &target);
+            prepared.body().to_string()
+        };
+        assert_eq!(body(&shown), body(&plain));
+        // With pictures alone, it is a question without screens.
+        assert_eq!(body(&shown[2..]), body(&[]));
     }
 }
 

@@ -1292,9 +1292,24 @@ pub enum Error {
     /// Another one was made from a line with the same time and words.
     LineCommitmentTwin,
     MarkRevision,
+    /// The picture of a shared screen has no file.
+    PictureMissing,
+    /// A removal deleted the picture, and then could not remove its entry.
+    PictureGone,
+    /// As `PictureGone`, of all of them: some are deleted, or every one.
+    PicturesGone,
 }
 
 impl Error {
+    /// Pictures were deleted and the rest of the removal was refused.
+    fn pictures_gone(all: bool) -> Self {
+        if all {
+            Self::PicturesGone
+        } else {
+            Self::PictureGone
+        }
+    }
+
     pub fn message(self) -> &'static str {
         match self {
             Error::CurrentMeeting => "The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.",
@@ -1316,6 +1331,9 @@ impl Error {
             Error::PendingRecovery => "Keep or discard the undecided recovery first, then restart TalkQTE before deleting meetings.",
             Error::Revision => "This meeting changed. Reopen it before saving your edit.",
             Error::MarkRevision => "This meeting changed, so its marks were left as they are. Try again.",
+            Error::PictureMissing => concat!("This picture is no longer on ", crate::platform::this_device!(), "."),
+            Error::PictureGone => "The picture was deleted, but the rest could not be. Remove it again.",
+            Error::PicturesGone => "Pictures were deleted, but not everything could be. Remove all again.",
             Error::SummaryEdit => "Use 1 to 40,000 characters of meeting notes, without control characters other than tabs and line breaks.",
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
             Error::Invalid => "This meeting is too large to keep.",
@@ -1546,8 +1564,12 @@ enum Found {
 }
 
 fn read_meeting(path: &Path, id: &str) -> Found {
-    read_bounded(path, MAX_MEETING_BYTES)
-        .map_or(Found::Unreadable, |bytes| parse_meeting(&bytes, id))
+    let mut found = read_bounded(path, MAX_MEETING_BYTES)
+        .map_or(Found::Unreadable, |bytes| parse_meeting(&bytes, id));
+    if let (Found::Meeting(meeting), Some(dir)) = (&mut found, path.parent()) {
+        meeting.content.find_pictures(dir);
+    }
+    found
 }
 
 fn parse_meeting(bytes: &[u8], id: &str) -> Found {
@@ -1856,11 +1878,14 @@ mod ownership;
 pub(crate) use ownership::LetGo;
 mod recording_lock;
 mod recovery_guard;
+#[cfg(test)]
+pub(crate) use recovery_guard::interrupt;
 mod removed_commitment;
 mod resumed_audio;
 pub(crate) use resumed_audio::{real_dir, Attached};
 mod calendar_series;
 mod next_call;
+mod screen_pictures;
 mod screens;
 pub(crate) use screens::Opened;
 mod search;
@@ -1928,6 +1953,7 @@ pub struct Store {
     availability: Mutex<Availability>,
     captures: Mutex<ownership::Captures>,
     recording_locks: recording_lock::Held,
+    pictures: screen_pictures::Waiting,
     refused_saves: Mutex<Vec<first_save::Refused>>,
     /// The last commitment removed, for Undo. In memory only.
     removed_commitment: Mutex<Option<removed_commitment::Removed>>,
@@ -1976,6 +2002,7 @@ impl Store {
             availability: Mutex::new(availability),
             captures: Mutex::default(),
             recording_locks: recording_lock::Held::default(),
+            pictures: screen_pictures::Waiting::default(),
             refused_saves: Mutex::default(),
             removed_commitment: Mutex::default(),
             lock: Mutex::new(()),
@@ -2478,7 +2505,24 @@ impl Store {
         self.publish_copy(title, content, None, bind)
     }
 
+    /// As `publish`. The pictures that wait for the meeting then join it.
     fn publish_copy<P: KeepPublication>(
+        &self,
+        title: &str,
+        content: Content,
+        reviewed: Option<(&str, Option<&RecoveredAudio>)>,
+        bind: impl FnOnce(&str) -> Result<P, Error>,
+    ) -> Result<Summary, Error> {
+        let pictures = content.screens.iter().any(|s| s.picture.is_some());
+        let ids = screens::ids(&content.screens);
+        let summary = self.publish(title, content, reviewed, bind)?;
+        if pictures {
+            self.settle_new_pictures(&summary.id, &ids);
+        }
+        Ok(summary)
+    }
+
+    fn publish<P: KeepPublication>(
         &self,
         title: &str,
         mut content: Content,
@@ -2735,6 +2779,7 @@ impl Store {
                 return Err(Error::Write);
             }
         }
+        self.settle_pictures(root, &meeting.id, &meeting.content.screens);
         self.record_cue_history_outcome(outcome);
         Ok(())
     }
@@ -3460,8 +3505,10 @@ impl Store {
         // Size never blocks a deletion: the list then stays as it is, as after
         // a failed rename below.
         let prepared = Self::prepare_index_if_it_fits(&root, &index_data)?;
+        let mut pictures = Vec::new();
         let mut ids: Vec<String> =
             if let Found::Meeting(meeting) = read_meeting(&Self::meeting_path(&root, id), id) {
+                pictures = screens::ids(&meeting.content.screens);
                 meeting
                     .content
                     .recording_ids
@@ -3504,13 +3551,20 @@ impl Store {
         if let Some(copy) = Self::read_recovery_at(&root).filter(|r| !deleted.permits(r)) {
             // A pending answer can own the offer instead of the notebook.
             // Retire the revoked checkpoint's audio even in that interval.
-            if let Some(dir) = copy.recording.and_then(|a| self.recording_dir(&a.folder)) {
+            if let Some(dir) = copy
+                .recording
+                .as_ref()
+                .and_then(|a| self.recording_dir(&a.folder))
+            {
                 self.discard_recording(&dir);
             }
             // A failed unlink is safe: readers and writers consult the same record.
             let _ = fs::remove_file(root.join(RECOVERY));
+            pictures.extend(screens::ids(&copy.content.screens));
         }
         self.remove_deleted_copies(&root, &deleted);
+        // Those a refused move left outside the meeting's folder.
+        self.drop_waiting(&root, &pictures, None);
         first_save::drop_deleted(&root, &deleted, &index_data.meetings);
         // The move already committed the deletion. If the cache rename
         // fails, read_index_data filters the retired ID until the next write.
@@ -3896,6 +3950,7 @@ impl Store {
             }
         }
         self.release_every_recording();
+        self.release_pictures();
         let deleted = Deleted::remove(&root, &self.deletion_epoch, None, ids)?;
         self.drop_removed(None);
         if let Ok(mut refused) = self.refused_saves.lock() {

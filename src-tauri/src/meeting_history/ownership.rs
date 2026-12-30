@@ -218,8 +218,15 @@ impl Store {
             .is_ok_and(|captures| ids.iter().any(|id| captures.unsaved.contains(id)))
     }
 
+    /// Whether any save was asked for in this run, and failed.
+    pub(super) fn any_save_failed(&self) -> bool {
+        self.captures
+            .lock()
+            .map_or(true, |captures| !captures.unsaved.is_empty())
+    }
+
     /// Only a failed update leaves a copy that names a kept meeting.
-    fn save_wanted(&self, copy: &Recovery) -> bool {
+    pub(super) fn save_wanted(&self, copy: &Recovery) -> bool {
         copy.kept_id.is_some() || self.save_outstanding(&copy.content.recording_ids)
     }
 

@@ -118,7 +118,10 @@ test('Allow asks macOS once, and says what to do until access is there', async (
   await expect(toggle(page)).toBeFocused();
   await expect(needsAccess(page)).toBeVisible();
   await expect(section(page).getByRole('status')).toContainText(
-    'System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen TalkQTE.',
+    'If macOS shows a message, answer that first. Then, in System Settings → Privacy & Security → Screen & System Audio Recording, turn on TalkQTE.',
+  );
+  await expect(section(page).getByRole('status')).toContainText(
+    'Then quit and reopen TalkQTE.',
   );
   expect(await asked(page)).toBe(1);
   expect(await changes(page)).toEqual([
@@ -131,6 +134,55 @@ test('Allow asks macOS once, and says what to do until access is there', async (
   });
   await expect(needsAccess(page)).toHaveCount(0);
   await expect(toggle(page)).toBeChecked();
+});
+
+test('without access there is a way to System Settings, which only the person takes', async ({
+  page,
+}) => {
+  await settings(page);
+  const open = section(page).getByRole('button', {
+    name: 'Open System Settings',
+  });
+  await expect(open).toHaveCount(0);
+  // The button comes where Allow was: a double click must not press it.
+  await doubleClickInPlace(page, allow(page));
+  await expect(open).toBeVisible();
+  await expect(section(page).getByRole('status')).toContainText(
+    'If it isn’t in that list, press + below the list and add it',
+  );
+  await pause(page);
+  expect(await changes(page)).toEqual([
+    { command: 'allow_screen_reading', args: {} },
+  ]);
+  await open.click();
+  await expect
+    .poll(async () => (await changes(page)).map(({ command }) => command))
+    .toEqual(['allow_screen_reading', 'open_screen_reading_settings']);
+  expect(await asked(page)).toBe(1);
+  await page.evaluate(() => window.screenReadingTest.failNext('No.'));
+  await open.click();
+  await expect(section(page).getByRole('alert')).toHaveText(
+    'Could not open System Settings.',
+  );
+  await open.click();
+  await expect(section(page).getByRole('alert')).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page })
+    .include('section[aria-labelledby="screen-reading-title"]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(violations).toEqual([]);
+  await toggle(page).click();
+  await expect(open).toHaveCount(0);
+  // On again without access, and gone once macOS gives it.
+  await pause(page);
+  await toggle(page).click();
+  await expect(open).toBeVisible();
+  await page.evaluate(() => {
+    window.screenReadingTest.grant('granted');
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(open).toHaveCount(0);
+  expect(await asked(page)).toBe(1);
 });
 
 test('access macOS already gives changes nothing until the press, which then only turns it on', async ({

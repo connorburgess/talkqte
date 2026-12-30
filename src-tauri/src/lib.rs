@@ -152,6 +152,7 @@ mod provider_key_commands;
 pub mod provider_keys;
 mod recording_lifecycle;
 mod saved_meeting_notes;
+mod screen_pictures;
 mod screen_reader;
 mod screen_reader_commands;
 #[cfg(target_os = "macos")]
@@ -3861,6 +3862,8 @@ fn run_application() {
             meeting_history_commands::edit_kept_meeting_notes,
             meeting_history_commands::set_kept_line_mark,
             meeting_history_commands::remove_kept_screens,
+            meeting_history_commands::kept_screen_picture,
+            meeting_history_commands::save_kept_screen_picture,
             meeting_history_commands::session_screens,
             meeting_history_commands::remove_session_screens,
             saved_meeting_notes::commands::saved_notes_plan,
@@ -3923,6 +3926,7 @@ fn run_application() {
             screen_reader_commands::screen_reading_status,
             screen_reader_commands::allow_screen_reading,
             screen_reader_commands::set_screen_reading,
+            screen_reader_commands::open_screen_reading_settings,
             screen_reader_commands::stop_screen_reading,
             meet_names_commands::meet_names_check,
             meet_names_commands::meet_names_request_access,
@@ -3940,6 +3944,7 @@ fn run_application() {
             provider_key_commands::transcription_language,
             provider_key_commands::set_transcription_language,
             companion::companion_anchor,
+            companion::drag_companion,
             pick_context_file,
             read_context_file_path,
             import_context_notes,
@@ -6750,7 +6755,7 @@ mod prepared_meeting_lifecycle_tests {
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("prepared-meetings.json");
         let store = prepared_meetings::Store::open(Some(file.clone()));
-        let now = 1_796_000_000;
+        let now = prepared_meetings::now_s();
         let plan = SeriesFingerprint::of(
             Provider::Google,
             "acct-fictional",

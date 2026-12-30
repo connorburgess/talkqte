@@ -1,7 +1,12 @@
 //! The screens kept with the running or ended session. See `screen_text` for
-//! what one is, and `screen_reader` for where they come from.
+//! what one is, `screen_reader` for where they come from, and
+//! `screen_pictures` for the pictures that one can have.
 use super::Engine;
-use crate::{meeting_history::Content, screen_text::Screen};
+use crate::{
+    meeting_history::Content,
+    screen_pictures::Shown,
+    screen_text::{admit_at, fit, pieces, settle::Sample, NotKept, Screen, NO_TEXT},
+};
 use serde::Serialize;
 
 /// For the notebook: how many screens this meeting has, and a number that
@@ -26,6 +31,18 @@ pub struct SessionScreens {
     pub earlier: Vec<Screen>,
 }
 
+/// The coarse sample of each kept picture, by the screen's ID.
+pub(super) type Samples = Vec<(String, Sample)>;
+
+/// What a picture's screen holds as text.
+fn words_or_note(text: String) -> String {
+    if text.trim().is_empty() {
+        NO_TEXT.into()
+    } else {
+        text
+    }
+}
+
 impl Engine {
     /// The one way into the store, for the app's tick alone
     /// (`Runtime::tend_screen_reader`), which takes readings from
@@ -36,8 +53,8 @@ impl Engine {
         reading: &crate::screen_text::reader::Reading,
         names: &[String],
         lab_run: bool,
-    ) -> Result<(), crate::screen_text::NotKept> {
-        use crate::screen_text::{admit, fit, pieces, NotKept};
+    ) -> Result<(), NotKept> {
+        use crate::screen_text::admit;
         let running = self.state.live
             && !self.live_stopping
             && self.state.status == super::Status::Running
@@ -57,8 +74,66 @@ impl Engine {
             id: crate::meeting_history::new_id().map_err(|_| NotKept::NoSession)?,
             at_ms: reading.at_ms,
             text,
+            picture: None,
         };
         self.screens.push(screen);
+        self.screens_dropped += fit(&mut self.screens);
+        self.screens_changed();
+        Ok(())
+    }
+
+    /// Whether a screen with a picture may be kept now, and if so, whether the
+    /// meeting has room for the picture. For `screen_pictures::keep` alone.
+    pub(crate) fn admit_shown(&self, shown: &Shown, lab_run: bool) -> Result<bool, NotKept> {
+        let reading = &shown.reading;
+        let running = self.state.live
+            && !self.live_stopping
+            && self.state.status == super::Status::Running
+            && self.state.session == reading.session;
+        if lab_run || !running {
+            return Err(NotKept::NoSession);
+        }
+        let text = pieces::arrange(&reading.pieces);
+        let removed = &self.screens_removed_text;
+        if removed.covers(&text) || removed.covers_picture(&shown.sample) {
+            return Err(NotKept::Removed);
+        }
+        admit_at(&self.screens, reading.at_ms)?;
+        // Two charts can have the same words, or none. If the last one has no
+        // sample, its words decide.
+        let same = self.screens.last().is_some_and(|last| {
+            let sample = self.screen_samples.iter().find(|(id, _)| *id == last.id);
+            sample.map_or(last.text == text, |(_, sample)| {
+                sample.agrees(&shown.sample) && last.text == words_or_note(text.clone())
+            })
+        });
+        if same {
+            return Err(NotKept::Same);
+        }
+        let earlier = self.resumed.iter().flat_map(|r| &r.earlier.screens);
+        Ok(crate::screen_pictures::room(earlier.chain(&self.screens)))
+    }
+
+    /// Adds the screen whose picture was written as `id`, if it still may be
+    /// kept. For `screen_pictures::keep` alone.
+    pub(crate) fn keep_shown(
+        &mut self,
+        id: &str,
+        shown: &Shown,
+        lab_run: bool,
+    ) -> Result<(), NotKept> {
+        if !self.admit_shown(shown, lab_run)? {
+            // Only another screen, kept meanwhile, can have taken the room.
+            return Err(NotKept::TooSoon);
+        }
+        self.screens.push(Screen {
+            id: id.to_owned(),
+            at_ms: shown.reading.at_ms,
+            text: words_or_note(pieces::arrange(&shown.reading.pieces)),
+            picture: Some(shown.jpeg.picture()),
+        });
+        self.screen_samples
+            .push((id.to_owned(), shown.sample.clone()));
         self.screens_dropped += fit(&mut self.screens);
         self.screens_changed();
         Ok(())
@@ -104,9 +179,16 @@ impl Engine {
             let earlier = self.resumed.iter().flat_map(|r| &r.earlier.screens);
             let held = self.screens.iter().chain(earlier);
             for screen in held.filter(|screen| ids.contains(&screen.id)) {
-                self.screens_removed_text.add(&screen.text);
+                if screen.has_words() {
+                    self.screens_removed_text.add(&screen.text);
+                }
+                let mut samples = self.screen_samples.iter();
+                if let Some((_, sample)) = samples.find(|(id, _)| *id == screen.id) {
+                    self.screens_removed_text.add_picture(sample.clone());
+                }
             }
         }
+        self.screen_samples.retain(|(id, _)| !ids.contains(id));
         let gone = |screen: &Screen| ids.contains(&screen.id);
         self.screens.retain(|screen| !gone(screen));
         if let Some(resumed) = &mut self.resumed {
@@ -125,11 +207,17 @@ impl Engine {
         content.screens.retain(|screen| !removed(screen));
     }
 
+    #[cfg(test)]
+    pub(crate) fn push_screen_for_test(&mut self, screen: Screen) {
+        self.screens.push(screen);
+    }
+
     /// For a new session, or one that turned out empty.
     pub(super) fn clear_screens(&mut self) {
         self.screens.clear();
         self.screens_removed.clear();
         self.screens_removed_text.clear();
+        self.screen_samples.clear();
         self.screens_dropped = 0;
         self.screen_edits = 0;
         self.state.screens = None;

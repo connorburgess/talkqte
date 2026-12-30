@@ -1149,6 +1149,9 @@ pub struct Engine {
     screens_removed: Vec<String>,
     /// What their text was, so that it is not read again in this session.
     screens_removed_text: crate::screen_text::Removed,
+    /// What this run knows of the look of each kept picture, so that a removed
+    /// one is known again. In memory only.
+    screen_samples: screens::Samples,
     /// Screens kept or removed, so the recovery writer copies either.
     screen_edits: u64,
     /// Zero until Focus changes during this session. Distinguishes an
@@ -1318,6 +1321,7 @@ impl Engine {
             screens_dropped: 0,
             screens_removed: Vec::new(),
             screens_removed_text: Default::default(),
+            screen_samples: Vec::new(),
             screen_edits: 0,
             focus_edits: 0,
             ended_automatically: None,

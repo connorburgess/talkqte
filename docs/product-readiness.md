@@ -6,6 +6,19 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## A place for pictures of shared screens — 29 December 2026
+
+The first step towards keeping what others show, as pictures (**U10**). The item stays open.
+
+- **What the person can do.** Nothing new: no part of TalkQTE takes a picture, so no meeting has one.
+- **What is built.** [The files and their limits](meeting-history.md#pictures-of-shared-screens), and the page of a saved meeting: a strip above the transcript, each picture at its moment, the full picture with its text, **Save picture…** and **Remove…**.
+
+**Evidence.** Rust tests with made-up pictures for each way a meeting is saved, left, resumed, deleted or interrupted, and Chromium and WebKit tests of the page. No screen was captured.
+
+**Capability and documentation review.** PRIVACY.md, [meeting history](meeting-history.md), [architecture](architecture.md#pictures-of-shared-screens), [Ask](live-questions.md), the [release path](release-path.md), the roadmap and the [specimen sheets](brand/index.html) were changed. README needs no change: it says nothing that this makes wrong.
+
+**Next readiness blocker (U10):** nothing takes a picture. **Acceptance check:** in a call in Meet and in Zoom, with the setting on, each new slide appears once at its moment, shows only what was shared, and is gone from the disk after **Remove…**.
+
 ## Reading the meeting window — 27 December 2026
 
 The second half of text from a shared screen (**U10**), macOS only. The item stays open.
@@ -207,8 +220,8 @@ This came with [one press during a call](#settings-one-press-and-shared-screen-t
 This came with [reading the meeting window](#reading-the-meeting-window--27-december-2026). Only the owner grants the permission. Use fictional slides in calls between your own accounts:
 
 42. **Reading the meeting window.**
-    - **Permission.** Launch, start and stop a session: macOS must not ask to record the screen. Press **Allow**: macOS must ask once, and Settings must say to turn it on and reopen. Turn it on, quit and reopen: the words must be gone and the switch on.
-    - **The right window.** In Google Meet in Chrome and in Zoom, share a slide from the second account, with another document window open. The companion must say **Screen**. **Show text** in Ask must hold the slide's words and nothing from the other window, TalkQTE or a notification on this Mac. Record what else was read, such as names or chat. In Chrome, no tab title, address or bookmark may be in it. Repeat in full screen without the browser's bar, and in a Teams call: nothing may be read.
+    - **Permission.** Launch, start and stop a session: macOS must not ask to record the screen. Press **Allow**: macOS must ask once, with System Settings not opened over it, and Settings must say to turn it on and reopen. On macOS 27.3 or later, record whether macOS asked. **Open System Settings** must open Screen & System Audio Recording; if TalkQTE isn't listed, add it with **+**. Turn it on, quit and reopen: the words must be gone and the switch on.
+    - **The right window.** In Google Meet in Chrome and in Zoom, once with Zoom in another language, share a slide from the second account, with another document window open. The companion must say **Screen**. **Show text** in Ask must hold the slide's words and nothing from the other window, TalkQTE or a notification on this Mac. Record what else was read, such as names or chat. In Chrome, no tab title, address or bookmark may be in it. Repeat in full screen without the browser's bar, and in a Teams call: nothing may be read.
     - **Beside the call.** In Chrome, put a second page beside the call in the same window, then show tabs at the side and a side panel. Their words are expected in the list: check that the warning in Settings covers what was kept.
     - **Another tab.** In Chrome, switch to a tab that is not the call, then back. That tab's words must not be in the list.
     - **Turn it off.** Choose **Turn off for this session**, pause and resume cues, and change the slide: no screen may be added. The next session must read again. Turn the switch off during a session: reading must stop at once.

@@ -28,7 +28,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-pub(super) fn interrupt(point: &str) {
+pub(crate) fn interrupt(point: &str) {
     if let Some((_, work)) = DURING.with(|slot| slot.borrow_mut().take_if(|(at, _)| *at == point)) {
         work();
     }
@@ -264,6 +264,7 @@ impl Store {
         }
         #[cfg(test)]
         interrupt("after publication");
+        self.settle_pictures(&root, parent, &meeting.content.screens);
         if let Some(offset) = lost {
             let _ = self.note_missing_audio_locked(parent, offset);
         }
@@ -378,6 +379,9 @@ impl Store {
                 if self.recording_present(&dir).unwrap_or(true) {
                     return;
                 }
+            }
+            if let Some(root) = &self.root {
+                self.drop_waiting(root, &screens::ids(&copy.content.screens), Some(path));
             }
             let _ = fs::remove_file(path);
         }
@@ -616,6 +620,7 @@ impl Store {
         let keeps_audio = saved && self.checkpoint_keeps_audio(&copy);
         if !keeps_audio && copy.is_offered_as(offer) {
             let _ = fs::remove_file(root.join(RECOVERY));
+            self.drop_waiting(root, &screens::ids(&copy.content.screens), None);
         }
     }
 
@@ -773,6 +778,7 @@ impl Store {
             let uncertain = self.uncertain_recovery(&original);
             let separate = uncertain || self.outlasts_its_meeting(&original);
             let mut content = original.content;
+            let recordings = content.recording_ids.clone();
             if let Some(parent) = original.kept_id.as_deref().filter(|_| !separate) {
                 let (summary, indexed) =
                     self.publish_linked(parent, id, content, original.recording.as_ref())?;
@@ -797,6 +803,7 @@ impl Store {
                     Some((id, original.recording.as_ref())),
                     |_| Ok(()),
                 )?;
+                self.repeat_pictures(&summary.id, parent, &recordings);
                 Some(summary)
             }
         } else {

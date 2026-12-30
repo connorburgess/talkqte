@@ -2584,6 +2584,29 @@ svg {
   gap: 4px;
   overflow: hidden;
 }
+/* The companion is picked up by any part that is not a control and does not
+   scroll. The pointer says so; while it is held its edge is a little
+   lighter. Nothing in it moves, and nothing here is animated. */
+.companion-shell {
+  cursor: grab;
+}
+.companion-shell.is-in-hand {
+  border-color: var(--companion-quiet);
+}
+.companion-shell.is-in-hand,
+.companion-shell.is-in-hand * {
+  cursor: grabbing;
+}
+.companion-shell
+  :is(
+    .companion-transcript-scroll,
+    .companion-list-scroll,
+    .dock-notes-peek-scroll,
+    .cue-card.fades-start .cue-scroll,
+    .cue-card.fades-end .cue-scroll
+  ) {
+  cursor: auto;
+}
 /* One quiet line above the card: what is being captured, then the few
    controls, as muted glyphs that brighten under the pointer or the
    keyboard. Every glyph keeps at least 3:1 against the bar at rest. */

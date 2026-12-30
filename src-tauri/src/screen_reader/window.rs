@@ -4,8 +4,9 @@
 //! is the call: Google Meet in a browser whose tabs and address stand across
 //! the top (`page` then keeps the page's text alone), and Zoom. No window, or
 //! more than one with such a title, and nothing is read. What the rules know
-//! of each title is from ordinary use of the apps and not from a check
-//! against them; a title that is not as expected means that nothing is read.
+//! of each title is from ordinary use of the apps, and for Zoom from its own
+//! text files, not from a check against a call; a title that is not as
+//! expected means that nothing is read.
 //!
 //! No other app is read. In Teams a chat in its own window has a title of the
 //! same form as a meeting, and for the rest no title that marks a call is
@@ -140,13 +141,52 @@ fn meeting_code(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
 }
 
-/// "Zoom Meeting", "Zoom Meeting 40-Minutes", "Zoom Webinar". Not "Zoom
-/// Workplace", the app's main window, and not "Chat".
+/// What Zoom calls its meeting and webinar windows, in each language it has:
+/// `LN_Meeting_Title_148329` and `LN_Webinar_Title_148329` in the text files
+/// (`Localizable.strings`) of Zoom 7.2.5 (90525) for macOS. No other text in
+/// those files is the same as one of these.
+const ZOOM_CALLS: &[&str] = &[
+    "Zoom Meeting", // also German and Indonesian
+    "Zoom Webinar", // also Indonesian, Dutch and Swedish
+    "Zoom-Webinar", // German
+    "Reunión de Zoom",
+    "Seminario web de Zoom",
+    "Réunion Zoom",
+    "Webinaire Zoom",
+    "Riunione Zoom",
+    "Webinar Zoom", // Italian and Portuguese
+    "Zoom ミーティング",
+    "Zoom ウェビナー",
+    "Zoom 회의",
+    "Zoom 웨비나",
+    "Zoom-vergadering",
+    "Spotkanie Zoom",
+    "Webinar w Zoomie",
+    "Reunião Zoom",
+    "Конференция Zoom",
+    "Вебинар Zoom",
+    "Zoom-möte",
+    "Zoom Toplantısı",
+    "Zoom Web Semineri",
+    // Vietnamese: with the accents apart, as in Zoom's file, and as one.
+    "Cu\u{f4}\u{323}c ho\u{323}p Zoom",
+    "Cu\u{1ed9}c h\u{1ecd}p Zoom",
+    "Hội thảo trực tuyến Zoom",
+    "Zoom会议",
+    "Zoom网络研讨会",
+    "Zoom會議",
+    "Zoom網路研討會",
+];
+
+/// One of these names and nothing more, except "Zoom Meeting 40-Minutes". With
+/// more it can be another window: in French "Réunion Zoom de Ana" is what a
+/// meeting that Ana plans is called. Not "Zoom Workplace", the app's main
+/// window, and not "Chat".
 fn names_zoom(title: &str) -> bool {
-    ["Zoom Meeting", "Zoom Webinar"].iter().any(|name| {
-        title
-            .trim()
-            .strip_prefix(name)
-            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
-    })
+    let title = title.trim();
+    ZOOM_CALLS.contains(&title)
+        || title
+            .strip_prefix("Zoom Meeting ")
+            .and_then(|rest| rest.strip_suffix("-Minutes"))
+            .is_some_and(|limit| !limit.is_empty() && limit.bytes().all(|b| b.is_ascii_digit()))
 }

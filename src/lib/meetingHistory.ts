@@ -68,6 +68,8 @@ export interface KeptScreen {
   id: string;
   atMs: number;
   text: string;
+  /** Its size, if the meeting holds a picture of it. Nothing takes one yet. */
+  picture?: { width: number; height: number; bytes: number };
 }
 
 /** The current meeting's: this session's, on its own clock, and those of the
@@ -419,6 +421,18 @@ export function removeKeptScreens(
     revision,
     screen: screen ?? null,
   });
+}
+
+/** The picture of one screen of a saved meeting, as a JPEG. */
+export function keptScreenPicture(id: string, screen: string) {
+  if (!desktop) return browserOnly();
+  return invoke<ArrayBuffer>('kept_screen_picture', { id, screen });
+}
+
+/** Saves it where the person chooses. False if they chose nothing. */
+export function saveKeptScreenPicture(id: string, screen: string) {
+  if (!desktop) return browserOnly();
+  return invoke<boolean>('save_kept_screen_picture', { id, screen });
 }
 
 /** `session` is the snapshot's: another one by now is refused. */

@@ -62,7 +62,7 @@ impl App {
         self.store.begin_capture(&engine);
         let (session, offset) = (engine.session(), engine.meeting_offset_ms());
         if resume {
-            recording_lifecycle::carry_in(&self.recordings, session, offset);
+            recording_lifecycle::carry_in(&self.recordings, &self.store, session, offset);
         }
         let earlier = files(&self.root());
         let started = recording_lifecycle::start_in(

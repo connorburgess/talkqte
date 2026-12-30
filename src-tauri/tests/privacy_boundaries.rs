@@ -244,7 +244,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
     // to the notes. A new entry is a privacy decision to make here and in
     // PRIVACY.md, not a default. `companion_anchor` returns only "top" or
     // "bottom", from the window's placement preset and whether it was
-    // dragged: no conversation, note or position. `respond_to_call_prompt`
+    // dragged: no conversation, note or position. `drag_companion` lets the
+    // window follow the pointer while the button is down; it takes nothing and
+    // returns only whether the drag began. `respond_to_call_prompt`
     // answers a call-starting offer: Start starts listening and cue
     // processing in one click (or opens the notebook if keys are missing).
     // `respond_to_end_prompt` handles only the end-of-call dock card (keep
@@ -255,9 +257,9 @@ fn the_companion_window_cannot_export_edit_import_connect_or_start_capture() {
     let companion = set(&[
         "core:event:allow-listen",
         "core:event:allow-unlisten",
-        "core:window:allow-start-dragging",
         "allow-snapshot",
         "allow-companion-anchor",
+        "allow-drag-companion",
         "allow-respond-to-cue",
         "allow-inspect-cue",
         "allow-set-overlay",

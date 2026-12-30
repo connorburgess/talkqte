@@ -93,9 +93,10 @@ fn folder_name(dir: &std::path::Path) -> Option<String> {
 }
 
 /// At launch: delete what an earlier run left, except the recordings that
-/// recovery copies name.
+/// recovery copies name, and the pictures of shared screens that anything does.
 pub(crate) fn clean_at_launch(store: &Store, keep: Option<&str>) {
     store.clean_recordings(keep);
+    store.clean_pictures();
 }
 
 /// Starts a local recording in `state` when `record_audio` is on, this is not
@@ -110,6 +111,7 @@ pub(crate) fn start_in(
     encoder: Option<audio_recording::OpenEncoder>,
     on_stop: impl Fn(String) + Send + Sync + 'static,
 ) -> StartOutcome {
+    store.leave_pictures(Some(session));
     let earlier = state.lock().ok().and_then(|guard| {
         let ended = guard.ended.as_ref().filter(|e| e.session == session)?;
         Some((ended.dir.clone(), ended.resumed_at?))
@@ -170,7 +172,7 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
     // Resume keeps the earlier part's recording with the meeting. Otherwise a
     // finished recording that was not kept goes now, as its transcript does.
     if let Some(offset) = resumed_at {
-        carry_in(&STATE, session, offset);
+        carry_in(&STATE, &store, session, offset);
     }
     let stop_app = app.clone();
     let outcome = start_in(
@@ -197,9 +199,10 @@ pub(crate) fn start(app: &tauri::AppHandle, session: u64) {
 }
 
 /// `session` resumes the meeting that just ended, `offset_ms` into it: the
-/// recording waiting to be kept, and what is known to be lost, are now its
-/// own. Called before `start_in`, which deletes any other recording.
-pub(crate) fn carry_in(state: &Mutex<State>, session: u64, offset_ms: u64) {
+/// recording and the pictures waiting to be kept, and what is known to be lost,
+/// are now its own. Called before `start_in`, which deletes any other recording.
+pub(crate) fn carry_in(state: &Mutex<State>, store: &Store, session: u64, offset_ms: u64) {
+    store.carry_pictures(session);
     let Ok(mut guard) = state.lock() else {
         return;
     };
@@ -354,7 +357,14 @@ fn take_ended_for(state: &mut State, session: u64) -> Option<Ended> {
 /// nothing to keep or under Don't save, so the recording must not wait on disk
 /// for the next session or launch. If another session has resumed the meeting
 /// since, the recording is that one's and stays.
+///
+/// The pictures of its shared screens go too.
 pub(crate) fn discard_ended_for_in(state: &Mutex<State>, store: &Store, session: u64) {
+    discard_audio_for(state, store, session);
+    store.discard_pictures(session);
+}
+
+fn discard_audio_for(state: &Mutex<State>, store: &Store, session: u64) {
     discard_taken(state, store, |state| take_ended_for(state, session));
 }
 
@@ -388,6 +398,7 @@ pub(crate) fn let_go_in(
         discard_ended_for_in(state, store, session);
     }
     discard_ended_in(state, store);
+    store.leave_pictures(None);
     Ok(checked)
 }
 
@@ -402,7 +413,7 @@ fn audio_gone(state: &Mutex<State>, store: &Store, session: u64) -> bool {
         if dir.try_exists().unwrap_or(true) {
             return false;
         }
-        discard_ended_for_in(state, store, session);
+        discard_audio_for(state, store, session);
     }
     state.lock().is_ok_and(|guard| {
         let lost = guard.lost.as_ref();

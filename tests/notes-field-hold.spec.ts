@@ -150,6 +150,71 @@ async function openFocus(page: Page) {
   return focus;
 }
 
+/** Lets a test keep React's next render waiting, as a busy window does. */
+async function holdableRenders(page: Page) {
+  await page.addInitScript(() => {
+    // React's scheduler starts each render with a message to itself.
+    const post = MessagePort.prototype.postMessage;
+    let waiting: (() => void)[] | null = null;
+    MessagePort.prototype.postMessage = function (...message: unknown[]) {
+      const send = () => Reflect.apply(post, this, message);
+      if (waiting) waiting.push(send);
+      else send();
+    };
+    Object.assign(window, {
+      holdRenders: () => (waiting = []),
+      releaseRenders: () => {
+        const sends = waiting ?? [];
+        waiting = null;
+        for (const send of sends) send();
+      },
+    });
+  });
+  const call = (name: string) => () =>
+    page.evaluate(
+      (each) => void (window as unknown as Record<string, () => void>)[each](),
+      name,
+    );
+  return { hold: call('holdRenders'), release: call('releaseRenders') };
+}
+
+for (const name of ['notes', 'focus'])
+  test(`a key pressed just before ${name} turn read-only leaves the cursor in its place`, async ({
+    page,
+  }) => {
+    const renders = await holdableRenders(page);
+    await open(page);
+    const field = name === 'notes' ? notes(page) : await openFocus(page);
+    await field.fill('Fictional free working text.');
+    await row(page, NORTHWIND).click();
+    await expect(preparing(page, NORTHWIND)).toBeVisible();
+    await expect(field).toHaveValue('');
+    await field.fill('Fictional: confirm the launch date.');
+    await field.evaluate((each: HTMLTextAreaElement) =>
+      each.setSelectionRange(9, 13),
+    );
+    const selection = () =>
+      field.evaluate((each: HTMLTextAreaElement) => [
+        each.selectionStart,
+        each.selectionEnd,
+      ]);
+    await holdAnswer(page);
+    await renders.hold();
+    await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+    await expect(field).toHaveJSProperty('readOnly', false);
+    await page.keyboard.press('T');
+    await page.keyboard.press('Backspace');
+    await expect(field).toHaveJSProperty('readOnly', false);
+    await expect(field).toHaveValue('Fictional: confirm the launch date.');
+    expect(await selection()).toEqual([9, 13]);
+    await renders.release();
+    await expect(field).toHaveJSProperty('readOnly', true);
+    await answer(page);
+    await expect(field).toHaveValue('Fictional free working text.');
+    await expect(field).toBeFocused();
+    expect(await selection()).toEqual([9, 13]);
+  });
+
 test('two switches in a row leave the meeting between with its own notes and focus', async ({
   page,
 }) => {
@@ -268,6 +333,42 @@ test('the meeting title is read-only while another meeting opens', async ({
   await title.fill('Fictional diagram review');
   await expect(title).toHaveValue('Fictional diagram review');
   await expect(preparing(page, SOLSTICE)).toBeVisible();
+});
+
+test('a key pressed just before the meeting title turns read-only leaves the cursor in its place', async ({
+  page,
+}) => {
+  const renders = await holdableRenders(page);
+  await prepareNorthwind(page);
+  const title = page.getByRole('textbox', { name: /^Meeting title/ });
+  await title.focus();
+  await title.evaluate((each: HTMLInputElement) =>
+    each.setSelectionRange(10, 12),
+  );
+  const selection = () =>
+    title.evaluate((each: HTMLInputElement) => [
+      each.selectionStart,
+      each.selectionEnd,
+    ]);
+  await holdAnswer(page);
+  await renders.hold();
+  await page.evaluate(() => window.calendarTest.triggerStart('Garden tour'));
+  await expect(title).toHaveJSProperty('readOnly', false);
+  await page.keyboard.press('T');
+  await page.keyboard.press('Backspace');
+  await expect(title).toHaveJSProperty('readOnly', false);
+  await expect(title).toHaveValue(NORTHWIND);
+  expect(await selection()).toEqual([10, 12]);
+  await renders.release();
+  await expect(title).toHaveJSProperty('readOnly', true);
+  await expect(title).toBeFocused();
+  expect(await selection()).toEqual([10, 12]);
+  await answer(page);
+  await expect(title).toHaveValue('Garden tour');
+  // The field takes typing again once the other title has opened.
+  await title.press('End');
+  await page.keyboard.type('!');
+  await expect(title).toHaveValue('Garden tour!');
 });
 
 test('Start pressed while a meeting opens starts that meeting', async ({
