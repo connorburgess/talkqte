@@ -67,7 +67,9 @@ Notes, Focus and the meeting title are read-only from the moment you select a me
 or return to Notebook home until the other text is shown, so nothing typed for
 one meeting is saved for another. This is normally too short to notice. After
 0.4 seconds the Notes footer, the Focus help and a screen reader announcement say
-why, and the reason is part of each field's description throughout.
+why, and the reason is part of each field's description throughout. A key pressed
+just as a field turns read-only changes nothing and leaves the cursor in its place
+(browser tests only).
 
 - **Before the switch:** dictation is ended and its last words are saved where
   they were spoken, for up to eight seconds, and an unsaved Focus line is submitted
