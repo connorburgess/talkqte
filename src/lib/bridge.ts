@@ -170,6 +170,19 @@ export async function watchAnchor(receive: (edge: 'top' | 'bottom') => void) {
   return unlisten;
 }
 
+/** Moves the companion's window with the pointer until the button is let go.
+ * False when it is already up. Nothing moves in the browser. */
+export async function dragCompanion(): Promise<boolean> {
+  if (preview) return false;
+  return invoke<boolean>('drag_companion');
+}
+
+/** Tells the companion that it has been put down. */
+export async function watchPutDown(receive: () => void) {
+  if (preview) return () => {};
+  return listen<unknown>('companion:put-down', () => receive());
+}
+
 /** Opens a bounded multi-file chooser and lists notes for review; null if canceled. */
 export async function pickContextFile() {
   if (preview) return (await preview).pickContextFile();

@@ -189,7 +189,7 @@ const FACTS = [
       const text = read('src-tauri/src/companion.rs');
       return [
         ...capture(text, /COMPACT_WIDTH: f64 = (\d+)\.0/, 'COMPACT_WIDTH'),
-        ...capture(text, /_ => (\d+)\.0,\n\s*\} \+ if question/, 'bar height'),
+        ...capture(text, /BAR_HEIGHT: f64 = (\d+)\.0/, 'BAR_HEIGHT'),
       ];
     },
   },
