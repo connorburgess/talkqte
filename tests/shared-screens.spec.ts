@@ -571,6 +571,24 @@ test('screens that could not be read can be read again', async ({ page }) => {
   await expect(heading(page)).toHaveText('Text from shared screens (3)');
 });
 
+test('the keyboard goes on to the screens that Try again read', async ({
+  page,
+}) => {
+  await current(page, []);
+  await page.evaluate(async (screens) => {
+    window.screensTest.failReads('Notebook unavailable.');
+    await window.screensTest.set(screens);
+  }, three);
+  const again = button(page, 'Try again');
+  await again.press('Enter');
+  await expect(again).toBeFocused();
+  await page.evaluate(() => window.screensTest.failReads(''));
+  await pause(page);
+  await page.keyboard.press('Enter');
+  await expect(heading(page)).toHaveText('Text from shared screens (3)');
+  await expect(heading(page)).toBeFocused();
+});
+
 test('an ended session still shows and removes its screens', async ({
   page,
 }) => {

@@ -11,10 +11,31 @@ import {
   sessionScreens,
   type SessionScreens,
 } from '../lib/meetingHistory';
+import {
+  dropHeldPresses,
+  dropSecondPress,
+  focusQuietly,
+  settle,
+} from '../lib/secondPress';
 import type { Snapshot } from '../lib/types';
 import { MeetingAsk } from './MeetingAsk';
 import { ScreenReadingLine } from './ScreenReadingLine';
 import { SharedScreens } from './SharedScreens';
+
+/** Try again goes once the screens are read. The keyboard goes on to them. */
+const keepRetryFocus = (button: HTMLButtonElement | null) => {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    queueMicrotask(() => {
+      if (document.activeElement === document.body)
+        focusQuietly(
+          document.querySelector<HTMLElement>('.shared-screens h2') ??
+            document.querySelector<HTMLElement>('#ask-question'),
+        );
+    });
+  };
+};
 
 /** Ask about the running or just ended meeting, with the text from shared
  * screens it has and whether the meeting window is being read. Without
@@ -76,13 +97,18 @@ export function SessionAsk({
         <section
           className="history-section shared-screens"
           aria-label="Text from shared screens"
+          onKeyDown={dropHeldPresses}
         >
           <p role="alert">Text from shared screens could not be read.</p>
           <div className="history-actions">
             <button
+              ref={keepRetryFocus}
               type="button"
               className="secondary-button"
-              onClick={() => void readScreens()}
+              onClick={(event) => {
+                dropSecondPress(event.nativeEvent);
+                void readScreens().then(settle);
+              }}
             >
               Try again
             </button>

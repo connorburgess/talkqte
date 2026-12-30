@@ -36,6 +36,13 @@ export function ScreenReadingLine({
   const [error, setError] = useState('');
   const started = useRef(false);
   const hadFocus = useRef(false);
+  // The button can also go by itself: access is withdrawn, or reading fails.
+  const [button] = useState(() => (element: HTMLButtonElement | null) => {
+    if (!element) return;
+    return () => {
+      hadFocus.current = document.activeElement === element;
+    };
+  });
   const now = turnedOff ? 'stopped' : state;
   // Reading can still begin in these two, so it can be turned off there too.
   const canStop = now === 'reading' || now === 'looking' || now === 'unsure';
@@ -50,8 +57,6 @@ export function ScreenReadingLine({
     if (started.current) return;
     started.current = true;
     dropSecondPress(press);
-    // The button can go before the reply comes: the session says it first.
-    hadFocus.current = !!group.current?.contains(document.activeElement);
     setBusy(true);
     setError('');
     try {
@@ -59,7 +64,6 @@ export function ScreenReadingLine({
       setTurnedOff(true);
     } catch (reason) {
       started.current = false;
-      hadFocus.current = false;
       setError(
         `Not turned off. ${typeof reason === 'string' && reason ? reason : 'Try again.'}`,
       );
@@ -92,6 +96,7 @@ export function ScreenReadingLine({
       </div>
       {canStop && (
         <button
+          ref={button}
           type="button"
           className="text-button"
           data-stops
