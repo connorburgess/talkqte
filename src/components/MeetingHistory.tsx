@@ -91,7 +91,12 @@ import { SavedNotesRegeneration } from './SavedNotesRegeneration';
 import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
 import { pictured, placeScreens, ScreenPictures } from '../lib/screenPictures';
-import { dropSecondPress, focusQuietly, settle } from '../lib/secondPress';
+import {
+  dropHeldPresses,
+  dropSecondPress,
+  focusQuietly,
+  settle,
+} from '../lib/secondPress';
 import {
   lineNow,
   TRAY_LIMIT,
@@ -1599,6 +1604,8 @@ export function MeetingHistory({
               type="button"
               className="secondary-button"
               disabled={busy || listing?.availability !== 'on'}
+              // A key held on Close comes here with the focus.
+              onKeyDown={dropHeldPresses}
               onClick={() => {
                 setRenaming(false);
                 setConfirmDelete(false);
@@ -1903,7 +1910,8 @@ export function MeetingHistory({
             }}
             onClose={() => {
               setPickerOpen(false);
-              requestAnimationFrame(() => linkButton.current?.focus());
+              // Its dialog has closed, so the button can take the focus now.
+              focusQuietly(linkButton.current);
             }}
           />
         )}

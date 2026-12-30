@@ -44,7 +44,9 @@ test('saving an export from the keyboard returns focus to Export Markdown…', a
     page.getByRole('status').filter({ hasText: 'Export saved.' }),
   ).toHaveCount(1);
   await expect(exportButton).toBeFocused();
-  // Export still opens the preview again from where focus landed.
+  // Export still opens the preview again from where focus landed, once
+  // the press is not the second of a double press.
+  await page.waitForTimeout(650);
   await page.keyboard.press('Enter');
   await expect(dialog).toBeVisible();
 });
