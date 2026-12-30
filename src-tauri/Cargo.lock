@@ -3740,6 +3740,7 @@ dependencies = [
  "chrono",
  "cpal",
  "dbus-secret-service",
+ "dirs",
  "dispatch2",
  "getrandom 0.3.4",
  "icu_normalizer",

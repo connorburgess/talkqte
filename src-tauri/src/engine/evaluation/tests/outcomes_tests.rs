@@ -347,6 +347,7 @@ fn quiet_reason_counts_aggregate_privately_deserialize_compatibly_and_stay_out_o
         revision: 1,
         folder: None,
         archived: false,
+        shared_with_ai_apps: false,
         content: kept,
     };
     let md = meeting.markdown();

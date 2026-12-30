@@ -1,6 +1,6 @@
 # Mobile companion plan
 
-Status: future work. Official documentation reviewed on 2026-11-08. No mobile capture, companion connection, or mobile overlay is implemented or verified on a device.
+Status: future work. Official documentation reviewed on 2026-11-08. No mobile capture, companion connection, or mobile overlay is implemented or verified on a device. A development-only [phone cue test page](#the-phone-cue-test-page) shows one invented cue at phone size; no phone has opened it.
 
 ## User goal
 
@@ -56,7 +56,8 @@ Evaluate Android overlays and other supported platform surfaces independently fr
 
 **Phone cue presentation beside Meet, with no pairing or capture.** This is the smallest test of phase 1. It checks whether one cue can stay readable and controllable on a phone while Google Meet is active, before any pairing or audio work.
 
-- **Setup:** two test accounts join a fictional call; one joins on the phone under test. On the same phone, open a page from a development server on a trusted local network that shows the companion with one fictional cue, and switch Meet to its supported picture-in-picture mode, or use split screen where Android offers it. That page has no access to the call, the desktop session, or any audio. Stop the server afterwards. **Blocked since 14 November 2026:** this step used the browser preview's **Try demo**, which was removed with the in-app demo, and the preview by itself now shows no cue. The lab's recording stage already feeds the real companion a simulated, fictional session on a desktop browser; serving that companion frame to a phone is the missing piece ([readiness blocker](product-readiness.md#native-companion-checks-need-a-cue-source--14-november-2026)).
+- **Setup:** two test accounts join a fictional call; one joins on the phone under test. On the same phone, open the [phone cue test page](#the-phone-cue-test-page) from a development server on a trusted local network, and switch Meet to its supported picture-in-picture mode, or use split screen where Android offers it. The page shows the companion's card with one invented cue. It has no access to the call, the desktop session, or any audio. Stop the server afterwards.
+- **Status, 30 December 2026: ready to try, not tried.** The step was blocked from 14 November 2026, when the in-app demo and the preview's **Try demo** were removed ([readiness blocker](product-readiness.md#native-companion-checks-need-a-cue-source--14-november-2026)). The test page replaces it. No phone has opened the page yet, so nothing below has a result.
 - **Record for each phone, OS version, browser, and Meet mode:**
   - whether the question is readable at standard and large text;
   - whether **Hold** and **Dismiss** remain usable touch targets;
@@ -69,6 +70,35 @@ Evaluate Android overlays and other supported platform surfaces independently fr
 - **Fail:** record what was hidden, blocked, or interrupted. A failure argues for a native surface or a second screen, not for capture work.
 
 This does not test the live conversation, pairing, a native app, or a screen reader beyond a basic check. Results apply only to the devices and modes recorded.
+
+### The phone cue test page
+
+`phone-cue.html` is served by the development server and by nothing else: `npm run build` does not read it, and the build fails if the built app contains any of it (`scripts/check-phone-cue-not-built.mjs`). It imports the app's cue card and styles, and none of the app's session code: no Tauri command, session, audio, capture or provider, and no request beyond the page's own files. The cue, its 20 seconds and every state are invented in `src/phone-cue`.
+
+**What is on it.** The companion's dark shell around the cue card, at one height, and under it a dashed box of test controls: **New**, **Held**, **Answered**, **Long text** and **Expired**. The controls are not part of the cue. The card has its own two controls and no others: **Hold**, which is always in view, and **Dismiss**. The line the cue came from is shown whole under it, with nothing to press. Nothing on the page needs a key or a pointer resting on it.
+
+**Serving it to a phone.** On the computer, from the checkout:
+
+```sh
+npx vite --host <this computer's address on the trusted network> --port 1420
+```
+
+Then open `http://<that address>:1420/phone-cue.html` on the phone. `npm run dev` listens on this computer only and a phone cannot reach it.
+
+> **Stop the server when the test is done** (Ctrl-C). While it runs, anyone on that network can open it without signing in, over an unencrypted connection, and it serves more than this page: the notebook's browser preview and the checkout's source files. Use a network you control, never a shared or public one, and give `--host` that network's address so the server listens nowhere else.
+
+**How it treats time.** In the app, Rust decides when a cue goes. This page has no engine, so it stands in for that with the device's clock: a cue ends at a time, not after a count of timer ticks. A hidden or suspended page runs no timers; when it is shown again it reads the clock before drawing anything, and a cue whose time has passed is not drawn again, not even to leave. While the page is hidden the card is not drawn at all, so the picture a browser keeps of a suspended page holds no cue. A held cue stays. This is the page's own stand-in and shows only that the presentation can refuse a stale cue; the rule itself stays with the engine ([acceptance gates](#acceptance-gates)).
+
+**What has been checked, and how.** `tests/phone-cue.spec.ts` runs in Chromium and WebKit on a desktop computer, with a phone-sized viewport and touch input. **That is emulation, not a phone.** It covers 360 × 640, 390 × 844 and 430 × 932 upright, 844 × 390 on its side and a 390 × 400 split-screen height: the whole card on the first screen, Hold in view, every target at least 44 px, no sideways scroll; text set to 200%; reduced motion; taps on Hold and Dismiss; and a cue that expired while the page was hidden or in the back-forward cache, against a clock the test holds. Not covered by it, and open until a phone is used: a real browser's toolbars and its changing height, a real notch and home indicator (the test stands in for them with numbers), each phone's own text-size setting, Meet's picture-in-picture or split screen beside the page, what a phone really does to a suspended page, and a screen reader.
+
+**For the shared card later.** The page changes the card only under its own class (`src/phone-cue/phone-cue.css`), so the app is untouched. These are what a phone needed from the card, as candidates for the shared component:
+
+- **Hold** always in view, with no hover or focus needed.
+- Type sizes in `rem`, so a text setting enlarges the cue; the companion's sizes are in `px`.
+- No label under 12 px, and the cue at 20 px (18 and 16 for longer cues); the companion uses 10 px labels and a 17 px cue.
+- The cited line shown whole, scrolling with the card; the companion cuts it at two lines.
+- Hover looks taken back where nothing can hover, with a pressed look for the time line and for Dismiss.
+- The companion's card rules available without the `.floating-surface` window class, which the page borrows to get them.
 
 **Gates that stay unresolved after it:**
 
