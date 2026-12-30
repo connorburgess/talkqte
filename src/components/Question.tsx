@@ -362,6 +362,7 @@ export function Question({
         <button
           type="button"
           className="cue-time"
+          data-drags
           aria-label={cue.held ? 'Held' : 'Hold'}
           title={
             cue.held ? 'Held until you dismiss it' : 'Hold until you dismiss it'

@@ -99,6 +99,16 @@ pub(crate) trait Screen {
     fn recognise(&self, picture: Self::Picture) -> Result<Vec<Piece>, Fault>;
 }
 
+/// What the app's tick did with a reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Kept,
+    /// Not kept, and not to be read again while it shows.
+    Passed,
+    /// Not now: the screen is read again.
+    Again,
+}
+
 /// What passes between the reader and the app's tick, besides the text.
 pub(crate) struct Shared {
     stopped: AtomicBool,
@@ -112,8 +122,8 @@ struct Values {
     /// The apps seen in the call that are read (`window::app`).
     call: Vec<String>,
     state: ScreenReading,
-    /// The time of the last reading, and whether it was kept.
-    outcome: Option<(u64, bool)>,
+    /// The time of the last reading, and what became of it.
+    outcome: Option<(u64, Outcome)>,
 }
 
 impl Shared {
@@ -214,7 +224,9 @@ struct Reader {
     settle: Settle,
     /// The window of the last sample. Two samples agree only within one.
     window: Option<Window>,
-    /// The last reading handed over, until it is known if it was kept.
+    /// The last reading handed over, until the tick has said what became of
+    /// it. Until then nothing more is read: a page whose answer was missed
+    /// would leave the page before it as the last one known, never read again.
     offered: Option<(u64, Sample)>,
     failures: u32,
 }
@@ -251,10 +263,12 @@ impl Reader {
         handover: &Handover,
     ) -> Result<ScreenReading, Fault> {
         if let Some((at_ms, sample)) = self.offered.take() {
-            // Without an answer the screen is simply read again.
             let outcome = shared.values().outcome.take();
-            if let Some((_, kept)) = outcome.filter(|(of, _)| *of == at_ms) {
-                self.settle.read(at_ms, sample, kept);
+            match outcome.filter(|(of, _)| *of == at_ms) {
+                Some((_, Outcome::Kept)) => self.settle.read(at_ms, sample, true),
+                Some((_, Outcome::Passed)) => self.settle.read(at_ms, sample, false),
+                Some((_, Outcome::Again)) => {}
+                None => self.offered = Some((at_ms, sample)),
             }
         }
         let (window, sample) = match take(screen, shared, None, S::sample)? {
@@ -269,10 +283,10 @@ impl Reader {
             self.settle.unsettle();
         }
         self.window = Some(window.clone());
-        if !self
+        let settled = self
             .settle
-            .look(shared.at_ms.load(Ordering::Acquire), &sample)
-        {
+            .look(shared.at_ms.load(Ordering::Acquire), &sample);
+        if !settled || self.offered.is_some() {
             return Ok(ScreenReading::Reading);
         }
         let picture = match take(screen, shared, Some(&window), S::picture)? {
@@ -457,15 +471,14 @@ impl crate::Runtime {
         let names = self.engine.names_on_screen();
         while let Ok(reading) = running.readings.try_recv() {
             let lab = crate::settings::lab_run();
-            let kept = match self.engine.keep_screen(&reading, &names, lab) {
-                Ok(()) => true,
+            let outcome = match self.engine.keep_screen(&reading, &names, lab) {
+                Ok(()) => Outcome::Kept,
                 Err(
                     NotKept::TooFewWords | NotKept::Same | NotKept::Removed | NotKept::HourFull,
-                ) => false,
-                // To be read again.
-                Err(NotKept::TooSoon | NotKept::NoSession) => continue,
+                ) => Outcome::Passed,
+                Err(NotKept::TooSoon | NotKept::NoSession) => Outcome::Again,
             };
-            shared.values().outcome = Some((reading.at_ms, kept));
+            shared.values().outcome = Some((reading.at_ms, outcome));
         }
         self.engine.set_screen_reading(Some(state));
         if matches!(state, ScreenReading::NoAccess | ScreenReading::Failed) {

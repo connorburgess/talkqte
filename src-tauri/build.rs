@@ -235,6 +235,7 @@ fn main() {
             "transcription_language",
             "set_transcription_language",
             "companion_anchor",
+            "drag_companion",
             "pick_context_file",
             "read_context_file_path",
             "import_context_notes",

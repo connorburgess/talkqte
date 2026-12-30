@@ -3941,6 +3941,7 @@ fn run_application() {
             provider_key_commands::transcription_language,
             provider_key_commands::set_transcription_language,
             companion::companion_anchor,
+            companion::drag_companion,
             pick_context_file,
             read_context_file_path,
             import_context_notes,
@@ -6751,7 +6752,7 @@ mod prepared_meeting_lifecycle_tests {
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("prepared-meetings.json");
         let store = prepared_meetings::Store::open(Some(file.clone()));
-        let now = 1_796_000_000;
+        let now = prepared_meetings::now_s();
         let plan = SeriesFingerprint::of(
             Provider::Google,
             "acct-fictional",
