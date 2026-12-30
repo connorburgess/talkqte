@@ -39,6 +39,8 @@ export interface KeptSummary {
   hasNotes: boolean;
   folder?: string;
   archived?: boolean;
+  /** The person lets AI apps on this computer read it; absent while not. */
+  sharedWithAiApps?: boolean;
 }
 
 export interface KeptLine {
@@ -122,6 +124,8 @@ export interface KeptMeeting {
     personEdited: boolean;
   };
   archived?: boolean;
+  /** The person lets AI apps on this computer read it; absent while not. */
+  sharedWithAiApps?: boolean;
   /** Questions sent from Ask during the session; absent in older meetings. */
   questionsAsked?: number;
   /** Advances when effective kept meeting notes change; absent in older meetings (defaults to 1). */

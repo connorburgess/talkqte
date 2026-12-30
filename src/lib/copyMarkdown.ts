@@ -1,4 +1,8 @@
-import { notMacos, type PlatformCapabilities } from './platform';
+/** Said where the clipboard is refused and the text has been selected for
+ * the person instead. It names no key: a phone has none, and a selection
+ * there offers its own Copy. */
+export const copyBlocked = (what: string) =>
+  `Copying is blocked here. ${what} is selected, so you can copy it yourself.`;
 
 /** Copies previewed Markdown, or a text field's text, to the clipboard,
  * falling back to selecting that element so the person can copy it manually if clipboard access is
@@ -6,7 +10,6 @@ import { notMacos, type PlatformCapabilities } from './platform';
 export async function copyMarkdownToClipboard(
   markdown: string,
   previewEl: HTMLElement | null,
-  platform: PlatformCapabilities | null,
 ): Promise<string> {
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -16,11 +19,10 @@ export async function copyMarkdownToClipboard(
   } catch {
     /* Fall back to selecting the preview text below. */
   }
-  const shortcut = notMacos(platform) ? 'Ctrl+C' : '⌘C';
   if (previewEl instanceof HTMLTextAreaElement) {
     previewEl.focus();
     previewEl.select();
-    return `Could not access clipboard. The text is selected—press ${shortcut} to copy.`;
+    return copyBlocked('The text');
   }
   if (
     previewEl &&
@@ -35,10 +37,10 @@ export async function copyMarkdownToClipboard(
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
-      return `Could not access clipboard. The preview text is selected—press ${shortcut} to copy.`;
+      return copyBlocked('The preview text');
     } catch {
       /* Fall through to generic manual copy guidance. */
     }
   }
-  return 'Could not access clipboard. Select the preview text above and copy it yourself.';
+  return 'Copying is blocked here. Select the preview text above and copy it yourself.';
 }

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { copyMarkdownToClipboard } from '../lib/copyMarkdown';
-import { usePlatform } from '../lib/platform';
 
 /** Under Notes or Focus while the field still shows an earlier meeting's text
  * that is stored nowhere: the field is read-only and the notebook already has
@@ -22,7 +21,6 @@ export function UnsavedText({
   onShowCurrent: () => void;
 }) {
   const [copied, setCopied] = useState('');
-  const platform = usePlatform();
   return (
     <div className="unsaved-text" role="group" aria-labelledby={id}>
       <p id={id}>{unsavedReason(field, from, inSession)}</p>
@@ -34,7 +32,6 @@ export function UnsavedText({
             void copyMarkdownToClipboard(
               text,
               document.getElementById(`meeting-${field}`),
-              platform,
             ).then(setCopied)
           }
         >

@@ -1,15 +1,15 @@
-# Meetings for AI apps (engine built, off, no control yet)
+# Meetings for AI apps (built, off until a person turns it on)
 
 The goal: in Claude Desktop, Claude Code or another app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a person adds TalkQTE once and then asks "what did we decide in Tuesday's supplier call?" The app reads only the kept meetings that person chose to share with it.
 
-**Status, 30 December 2026.** The Rust side is built and tested with made-up meetings in temporary folders. It is off, and **nothing in the app can turn it on yet**: Settings has no switch for it and a meeting has none either. No AI app has been connected to it, on any computer. The README says nothing about it until a control exists.
+**Status, 30 December 2026.** Both halves are built and tested with made-up meetings: the Rust side that answers, and the two controls a person presses. It is off until someone turns it on in **Settings → Meetings & storage → AI apps** and then ticks **AI apps can read this meeting** on a kept meeting. One real MCP client without any AI model, the official MCP Inspector, was run against a debug build on made-up meetings and got the right answers in both generations of the protocol ([the client check](#the-client-check)). **No AI app has been connected**, on any computer, and nothing was tried with an installed build.
 
-| Built                                                                               | Not built                                                           |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `talkqte mcp`: the same executable, started without the app, answering three tools  | The switch in **Settings**                                          |
-| The setting and the flag on a kept meeting, both off by default                     | The switch on a kept meeting                                        |
-| The Rust commands a later change will call to read and set both (no window may yet) | Anything that sets a client up, or says in the app what is shared   |
-| Tests of every rule on this page, on macOS; CI runs them on Windows and Linux too   | A run with a real AI app, with a release build, or on a real folder |
+| Built                                                                              | Not checked                                                              |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `talkqte mcp`: the same executable, started without the app, answering three tools | An AI app of any name, and what it does with the entry                   |
+| The switch in Settings and the tick box on a kept meeting, both off by default     | The installed app: the switch, the path it shows, and a client beside it |
+| The entry to copy into an AI app, with this computer's path of TalkQTE             | A release build, a signed bundle                                         |
+| Tests of every rule on this page, on macOS; CI runs them on Windows and Linux too  | Windows outside CI's debug build; a screen reader; a phone or tablet     |
 
 ## What it is
 
@@ -35,7 +35,7 @@ It is not a server that listens. An AI app starts it as its own child process an
 Both are read from disk again **at every tool call**. A change in the app therefore applies to the next question, without restarting the AI app. A test turns each off and on between two calls of one running process.
 
 - **Absent means off.** Neither key is written until it is turned on, so the files of someone who never uses this are written exactly as before. Only the value `true` counts: any other value is off, and a damaged value in a meeting's file does not make the meeting unreadable in the app.
-- **The sentence while off** is `Sharing meetings with AI apps is off in TalkQTE, so there is nothing to read. It will be turned on in TalkQTE's Settings, under Meetings; this version of TalkQTE has no control for it yet.` It holds no title and no count. The three tools are still listed, because the list of tools holds nothing of the person's.
+- **The sentence while off** is `Sharing meetings with AI apps is off in TalkQTE, so there is nothing to read. The person using TalkQTE can turn it on in its Settings, under Meetings, and choose there which kept meetings to share.` It holds no title and no count. The three tools are still listed, because the list of tools holds nothing of the person's.
 - **Also off:** a settings file from a newer TalkQTE, a damaged one, a lab run, and a computer with no data folder.
 - **A shared meeting that goes on** stays shared: resuming it or updating it adds the new lines to what an AI app can read.
 - **Sharing raises the meeting's revision**, like a rename. An Ask answer or a notes draft that was on its way for that meeting is withdrawn, as after any other change of it.
@@ -92,9 +92,9 @@ What they do not do:
 
 **What happens after an answer is not TalkQTE's.** TalkQTE sends nothing to anyone in this mode. The AI app receives what it asked for and may send it to its own AI provider, under the person's own account and that provider's terms, and may keep it in its own history. Unsharing or deleting a meeting in TalkQTE removes none of that.
 
-## Connecting an AI app (not tried yet)
+## Connecting an AI app (not tried with one)
 
-Nothing sets this up. A person would add an entry like this to their AI app's MCP configuration, with the path of the TalkQTE executable on their computer:
+TalkQTE changes no other app's settings. While the switch is on, Settings shows the entry below with the path of the TalkQTE that is running, a **Copy entry** button, and the same text in a read-only field that can be selected where copying is blocked. The person adds it to their AI app's MCP settings themselves:
 
 ```json
 {
@@ -107,7 +107,7 @@ Nothing sets this up. A person would add an entry like this to their AI app's MC
 }
 ```
 
-That path is where a macOS build's executable is; on Windows it is `talkqte.exe` in the installation folder. The form above is the common one for a local MCP server. **No AI app was connected** while building this, so no client's own steps are described here, and until the switch exists such an app would get only the sentence above.
+That path is where a macOS build's executable is; on Windows it is `talkqte.exe` in the installation folder. In the app the path is the one the system reports for the running program (`std::env::current_exe`, through `meetings_for_ai_apps_status`); it is shown and copied, never logged or sent. A development build therefore shows its own path under `target`, and a path that is not text gives no entry at all. The form above is the common one for a local MCP server, and Settings also says which part is the command and which the argument. **No AI app was connected** while building this, so no client's own steps are described, here or in the app.
 
 A development build reads its data from the folder named by `TALKQTE_DEV_MCP_DATA_DIR`, so the test that starts the real executable can use made-up meetings. A release build ignores it.
 
@@ -165,15 +165,15 @@ Each has a test. None may panic, hang, or say anything about a meeting.
 
 Not handled: the time a call takes is not evened out, so a program could tell from it whether a 32-character ID is some meeting's. IDs are random, and such a program can list the folder anyway.
 
-## The commands for the later control
+## The commands behind the controls
 
-Registered, and **no window may call them** until the change that builds the switches allows it (`CLOSED` in `src-tauri/tests/command_permissions.rs`):
+Only the notebook window may call them (`capabilities/main.json`). The companion may not: a test reads the capability files and fails if any other window is allowed (`sharing_meetings_with_ai_apps_is_for_the_notebook_alone` in `src-tauri/tests/command_permissions.rs`), and each command also refuses a window that is not the notebook.
 
-| Command                                | Does                                                                                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `meetings_for_ai_apps_status`          | Whether the feature is on, and whether it can be changed (not in a lab run, with a newer settings file, or with no folder) |
-| `set_meetings_for_ai_apps`             | Turns it on or off in `settings.json`. If the file cannot be written, nothing changes and the command says so              |
-| `set_kept_meeting_shared_with_ai_apps` | Shares one kept meeting, or stops that. Refuses an ID that is no meeting's                                                 |
+| Command                                | Does                                                                                                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meetings_for_ai_apps_status`          | Whether the feature is on, whether it can be changed and if not why (a lab run, a newer settings file, no folder), and the path of the running executable |
+| `set_meetings_for_ai_apps`             | Turns it on or off in `settings.json`. If the file cannot be written, nothing changes and the command says so                                             |
+| `set_kept_meeting_shared_with_ai_apps` | Shares one kept meeting, or stops that. Refuses an ID that is no meeting's                                                                                |
 
 A meeting's flag is read with the meeting: `kept_meetings` and `open_kept_meeting` return `sharedWithAiApps` when it is on.
 
@@ -183,16 +183,62 @@ The first command's answer follows the file and not what the app holds in memory
 
 See the rows in the [release path](release-path.md#going-back-to-an-older-build). In short: an older build has no `mcp` mode, and both switches fall to off there by themselves, which stops sharing and never widens it.
 
+## The controls in the app
+
+| Where                                  | What                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings → Meetings & storage, AI apps | One switch, off. Beside it, before it is turned on: sharing is with every AI app or other program on this computer that is given the entry; an AI app may send what it reads to its own AI provider under the person's own account; what was read cannot be taken back; turning it off stops reading from the next question on. No second question |
+| The same place, while on               | How many meetings are shared, **Choose in Meetings**, and **Connect an AI app**: the entry, **Copy entry**, and the sentence that TalkQTE changes no other app's settings                                                                                                                                                                          |
+| The same place, while off              | If meetings were ticked before: how many, and that turning it on shares them again                                                                                                                                                                                                                                                                 |
+| A kept meeting, only while it is on    | One tick box under the meeting's details, **AI apps can read this meeting**, and the mark **AI apps can read** beside its date. No button is added to the meeting's actions                                                                                                                                                                        |
+| The Meetings list, only while it is on | The same mark on each shared meeting. Sharing is not changed from the list                                                                                                                                                                                                                                                                         |
+
+- **The controls show what is saved, not what was pressed.** The switch and the tick move when Rust answers. While a change is being saved they show the earlier state, and a second press during it, or within half a second after it, is taken for the same press.
+- **A choice that could not be saved** is said in Rust's own sentence, and the state is read again. For the switch that means AI apps read what they could before.
+- **Where it cannot be changed** the switch is there, off and not pressable, with the reason: a lab run, a settings file from a newer TalkQTE, or no folder for settings.
+- **A meeting deleted while its tick is pressed** is closed, and the list says it is no longer kept.
+- **Outside the desktop app, and when the state cannot be read,** it is shown as off and fixed: nothing is offered that may fail.
+
+Browser tests cover each of these on the native stand-in with made-up meetings, in Chromium and WebKit, with a mouse, a keyboard and a phone-sized touch screen (`tests/meetings-for-ai-apps.spec.ts`); the states are drawn in [the specimen sheet](brand/meetings-for-ai-apps.html). The stand-in answers the commands in memory, so these tests say nothing about the built app.
+
+## The client check
+
+The engine was written from the specification. On 30 December 2026 it was tried with a real client that has no AI model in it: the official **MCP Inspector, `@modelcontextprotocol/inspector` 2.21.0**, in its command-line mode (`--cli`), installed in a temporary folder outside the repository with a temporary home folder. It started the **debug** executable built from this change, with `TALKQTE_DEV_MCP_DATA_DIR` naming a temporary folder of made-up meetings. Nothing was sent to any AI provider and no AI app was connected.
+
+| The Inspector's setting               | How it opened                                                                                     | What TalkQTE answered                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `--protocol-era legacy` (its default) | `initialize` with `2025-11-25`, then `notifications/initialized`                                  | `2025-11-25`, the tools capability alone, the server's instructions |
+| `--protocol-era modern`, and `auto`   | `server/discover` with `2026-07-28` in `_meta`, then each request by itself with the same `_meta` | `supportedVersions: ["2026-07-28"]`, the tools capability alone     |
+
+In each of the three ways, against three folders with the same two made-up meetings ("Supplier call" and "Private review"):
+
+| Folder                              | `tools/list`    | `list_shared_meetings`              | `read_shared_meeting` (Supplier call's ID)     | `search_shared_meetings` ("marlow")    |
+| ----------------------------------- | --------------- | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
+| The feature off                     | The three tools | The sentence while off, as an error | The same sentence                              | The same sentence                      |
+| On, nothing shared                  | The three tools | No meetings, `total` 0              | `No shared meeting has that ID.`, as an error  | No hits                                |
+| On, Supplier call shared of the two | The three tools | Supplier call alone, `total` 1      | Its notes and both lines, the first one marked | Both of its lines, none of the other's |
+
+- The Inspector showed each answer as the JSON above and ended with status 0, or with its status 5 (`tool_is_error`) where the tool answered with an error, which is what those rows expect.
+- "Private review" and its line appear nowhere in what was exchanged, in any of the 36 runs. Both directions were recorded by a small script between the Inspector and the executable.
+- The executable wrote nothing to standard error, and the three data folders were byte for byte the same afterwards.
+- The Inspector's check of the tools' schemas (`--strict`) reported no problem.
+- **Nothing in the engine had to be changed.**
+
+What this does not show: an AI app, which may open differently or pass other arguments; a release build, which ignores `TALKQTE_DEV_MCP_DATA_DIR` and reads the real folder; Windows; and the Inspector's other modes (its web page and terminal interface were not used).
+
+To write the same three folders again: `TALKQTE_CLIENT_CHECK_DIR=<an empty folder> cargo test --manifest-path src-tauri/Cargo.toml --test meetings_for_ai_apps_process -- --ignored`. It refuses a folder that is not empty.
+
 ## Acceptance and what is next
 
-Checked, with made-up meetings only: every rule above in `src-tauri/src/meetings_for_ai_apps/tests.rs`, the switch's commands in `src-tauri/src/meetings_for_ai_apps_commands.rs`, and the real executable started with pipes on a temporary folder in `src-tauri/tests/meetings_for_ai_apps_process.rs`.
+Checked, with made-up meetings only: every rule of the engine in `src-tauri/src/meetings_for_ai_apps/tests.rs`, the switch's commands and the path they give in `src-tauri/src/meetings_for_ai_apps_commands.rs`, who may call them in `src-tauri/tests/command_permissions.rs`, the real executable started with pipes on a temporary folder in `src-tauri/tests/meetings_for_ai_apps_process.rs`, the controls in `tests/meetings-for-ai-apps.spec.ts`, and the client check above.
 
 Not checked:
 
-- any real AI app, and whether it handles the two generations of the protocol as this expects;
-- a release build, a signed bundle, and the path a person would type;
+- any real AI app: whether it accepts the entry, which generation it speaks, and whether it treats meeting content as data, which is its part and not TalkQTE's;
+- the installed app: the switch and the tick box in a built app, and the path it shows;
+- a release build and a signed bundle;
 - Windows outside CI's debug build;
 - how long a call takes with a large history;
-- whether an AI app treats meeting content as data, which is its part and not TalkQTE's.
+- the controls with a screen reader, and on a real phone or tablet.
 
-**Next readiness blocker:** the two switches in the app, with words that say what the section above says: that sharing is with every AI app on this computer, and that what was read cannot be taken back. **Acceptance check:** with the installed app and made-up meetings, share one of two meetings, connect one MCP client, and see that it lists and reads that one only; unshare it and ask again without restarting the client; turn the feature off and ask again.
+**Next readiness blocker:** the acceptance check on an installed build, by the owner, with made-up meetings. **Acceptance check:** in the installed app turn the switch on, copy the entry into one MCP client, share one of two made-up meetings and see that the client lists and reads that one only; untick it and ask again without restarting the client; turn the switch off and ask again.

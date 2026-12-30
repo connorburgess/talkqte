@@ -177,3 +177,26 @@
     animation: none;
   }
 }
+/* A touch screen: a section's tick box and its Choose heading are 44px
+   targets. With a mouse the sizes above stand. */
+@media (pointer: coarse) {
+  .export-picker-section-toggle {
+    min-height: 44px;
+  }
+  .export-picker-summary {
+    min-height: 44px;
+    align-content: center;
+  }
+  .export-picker-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Taller lines: the list shows as many of them as it did. */
+  .export-picker-item {
+    min-height: 44px;
+    padding-block: 11px;
+  }
+  .export-picker-list {
+    max-height: 240px;
+  }
+}

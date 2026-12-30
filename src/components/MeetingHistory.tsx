@@ -92,11 +92,18 @@ import { SavedMeetingAsk } from './SavedMeetingAsk';
 import { SelectedLinesAsk, type Leaving } from './SelectedLinesAsk';
 import { pictured, placeScreens, ScreenPictures } from '../lib/screenPictures';
 import {
+  SETTLE_MS,
   dropHeldPresses,
   dropSecondPress,
   focusQuietly,
   settle,
 } from '../lib/secondPress';
+import {
+  AI_APPS_CAN_READ,
+  AI_APPS_MARK,
+  setKeptMeetingSharedWithAiApps,
+  useMeetingsForAiApps,
+} from '../lib/meetingsForAiApps';
 import {
   lineNow,
   TRAY_LIMIT,
@@ -149,6 +156,7 @@ import {
 import { TranscriptInlineCue } from './TranscriptInlineCue';
 import './meeting-history.css';
 import { copyMarkdownToClipboard } from '../lib/copyMarkdown';
+import { useTouchScreen } from '../lib/touchScreen';
 import { thisDevice, usePlatform } from '../lib/platform';
 
 function sourceDescription(meeting: KeptMeeting) {
@@ -195,6 +203,12 @@ function searchLineElement(meeting: KeptMeeting, hit: SearchHit) {
 const TRAY_FULL = `The tray holds ${TRAY_LIMIT} lines, the most it can. Take one off to add this one.`;
 /** A key pressed again this soon after the same control was not meant. */
 const KEYS_QUIET_MS = 500;
+/** The hint on a meeting's handle, and on a touch screen, where nothing is
+ * dragged, the hint on its Move buttons as a group. */
+const ORGANIZE_WITH_MOUSE =
+  'Drag to a folder or before another meeting. Or use Move up, Move down and Folder.';
+const ORGANIZE_BY_TOUCH =
+  'Use Move up, Move down and the Folder menu to move this meeting.';
 
 const NO_AUDIO: UnplayedAudio = { lost: [], waiting: [] };
 
@@ -241,6 +255,9 @@ export function MeetingHistory({
   const id = useId();
   const platform = usePlatform();
   const [query, setQuery] = useState('');
+  // Whether AI apps may read shared meetings at all. While that is off, a
+  // kept meeting shows nothing about it.
+  const aiApps = useMeetingsForAiApps(refreshKey);
   const [showArchived, setShowArchived] = useState(false);
   const [notesOnly, setNotesOnly] = useState(false);
   const [fromDate, setFromDate] = useState('');
@@ -262,6 +279,8 @@ export function MeetingHistory({
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dragHandles = useRef(new Map<string, HTMLButtonElement>());
+  // Dragging a meeting needs a mouse; a tap on its handle does nothing.
+  const touch = useTouchScreen();
   const [listing, setListing] = useState<KeptListing | null>(null);
   const [activeTab, setActiveTab] = useState<'meetings' | 'commitments'>(
     'meetings',
@@ -1169,6 +1188,58 @@ export function MeetingHistory({
     }
   };
 
+  /** One press, one change: see `toggleShared`. */
+  const sharing = useRef(false);
+  const sharedQuietUntil = useRef(0);
+  /** Lets AI apps read this meeting, or stops that. The tick shows what
+   * Rust answered, never the press: a refusal leaves it as the file is. */
+  const toggleShared = async (meetingId: string, shared: boolean) => {
+    if (busy || sharing.current || performance.now() < sharedQuietUntil.current)
+      return;
+    sharing.current = true;
+    const generation = openRequestRef.current;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await setKeptMeetingSharedWithAiApps(meetingId, shared);
+      await refreshSelectedContent(updated.id, generation);
+      if (generation !== openRequestRef.current) return;
+      setNotice(
+        shared
+          ? `AI apps can read “${updated.title}”.`
+          : `AI apps can no longer read “${updated.title}”.`,
+      );
+      await loadList();
+    } catch (problem) {
+      if (generation !== openRequestRef.current) return;
+      // Show what is saved now. A meeting that was deleted meanwhile is
+      // closed by the list that no longer has it, and the list says why.
+      await refreshSelectedContent(meetingId, generation).catch(() => {});
+      await loadList().catch(() => {});
+      setError(
+        failure(
+          problem,
+          shared
+            ? 'The meeting could not be shared with AI apps, so they cannot read it.'
+            : 'Sharing could not be stopped, so AI apps can still read the meeting.',
+        ),
+      );
+    } finally {
+      sharing.current = false;
+      sharedQuietUntil.current = performance.now() + SETTLE_MS;
+      // Also when the meeting was closed meanwhile, as one that was deleted
+      // is: nothing else would let the list be used again.
+      setBusy(false);
+    }
+  };
+
+  // Where focus returns after a move: the meeting's handle, or on a touch
+  // screen, which has none, the first of its Move buttons that can be used.
+  const organizeControl = (meetingId: string) =>
+    dragHandles.current.get(meetingId) ??
+    document.querySelector<HTMLElement>(
+      `[data-organizes="${CSS.escape(meetingId)}"] button:not(:disabled)`,
+    );
   const positionMeeting = async (
     meetingId: string,
     folder: string | null,
@@ -1188,14 +1259,14 @@ export function MeetingHistory({
       );
       requestAnimationFrame(() =>
         (
-          dragHandles.current.get(meetingId) ??
+          organizeControl(meetingId) ??
           folderHeaders.current.get(folder ?? '') ??
           newFolderButton.current
         )?.focus(),
       );
     } catch (problem) {
       setError(failure(problem, 'The meeting could not be moved. Try again.'));
-      requestAnimationFrame(() => dragHandles.current.get(meetingId)?.focus());
+      requestAnimationFrame(() => organizeControl(meetingId)?.focus());
     } finally {
       setBusy(false);
     }
@@ -1318,7 +1389,6 @@ export function MeetingHistory({
     const status = await copyMarkdownToClipboard(
       exportPreview,
       exportPre.current,
-      platform,
     );
     if (req === exportCopyReq.current) setExportCopyStatus(status);
   };
@@ -1822,10 +1892,37 @@ export function MeetingHistory({
               <span>{questionsAskedText(selected)}</span>
             )}
             {selected.archived && <span className="history-tag">Archived</span>}
+            {aiApps?.on && selected.sharedWithAiApps && (
+              <span className="history-tag">{AI_APPS_MARK}</span>
+            )}
           </p>
           {selected.endedAutomatically && (
             <p className="history-ended-automatically">
               {selected.endedAutomatically}
+            </p>
+          )}
+          {aiApps?.on && (
+            <label
+              className="processing-option history-ai-apps"
+              // A held Space or Enter does not press it again and again.
+              onKeyDown={dropHeldPresses}
+            >
+              <input
+                type="checkbox"
+                checked={!!selected.sharedWithAiApps}
+                aria-describedby={`${id}-ai-apps-help`}
+                onChange={(event) =>
+                  void toggleShared(selected.id, event.target.checked)
+                }
+              />
+              <span>{AI_APPS_CAN_READ}</span>
+            </label>
+          )}
+          {aiApps?.on && (
+            <p className="history-help" id={`${id}-ai-apps-help`}>
+              {selected.sharedWithAiApps
+                ? 'Every AI app connected to TalkQTE on this computer can read it. What was read cannot be taken back.'
+                : 'Ticking this shares it with every AI app connected to TalkQTE on this computer.'}
             </p>
           )}
           {(folders.length > 0 || selected.folder) && (
@@ -3068,6 +3165,9 @@ export function MeetingHistory({
             <span className="history-tag">Meeting notes</span>
           )}
           {item.archived && <span className="history-tag">Archived</span>}
+          {aiApps?.on && item.sharedWithAiApps && (
+            <span className="history-tag">{AI_APPS_MARK}</span>
+          )}
         </span>
       </button>
     );
@@ -3091,33 +3191,39 @@ export function MeetingHistory({
             className="history-order-controls"
             role="group"
             aria-label={`Organize ${item.title}`}
+            // A touch screen has nothing to drag by here, so the hint names
+            // what works there.
+            title={touch ? ORGANIZE_BY_TOUCH : undefined}
+            data-organizes={item.id}
           >
-            <button
-              type="button"
-              className="icon-button history-drag-handle"
-              aria-label={`Drag ${item.title}`}
-              title="Drag to a folder or before another meeting. Or use Move up, Move down and Folder."
-              ref={(node) => {
-                if (node) dragHandles.current.set(item.id, node);
-                else dragHandles.current.delete(item.id);
-              }}
-              draggable={!busy}
-              disabled={busy}
-              onDragStart={(event) => {
-                event.dataTransfer.setData(
-                  'application/x-talkqte-meeting-id',
-                  item.id,
-                );
-                event.dataTransfer.effectAllowed = 'move';
-                setDragging(item.id);
-              }}
-              onDragEnd={() => {
-                setDragging(null);
-                setDropTarget(null);
-              }}
-            >
-              <GripVertical size={15} aria-hidden="true" />
-            </button>
+            {!touch && (
+              <button
+                type="button"
+                className="icon-button history-drag-handle"
+                aria-label={`Drag ${item.title}`}
+                title={ORGANIZE_WITH_MOUSE}
+                ref={(node) => {
+                  if (node) dragHandles.current.set(item.id, node);
+                  else dragHandles.current.delete(item.id);
+                }}
+                draggable={!busy}
+                disabled={busy}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(
+                    'application/x-talkqte-meeting-id',
+                    item.id,
+                  );
+                  event.dataTransfer.effectAllowed = 'move';
+                  setDragging(item.id);
+                }}
+                onDragEnd={() => {
+                  setDragging(null);
+                  setDropTarget(null);
+                }}
+              >
+                <GripVertical size={15} aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               className="icon-button"

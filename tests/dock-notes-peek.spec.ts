@@ -127,7 +127,7 @@ test('absent or blank preparedNotes keeps the dock bar unchanged', async ({
     bar.getByRole('button', { name: 'Prepared notes', exact: true }),
   ).toHaveCount(0);
   // Pause, live transcript, notebook and hide.
-  await expect(bar.getByRole('button')).toHaveCount(4);
+  await expect(bar.locator('.companion-control')).toHaveCount(4);
 
   await page.evaluate(() =>
     window.liveTest.setPreparedNotes({
@@ -140,7 +140,7 @@ test('absent or blank preparedNotes keeps the dock bar unchanged', async ({
     bar.getByRole('button', { name: 'Prepared notes', exact: true }),
   ).toHaveCount(0);
   // Pause, live transcript, notebook and hide.
-  await expect(bar.getByRole('button')).toHaveCount(4);
+  await expect(bar.locator('.companion-control')).toHaveCount(4);
 });
 
 test('dense 5-control live bar with cloud processing and Prepared notes fits 320x76 with 44x44 targets', async ({
@@ -158,7 +158,7 @@ test('dense 5-control live bar with cloud processing and Prepared notes fits 320
     samplePrepared,
   );
   // Nothing in the companion ends the session, so the dense bar has five.
-  await expect(bar.getByRole('button')).toHaveCount(5);
+  await expect(bar.locator('.companion-control')).toHaveCount(5);
   for (const name of [
     'Pause cues',
     'Prepared notes',

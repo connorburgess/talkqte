@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meetings for AI apps</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <link rel="stylesheet" href="../../src/components/processing.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        gap: var(--space-32);
+        max-width: 780px;
+        margin: auto;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+      .specimen-title {
+        font-size: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="settings-page">
+      <h1>Meetings for AI apps</h1>
+      <p>
+        One switch in Settings and one tick box on a kept meeting, both off
+        until a person turns them on. Fictional meetings, shared Direction C
+        tokens and the app’s own component styles. Static specimens: the app
+        supplies the interactions. Browser tests cover them on a stand-in; the
+        installed app, a real AI app and a screen reader remain unverified.
+      </p>
+      <article>
+        <h2 class="specimen-name">Off (as it starts)</h2>
+        <p>
+          Settings → Meetings &amp; storage, under Meetings. What turning it on
+          means is said before it is turned on; there is no second question.
+          Nothing about AI apps is shown on any meeting.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                Off. When on, AI apps can read the kept meetings you share, one
+                by one, and no others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given TalkQTE’s entry, shown here once this is on, not
+                  with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Off, with meetings marked from before</h2>
+        <p>
+          The count is how a person sees, before they switch, that earlier
+          choices will count again.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                Off. When on, AI apps can read the kept meetings you share, one
+                by one, and no others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given TalkQTE’s entry, shown here once this is on, not
+                  with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+            <p class="history-help" role="status">
+              2 meetings are already marked to share from before. Turning this
+              on shares them again.
+            </p>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">On, none shared</h2>
+        <p>
+          The entry holds the real path of the running TalkQTE, given by Rust.
+          It is a read-only field: it can be selected and copied by hand.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" checked />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                AI apps can read the kept meetings you share, one by one, and no
+                others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given the entry below, not with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+            <p class="history-help" role="status">
+              No meetings are shared yet. To share one, open it in Meetings and
+              tick “AI apps can read this meeting”.
+            </p>
+            <div class="history-actions">
+              <button type="button" class="secondary-button">
+                Choose in Meetings
+              </button>
+            </div>
+            <div class="ai-apps-connect" role="group">
+              <h4 class="setting-heading">Connect an AI app</h4>
+              <p class="history-help">
+                Add this entry to the AI app’s MCP settings yourself. TalkQTE
+                changes no other app’s settings. If the app asks for a command
+                and its arguments instead, the command is the path below and the
+                one argument is <code>mcp</code>.
+              </p>
+              <textarea
+                class="ai-apps-entry"
+                readonly
+                rows="10"
+                spellcheck="false"
+                aria-label="Entry for an AI app’s MCP settings"
+              >
+{
+  "mcpServers": {
+    "talkqte": {
+      "command": "/Applications/TalkQTE.app/Contents/MacOS/talkqte",
+      "args": ["mcp"]
+    }
+  }
+}</textarea>
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  Copy entry
+                </button>
+                <span class="history-help"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">On, some shared, entry copied</h2>
+        <p>Copy entry answers beside the button.</p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" checked />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                AI apps can read the kept meetings you share, one by one, and no
+                others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given the entry below, not with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+            <p class="history-help" role="status">
+              2 meetings are shared. Each says so in Meetings; open one to stop
+              sharing it.
+            </p>
+            <div class="history-actions">
+              <button type="button" class="secondary-button">
+                Choose in Meetings
+              </button>
+            </div>
+            <div class="ai-apps-connect" role="group">
+              <h4 class="setting-heading">Connect an AI app</h4>
+              <p class="history-help">
+                Add this entry to the AI app’s MCP settings yourself. TalkQTE
+                changes no other app’s settings. If the app asks for a command
+                and its arguments instead, the command is the path below and the
+                one argument is <code>mcp</code>.
+              </p>
+              <textarea
+                class="ai-apps-entry"
+                readonly
+                rows="10"
+                spellcheck="false"
+                aria-label="Entry for an AI app’s MCP settings"
+              >
+{
+  "mcpServers": {
+    "talkqte": {
+      "command": "/Applications/TalkQTE.app/Contents/MacOS/talkqte",
+      "args": ["mcp"]
+    }
+  }
+}</textarea>
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  Copy entry
+                </button>
+                <span class="history-help">Copied.</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Copying is blocked</h2>
+        <p>
+          The entry is selected instead, and the line says so without naming a
+          key.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <div class="ai-apps-connect" role="group">
+              <h4 class="setting-heading">Connect an AI app</h4>
+              <p class="history-help">
+                Add this entry to the AI app’s MCP settings yourself. TalkQTE
+                changes no other app’s settings. If the app asks for a command
+                and its arguments instead, the command is the path below and the
+                one argument is <code>mcp</code>.
+              </p>
+              <textarea
+                class="ai-apps-entry"
+                readonly
+                rows="10"
+                spellcheck="false"
+                aria-label="Entry for an AI app’s MCP settings"
+              >
+{
+  "mcpServers": {
+    "talkqte": {
+      "command": "/Applications/TalkQTE.app/Contents/MacOS/talkqte",
+      "args": ["mcp"]
+    }
+  }
+}</textarea>
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  Copy entry
+                </button>
+                <span class="history-help"
+                  >Copying is blocked here. The entry is selected, so you can
+                  copy it yourself.</span
+                >
+              </div>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">The path is not known</h2>
+        <p>
+          When the system does not say where TalkQTE is, no entry is made up.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <div class="ai-apps-connect" role="group">
+              <h4 class="setting-heading">Connect an AI app</h4>
+              <p class="history-help">
+                TalkQTE could not find where it is installed on this computer,
+                so there is no entry to copy. An AI app starts the TalkQTE
+                program itself with the one argument <code>mcp</code>.
+              </p>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Cannot be changed: a lab run</h2>
+        <p>
+          The switch is there, off and not pressable, with the reason as its
+          description.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" disabled />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <p class="history-help">
+              This can’t be changed in a lab run: lab runs don’t share meetings
+              with AI apps.
+            </p>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                Off. When on, AI apps can read the kept meetings you share, one
+                by one, and no others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given TalkQTE’s entry, shown here once this is on, not
+                  with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">
+          Cannot be changed: settings from a newer TalkQTE
+        </h2>
+        <p>
+          The switch is there, off and not pressable, with the reason as its
+          description.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" disabled />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <p class="history-help">
+              This can’t be changed here: your settings were saved by a newer
+              version of TalkQTE, which this version leaves as they are. AI apps
+              read nothing through this version.
+            </p>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                Off. When on, AI apps can read the kept meetings you share, one
+                by one, and no others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given TalkQTE’s entry, shown here once this is on, not
+                  with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">Cannot be changed: no folder for settings</h2>
+        <p>
+          The switch is there, off and not pressable, with the reason as its
+          description.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" disabled />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <p class="history-help">
+              This can’t be changed in this launch: TalkQTE has no folder to
+              save settings in.
+            </p>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                Off. When on, AI apps can read the kept meetings you share, one
+                by one, and no others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given TalkQTE’s entry, shown here once this is on, not
+                  with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">The choice could not be saved</h2>
+        <p>
+          The switch shows what the settings file holds: here it stays on, and
+          AI apps read as before.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" checked />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                AI apps can read the kept meetings you share, one by one, and no
+                others.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given the entry below, not with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops reading from the next question on.
+                </li>
+              </ul>
+            </div>
+            <p class="history-help" role="status">
+              1 meeting is shared. Each says so in Meetings; open one to stop
+              sharing it.
+            </p>
+            <div class="history-actions">
+              <button type="button" class="secondary-button">
+                Choose in Meetings
+              </button>
+            </div>
+            <p role="alert">
+              That could not be saved, so nothing changed: AI apps can read what
+              they could before.
+            </p>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">A kept meeting: not shared</h2>
+        <p>
+          Shown only while the switch in Settings is on, under the meeting’s
+          date and length. One tick box; no button is added to the meeting’s
+          actions.
+        </p>
+        <div class="history">
+          <h1 class="specimen-title">Supplier call</h1>
+          <p class="history-meta">
+            <span>3 Nov 2026, 09:00</span>
+            <span>10 min</span>
+            <span>Microphone</span>
+          </p>
+          <label class="processing-option history-ai-apps">
+            <input type="checkbox" />
+            <span>AI apps can read this meeting</span>
+          </label>
+          <p class="history-help">
+            Ticking this shares it with every AI app connected to TalkQTE on
+            this computer.
+          </p>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">A kept meeting: shared</h2>
+        <p>The mark sits with the meeting’s other details.</p>
+        <div class="history">
+          <h1 class="specimen-title">Supplier call</h1>
+          <p class="history-meta">
+            <span>3 Nov 2026, 09:00</span>
+            <span>10 min</span>
+            <span>Microphone</span>
+            <span class="history-tag">AI apps can read</span>
+          </p>
+          <label class="processing-option history-ai-apps">
+            <input type="checkbox" checked />
+            <span>AI apps can read this meeting</span>
+          </label>
+          <p class="history-help">
+            Every AI app connected to TalkQTE on this computer can read it. What
+            was read cannot be taken back.
+          </p>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">
+          A kept meeting: the tick could not be saved
+        </h2>
+        <p>
+          The tick shows what is saved, and the refusal is said above the
+          meeting. A meeting that was deleted meanwhile closes, and the list
+          says “That meeting is no longer kept.”
+        </p>
+        <div class="history">
+          <p role="alert">The meeting could not be saved.</p>
+          <h1 class="specimen-title">Supplier call</h1>
+          <p class="history-meta">
+            <span>3 Nov 2026, 09:00</span>
+            <span>10 min</span>
+            <span>Microphone</span>
+          </p>
+          <label class="processing-option history-ai-apps">
+            <input type="checkbox" />
+            <span>AI apps can read this meeting</span>
+          </label>
+          <p class="history-help">
+            Ticking this shares it with every AI app connected to TalkQTE on
+            this computer.
+          </p>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">The mark in the Meetings list</h2>
+        <p>
+          On the shared meeting only. The list has no control for sharing: that
+          is chosen inside the meeting.
+        </p>
+        <div class="history">
+          <ul class="history-list" aria-label="Meetings">
+            <li class="history-row">
+              <button type="button" class="history-item">
+                <span class="history-item-title">Supplier call</span>
+                <span class="history-meta">
+                  <span>3 Nov 2026, 09:00</span>
+                  <span>10 min</span>
+                  <span>Microphone</span>
+                  <span class="history-tag">AI apps can read</span>
+                </span>
+              </button>
+            </li>
+            <li class="history-row">
+              <button type="button" class="history-item">
+                <span class="history-item-title">Garden rota</span>
+                <span class="history-meta">
+                  <span>2 Nov 2026, 09:00</span>
+                  <span>10 min</span>
+                  <span>Microphone</span>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

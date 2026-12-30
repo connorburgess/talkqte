@@ -190,10 +190,14 @@ for (const size of ['standard', 'large'] as const) {
             };
           })
           .filter((r) => r.right - r.left > 0.5);
-        const controls = [...header.querySelectorAll('button')].map((b) => ({
-          name: b.getAttribute('aria-label') ?? b.textContent ?? '',
-          ...box(b),
-        }));
+        // The status area's own press lies over it on purpose; these are the
+        // controls beside it.
+        const controls = [...header.querySelectorAll('.companion-control')].map(
+          (b) => ({
+            name: b.getAttribute('aria-label') ?? b.textContent ?? '',
+            ...box(b),
+          }),
+        );
         return {
           statusBox,
           pieces,

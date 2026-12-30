@@ -123,7 +123,7 @@ By default, non-empty live sessions save automatically into local **Meetings** h
 | You/Them labels, 0-based remote speaker IDs, and custom speaker names                                                                                                                                           | Imported notes and note reminders                  |
 | Likely-echo marks, for lines neither removed nor kept as their own                                                                                                                                              |                                                    |
 | Lines the person marked during the call (`marked` on the line; excluded from exports, search results, Ask, Prior context, providers and companion; [AI apps](meetings-for-ai-apps.md) see a shared meeting's)   |                                                    |
-| Whether [AI apps on this computer](meetings-for-ai-apps.md) may read the meeting (`sharedWithAiApps`; absent unless turned on, and nothing in the app turns it on yet)                                          |                                                    |
+| Whether [AI apps on this computer](meetings-for-ai-apps.md) may read the meeting (`sharedWithAiApps`; absent unless turned on, with the tick box on the kept meeting)                                           |                                                    |
 | The person's notes, and the meeting's focus lines (read-only)                                                                                                                                                   | The Still open list                                |
 | Cues shown from the conversation, with the line each quoted                                                                                                                                                     | Cue spend, request text or provider replies        |
 | Counts of the session's cue outcomes (including optional fixed-category quiet-reason counts; no free text or content)                                                                                           |                                                    |
@@ -718,7 +718,7 @@ thread (`src-tauri/src/meeting_history_commands.rs`).
 | `undo_remove_meeting_commitment` | [Puts the last removed commitment back](#undo-after-removing-a-commitment) as it was, from memory; takes only its ID                                                                                                                             |
 | `list_meeting_commitments`       | Lists surviving commitments of both kinds newest-first across kept meetings with exact-match person filter options                                                                                                                               |
 
-`set_kept_meeting_shared_with_ai_apps` shares a kept meeting with [AI apps on this computer](meetings-for-ai-apps.md), or stops that. It is registered, and no window may call it until its switch is built.
+`set_kept_meeting_shared_with_ai_apps` shares a kept meeting with [AI apps on this computer](meetings-for-ai-apps.md), or stops that. Only the notebook may call it: the tick box **AI apps can read this meeting** on a kept meeting, shown while the feature is on in Settings.
 
 ## Evidence
 
@@ -799,6 +799,10 @@ non-drag move control. **Move … up/down** buttons move relative to the adjacen
 visible meeting in the same group and work with Tab and Enter/Space. A successful
 reorder returns focus to that meeting's drag handle and announces the move;
 failed writes show an inline error and leave the previous list available to retry.
+On a touch screen (a coarse pointer, or one that cannot hover) the drag handle is
+not shown, since a tap on it does nothing: the Move buttons and the folder menu
+are the way to move a meeting, their hint says so, and focus returns to the
+meeting's first usable Move button.
 
 The saved order survives reopening. Reordering changes only the moved meeting:
 all other entries, including search-hidden, date-filtered and archived meetings,

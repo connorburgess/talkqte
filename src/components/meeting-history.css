@@ -1090,3 +1090,59 @@
     min-height: var(--icon-btn);
   }
 }
+
+/* Settings: meetings for AI apps. The terms are a short list under the
+ * switch; the entry to copy is a read-only field in the shared code look. */
+.ai-apps-terms {
+  display: grid;
+  gap: var(--space-4);
+}
+.ai-apps-terms ul {
+  margin: 0;
+  padding-left: 1.2em;
+  max-width: 60ch;
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+.ai-apps-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
+  padding-top: var(--space-4);
+}
+.ai-apps-entry {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 44rem;
+  color: var(--ink);
+  resize: vertical;
+}
+/* On a kept meeting: one tick box under its details. */
+.history-ai-apps {
+  width: fit-content;
+  padding: var(--space-4) 0;
+  font-size: var(--text-sm);
+}
+@media (pointer: coarse), (max-width: 520px) {
+  .history-ai-apps {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: var(--space-12) 0;
+  }
+}
+/* A touch screen: the Meetings list's and a saved meeting's small controls
+   are 44px targets. With a mouse the sizes above stand. */
+@media (pointer: coarse) {
+  .history-folder-summary {
+    min-height: 44px;
+  }
+  .history-clear-search {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .transcript-speaker-filter-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

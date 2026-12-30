@@ -103,6 +103,9 @@ export const commands = [
   'cancel_saved_notes',
   'replace_saved_notes',
   'set_kept_meeting_archived',
+  'set_kept_meeting_shared_with_ai_apps',
+  'meetings_for_ai_apps_status',
+  'set_meetings_for_ai_apps',
   'delete_kept_meeting',
   'delete_all_kept_meetings',
   'create_meeting_folder',
@@ -541,6 +544,21 @@ const lostSessionAudio = new Set<string>();
 const waitingSessionAudio = new Set<string>();
 let endPrompt: (EndPrompt & { keptId: string | null }) | null = null;
 let failNext: string | null = null;
+/** Meetings for AI apps, as the fictional settings file holds it. */
+const aiApps: {
+  on: boolean;
+  fixed?: 'labRun' | 'newerSettings' | 'noFolder';
+  executable?: string;
+} = {
+  on: false,
+  executable: '/Applications/TalkQTE.app/Contents/MacOS/talkqte',
+};
+const aiAppsStatus = () => ({
+  on: aiApps.on,
+  canChange: !aiApps.fixed,
+  ...(aiApps.fixed ? { fixed: aiApps.fixed } : {}),
+  ...(aiApps.executable ? { executable: aiApps.executable } : {}),
+});
 /** How Rust reports an ended session that is not saved. */
 let unsaved: { copyWaits?: boolean; updatesSaved?: boolean } = {};
 let nextPositionFailure: string | null = null;
@@ -785,6 +803,7 @@ const summary = (meeting: KeptMeeting): KeptSummary => ({
     !!(meeting.meetingNotesEdit ?? meeting.meetingNotes)?.trim(),
   ...(meeting.folder ? { folder: meeting.folder } : {}),
   archived: !!meeting.archived,
+  ...(meeting.sharedWithAiApps ? { sharedWithAiApps: true } : {}),
 });
 
 function cleanFolderName(raw: string): string {
@@ -1139,6 +1158,7 @@ export function command(
     failNext &&
     name !== 'meeting_history_status' &&
     name !== 'kept_meetings' &&
+    name !== 'meetings_for_ai_apps_status' &&
     name !== 'list_next_call'
   ) {
     const failure = failNext;
@@ -1655,6 +1675,25 @@ export function command(
       meeting.revision += 1;
       pendingExport = null;
       return structuredClone(meeting);
+    }
+    case 'meetings_for_ai_apps_status':
+      return aiAppsStatus();
+    case 'set_meetings_for_ai_apps': {
+      // As Rust: where settings are not saved, nothing can be turned on.
+      if (aiApps.fixed)
+        throw 'Settings are not being saved, so this cannot be changed.';
+      aiApps.on = (args as { on: boolean }).on;
+      return aiAppsStatus();
+    }
+    case 'set_kept_meeting_shared_with_ai_apps': {
+      const { id, shared } = args as { id: string; shared: boolean };
+      const meeting = meetings.find((item) => item.id === id);
+      if (!meeting) throw 'That meeting is no longer kept.';
+      if (shared) meeting.sharedWithAiApps = true;
+      else delete meeting.sharedWithAiApps;
+      meeting.revision += 1;
+      pendingExport = null;
+      return summary(meeting);
     }
     case 'set_kept_meeting_archived': {
       const { id, archived } = args as { id: string; archived: boolean };
@@ -3095,6 +3134,13 @@ declare global {
       exports: () => string[];
       add: (meeting: Omit<KeptMeeting, 'id' | 'revision'>) => string;
       setAvailability: (value: HistoryAvailability) => void;
+      /** Meetings for AI apps as the fictional settings file holds it,
+       * changed as another launch would: this page is not told. */
+      setAiApps: (change: {
+        on?: boolean;
+        fixed?: 'labRun' | 'newerSettings' | 'noFolder' | null;
+        executable?: string | null;
+      }) => void;
       /** Offer a fictional unsaved meeting, as a launch after a crash. */
       setRecovery: (
         meeting: Omit<KeptMeeting, 'id' | 'revision'> | null,
@@ -3160,7 +3206,8 @@ declare global {
       releaseEdit: () => void;
       cancelNextExport: () => void;
       series: () => MeetingSeries[];
-      deleteExternal: (id: string) => Promise<void>;
+      /** Deletes as another window would. With `quiet` this page is not told. */
+      deleteExternal: (id: string, quiet?: boolean) => Promise<void>;
       /** What is stored for the next call: IDs and numbers. */
       nextCall: () => StoredChoice[];
       /** Fills the stored list with choices that lead to no row. */
@@ -3193,6 +3240,11 @@ declare global {
 
 window.historyTest = {
   calls,
+  setAiApps: ({ on, fixed, executable }) => {
+    if (on !== undefined) aiApps.on = on;
+    if (fixed !== undefined) aiApps.fixed = fixed ?? undefined;
+    if (executable !== undefined) aiApps.executable = executable ?? undefined;
+  },
   reopen: emitOpenMeeting,
   setAudioAttachFails: (fails) => {
     audioAttachFails = fails;
@@ -3361,7 +3413,7 @@ window.historyTest = {
     cancelNextExport = true;
   },
   series: () => structuredClone(seriesList),
-  deleteExternal: async (id: string) => {
+  deleteExternal: async (id: string, quiet = false) => {
     meetings = meetings.filter((item) => item.id !== id);
     deletionCounter += 1;
     seriesList = seriesList
@@ -3372,7 +3424,7 @@ window.historyTest = {
       .filter((s) => s.meetingIds.length >= 2);
     dropUnlinkedPairs();
     pruneNextCall();
-    await emit('meeting-history:changed');
+    if (!quiet) await emit('meeting-history:changed');
   },
   nextCall: () => structuredClone(nextCall),
   fillNextCall: (count) => {

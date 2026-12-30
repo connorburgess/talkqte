@@ -525,3 +525,10 @@
   line-height: 1.45;
   color: var(--danger);
 }
+/* A touch screen: a calendar's tick box row is a 44px target. With a mouse
+   the size above stands. */
+@media (pointer: coarse) {
+  .dc-cal-option {
+    min-height: 44px;
+  }
+}

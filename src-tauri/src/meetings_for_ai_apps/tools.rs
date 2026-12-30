@@ -48,8 +48,8 @@ pub(super) const MAX_ANSWER_BYTES: usize = 512 * 1024;
 
 /// While the feature is off: the whole answer, whatever was asked.
 pub(super) const OFF: &str = "Sharing meetings with AI apps is off in TalkQTE, so there is \
-    nothing to read. It will be turned on in TalkQTE's Settings, under Meetings; this version \
-    of TalkQTE has no control for it yet.";
+    nothing to read. The person using TalkQTE can turn it on in its Settings, under Meetings, \
+    and choose there which kept meetings to share.";
 /// The same answer for a meeting that is not shared, was deleted, cannot be
 /// read or never existed, so an ID cannot be tried out.
 pub(super) const NO_SUCH_MEETING: &str = "No shared meeting has that ID.";
