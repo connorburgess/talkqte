@@ -127,6 +127,7 @@
     "allow-screen-reading-status",
     "allow-allow-screen-reading",
     "allow-set-screen-reading",
+    "allow-open-screen-reading-settings",
     "allow-stop-screen-reading",
     "allow-meet-names-check",
     "allow-meet-names-request-access",

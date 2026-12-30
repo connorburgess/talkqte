@@ -243,6 +243,7 @@ import { UpdateSettings } from './components/UpdateSettings';
 import { watchUpdates, type UpdateStatus } from './lib/updates';
 import { savedPanelSizes, savePanelSizes } from './lib/savedSettings';
 import { useBodyEscape } from './lib/useBodyEscape';
+import { useCompanionDrag, useSteadyCard } from './lib/companionDrag';
 import {
   type EchoLine,
   applicationEndedText,
@@ -323,7 +324,9 @@ function useSession<T extends CueSnapshot>() {
 }
 
 function FloatingQuestion() {
-  const { state, error, busy, run } = useSession<CueSnapshot>();
+  const { state: latest, error, busy, run } = useSession<CueSnapshot>();
+  const drag = useCompanionDrag();
+  const state = useSteadyCard(latest, drag.held);
   const microphone = useMicrophone();
   const platform = usePlatform();
   // The bar sits on the window's edge that stays put, so a cue grows out of
@@ -632,18 +635,23 @@ function FloatingQuestion() {
         Transcription continues until you stop the live session in the notebook.
       </p>
       <div
-        className={`companion-shell${edge === 'bottom' ? ' is-bottom' : ''}`}
+        className={`companion-shell${edge === 'bottom' ? ' is-bottom' : ''}${
+          drag.held ? ' is-in-hand' : ''
+        }`}
+        // The whole companion is its own handle: the native window follows a
+        // drag from any part that is not a control and does not scroll.
+        onMouseDown={drag.onMouseDown}
         onKeyDown={(event) => {
           dropHeldPresses(event);
           if (event.key !== 'Escape' || event.defaultPrevented) return;
           if (closeOpenPeek()) event.preventDefault();
         }}
-        onClickCapture={dropSecondPresses}
+        onClickCapture={(event) => {
+          if (!drag.onClickCapture(event)) dropSecondPresses(event);
+        }}
       >
         {active ? (
           <>
-            {/* The bar is the handle: the native window follows a drag on
-                it or on its text, and remembers where it was put. */}
             <header
               className={`companion-bar${densePeekBar ? ' has-peek-dense' : ''}${
                 densestBar ? ' has-six-controls' : ''
@@ -1931,6 +1939,23 @@ function Notebook() {
   const freeFields = () => {
     if (!held()) setHold('');
   };
+  const titleField = useRef<HTMLInputElement>(null);
+  // The fields turn read-only with the next render. An edit made before it is
+  // stopped here: undone afterwards, it would leave the cursor at the end.
+  // The title refuses edits only while something opens, not during a Start.
+  useEffect(() => {
+    const stop = (event: InputEvent) => {
+      if (
+        (held() &&
+          (event.target === notesEditor.current ||
+            event.target === focusField.current)) ||
+        (opening.current > 0 && event.target === titleField.current)
+      )
+        event.preventDefault();
+    };
+    document.addEventListener('beforeinput', stop);
+    return () => document.removeEventListener('beforeinput', stop);
+  }, []);
   const holdFields = (reason: string, open: () => Promise<void>) => {
     // Notes are saved with each key, Focus on leaving it. Only the first hold
     // submits it: by the next, native may hold another meeting's text.
@@ -5163,6 +5188,7 @@ function Notebook() {
                           </label>
                           <div className="calendar-meeting-title-row">
                             <input
+                              ref={titleField}
                               id="pre-call-title"
                               type="text"
                               maxLength={120}
@@ -6186,7 +6212,9 @@ function Notebook() {
                             onToggle={() => setShowEchoes((open) => !open)}
                           />
                           {interleavedEntries.length ? (
-                            <>
+                            // Line IDs start again in each session. A line kept
+                            // from the last one would keep its focus.
+                            <Fragment key={state.session}>
                               {interleavedEntries.map((entry) => {
                                 if (entry.kind === 'cue') {
                                   return (
@@ -6498,7 +6526,7 @@ function Notebook() {
                                   </button>
                                 </div>
                               )}
-                            </>
+                            </Fragment>
                           ) : echoCount > 0 ? null : (
                             <div className="empty-inline">
                               <MessageCircle size={25} />
@@ -7478,8 +7506,8 @@ function Notebook() {
                 <div>
                   <h3 className="setting-heading">Companion position</h3>
                   <p>
-                    Drag the companion by its bar to move it; TalkQTE remembers
-                    where you put it.
+                    Drag the companion to move it; TalkQTE remembers where you
+                    put it.
                     {!bridge.desktop && ' Applies in the desktop app.'}
                   </p>
                 </div>

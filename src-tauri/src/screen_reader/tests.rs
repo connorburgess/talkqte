@@ -100,6 +100,88 @@ fn zoom_is_known_by_the_name_of_its_meeting_window() {
     );
 }
 
+/// As Zoom 7.2.5 (90525) names its meeting and webinar windows.
+const ZOOM_TITLES: [(&str, &str, &str); 17] = [
+    ("de", "Zoom Meeting", "Zoom-Webinar"),
+    ("en", "Zoom Meeting", "Zoom Webinar"),
+    ("es", "Reunión de Zoom", "Seminario web de Zoom"),
+    ("fr", "Réunion Zoom", "Webinaire Zoom"),
+    ("id", "Zoom Meeting", "Zoom Webinar"),
+    ("it", "Riunione Zoom", "Webinar Zoom"),
+    ("ja", "Zoom ミーティング", "Zoom ウェビナー"),
+    ("ko-KR", "Zoom 회의", "Zoom 웨비나"),
+    ("nl", "Zoom-vergadering", "Zoom Webinar"),
+    ("pl", "Spotkanie Zoom", "Webinar w Zoomie"),
+    ("pt-PT", "Reunião Zoom", "Webinar Zoom"),
+    ("ru", "Конференция Zoom", "Вебинар Zoom"),
+    ("sv", "Zoom-möte", "Zoom Webinar"),
+    ("tr", "Zoom Toplantısı", "Zoom Web Semineri"),
+    (
+        "vi",
+        "Cu\u{f4}\u{323}c ho\u{323}p Zoom",
+        "Hội thảo trực tuyến Zoom",
+    ),
+    ("zh-Hans", "Zoom会议", "Zoom网络研讨会"),
+    ("zh-Hant", "Zoom會議", "Zoom網路研討會"),
+];
+
+#[test]
+fn zooms_meeting_window_is_known_in_each_language_zoom_has() {
+    for (language, meeting, webinar) in ZOOM_TITLES {
+        for title in [meeting, webinar] {
+            let read = |title: &str| chosen(&[window(1, ZOOM, title)], &[ZOOM]);
+            assert_eq!(read(title), Some(1), "{language}: {title}");
+            // With anything more it can be another window: a chat, a list, a
+            // meeting named after its host.
+            for near in [
+                format!("{title} - Chat"),
+                format!("{title}: Chat"),
+                format!("{title} | Zoom Workplace"),
+                format!("{title} Ana"),
+                format!("{title}s"),
+                format!("Chat - {title}"),
+                format!("Ana {title}"),
+                format!("{title} (2)"),
+            ] {
+                assert_eq!(read(&near), None, "{language}: {near}");
+            }
+        }
+    }
+    // The same letters as one character each.
+    let composed = [window(1, ZOOM, "Cu\u{1ed9}c h\u{1ecd}p Zoom")];
+    assert_eq!(chosen(&composed, &[ZOOM]), Some(1));
+}
+
+#[test]
+fn zooms_other_windows_are_not_the_meeting_in_any_language() {
+    for title in [
+        "Zoom",
+        "Meetings",
+        "Zoom Meetings",
+        "Zoom Meeting 40-Minutes - Chat",
+        "Zoom Meeting -Minutes",
+        "Not a Zoom Meeting",
+        "Zoom Meeting in Harbour Street",
+        "Zoom Meeting di Harbour Street",
+        "Reunión de Zoom de Ana Ruiz",
+        "Reuniones de Zoom",
+        "Réunion Zoom de Ana Ruiz",
+        "Réunions Zoom",
+        "Riunione Zoom di Ana Ruiz",
+        "Zoom ミーティング中",
+        "Zoom 회의 참가 중",
+        "Zoom 회의 아님",
+        "Zoom-vergadering van Ana Ruiz",
+        "Spotkanie Zoom Ana Ruiz",
+        "Reunião Zoom de Ana Ruiz",
+        "Конференция Zoom Ana Ruiz",
+        "Cu\u{1ed9}c h\u{1ecd}p Zoom Cloud",
+        "Zoom会议设置",
+    ] {
+        assert_eq!(chosen(&[window(1, ZOOM, title)], &[ZOOM]), None, "{title}");
+    }
+}
+
 #[test]
 fn no_window_of_another_app_is_read_whatever_its_title() {
     for owner in [
@@ -749,6 +831,9 @@ pub(crate) struct Mac {
     pub supported: bool,
     pub granted: Arc<AtomicBool>,
     pub requests: Arc<AtomicUsize>,
+    /// How often System Settings was opened, and whether that works.
+    pub opened: Arc<AtomicUsize>,
+    pub opens: bool,
     /// Happens while macOS is asked whether access is granted.
     pub meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -759,6 +844,8 @@ impl Mac {
             supported: true,
             granted: Arc::new(AtomicBool::new(granted)),
             requests: Arc::default(),
+            opened: Arc::default(),
+            opens: true,
             meanwhile: Mutex::new(None),
         }
     }
@@ -777,6 +864,10 @@ impl Grant for Mac {
     }
     fn request(&self) {
         self.requests.fetch_add(1, Ordering::SeqCst);
+    }
+    fn open_settings(&self) -> bool {
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        self.opens
     }
 }
 

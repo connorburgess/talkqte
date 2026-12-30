@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { ScreenReading } from '../lib/screenReading';
+import {
+  openScreenReadingSettings,
+  type ScreenReading,
+} from '../lib/screenReading';
 import {
   dropHeldPresses,
   dropSecondPress,
@@ -36,6 +39,7 @@ export function ScreenReadingSetting({
   }, [undecided, busy]);
 
   if (!setup?.supported) return null;
+  const needsAccess = setup.on === true && setup.access === 'notGranted';
 
   async function run(work: () => Promise<void>) {
     if (started.current) return;
@@ -108,17 +112,34 @@ export function ScreenReadingSetting({
         </div>
         {/* Always there, so that a screen reader is told when it appears. */}
         <div role="status">
-          {setup.on === true && setup.access === 'notGranted' && (
+          {needsAccess && (
             <p className="screen-reading-access">
-              <strong>macOS doesn’t allow it yet.</strong> Turn on TalkQTE in
-              System Settings → Privacy &amp; Security → Screen &amp; System
-              Audio Recording, then quit and reopen TalkQTE.
+              <strong>macOS doesn’t allow it yet.</strong> If macOS shows a
+              message, answer that first. Then, in System Settings → Privacy
+              &amp; Security → Screen &amp; System Audio Recording, turn on
+              TalkQTE. If it isn’t in that list, press <strong>+</strong> below
+              the list and add it; System Audio Recording Only is not enough.
+              Then quit and reopen TalkQTE.
             </p>
           )}
           {nextSession && live && setup.on === true && (
             <p>Starts with the next session.</p>
           )}
         </div>
+        {needsAccess && (
+          <button
+            type="button"
+            className="secondary-button screen-reading-allow"
+            onClick={() => {
+              setError('');
+              openScreenReadingSettings().catch(() =>
+                setError('Could not open System Settings.'),
+              );
+            }}
+          >
+            Open System Settings
+          </button>
+        )}
         {error && (
           <p role="alert" className="setting-error">
             {error}

@@ -1140,6 +1140,32 @@ test('a Notes citation cannot carry over to a new session with the same line ID'
   await expect(line).not.toBeFocused();
 });
 
+test('a focused line gives up focus when a new session starts with the same line ID at once', async ({
+  page,
+}) => {
+  await openNotebook(page);
+  const value = {
+    liveList: topicSnapshot(lines),
+    transcript: lines,
+    elapsedMs: 150_000,
+  };
+  await page.evaluate((value) => window.liveTest.publish(value), value);
+  await section(page)
+    .getByRole('button', { name: /Seed swap venue at 1:01/ })
+    .press('Enter');
+  const line = page.locator('#transcript-line-g1');
+  await expect(line).toBeFocused();
+  // All in one go, so the page never shows the time between the sessions.
+  await page.evaluate(async (value) => {
+    window.liveTest.publish({ status: 'ended', endPrompt: undefined });
+    await window.liveTest.start();
+    window.liveTest.publish(value);
+  }, value);
+  await expect(line).toBeVisible();
+  await expect(page.locator('.transcript-line.is-cited')).toHaveCount(0);
+  await expect(line).not.toBeFocused();
+});
+
 // Locator.press would focus its target even if keyboard traversal missed it.
 async function tabTo(page: Page, target: Locator, key: string) {
   await expect(target).toBeVisible();

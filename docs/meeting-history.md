@@ -731,7 +731,7 @@ All of it uses fictional meetings, temporary folders and synthetic audio.
   file and what a page can read. `tests/screen-pictures.spec.ts` covers
   the page in Chromium and WebKit. All pictures are made up.
 - **Rust, screen reader:** `screen_reader/tests.rs` runs the reader on made-up
-  windows and pictures: which window is read, a tab switched around a picture,
+  windows and pictures: which window is read, Zoom's titles in each of its languages, a tab switched around a picture,
   lost access, Stop and **Turn off** while macOS holds it up, a full queue and a
   lab run. `page_tests.rs` covers what of a browser window is kept: tabs,
   bookmarks, lookalike addresses, no bar. `command_tests.rs` covers the setting and the companion's refusal.

@@ -5,6 +5,8 @@
 //! - `allow_screen_reading` is the person's **Allow** in Settings: it stores
 //!   the choice, then asks macOS if it has not granted access yet.
 //! - `set_screen_reading` is the switch. It never asks macOS.
+//! - `open_screen_reading_settings` opens macOS's page for the permission,
+//!   from the person's own press.
 //! - `stop_screen_reading` turns reading off for the rest of one session.
 //!
 //! A grant that macOS already holds, for example for an application's audio,
@@ -20,6 +22,7 @@ const SESSION_OPEN: &str = "Not during a live session. Stop the live session fir
 #[cfg(any(target_os = "macos", windows))]
 const MICROPHONE_BUSY: &str = "Stop the microphone check first.";
 const UNAVAILABLE: &str = "The notebook is unavailable.";
+const NOT_OPENED: &str = "Could not open System Settings.";
 const OTHER_SESSION: &str = "That session has ended.";
 
 /// macOS's Screen Recording access, as this process has it.
@@ -29,6 +32,8 @@ pub(crate) trait Grant: Send + Sync {
     fn granted(&self) -> bool;
     /// May show macOS's dialog. Only `allow_screen_reading` calls it.
     fn request(&self);
+    /// Opens the permission's page in System Settings. False if it can't.
+    fn open_settings(&self) -> bool;
 }
 
 pub(crate) struct ScreenAccess(pub(crate) Box<dyn Grant>);
@@ -43,7 +48,10 @@ impl ScreenAccess {
 }
 
 /// Whether macOS allows reading now. It can't say if a missing grant was
-/// refused or never asked for, and a new one can need TalkQTE to be reopened.
+/// refused or never asked for, nor if the request showed a dialog: one report
+/// has macOS 27.3 beta 2 show none. So Settings always offers the page in
+/// System Settings, and nothing opens it by itself, over a dialog. A new grant
+/// can need TalkQTE to be reopened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ScreenAccessState {
@@ -130,6 +138,18 @@ pub(crate) async fn allow_screen_reading<R: tauri::Runtime>(
     })
     .await
     .map_err(|_| UNAVAILABLE.to_string())?
+}
+
+#[tauri::command]
+pub(crate) fn open_screen_reading_settings<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    access: tauri::State<'_, ScreenAccess>,
+) -> Result<(), String> {
+    require(window.label())?;
+    if access.0.supported() && !access.0.open_settings() {
+        return Err(NOT_OPENED.into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
