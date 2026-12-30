@@ -345,8 +345,20 @@ for (const edge of ['bottom', 'top'] as const)
       );
     await press(under, 2);
     expect(await through()).toBe(0);
-    // Elsewhere in the grown window a press goes through at once.
-    await press(under > 116 ? 40 : 190, 1);
+    // Elsewhere in the grown window a press on a control goes through at once.
+    // The ground between controls is a handle: a press there is a drag. So
+    // the control has to be drawn at that point first.
+    const elsewhere = under > 116 ? 40 : 190;
+    await expect
+      .poll(() =>
+        page.evaluate(
+          ([x, y]) =>
+            !!document.elementFromPoint(x, y)?.closest('button, summary'),
+          [x, elsewhere],
+        ),
+      )
+      .toBe(true);
+    await press(elsewhere, 1);
     expect(await through()).toBe(1);
   });
 
