@@ -151,7 +151,9 @@ export function MeetingsForAiAppsSetting({
               your own account there.
             </li>
             <li>What was read cannot be taken back.</li>
-            <li>Turning this off stops reading from the next question on.</li>
+            <li>
+              Turning this off stops AI apps reading from their next request on.
+            </li>
           </ul>
         </div>
         {/* Always there, so that a screen reader is told when it changes. */}

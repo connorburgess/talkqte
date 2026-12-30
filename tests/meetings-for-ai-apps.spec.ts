@@ -74,6 +74,11 @@ async function openMeeting(page: Page, title: string) {
   await row(page, title).click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 }
+/** The specimen sheet's words, as a person reads them. */
+const sheet = () =>
+  readFileSync('docs/brand/meetings-for-ai-apps.html', 'utf8')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
 const calls = (page: Page, command: string) =>
   page.evaluate(
     (name) =>
@@ -96,9 +101,12 @@ test('it is off until switched on, and a meeting shows nothing about it', async 
     'Sharing is with every AI app or other program on this computer that is given TalkQTE’s entry, shown here once this is on, not with one app you choose.',
     'An AI app may send what it reads to its own AI provider, under your own account there.',
     'What was read cannot be taken back.',
-    'Turning this off stops reading from the next question on.',
-  ])
+    'Turning this off stops AI apps reading from their next request on.',
+  ]) {
     await expect(section(page)).toContainText(words);
+    // The sheet shows the same words.
+    expect(sheet()).toContain(words);
+  }
   await expect(theSwitch(page)).toHaveAccessibleDescription(
     /not with one app you choose.*cannot be taken back/,
   );
