@@ -2,7 +2,7 @@
 
 The goal: in Claude Desktop, Claude Code or another app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a person adds TalkQTE once and then asks "what did we decide in Tuesday's supplier call?" The app reads only the kept meetings that person chose to share with it.
 
-**Status, 30 December 2026.** Both halves are built and tested with made-up meetings: the Rust side that answers, and the two controls a person presses. It is off until someone turns it on in **Settings → Meetings & storage → AI apps** and then ticks **AI apps can read this meeting** on a kept meeting. One real MCP client without any AI model, the official MCP Inspector, was run against a debug build on made-up meetings and got the right answers in both generations of the protocol ([the client check](#the-client-check)). **No AI app has been connected**, on any computer, and nothing was tried with an installed build.
+**Status, 31 December 2026.** Both halves are built and tested with made-up meetings: the Rust side that answers, and the two controls a person presses. It is off until someone turns it on in **Settings → Meetings & storage → AI apps** and then ticks **AI apps can read this meeting** on a kept meeting. One real MCP client without any AI model, the official MCP Inspector, was run against a debug build on made-up meetings and got the right answers in both generations of the protocol ([the client check](#the-client-check)). **No AI app has been connected**, on any computer. The build installed on one Mac on 31 December has both halves, but only `talkqte mcp` with its input closed was run in it: it ended with status 0 and printed nothing, and with no request it reads no setting and no meeting.
 
 | Built                                                                              | Not checked                                                              |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -32,7 +32,7 @@ It is not a server that listens. An AI app starts it as its own child process an
 | The whole feature | `meetingsForAiAppsOn` in `settings.json`            | Every tool answers with one sentence and nothing else                                        |
 | One kept meeting  | `sharedWithAiApps` in that meeting's `meeting.json` | The meeting is not listed, read or searched, and its ID answers like one that does not exist |
 
-Both are read from disk again **at every tool call**. A change in the app therefore applies to the next question, without restarting the AI app. A test turns each off and on between two calls of one running process.
+Both are read from disk again **at every tool call**. A change in the app therefore applies to the AI app's next request, without restarting the AI app. A test turns each off and on between two calls of one running process.
 
 - **Absent means off.** Neither key is written until it is turned on, so the files of someone who never uses this are written exactly as before. Only the value `true` counts: any other value is off, and a damaged value in a meeting's file does not make the meeting unreadable in the app.
 - **The sentence while off** is `Sharing meetings with AI apps is off in TalkQTE, so there is nothing to read. The person using TalkQTE can turn it on in its Settings, under Meetings, and choose there which kept meetings to share.` It holds no title and no count. The three tools are still listed, because the list of tools holds nothing of the person's.
@@ -94,7 +94,7 @@ What they do not do:
 
 ## Connecting an AI app (not tried with one)
 
-TalkQTE changes no other app's settings. While the switch is on, Settings shows the entry below with the path of the TalkQTE that is running, a **Copy entry** button, and the same text in a read-only field that can be selected where copying is blocked. The person adds it to their AI app's MCP settings themselves:
+TalkQTE changes no other app's settings. While the switch is on, Settings shows the entry below with the path of the TalkQTE that is running, a **Copy entry** button, and the same text in a read-only field that can be selected where copying is blocked. The person adds it to their AI app's list of MCP servers themselves:
 
 ```json
 {
@@ -241,4 +241,4 @@ Not checked:
 - how long a call takes with a large history;
 - the controls with a screen reader, and on a real phone or tablet.
 
-**Next readiness blocker:** the acceptance check on an installed build, by the owner, with made-up meetings. **Acceptance check:** in the installed app turn the switch on, copy the entry into one MCP client, share one of two made-up meetings and see that the client lists and reads that one only; untick it and ask again without restarting the client; turn the switch off and ask again.
+**Next readiness blocker:** the acceptance check on an installed build, by the owner, with made-up meetings. It no longer waits for a build: the one of 31 December has the feature. **Acceptance check:** in the installed app turn the switch on, copy the entry into one MCP client, share one of two made-up meetings and see that the client lists and reads that one only; untick it and ask again without restarting the client; turn the switch off and ask again.
