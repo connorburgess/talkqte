@@ -5,6 +5,7 @@
 // mouse, where sizes and behaviour stay as they were. Fictional stand-ins
 // only; a real phone or tablet is not checked here.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { firstCue, firstLine, standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -269,6 +270,98 @@ for (const pointer of ['touch', 'mouse'] as const)
         expect(await asked()).toBe(calls);
         expect(await places()).toEqual(before);
       });
+
+    test(`the bar's words fade at their lower edge while more of them is below, and not at the end (${pointer})`, async ({
+      page,
+    }) => {
+      const words = page.locator('.companion-status-words');
+      const show = async () => {
+        if (touch) {
+          const status = (await page
+            .locator('.companion-status')
+            .boundingBox())!;
+          await page.touchscreen.tap(
+            status.x + 10,
+            status.y + status.height / 2,
+          );
+        } else {
+          await page.getByRole('button', { name: 'Status in words' }).focus();
+          await page.keyboard.press('Enter');
+        }
+        await expect(words).toBeVisible();
+      };
+      /** Whether the fade is drawn over the lower edge of the words. */
+      const fades = () =>
+        words.evaluate(
+          (element) => getComputedStyle(element, '::after').opacity === '1',
+        );
+      const scroller = words.locator('.companion-status-words-scroll');
+      /** How far the words can still be scrolled down. */
+      const below = () =>
+        scroller.evaluate((area) =>
+          Math.round(area.scrollHeight - area.clientHeight - area.scrollTop),
+        );
+      const places = () =>
+        page.evaluate(() =>
+          ['.companion-shell', '.companion-bar', '.cue-card'].map(
+            (selector) => {
+              const { x, y, width, height } = document
+                .querySelector(selector)!
+                .getBoundingClientRect();
+              return [selector, x, y, width, height];
+            },
+          ),
+        );
+
+      // The longest reason with a cue waiting: more lines than the bar holds.
+      await stoppedCompanion(page);
+      const before = await places();
+      await show();
+      await expect(words).toContainText(REASON);
+      // The specimen sheet shows this state with the same words.
+      expect(
+        readFileSync('docs/brand/index.html', 'utf8')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' '),
+      ).toContain(REASON);
+      expect(await below(), 'the words can be scrolled').toBeGreaterThan(2);
+      await expect.poll(fades).toBe(true);
+      // The fade is still, takes no press, and moves nothing.
+      expect(
+        await words.evaluate((element) => {
+          const fade = getComputedStyle(element, '::after');
+          return [
+            fade.pointerEvents,
+            fade.animationName,
+            fade.transitionDuration,
+          ];
+        }),
+      ).toEqual(['none', 'none', '0s']);
+      expect(await places()).toEqual(before);
+      // Scrolled to the last line, nothing is below and nothing fades.
+      await scroller.evaluate((area) => area.scrollTo(0, area.scrollHeight));
+      expect(await below()).toBeLessThanOrEqual(2);
+      await expect.poll(fades).toBe(false);
+      // Back up, it fades again.
+      await scroller.evaluate((area) => area.scrollTo(0, 0));
+      await expect.poll(fades).toBe(true);
+
+      // Words that fit: nothing to scroll, so nothing fades.
+      await press(words);
+      await expect(words).toHaveCount(0);
+      await page.evaluate(() =>
+        window.liveTest.publish({
+          model: 'sending',
+          modelIssue: undefined,
+          cuesPaused: true,
+        } as never),
+      );
+      await expect(page.locator('.companion-status')).toContainText('Cues off');
+      await show();
+      await expect(words).toContainText('Cues off: you paused them.');
+      expect(await below()).toBeLessThanOrEqual(2);
+      expect(await fades()).toBe(false);
+    });
 
     test(`the bar's words go by themselves (${pointer})`, async ({ page }) => {
       await stoppedCompanion(page);

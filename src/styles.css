@@ -2705,8 +2705,6 @@ svg {
   inset: 0;
   z-index: 2;
   display: flex;
-  padding: 0 10px;
-  overflow-y: auto;
   background: var(--companion-bg);
   color: var(--companion-fg);
   font-family: var(--font);
@@ -2715,9 +2713,33 @@ svg {
   line-height: 14px;
   cursor: default;
 }
-.companion-status-words > div {
+.companion-status-words-scroll {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  overflow-y: auto;
+}
+.companion-status-words-scroll > div {
   margin: auto 0;
   min-width: 0;
+}
+/* More words below: the lower edge fades into the bar, so a sentence cut
+   there is not taken for the end. It is gone at the last line. Not animated,
+   and it takes no press. */
+.companion-status-words::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: linear-gradient(transparent, var(--companion-bg));
+  pointer-events: none;
+  opacity: 0;
+}
+.companion-status-words.has-more-below::after {
+  opacity: 1;
 }
 .companion-status-words p {
   margin: 0;

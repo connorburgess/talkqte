@@ -71,7 +71,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -108,7 +109,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -148,7 +150,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -164,10 +167,11 @@
             <div class="ai-apps-connect" role="group">
               <h4 class="setting-heading">Connect an AI app</h4>
               <p class="history-help">
-                Add this entry to the AI app’s MCP settings yourself. TalkQTE
-                changes no other app’s settings. If the app asks for a command
-                and its arguments instead, the command is the path below and the
-                one argument is <code>mcp</code>.
+                Add this entry yourself to the AI app’s list of MCP servers, the
+                programs it may connect to. TalkQTE changes no other app’s
+                settings. If the app asks for a command and its arguments
+                instead, the command is the path below and the one argument is
+                <code>mcp</code>.
               </p>
               <textarea
                 class="ai-apps-entry"
@@ -220,7 +224,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -236,10 +241,11 @@
             <div class="ai-apps-connect" role="group">
               <h4 class="setting-heading">Connect an AI app</h4>
               <p class="history-help">
-                Add this entry to the AI app’s MCP settings yourself. TalkQTE
-                changes no other app’s settings. If the app asks for a command
-                and its arguments instead, the command is the path below and the
-                one argument is <code>mcp</code>.
+                Add this entry yourself to the AI app’s list of MCP servers, the
+                programs it may connect to. TalkQTE changes no other app’s
+                settings. If the app asks for a command and its arguments
+                instead, the command is the path below and the one argument is
+                <code>mcp</code>.
               </p>
               <textarea
                 class="ai-apps-entry"
@@ -277,10 +283,11 @@
             <div class="ai-apps-connect" role="group">
               <h4 class="setting-heading">Connect an AI app</h4>
               <p class="history-help">
-                Add this entry to the AI app’s MCP settings yourself. TalkQTE
-                changes no other app’s settings. If the app asks for a command
-                and its arguments instead, the command is the path below and the
-                one argument is <code>mcp</code>.
+                Add this entry yourself to the AI app’s list of MCP servers, the
+                programs it may connect to. TalkQTE changes no other app’s
+                settings. If the app asks for a command and its arguments
+                instead, the command is the path below and the one argument is
+                <code>mcp</code>.
               </p>
               <textarea
                 class="ai-apps-entry"
@@ -362,7 +369,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -406,7 +414,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -447,7 +456,55 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </article>
+      <article>
+        <h2 class="specimen-name">
+          Cannot be changed: the setting could not be read
+        </h2>
+        <p>
+          When Rust gives no answer the page does not know what the settings
+          file holds. The switch is drawn unticked and not pressable, with the
+          reason as its description, and is read again when Settings is opened
+          again. The words under it do not say Off: they say that one that was
+          on still is.
+        </p>
+        <section class="setting">
+          <div class="history-settings ai-apps-setting">
+            <h3 class="setting-heading">AI apps</h3>
+            <label class="processing-option">
+              <input type="checkbox" role="switch" disabled />
+              <span>Let AI apps on this computer read meetings you share</span>
+            </label>
+            <p class="history-help">
+              This can’t be changed just now: TalkQTE could not read this
+              setting, so it may be on or off.
+            </p>
+            <div class="ai-apps-terms">
+              <p class="history-help">
+                When on, AI apps can read the kept meetings you share, one by
+                one, and no others. If it was on before, they still can.
+              </p>
+              <ul class="history-help">
+                <li>
+                  Sharing is with every AI app or other program on this computer
+                  that is given TalkQTE’s entry, shown here once this is on, not
+                  with one app you choose.
+                </li>
+                <li>
+                  An AI app may send what it reads to its own AI provider, under
+                  your own account there.
+                </li>
+                <li>What was read cannot be taken back.</li>
+                <li>
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -458,7 +515,8 @@
         <h2 class="specimen-name">The choice could not be saved</h2>
         <p>
           The switch shows what the settings file holds: here it stays on, and
-          AI apps read as before.
+          AI apps read as before. The refusal is said directly under the switch
+          that was pressed.
         </p>
         <section class="setting">
           <div class="history-settings ai-apps-setting">
@@ -467,6 +525,10 @@
               <input type="checkbox" role="switch" checked />
               <span>Let AI apps on this computer read meetings you share</span>
             </label>
+            <div role="alert">
+              That could not be saved, so nothing changed: AI apps can read what
+              they could before.
+            </div>
             <div class="ai-apps-terms">
               <p class="history-help">
                 AI apps can read the kept meetings you share, one by one, and no
@@ -483,7 +545,8 @@
                 </li>
                 <li>What was read cannot be taken back.</li>
                 <li>
-                  Turning this off stops reading from the next question on.
+                  Turning this off stops AI apps reading from their next request
+                  on.
                 </li>
               </ul>
             </div>
@@ -496,10 +559,6 @@
                 Choose in Meetings
               </button>
             </div>
-            <p role="alert">
-              That could not be saved, so nothing changed: AI apps can read what
-              they could before.
-            </p>
           </div>
         </section>
       </article>
@@ -558,7 +617,9 @@
           says “That meeting is no longer kept.”
         </p>
         <div class="history">
-          <p role="alert">The meeting could not be saved.</p>
+          <p role="alert">
+            The meeting could not be saved. Nothing was changed.
+          </p>
           <h1 class="specimen-title">Supplier call</h1>
           <p class="history-meta">
             <span>3 Nov 2026, 09:00</span>

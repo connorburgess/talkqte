@@ -4552,7 +4552,8 @@
                 glyphs’ words lie over the bar for 5–12 s, then the bar is
                 back; any press on them puts it back sooner · the window keeps
                 its height and a cue under the bar is not covered · words that
-                do not fit are scrolled</span
+                do not fit are scrolled, and fade at the lower edge while more
+                is below</span
               >
               <div class="comp-window is-bar-only">
                 <div class="comp-bar" style="justify-content: flex-start">
@@ -4569,6 +4570,72 @@
                     </p>
                     <p style="margin: 0">Mic on · audio to Deepgram</p>
                   </div>
+                </div>
+              </div>
+              <span class="mono-label comp-label"
+                >05b · The longest reason with a cue waiting: three of its
+                lines fit, and the lower edge of the words fades into the bar
+                while more is below (scrolled with a finger or a wheel); at the
+                last line there is no fade · not animated · the card is where
+                it was</span
+              >
+              <div class="comp-window is-cue">
+                <div
+                  class="comp-bar"
+                  style="
+                    position: relative;
+                    display: block;
+                    height: 44px;
+                    padding: 0 10px;
+                    overflow: hidden;
+                    color: var(--d-comp-fg);
+                    font-size: 11px;
+                    font-weight: 500;
+                    line-height: 14px;
+                  "
+                >
+                  <p style="margin: 0">
+                    Cues stopped: Anthropic is limiting requests for your API
+                    key. Nothing more will be sent and it will not retry; wait
+                    a minute, then turn the model connection on again.
+                  </p>
+                  <p style="margin: 0">Mic on · not transcribing yet</p>
+                  <span
+                    style="
+                      position: absolute;
+                      left: 0;
+                      right: 0;
+                      bottom: 0;
+                      height: 10px;
+                      background: linear-gradient(
+                        transparent,
+                        var(--d-comp-bg)
+                      );
+                    "
+                  ></span>
+                </div>
+                <div class="comp-card">
+                  <div class="comp-card-top">
+                    <span class="comp-kind"
+                      ><span class="cmp-dot"></span>You could ask</span
+                    >
+                    <span style="color: var(--d-muted); font-size: 15px"
+                      >×</span
+                    >
+                  </div>
+                  <div class="comp-statement">
+                    Who will take the first draft?
+                  </div>
+                  <div class="nb-cue-time" style="margin-bottom: 10px">
+                    <span class="nb-cue-track"
+                      ><span class="nb-cue-fill"></span
+                    ></span>
+                  </div>
+                  <span class="comp-source-label">From this conversation</span>
+                  <p class="comp-source-quote">
+                    “Agreed. Someone can take the first draft of the welcome
+                    guide.”
+                  </p>
                 </div>
               </div>
             </div>
@@ -16509,7 +16576,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
           >The switch in Settings: off, off with meetings marked from before,
           on with none shared, on with some shared and the entry copied,
           copying blocked, the path not known, cannot be changed (a lab run,
-          settings from a newer TalkQTE, no folder) with the reason, and a
+          settings from a newer TalkQTE, no folder, the setting not read) with
+          the reason, and a
           choice that could not be saved; a kept meeting’s tick box off, on
           and refused; and the mark in the Meetings list</a
         >

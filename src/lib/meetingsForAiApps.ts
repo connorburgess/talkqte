@@ -3,8 +3,10 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { desktop } from './bridge';
 import type { KeptSummary } from './meetingHistory';
 
-/** Why the switch cannot be changed in this launch. */
-export type AiAppsFixed = 'labRun' | 'newerSettings' | 'noFolder';
+/** Why the switch cannot be changed in this launch. `unread` is this page's
+ * own reason: Rust gave no answer, so what the settings file says is not
+ * known here. */
+export type AiAppsFixed = 'labRun' | 'newerSettings' | 'noFolder' | 'unread';
 
 /** Whether AI apps on this computer may read the kept meetings a person
  * shares, as the settings file says. Rust answers from the file, because
@@ -25,11 +27,22 @@ export const AI_APPS_FIXED_REASON: Record<AiAppsFixed, string> = {
     'This can’t be changed here: your settings were saved by a newer version of TalkQTE, which this version leaves as they are. AI apps read nothing through this version.',
   noFolder:
     'This can’t be changed in this launch: TalkQTE has no folder to save settings in.',
+  unread:
+    'This can’t be changed just now: TalkQTE could not read this setting, so it may be on or off.',
 };
 
 /** What a kept meeting's switch and mark say. */
 export const AI_APPS_CAN_READ = 'AI apps can read this meeting';
 export const AI_APPS_MARK = 'AI apps can read';
+/** What the switch means, under it. The program an AI app starts reads the
+ * settings file by itself at every request, so when this page could not read
+ * the setting, one that was on is still on. */
+export const AI_APPS_MEANS = {
+  on: 'AI apps can read the kept meetings you share, one by one, and no others.',
+  off: 'Off. When on, AI apps can read the kept meetings you share, one by one, and no others.',
+  unread:
+    'When on, AI apps can read the kept meetings you share, one by one, and no others. If it was on before, they still can.',
+};
 
 /** The entry a person adds to an AI app's MCP settings. */
 export function mcpEntry(executable: string) {
@@ -51,7 +64,11 @@ export function sharedCount(meetings: Pick<KeptSummary, 'sharedWithAiApps'>[]) {
   return meetings.filter((meeting) => meeting.sharedWithAiApps).length;
 }
 
-const OUTSIDE_THE_APP: MeetingsForAiApps = { on: false, canChange: false };
+const OUTSIDE_THE_APP: MeetingsForAiApps = {
+  on: false,
+  canChange: false,
+  fixed: 'unread',
+};
 
 let current: MeetingsForAiApps | null = null;
 /** Counts reads and changes, so that an answer that arrives after a later
@@ -86,7 +103,8 @@ export async function readMeetingsForAiApps() {
       request,
     );
   } catch {
-    // Unknown is shown as off and fixed: nothing is offered that may fail.
+    // Unknown is shown as off and fixed, with that as the reason: nothing is
+    // offered that may fail.
     show(OUTSIDE_THE_APP, request);
   }
 }

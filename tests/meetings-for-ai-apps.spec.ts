@@ -4,6 +4,7 @@
 // may not call these commands, is tested in Rust.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { standIn } from './fixtures/stand-in';
 import type {} from './fixtures/native-meeting-history';
 
@@ -73,6 +74,11 @@ async function openMeeting(page: Page, title: string) {
   await row(page, title).click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 }
+/** The specimen sheet's words, as a person reads them. */
+const sheet = () =>
+  readFileSync('docs/brand/meetings-for-ai-apps.html', 'utf8')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
 const calls = (page: Page, command: string) =>
   page.evaluate(
     (name) =>
@@ -95,9 +101,12 @@ test('it is off until switched on, and a meeting shows nothing about it', async 
     'Sharing is with every AI app or other program on this computer that is given TalkQTE’s entry, shown here once this is on, not with one app you choose.',
     'An AI app may send what it reads to its own AI provider, under your own account there.',
     'What was read cannot be taken back.',
-    'Turning this off stops reading from the next question on.',
-  ])
+    'Turning this off stops AI apps reading from their next request on.',
+  ]) {
     await expect(section(page)).toContainText(words);
+    // The sheet shows the same words.
+    expect(sheet()).toContain(words);
+  }
   await expect(theSwitch(page)).toHaveAccessibleDescription(
     /not with one app you choose.*cannot be taken back/,
   );
@@ -138,9 +147,11 @@ test('turning it on shows the count, the entry with this computer’s path, and 
   await expect(section(page).getByRole('status').first()).toHaveText(
     `No meetings are shared yet. To share one, open it in Meetings and tick “${TICK}”.`,
   );
-  await expect(section(page)).toContainText(
-    'Add this entry to the AI app’s MCP settings yourself. TalkQTE changes no other app’s settings.',
-  );
+  // The term a person needs to find the place, and what it is.
+  const where =
+    'Add this entry yourself to the AI app’s list of MCP servers, the programs it may connect to. TalkQTE changes no other app’s settings.';
+  await expect(section(page)).toContainText(where);
+  expect(sheet()).toContain(where);
   const text = await entry(page).inputValue();
   expect(JSON.parse(text)).toEqual({
     mcpServers: { talkqte: { command: PATH, args: ['mcp'] } },
@@ -298,6 +309,18 @@ test('a choice that could not be saved is said, and the switch shows what is sav
   await expect(section(page).getByRole('alert')).toHaveText(refusal);
   await expect(theSwitch(page)).toBeChecked();
   await expect(entry(page)).toBeVisible();
+  // The refusal is directly under the switch that was pressed: above what
+  // the switch means, the count and where to choose.
+  const top = async (part: ReturnType<typeof section>) =>
+    (await part.boundingBox())!.y;
+  const refused = await top(section(page).getByRole('alert'));
+  expect(refused).toBeGreaterThan(await top(theSwitch(page)));
+  for (const below of [
+    section(page).getByText('AI apps can read the kept meetings you share'),
+    section(page).getByRole('status').first(),
+    section(page).getByRole('button', { name: 'Choose in Meetings' }),
+  ])
+    expect(refused).toBeLessThan(await top(below));
 });
 
 for (const [fixed, reason] of [
@@ -334,19 +357,57 @@ for (const [fixed, reason] of [
     await expect(tick(page)).toHaveCount(0);
   });
 
+test('a status that could not be read says why the switch cannot be changed', async ({
+  page,
+}) => {
+  await open(page);
+  // It is on in the fictional settings file, and the page is not told.
+  await page.evaluate(() =>
+    window.historyTest.setAiApps({ on: true, unreadable: true }),
+  );
+  await settings(page);
+  await expect(theSwitch(page)).toBeDisabled();
+  const reason =
+    'This can’t be changed just now: TalkQTE could not read this setting, so it may be on or off.';
+  await expect(section(page)).toContainText(reason);
+  // It does not say Off: the program an AI app starts reads the settings
+  // file by itself, so one that was on is still on.
+  const means =
+    'When on, AI apps can read the kept meetings you share, one by one, and no others. If it was on before, they still can.';
+  await expect(section(page)).toContainText(means);
+  await expect(section(page)).not.toContainText('Off.');
+  await expect(section(page).getByRole('status').first()).toHaveText('');
+  for (const words of [reason, means]) expect(sheet()).toContain(words);
+  await expect(theSwitch(page)).toHaveAccessibleDescription(
+    new RegExp(reason.slice(0, 40)),
+  );
+  await expect(entry(page)).toHaveCount(0);
+  expect(await calls(page, 'set_meetings_for_ai_apps')).toEqual([]);
+  // Read again once it answers: the switch shows what the file holds.
+  await page.evaluate(() =>
+    window.historyTest.setAiApps({ unreadable: false }),
+  );
+  await meetings(page);
+  await settings(page);
+  await expect(theSwitch(page)).toBeEnabled();
+  await expect(theSwitch(page)).toBeChecked();
+  await expect(section(page)).not.toContainText(reason);
+});
+
 test('a meeting’s tick that could not be saved is said and shows what is saved', async ({
   page,
 }) => {
   await open(page);
   await page.evaluate(() => window.historyTest.setAiApps({ on: true }));
   await openMeeting(page, 'Supplier call');
-  await page.evaluate(() =>
-    window.historyTest.failNext('The meeting could not be saved.'),
+  // Rust's sentence for a meeting it could not write.
+  const refusal = 'The meeting could not be saved. Nothing was changed.';
+  await page.evaluate(
+    (message) => window.historyTest.failNext(message),
+    refusal,
   );
   await tick(page).click();
-  await expect(page.getByRole('alert')).toHaveText(
-    'The meeting could not be saved.',
-  );
+  await expect(page.getByRole('alert')).toHaveText(refusal);
   await expect(tick(page)).not.toBeChecked();
   await expect(mark(page)).toHaveCount(0);
   expect(
@@ -354,6 +415,21 @@ test('a meeting’s tick that could not be saved is said and shows what is saved
       (meeting) => meeting.sharedWithAiApps,
     ),
   ).toBe(false);
+});
+
+test('every refusal the specimen sheet shows is a sentence the app sends', () => {
+  const file = (path: string) => readFileSync(path, 'utf8');
+  const sent =
+    file('src-tauri/src/meeting_history.rs') +
+    file('src-tauri/src/meetings_for_ai_apps_commands.rs');
+  const shown = [
+    ...file('docs/brand/meetings-for-ai-apps.html').matchAll(
+      /<(?:p|div) role="alert">([^<]+)<\/(?:p|div)>/g,
+    ),
+  ].map(([, words]) => words.trim().replace(/\s+/g, ' '));
+  // The switch that was not saved, and the tick that was not.
+  expect(shown).toHaveLength(2);
+  for (const words of shown) expect(sent).toContain(`"${words}"`);
 });
 
 test('a meeting deleted while its tick is being pressed is closed, with the reason', async ({
@@ -522,6 +598,24 @@ test('every control is reached and pressed by keyboard, and keeps the focus', as
   await page.keyboard.press('Space');
   await expect(tick(page)).toBeChecked();
   await expect(tick(page)).toBeFocused();
+});
+
+test('Choose in Meetings leaves the keyboard on the Meetings page', async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.historyTest.setAiApps({ on: true }));
+  await settings(page);
+  await section(page)
+    .getByRole('button', { name: 'Choose in Meetings' })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Supplier call')).toBeVisible();
+  // The button pressed is gone with Settings: the focus is on the page that
+  // opened, not on nothing.
+  await expect(
+    page.getByRole('heading', { name: 'Meetings', exact: true, level: 1 }),
+  ).toBeFocused();
 });
 
 test.describe('on a phone-sized touch screen', () => {

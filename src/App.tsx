@@ -110,6 +110,7 @@ import {
 import { interleaveTranscriptCues } from './lib/transcriptCues';
 import { TranscriptInlineCue } from './components/TranscriptInlineCue';
 import { MeetingHistorySettings } from './components/MeetingHistorySettings';
+import { CompanionStatusWords } from './components/CompanionStatusWords';
 import { MeetingsForAiAppsSetting } from './components/MeetingsForAiAppsSetting';
 import { IntegrationsSettingsSection } from './components/IntegrationsSettingsSection';
 import { ImportedContextView } from './components/ImportedContextView';
@@ -968,22 +969,11 @@ function FloatingQuestion() {
                   }}
                 />
               </div>
-              {/* What the glyphs mean, over the bar and inside it: the
-                  window keeps its height and a waiting cue is not covered.
-                  Any press on it puts the bar back. */}
               {statusWordsShown && (
-                <div
-                  id="companion-status-words"
-                  className="companion-status-words"
-                  data-drags
-                  onClick={() => setStatusWordsShown(false)}
-                >
-                  <div>
-                    {statusWords.map((line) => (
-                      <p key={line}>{line}</p>
-                    ))}
-                  </div>
-                </div>
+                <CompanionStatusWords
+                  words={statusWords}
+                  onPress={() => setStatusWordsShown(false)}
+                />
               )}
               {live ? (
                 <>
@@ -2619,6 +2609,20 @@ function Notebook() {
   const openImportedContext = () => {
     setMeetingsTab('imported');
     setView('meetings');
+  };
+  /** Opens the list of saved meetings from a button on another page. That
+   * button goes with its page, so the keyboard is put on the page it opened
+   * and not left on nothing. */
+  const openSavedMeetings = () => {
+    setMeetingsTab('saved');
+    setView('meetings');
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      (
+        document.querySelector<HTMLElement>('.history-page-head h1') ??
+        notebookNav.current
+      )?.focus();
+    });
   };
   // Home's "Calendar settings" lands on the start of the Calendars group
   // (Connected calendars, Apple Calendar prompts and agenda), with its heading
@@ -7167,10 +7171,7 @@ function Notebook() {
                   onError={setError}
                   onNotice={setNotice}
                   onGranola={granolaChanged}
-                  onOpenMeetings={() => {
-                    setMeetingsTab('saved');
-                    setView('meetings');
-                  }}
+                  onOpenMeetings={openSavedMeetings}
                   onOpenImportedContext={openImportedContext}
                   onOpenSettings={() => openSettingsSection('meetings')}
                 />
@@ -7815,10 +7816,7 @@ function Notebook() {
               <MeetingsForAiAppsSetting
                 key={`ai-apps-${settingsEpoch}`}
                 reread={`${historyRevision}:${view === 'settings' && settingsSection === 'meetings'}`}
-                onOpenMeetings={() => {
-                  setMeetingsTab('saved');
-                  setView('meetings');
-                }}
+                onOpenMeetings={openSavedMeetings}
               />
             </div>
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { liveCue, standIn } from './fixtures/stand-in';
+import type {} from './fixtures/native-meeting-history';
 
 // Where keyboard focus goes when the control that was just used disappears.
 // A browser check does not establish native keyboard or screen-reader
@@ -139,4 +140,38 @@ test('Home and End move between the notebook tabs', async ({ page }) => {
   await expect(transcript).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(notes).toBeFocused();
+});
+
+test('Review saved meetings in the notebook leaves the keyboard on the Meetings page', async ({
+  page,
+}) => {
+  await standIn(page, '/');
+  // A fictional meeting with a transcript and no notes: Prior context has
+  // nothing to offer from it, and points to Meetings.
+  await page.evaluate(() =>
+    window.historyTest.add({
+      title: 'Supplier call',
+      startedAtMs: Date.UTC(2026, 10, 3, 9),
+      durationMs: 600_000,
+      sources: 'microphone',
+      notes: '',
+      cues: [],
+      transcript: [{ atMs: 1_000, text: 'Marlow ships on Thursday.' }],
+    }),
+  );
+  const panel = page.getByRole('region', { name: 'Prior context' });
+  await panel.locator('summary').first().press('Enter');
+  const review = panel.getByRole('button', { name: 'Review saved meetings' });
+  await review.focus();
+  await page.keyboard.press('Enter');
+  await expect(
+    page
+      .getByRole('list', { name: 'Meetings' })
+      .getByRole('button', { name: /^Supplier call/ }),
+  ).toBeVisible();
+  // The button pressed is gone with the notebook: the focus is on the page
+  // that opened, not on nothing.
+  await expect(
+    page.getByRole('heading', { name: 'Meetings', exact: true, level: 1 }),
+  ).toBeFocused();
 });
