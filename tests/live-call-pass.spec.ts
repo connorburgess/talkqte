@@ -143,3 +143,23 @@ test('with cues turned off or stopped, the cue’s place says so', async ({
   await expect(cues).toContainText('Cues are off.');
   await expect(cues).not.toContainText('Nothing to answer.');
 });
+
+test('a microphone lost during the session is not said to have never started', async ({
+  page,
+}) => {
+  await open(page, 1320, 880, '/');
+  await publish(page, {
+    transcript: lines(4),
+    sources: {
+      microphone: false,
+      application: 'System audio',
+      applicationAttached: true,
+      microphoneUnavailable: 'disconnected',
+    },
+  });
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText(
+    'The microphone stopped during this session, so your own voice is no longer transcribed. Only call audio is heard. Check that it is connected, then start a new session.',
+  );
+  await expect(alert).not.toContainText('did not start');
+});
