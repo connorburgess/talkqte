@@ -1,0 +1,1174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The top of a saved meeting</title>
+    <link rel="stylesheet" href="../../src/tokens.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-history.css" />
+    <link rel="stylesheet" href="../../src/components/meeting-series.css" />
+    <link rel="stylesheet" href="../../src/styles.css" />
+    <style>
+      body {
+        padding: var(--space-16);
+        background: var(--paper);
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-32);
+        max-width: 1200px;
+        margin: auto;
+      }
+      main > p,
+      article > p {
+        max-width: 68ch;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .specimen-name {
+        font-size: 18px;
+      }
+      article {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-12);
+      }
+      article > p {
+        font-size: var(--text-base);
+        color: var(--muted);
+      }
+      .widths {
+        display: grid;
+        grid-template-columns: 358px minmax(0, 756px);
+        gap: var(--space-32);
+        align-items: start;
+      }
+      @media (max-width: 900px) {
+        .widths {
+          grid-template-columns: minmax(0, 358px);
+        }
+      }
+      .frame {
+        min-width: 0;
+      }
+      /* The app's title is the page's h1; here each is under its specimen's name. */
+      .title {
+        margin: 0;
+        font-size: var(--text-h1);
+        line-height: 1.2;
+        letter-spacing: -0.025em;
+        overflow-wrap: anywhere;
+      }
+      /* What a 390 px window gives these controls. */
+      .frame.is-narrow {
+        --control-h: 44px;
+        --control-h-sm: 44px;
+      }
+      .frame.is-narrow .secondary-button {
+        min-height: 44px;
+        padding: 6px 10px;
+        font-size: var(--text-sm);
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <defs>
+        <symbol
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          id="back"
+          viewBox="0 0 24 24"
+        >
+          <path d="m12 19-7-7 7-7M19 12H5" />
+        </symbol>
+        <symbol
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          id="link"
+          viewBox="0 0 24 24"
+        >
+          <path d="M9 17H7A5 5 0 0 1 7 7h2M15 7h2a5 5 0 1 1 0 10h-2M8 12h8" />
+        </symbol>
+        <symbol
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          id="pencil"
+          viewBox="0 0 24 24"
+        >
+          <path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+        </symbol>
+        <symbol
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          id="out"
+          viewBox="0 0 24 24"
+        >
+          <path d="M7 7h10v10M7 17 17 7" />
+        </symbol>
+        <symbol
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          id="bin"
+          viewBox="0 0 24 24"
+        >
+          <path d="M3 6h18M19 6v14H5V6M8 6V3h8v3M10 11v6M14 11v6" />
+        </symbol>
+      </defs>
+    </svg>
+    <main>
+      <h1>The top of a saved meeting</h1>
+      <p>
+        Fictional meetings, shared Direction C tokens and the app’s own
+        component styles; each state as in a 390 px window and as in a 1320 px
+        one. Static specimens: the app supplies the interactions. Browser tests
+        cover them on a stand-in with a mouse, a keyboard and a touch screen;
+        the installed app and a screen reader remain unverified.
+      </p>
+      <article>
+        <h2 class="specimen-name">A saved meeting</h2>
+        <p>
+          Back, then the title and its details, then View transcript, then the
+          actions. The eye, Tab and a screen reader meet them in this order at
+          every width. View transcript is a way down the page, so it has a
+          link’s look; it puts the focus on the Transcript heading.
+        </p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Everything it can hold</h2>
+        <p>
+          A second way back, how the session ended, Archived, and under the
+          actions the tick box for AI apps, the folder and the linked series.
+        </p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to commitments
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span
+                ><span class="history-tag">Archived</span>
+              </p>
+              <p class="history-ended-automatically">
+                Ended automatically after the call ended.
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">
+                  Unarchive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+              <label class="history-check history-ai-apps"
+                ><input type="checkbox" /><span
+                  >AI apps can read this meeting</span
+                ></label
+              >
+              <p class="history-help">
+                Ticking this shares it with every AI app connected to TalkQTE on
+                this computer.
+              </p>
+              <div class="history-detail-folder">
+                <label class="history-folder-label"
+                  >Folder<select class="history-folder-select">
+                    <option>Workshop</option>
+                  </select></label
+                >
+              </div>
+              <div class="series-detail-links">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Since last time: Workshop planning
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to commitments
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span
+                ><span class="history-tag">Archived</span>
+              </p>
+              <p class="history-ended-automatically">
+                Ended automatically after the call ended.
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">
+                  Unarchive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+              <label class="history-check history-ai-apps"
+                ><input type="checkbox" /><span
+                  >AI apps can read this meeting</span
+                ></label
+              >
+              <p class="history-help">
+                Ticking this shares it with every AI app connected to TalkQTE on
+                this computer.
+              </p>
+              <div class="history-detail-folder">
+                <label class="history-folder-label"
+                  >Folder<select class="history-folder-select">
+                    <option>Workshop</option>
+                  </select></label
+                >
+              </div>
+              <div class="series-detail-links">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Since last time: Workshop planning
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Nearly empty, without a transcript</h2>
+        <p>View transcript is not shown: there is nowhere to go.</p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <p class="history-help">No notes.</p>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <p class="history-help">No notes.</p>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">A title that is one long word</h2>
+        <p>It wraps; nothing under it is widened or pushed aside.</p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">
+                quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_
+              </h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">
+                quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_quarterly_plan_
+              </h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Renaming</h2>
+        <p>
+          The field takes the title’s place, above the actions, with the focus
+          in it. Rename is away meanwhile; Cancel, Escape and a saved title put
+          the focus back on it.
+        </p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <form class="history-rename">
+                <label class="history-field"
+                  >Meeting title<input
+                    type="text"
+                    value="Fictional tool library"
+                /></label>
+                <div class="history-actions">
+                  <button type="button" class="primary-button">
+                    Save title</button
+                  ><button type="button" class="secondary-button">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <form class="history-rename">
+                <label class="history-field"
+                  >Meeting title<input
+                    type="text"
+                    value="Fictional tool library"
+                /></label>
+                <div class="history-actions">
+                  <button type="button" class="primary-button">
+                    Save title</button
+                  ><button type="button" class="secondary-button">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Asked before deleting</h2>
+        <p>
+          The question opens right under the actions and takes the focus. Cancel
+          and Escape put it back on Delete meeting….
+        </p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button>
+              </div>
+              <div
+                class="history-confirm"
+                role="group"
+                aria-label="Delete this meeting"
+              >
+                <p>
+                  Delete “Fictional tool library” from this Mac? This cannot be
+                  undone.
+                </p>
+                <div class="history-actions">
+                  <button type="button" class="secondary-button history-danger">
+                    Delete meeting</button
+                  ><button type="button" class="secondary-button">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button>
+              </div>
+              <div
+                class="history-confirm"
+                role="group"
+                aria-label="Delete this meeting"
+              >
+                <p>
+                  Delete “Fictional tool library” from this Mac? This cannot be
+                  undone.
+                </p>
+                <div class="history-actions">
+                  <button type="button" class="secondary-button history-danger">
+                    Delete meeting</button
+                  ><button type="button" class="secondary-button">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Could not be deleted</h2>
+        <p>The reason stands above the question, which offers another try.</p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button>
+              </div>
+              <p role="alert">Fictional permission error: file is busy.</p>
+              <div
+                class="history-confirm"
+                role="group"
+                aria-label="Delete this meeting"
+              >
+                <p>
+                  Delete “Fictional tool library” from this Mac? This cannot be
+                  undone.
+                </p>
+                <div class="history-actions">
+                  <button type="button" class="secondary-button history-danger">
+                    Retry delete</button
+                  ><button type="button" class="secondary-button">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button>
+              </div>
+              <p role="alert">Fictional permission error: file is busy.</p>
+              <div
+                class="history-confirm"
+                role="group"
+                aria-label="Delete this meeting"
+              >
+                <p>
+                  Delete “Fictional tool library” from this Mac? This cannot be
+                  undone.
+                </p>
+                <div class="history-actions">
+                  <button type="button" class="secondary-button history-danger">
+                    Retry delete</button
+                  ><button type="button" class="secondary-button">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">Could not be archived</h2>
+        <p>The reason stands under the actions.</p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+              <p role="alert">The meeting could not be archived.</p>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button type="button" class="secondary-button history-danger">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+              <p role="alert">The meeting could not be archived.</p>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+      <article>
+        <h2 class="specimen-name">During a live session</h2>
+        <p>Delete meeting… waits and says why.</p>
+        <div class="widths">
+          <div class="frame is-narrow history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button
+                  type="button"
+                  class="secondary-button history-danger"
+                  disabled
+                  aria-describedby="s17-waits"
+                >
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+              <p class="history-help" id="s17-waits">
+                Delete meetings when no live session is running.
+              </p>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+          <div class="frame history">
+            <div class="history-detail-bar">
+              <div class="history-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#back" /></svg
+                  >Back to meetings
+                </button>
+              </div>
+            </div>
+            <header class="history-detail-head">
+              <h3 class="title">Fictional tool library</h3>
+              <p class="history-meta">
+                <span>Fri, May 15, 2026, 2:00 PM</span><span>15 min</span
+                ><span>Microphone and system audio</span>
+              </p>
+              <button type="button" class="text-button history-view-transcript">
+                View transcript
+              </button>
+              <div class="history-actions history-detail-actions">
+                <button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#link" /></svg
+                  >Link meetings</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#pencil" /></svg
+                  >Rename</button
+                ><button type="button" class="secondary-button">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#out" /></svg
+                  >Export Markdown…</button
+                ><button type="button" class="secondary-button">Archive</button
+                ><button
+                  type="button"
+                  class="secondary-button history-danger"
+                  disabled
+                  aria-describedby="s18-waits"
+                >
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#bin" /></svg
+                  >Delete meeting…
+                </button>
+              </div>
+              <p class="history-help" id="s18-waits">
+                Delete meetings when no live session is running.
+              </p>
+            </header>
+            <section class="history-section">
+              <h3>Your notes</h3>
+              <pre class="history-text">Bring gloves.</pre>
+            </section>
+          </div>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>
