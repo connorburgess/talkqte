@@ -404,7 +404,7 @@ const COVERAGE_LABELS: Record<string, string> = {
     'TalkQTE cannot yet confirm which Granola workspace it would read from.',
   // Fireflies adapter codes (fireflies.rs)
   accountScoped:
-    'Only what your own Fireflies account can see is read, never your whole team.',
+    'Only what your own Fireflies account can see is read. With “All you can access”, that can include meetings other people own.',
   noWorkspaceBinding:
     'TalkQTE gets no team or workspace from Fireflies, so the copy belongs to the account your key is for.',
   offsetScanNotSnapshot:

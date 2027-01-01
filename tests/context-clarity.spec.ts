@@ -79,7 +79,7 @@ test('Integrations keep plain limits visible and fold the finer limits and plann
   await expect(fireflies.getByText('What sync covers')).toBeVisible();
   await expect(fireflies).not.toContainText('listing IPC');
   const limit = fireflies.getByText(
-    'Only what your own Fireflies account can see is read, never your whole team.',
+    'Only what your own Fireflies account can see is read. With “All you can access”, that can include meetings other people own.',
   );
   await expect(limit).toBeHidden();
   const technical = fireflies.locator('summary', {
