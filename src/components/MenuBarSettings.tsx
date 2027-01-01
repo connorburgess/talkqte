@@ -22,6 +22,7 @@ function message(failure: unknown, fallback: string) {
  * opens. */
 export function MenuBarSettings() {
   const [presence, setPresence] = useState<Presence | null>(null);
+  const [unread, setUnread] = useState(false);
   const [error, setError] = useState('');
   const platform = usePlatform();
 
@@ -29,7 +30,7 @@ export function MenuBarSettings() {
     let alive = true;
     invoke<Presence>('presence_settings')
       .then((next) => alive && setPresence(next))
-      .catch(() => alive && setPresence(null));
+      .catch(() => alive && setUnread(true));
     return () => {
       alive = false;
     };
@@ -59,6 +60,21 @@ export function MenuBarSettings() {
             Not available on {platformName(platform)} yet: TalkQTE has no{' '}
             {platform?.os === 'windows' ? 'notification-area' : 'tray'} icon
             here and does not open at login. Closing the notebook quits TalkQTE.
+          </p>
+        </div>
+      </section>
+    );
+  if (desktop && platform && unread)
+    return (
+      <section className="setting" aria-labelledby="menu-bar-setting">
+        <div>
+          <h3 className="setting-heading" id="menu-bar-setting">
+            Menu bar and login
+          </h3>
+          <p>
+            TalkQTE could not read these settings, so each may be on or off and
+            can’t be changed just now. Leave Settings and open it again to
+            retry.
           </p>
         </div>
       </section>
@@ -117,7 +133,12 @@ export function MenuBarSettings() {
           <button
             type="button"
             className="secondary-button"
-            onClick={() => void invoke('open_login_items').catch(() => {})}
+            onClick={() => {
+              setError('');
+              invoke('open_login_items').catch(() =>
+                setError('Could not open System Settings.'),
+              );
+            }}
           >
             Open Login Items
           </button>

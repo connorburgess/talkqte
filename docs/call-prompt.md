@@ -94,7 +94,8 @@ dependable:
 - **Open at login** (off by default) registers TalkQTE with macOS
   (`SMAppService`) so it opens when the person logs in. The state shown is
   read back from macOS each time; macOS may ask for approval in System
-  Settings → General → Login Items.
+  Settings → General → Login Items. If Settings cannot read these two, it says
+  so and shows no boxes, and it says when **Open Login Items** fails to run.
 
 The menu bar item shows whether a session is running and has **Open
 notebook**, **Start session…**, **Stop session…** (only while one runs), the

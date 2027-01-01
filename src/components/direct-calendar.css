@@ -532,3 +532,9 @@
     min-height: 44px;
   }
 }
+
+/* The name of a switch that could not be read; no box stands beside it. */
+.dc-unread-name {
+  margin: 0 0 var(--space-4);
+  color: var(--ink);
+}

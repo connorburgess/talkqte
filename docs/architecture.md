@@ -99,7 +99,7 @@ serialized, and add no credential cache. See [provider keys](provider-keys.md).
 
 ## Screen text boundary
 
-On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. The reader keeps text with the meeting and never a picture. A place for [pictures](#pictures-of-shared-screens) exists, and nothing in the app fills it yet. Windows and Linux builds report `supported: false` and have no reader. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
+On macOS, and only if the person turned it on in Settings (`screenReading`) and macOS grants Screen Recording, TalkQTE reads the text in the meeting's window while a live session runs. The reader keeps text with the meeting and never a picture. A place for [pictures](#pictures-of-shared-screens) exists, and nothing in the app fills it yet. Windows and Linux builds report `supported: false` and have no reader, so Settings leaves the setting out there, and in a lab run; on a Mac where the status could not be read, it says so instead. Nothing about it has been checked in a real call yet: tests use made-up windows and pictures.
 
 | Part                             | Holds                                                                                                                                                            |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

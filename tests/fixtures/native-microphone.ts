@@ -1645,7 +1645,10 @@ mockIPC(
         presence.loginItemsOpened++;
         return;
       case 'settings_status':
-        return structuredClone(savedSettings.status);
+        // A lab run always says it is one, as the native side does.
+        return new URLSearchParams(location.search).has('lab')
+          ? { ...savedSettings.status, saving: 'labRun' }
+          : structuredClone(savedSettings.status);
       case 'panel_sizes':
         return structuredClone(savedSettings.panels);
       case 'set_panel_sizes':

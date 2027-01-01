@@ -3,6 +3,7 @@
 // Fictional data only.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { standIn, startLive } from './fixtures/stand-in';
+import type {} from './fixtures/native-direct-calendar';
 
 const REFUSED = 'Fictional refusal: nothing was saved.';
 
@@ -434,3 +435,189 @@ for (const width of [390, 1320])
       );
     });
   });
+
+const NOT_READ =
+  'TalkQTE could not read this setting, so it may be on or off and can’t be changed just now. Leave Settings and open it again to retry.';
+
+/** The commands are refused from before the page's first read. */
+const refuseFromLaunch = (page: Page, commands: string[], reason = REFUSED) =>
+  page.addInitScript(
+    ([names, reason]) => {
+      const refused = { names: [...names] };
+      Object.assign(window, { refusedFromLaunch: refused });
+      let internals: { invoke?: unknown } | undefined;
+      // Wraps whatever the stand-in installs, whenever it does.
+      Object.defineProperty(window, '__TAURI_INTERNALS__', {
+        configurable: true,
+        get: () => internals,
+        set: (next: { invoke?: (...args: unknown[]) => Promise<unknown> }) => {
+          let invoke = next.invoke;
+          Object.defineProperty(next, 'invoke', {
+            configurable: true,
+            get: () =>
+              invoke &&
+              ((...args: unknown[]) =>
+                refused.names.includes(args[0] as string)
+                  ? Promise.reject(reason)
+                  : invoke!(...args)),
+            set: (value) => {
+              invoke = value;
+            },
+          });
+          internals = next;
+        },
+      });
+    },
+    [commands, reason] as const,
+  );
+const allowAgain = (page: Page) =>
+  page.evaluate(() => {
+    (
+      window as unknown as { refusedFromLaunch: { names: string[] } }
+    ).refusedFromLaunch.names = [];
+  });
+
+for (const width of [390, 1320])
+  test.describe(`settings that could not be read at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test('reading the meeting window, and the menu bar and login, say so and come back', async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        Object.assign(window, {
+          standInScreenReading: { on: true, access: 'granted' },
+        });
+      });
+      await refuseFromLaunch(page, [
+        'screen_reading_status',
+        'presence_settings',
+      ]);
+      await standIn(page, '/?live&keys=set');
+      await openSection(page, 'Capture & prompts');
+      const reading = region(page, 'Read the meeting window');
+      const presence = region(page, 'Menu bar and login');
+      await expect(reading).toContainText(NOT_READ);
+      await expect(presence).toContainText(
+        'TalkQTE could not read these settings, so each may be on or off and can’t be changed just now. Leave Settings and open it again to retry.',
+      );
+      // Nothing that could be taken for what is saved.
+      for (const part of [reading, presence])
+        await expect(
+          part.locator('input, button, [role="switch"]'),
+        ).toHaveCount(0);
+      await noOverflow(page);
+
+      await allowAgain(page);
+      await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+      await openSection(page, 'Capture & prompts');
+      await expect(reading.getByRole('switch')).toBeChecked();
+      await expect(
+        presence.getByRole('checkbox', { name: 'Open at login' }),
+      ).toBeEnabled();
+      await expect(page.getByText('could not read')).toHaveCount(0);
+    });
+
+    test('the two Google Calendar switches say so and come back', async ({
+      page,
+    }) => {
+      await page.route(/:\d+\/(\?.*)?$/, async (route) => {
+        if (route.request().resourceType() !== 'document')
+          return route.continue();
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          body: (await response.text()).replace(
+            '/src/main.tsx',
+            '/tests/fixtures/native-direct-calendar.ts',
+          ),
+        });
+      });
+      const answers: Record<string, unknown> = {
+        speaker_sides_from_attendees: true,
+        suggest_calendar_series: false,
+      };
+      await page.goto('/?dcMode=connected&live&keys=set');
+      await page.waitForFunction(() => !!window.directCalendarTest);
+      await refuse(page, Object.keys(answers));
+      await openSection(page, 'Capture & prompts');
+      const calendars = region(page, 'Connected calendars');
+      const names = [
+        'Suggest speaker sides from attendees',
+        'Suggest a series for repeating meetings',
+      ];
+      await expect(calendars.getByText(NOT_READ)).toHaveCount(2);
+      for (const name of names) {
+        await expect(calendars.getByText(name, { exact: true })).toBeVisible();
+        await expect(calendars.getByRole('checkbox', { name })).toHaveCount(0);
+      }
+      await noOverflow(page);
+
+      await refuse(page, []);
+      await page.evaluate((answers) => {
+        const app = window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (command: string, ...rest: unknown[]) => Promise<unknown>;
+          };
+        };
+        const invoke = app.__TAURI_INTERNALS__.invoke;
+        app.__TAURI_INTERNALS__.invoke = (command, ...rest) =>
+          command in answers
+            ? Promise.resolve(answers[command])
+            : invoke(command, ...rest);
+      }, answers);
+      await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+      await openSection(page, 'Capture & prompts');
+      await expect(
+        calendars.getByRole('checkbox', { name: names[0] }),
+      ).toBeChecked();
+      await expect(
+        calendars.getByRole('checkbox', { name: names[1] }),
+      ).not.toBeChecked();
+      await expect(calendars.getByText(NOT_READ)).toHaveCount(0);
+    });
+  });
+
+for (const [where, path] of [
+  ['in a lab run', '/?lab&keys=set'],
+  ['on Windows', '/?live&keys=set&platform=windows'],
+  ['on Linux', '/?live&keys=set&platform=linux'],
+])
+  test(`reading the meeting window stays absent ${where}, where it is not offered`, async ({
+    page,
+  }) => {
+    await refuseFromLaunch(
+      page,
+      ['screen_reading_status'],
+      'Lab runs do not read the screen.',
+    );
+    await standIn(page, path);
+    await openSection(page, 'Capture & prompts');
+    await expect(region(page, 'When a call starts')).toBeVisible();
+    // Long enough for a late answer to have been drawn.
+    await page.waitForTimeout(500);
+    await expect(region(page, 'Read the meeting window')).toHaveCount(0);
+  });
+
+test('Open Login Items says when it did not open, and the message goes on the next try', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      standInPresence: { openAtLogin: 'needsApproval' },
+    });
+  });
+  await standIn(page, '/?live&keys=set');
+  await openSection(page, 'Capture & prompts');
+  const presence = region(page, 'Menu bar and login');
+  const open = presence.getByRole('button', { name: 'Open Login Items' });
+  await refuse(page, ['open_login_items']);
+  await open.click();
+  await expect(presence.getByRole('alert')).toHaveText(
+    'Could not open System Settings.',
+  );
+  await refuse(page, []);
+  await page.waitForTimeout(650);
+  await open.click();
+  await expect(presence.getByRole('alert')).toHaveCount(0);
+});

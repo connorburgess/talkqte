@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   openScreenReadingSettings,
   type ScreenReading,
 } from '../lib/screenReading';
+import { notMacos, usePlatform } from '../lib/platform';
+import { SETTING_NOT_READ } from '../lib/savedSettings';
 import {
   dropHeldPresses,
   dropSecondPress,
@@ -13,7 +15,7 @@ import {
 /** Settings: read the text in the meeting window. **Allow** is the only place
  * that can make macOS ask for the permission; once decided, it is a switch. */
 export function ScreenReadingSetting({
-  reading: { setup, allow, set },
+  reading: { setup, unread, retry, allow, set },
   cueProvider,
   live,
 }: {
@@ -38,6 +40,24 @@ export function ScreenReadingSetting({
     if (!at || at === document.body) focusQuietly(control.current);
   }, [undecided, busy]);
 
+  const platform = usePlatform();
+  // It is read at launch; opening Settings is the person's way to try again.
+  useEffect(() => {
+    if (unread) retry();
+  }, []);
+
+  // No other platform has a reader, so there is nothing to say there.
+  if (unread && platform && !notMacos(platform))
+    return (
+      <section className="setting" aria-labelledby="screen-reading-title">
+        <div>
+          <h3 className="setting-heading" id="screen-reading-title">
+            Read the meeting window
+          </h3>
+          <p>{SETTING_NOT_READ}</p>
+        </div>
+      </section>
+    );
   if (!setup?.supported) return null;
   const needsAccess = setup.on === true && setup.access === 'notGranted';
 
