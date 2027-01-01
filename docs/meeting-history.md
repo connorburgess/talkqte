@@ -790,6 +790,19 @@ Deepgram diarization IDs appear as **Speaker 1**, **Speaker 2**, and so on; miss
 
 Speaker numbers are provider guesses, not verified identities. After a reconnect, new remote lines use Them without an editable speaker ID for the rest of the session, preventing a reused provider ID from inheriting an earlier custom name. Start a new session to restore numbering. Confirm attribution before naming someone or relying on generated notes. Native call accuracy remains unverified. The next acceptance check is an explicitly authorized fictional macOS call covering two remote voices, reconnect, rename, stop, reopen and export, with no cross-meeting names.
 
+## The top of a saved meeting
+
+**Back to meetings** comes first, then the meeting's title and details, then the
+actions (**Link meetings**, **Rename**, **Export Markdown…**, **Archive**,
+**Delete meeting…**) with whatever they open, then the folder and the page's
+other choices. The order is the same at every width, for the eye, for Tab and in
+the page a screen reader follows. **View transcript**, under the details, goes to
+the Transcript heading and puts the focus there; a meeting without a transcript
+does not show it. During a session, **View transcript** is in **Ask**, where it
+opens the Transcript tab. See the [states](brand/saved-meeting-top.html) and the
+[browser tests](../tests/saved-meeting-page.spec.ts). A real screen reader has
+not been tried.
+
 ## Organizing and filtering meetings
 
 New meetings start at the top of Unfiled. Drag a meeting by its handle onto a
