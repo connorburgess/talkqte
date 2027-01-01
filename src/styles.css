@@ -3603,11 +3603,14 @@ svg {
 .return-home-confirm {
   margin-top: var(--space-12);
 }
-.end-session-title {
+.end-session-confirm .end-session-title,
+.return-home-confirm .end-session-title {
   margin: 0;
+  color: var(--ink);
   font-weight: 600;
 }
-.end-session-detail {
+.end-session-confirm .end-session-detail,
+.return-home-confirm .end-session-detail {
   margin: 0;
   color: var(--muted);
 }

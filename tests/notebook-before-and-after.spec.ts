@@ -81,3 +81,20 @@ for (const pointer of ['touch', 'mouse'] as const)
         ).toBeLessThanOrEqual(0);
       });
   });
+
+test('the questions before ending and before leaving are in the ink of a title', async ({
+  page,
+}) => {
+  await ended(page, () =>
+    expect(page.getByText('End this meeting?')).toHaveCSS('color', INK),
+  );
+  await page.locator('#meeting-notes').fill('Fictional.');
+  await expect(page.getByText('Meeting changed since save.')).toBeVisible();
+  await page
+    .locator('.breadcrumb')
+    .getByRole('button', { name: 'Notebook' })
+    .click();
+  await expect(
+    page.getByText('Save changes before returning to Notebook?'),
+  ).toHaveCSS('color', INK);
+});
