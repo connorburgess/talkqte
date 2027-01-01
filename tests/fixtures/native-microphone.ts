@@ -141,7 +141,11 @@ const calendarPromptAnswers: unknown[] = [];
 /** The settings file, as the stand-in keeps it: set
  * `window.standInSavedSettings` before loading to start from saved values. */
 const savedSettings = {
-  status: { saving: 'on' } as { saving: string; error?: string },
+  status: { saving: 'on' } as {
+    saving: string;
+    error?: string;
+    unread?: 'all' | 'some';
+  },
   panels: { sidebarWidth: null, notesRatio: null } as {
     sidebarWidth: number | null;
     notesRatio: number | null;
@@ -151,7 +155,7 @@ const savedSettings = {
   ...(
     window as typeof window & {
       standInSavedSettings?: Partial<{
-        status: { saving: string; error?: string };
+        status: { saving: string; error?: string; unread?: 'all' | 'some' };
         panels: { sidebarWidth: number | null; notesRatio: number | null };
       }>;
     }
@@ -1659,6 +1663,7 @@ mockIPC(
         return structuredClone(savedSettings.panels);
       case 'reset_settings':
         savedSettings.resets++;
+        delete savedSettings.status.unread;
         screenReadingFixture.reset();
         preparedFixture.clear();
         savedSettings.panels = { sidebarWidth: null, notesRatio: null };

@@ -244,7 +244,13 @@ import {
 import { MenuBarSettings } from './components/MenuBarSettings';
 import { UpdateSettings } from './components/UpdateSettings';
 import { watchUpdates, type UpdateStatus } from './lib/updates';
-import { savedPanelSizes, savePanelSizes } from './lib/savedSettings';
+import {
+  SETTINGS_UNREAD,
+  savedPanelSizes,
+  savePanelSizes,
+  settingsStatus,
+  type SettingsStatus,
+} from './lib/savedSettings';
 import { useBodyEscape } from './lib/useBodyEscape';
 import { useCompanionDrag, useSteadyCard } from './lib/companionDrag';
 import {
@@ -2667,6 +2673,30 @@ function Notebook() {
       const heading =
         document.getElementById('settings-update-heading') ??
         document.getElementById('settings-group-privacy');
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+  };
+  // Said in the notebook until the person has been where it is explained.
+  const [unreadSettings, setUnreadSettings] =
+    useState<SettingsStatus['unread']>();
+  useEffect(() => {
+    let alive = true;
+    void settingsStatus().then(
+      (status) => alive && setUnreadSettings(status?.unread),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (view === 'settings' && settingsSection === 'privacy')
+      setUnreadSettings(undefined);
+  }, [view, settingsSection]);
+  const openSavedSettings = () => {
+    openSettingsSection('privacy');
+    requestAnimationFrame(() => {
+      const heading = document.getElementById('saved-settings');
       heading?.scrollIntoView({ block: 'start' });
       heading?.focus({ preventScroll: true });
     });
@@ -5239,6 +5269,21 @@ function Notebook() {
                       <p className="live-header-notice-line" role="status">
                         {cannotSaveBeforeStart(history)}
                       </p>
+                    )}
+                    {isReady && !simulated && unreadSettings && (
+                      <div className="session-alert-row">
+                        <p className="live-header-notice-line" role="status">
+                          {SETTINGS_UNREAD[unreadSettings]} Check them before
+                          you start.
+                        </p>
+                        <button
+                          type="button"
+                          className="secondary-button session-recovery-button"
+                          onClick={openSavedSettings}
+                        >
+                          Check settings
+                        </button>
+                      </div>
                     )}
                     {state.live && state.status === 'ended' && recordingWarning}
                     {readyDisclosure && (

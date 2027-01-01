@@ -8299,6 +8299,49 @@
                 </div>
               </div>
             </article>
+            <article class="panel-card" id="unread-settings-states">
+              <div class="panel-card-tag mono-label">
+                <span>Session · Saved settings could not be read</span>
+                <span>Built · fictional example</span>
+              </div>
+              <div class="panel-section">
+                <strong class="panel-h3">Ready for a meeting · All of them</strong>
+                <p class="panel-muted" role="status">
+                  Your saved settings could not be read, so TalkQTE is using its
+                  defaults. Check them before you start.
+                </p>
+                <span class="nb-btn">Check settings</span>
+                <p class="panel-muted">
+                  Start stays available. Check settings opens Saved settings
+                  with its heading focused, and the notice is then gone for this
+                  launch. Not shown during or after a session.
+                </p>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >Ready for a meeting · Some of them</strong
+                  >
+                  <p class="panel-muted" role="status">
+                    Some of your saved settings could not be read, so TalkQTE is
+                    using its defaults for those. Check them before you start.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >Settings · Saved settings, until Reset settings or
+                    Quit</strong
+                  >
+                  <p class="panel-muted" role="status">
+                    Your saved settings could not be read, so TalkQTE is using
+                    its defaults. Saving a change keeps a copy of the old file
+                    beside the new one. Reset settings deletes both.
+                  </p>
+                </div>
+              </div>
+            </article>
             <article class="panel-card" id="cannot-save-states">
               <div class="panel-card-tag mono-label">
                 <span>Session · Meetings cannot be saved</span>
@@ -14070,7 +14113,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 launches; <strong>Reset settings…</strong> with an inline
                 confirmation (<em>Reset settings</em> / <em>Keep them</em>);
                 status lines for a lab run (reset disabled), a settings file
-                from a newer version, saving unavailable, and a failed save.
+                from a newer version, saving unavailable, settings that
+                <a href="#unread-settings-states">could not be read</a>, and a
+                failed save.
                 Built from the shared <code>setting</code>,
                 <code>secondary-button</code> and
                 <code>setting-error</code> styles; not drawn here yet. For the

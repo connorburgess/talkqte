@@ -4,6 +4,7 @@ import { thisDevice, usePlatform } from '../lib/platform';
 import { dropSecondPress } from '../lib/secondPress';
 import {
   resetSettings,
+  SETTINGS_UNREAD,
   settingsStatus,
   type SettingsStatus,
 } from '../lib/savedSettings';
@@ -47,7 +48,7 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
   return (
     <section className="setting" aria-labelledby="saved-settings">
       <div>
-        <h3 className="setting-heading" id="saved-settings">
+        <h3 className="setting-heading" id="saved-settings" tabIndex={-1}>
           Saved settings
         </h3>
         <p>
@@ -75,6 +76,12 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
             Your settings were saved by a newer version of TalkQTE. This version
             uses its defaults and leaves them as they are; Reset settings
             deletes them so this version can save yours.
+          </p>
+        )}
+        {status?.unread && (
+          <p className="small muted" role="status">
+            {SETTINGS_UNREAD[status.unread]} Saving a change keeps a copy of the
+            old file beside the new one. Reset settings deletes both.
           </p>
         )}
         {status?.error && (
