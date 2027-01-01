@@ -1,0 +1,172 @@
+// The live call says what is true, in words a person can see: in the
+// companion's bar when five or six controls fill it, and in the notebook's
+// header and transcript. Fictional stand-in only: no microphone, provider or
+// network request.
+import { expect, test, type Page } from '@playwright/test';
+import { standIn, startLive } from './fixtures/stand-in';
+import type { LiveList, Segment } from '../src/lib/types';
+
+const lines = (count: number): Segment[] =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `w${index}`,
+    atMs: 9_000 * (index + 1),
+    speaker: index % 2 ? 'You' : 'Them',
+    text: `Fictional line ${index} about the orchard gate.`,
+  }));
+const list: LiveList = {
+  phase: 'waiting',
+  sections: ['topic'],
+  items: [],
+};
+
+async function open(page: Page, width: number, height: number, path: string) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width, height });
+  await standIn(page, path);
+  await startLive(page);
+}
+const publish = (page: Page, value: Record<string, unknown>) =>
+  page.evaluate((value) => window.liveTest.publish(value as never), value);
+
+/** The words a person sees under the bar's glyphs, each whole and inside the
+ * status area, and where everything else in the bar is. */
+const bar = (page: Page) =>
+  page.locator('header.companion-bar').evaluate((header) => {
+    const status = header.querySelector('.companion-status')!;
+    const area = status.getBoundingClientRect();
+    const glyphs = Math.max(
+      ...[...status.querySelectorAll('svg')].map(
+        (glyph) => glyph.getBoundingClientRect().bottom,
+      ),
+    );
+    const under = [
+      ...status.querySelectorAll<HTMLElement>(
+        'strong, [role="status"], .companion-screen',
+      ),
+    ].filter((element) => element.getBoundingClientRect().width > 2);
+    return {
+      under: under.map((element) => {
+        const copy = element.cloneNode(true) as HTMLElement;
+        copy
+          .querySelectorAll('.visually-hidden')
+          .forEach((hidden) => hidden.remove());
+        return copy.textContent!.trim();
+      }),
+      whole: under.every((element) => {
+        const box = element.getBoundingClientRect();
+        return (
+          element.scrollWidth <= element.clientWidth + 1 &&
+          box.right <= area.right + 0.5 &&
+          box.bottom <= area.bottom + 0.5 &&
+          box.top >= glyphs - 1
+        );
+      }),
+      places: [
+        ...header.querySelectorAll('.companion-control, .companion-capture'),
+      ]
+        .slice(0, 1)
+        .concat([...header.querySelectorAll('.companion-control')])
+        .map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [x, y, width, height].map(Math.round);
+        }),
+      scrolls:
+        document.documentElement.scrollHeight > innerHeight ||
+        document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+
+for (const notes of [false, true])
+  test(`with ${notes ? 'six' : 'five'} controls the bar says in a word why no cue comes, whole, and moves nothing`, async ({
+    page,
+  }) => {
+    await open(page, 320, 76, '/?window=cue&live');
+    const on = {
+      transcription: { provider: 'Deepgram', audioApproved: true },
+      modelProvider: 'Anthropic',
+      model: 'on',
+      modelIssue: null,
+      cuesPaused: false,
+      screenReading: undefined,
+    };
+    await publish(page, {
+      ...on,
+      transcript: lines(4),
+      liveList: list,
+      ...(notes ? { preparedNotes: { notes: 'Fictional point.' } } : {}),
+    });
+    await expect(page.locator('.companion-control')).toHaveCount(notes ? 6 : 5);
+    await page.evaluate(() => document.fonts.ready);
+    const before = await bar(page);
+    expect(before.under).toEqual([]);
+
+    const states: [string, Record<string, unknown>, string, string][] = [
+      ['paused', { cuesPaused: true }, 'Cues off', 'Cues off'],
+      // As the app reports cues the person turned off: the session's audio
+      // stays approved, and no model connection is named.
+      [
+        'turned off',
+        { model: undefined },
+        'Off',
+        'Cues off: no lines go to Anthropic; transcription continues.',
+      ],
+      [
+        'a limit',
+        { model: 'stopped', modelIssue: 'keyRateLimited' },
+        'Limit',
+        'Anthropic is limiting requests for your API key',
+      ],
+      [
+        'an error',
+        { model: 'stopped', modelIssue: 'keyRejected' },
+        'Error',
+        'Anthropic did not accept your API key',
+      ],
+      [
+        'an error, then Pause',
+        { model: 'stopped', modelIssue: 'keyRejected', cuesPaused: true },
+        'Error',
+        'Anthropic did not accept your API key',
+      ],
+    ];
+    for (const [name, value, word, spoken] of states)
+      for (const reading of [false, true]) {
+        await publish(page, {
+          ...on,
+          ...value,
+          ...(reading ? { screenReading: 'reading' } : {}),
+        });
+        const now = await bar(page);
+        expect(now.under, name).toEqual([word]);
+        expect(now.whole, name).toBe(true);
+        expect(now.places, name).toEqual(before.places);
+        expect(now.scrolls, name).toBe(false);
+        const status = page.locator('.companion-status');
+        await expect(status, name).toContainText(spoken);
+        // Given way to, never dropped: assistive technology still hears it.
+        if (reading)
+          await expect(status, name).toContainText(
+            'Reading the meeting window on this Mac',
+          );
+      }
+
+    // What is not captured comes before why no cue comes.
+    await publish(page, {
+      ...on,
+      model: 'stopped',
+      modelIssue: 'keyRejected',
+      screenReading: 'reading',
+    });
+    await page.evaluate(() =>
+      window.microphoneTest.send({ status: 'error', canStart: true }),
+    );
+    await expect.poll(async () => (await bar(page)).under).toEqual(['No mic']);
+    await page.evaluate(() =>
+      window.microphoneTest.send({ status: 'listening', activity: 'active' }),
+    );
+    // A session that started with the call needs no word there.
+    await publish(page, { ...on, autoStarted: true });
+    await expect.poll(async () => (await bar(page)).under).toEqual([]);
+    await publish(page, { ...on, screenReading: 'reading' });
+    expect((await bar(page)).under).toEqual(['Screen']);
+  });

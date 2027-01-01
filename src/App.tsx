@@ -418,6 +418,21 @@ function FloatingQuestion() {
       : audioSent
         ? null
         : 'not transcribing yet';
+  // Why cues are not coming. Stopped on their own comes before a pause: a
+  // person who presses Pause after an error still sees the error. Turned off
+  // is what is left of an approved session without a model connection, which
+  // the app then no longer names.
+  const cuesStopped =
+    live && state?.model === 'stopped' && !!state.modelIssue
+      ? state.modelIssue
+      : null;
+  const cuesPausedHere = live && !!state?.cuesPaused && !cuesStopped;
+  const cuesTurnedOff =
+    live &&
+    !state?.cuesPaused &&
+    !cuesStopped &&
+    (state?.model === 'stopped' ||
+      (!state?.model && !!cloud?.audioApproved && !cloud.stopped));
   const statusText = !state
     ? ''
     : live
@@ -560,43 +575,39 @@ function FloatingQuestion() {
   // off", "Mic only", "Live") or for capture that is not plain listening.
   // The recording dot stays whatever the bar shows; its word "Rec" gives way
   // to these, which the 320px bar has no room to show beside it whole.
+  const cueWordShown = !!cuesStopped || cuesTurnedOff || cuesPausedHere;
+  const startedWithCall =
+    live &&
+    !!state?.autoStarted &&
+    !state.cuesPaused &&
+    !cueWordShown &&
+    mic?.status !== 'error';
   const statusWordShown =
-    (live && state?.model === 'stopped' && !state.cuesPaused) ||
-    microphoneControl ||
-    (live && !!state?.cuesPaused) ||
-    (live &&
-      !!state?.autoStarted &&
-      !state.cuesPaused &&
-      state.model !== 'stopped' &&
-      mic?.status !== 'error') ||
-    !capturing;
+    cueWordShown || microphoneControl || startedWithCall || !capturing;
+  // Where five or six controls leave no room beside the glyphs, one word
+  // stands under them, whole, and moves nothing. What is not captured comes
+  // first, then the cue state, then "Screen".
+  const cueWordUnder = densePeekBar && cueWordShown && capturing;
+  const statusUnder = densePeekBar && !capturing;
   // The bar's glyphs in words, for a press on the status area: why cues
   // stopped first, then what is captured and where it goes, then the rest.
   // These are the words the tooltips and assistive technology already have.
   const statusWords = !state
     ? []
     : [
-        live && state.model === 'stopped' && !state.cuesPaused
-          ? state.modelIssue
-            ? processingIssueText(
-                state.modelIssue,
-                modelProvider,
-                state.modelLab,
-              )
-            : audioSent
+        cuesStopped
+          ? processingIssueText(cuesStopped, modelProvider, state.modelLab)
+          : cuesTurnedOff
+            ? audioSent
               ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
               : `Cues off: no lines go to ${modelProvider}.`
-          : live && state.cuesPaused
-            ? 'Cues off: you paused them.'
-            : microphoneControl
-              ? `Microphone only, no session: ${statusText}`
-              : '',
+            : cuesPausedHere
+              ? 'Cues off: you paused them.'
+              : microphoneControl
+                ? `Microphone only, no session: ${statusText}`
+                : '',
         microphoneControl ? '' : statusText,
-        live &&
-        !!state.autoStarted &&
-        !state.cuesPaused &&
-        state.model !== 'stopped' &&
-        mic?.status !== 'error'
+        startedWithCall
           ? 'Listening: the session started when the call began'
           : '',
         live && state.recordingAudio
@@ -823,44 +834,42 @@ function FloatingQuestion() {
                     glyph says it where the bar has no room for words; the
                     full reason is in the title and the accessible name.
                     Transcription goes on either way. */}
-                {live && state?.model === 'stopped' && !state.cuesPaused && (
+                {(cuesStopped || cuesTurnedOff) && (
                   // The state keeps a glyph, so it is still shown when the
                   // bar has no room for its words.
                   <span
                     className={
-                      state.modelIssue
+                      cuesStopped
                         ? 'companion-capture is-issue'
                         : 'companion-capture'
                     }
                     aria-hidden="true"
                     {...dragRegion}
                   >
-                    {state.modelIssue ? (
+                    {cuesStopped ? (
                       <CloudAlert size={16} />
                     ) : (
                       <CloudOff size={16} />
                     )}
                   </span>
                 )}
-                {live &&
-                  state?.model === 'stopped' &&
-                  !state.cuesPaused &&
-                  (state.modelIssue ? (
+                {(cuesStopped || cuesTurnedOff) &&
+                  (cuesStopped ? (
                     <strong
-                      className="companion-title"
+                      className={`companion-title${cueWordUnder ? ' is-under-glyphs' : ''}`}
                       title={processingIssueText(
-                        state.modelIssue,
+                        cuesStopped,
                         modelProvider,
                         state.modelLab,
                       )}
                       {...dragRegion}
                     >
                       <span aria-hidden="true">
-                        {processingIssueWord(state.modelIssue)}
+                        {processingIssueWord(cuesStopped)}
                       </span>
                       <span className="visually-hidden">
                         {processingIssueText(
-                          state.modelIssue,
+                          cuesStopped,
                           modelProvider,
                           state.modelLab,
                         )}
@@ -868,7 +877,7 @@ function FloatingQuestion() {
                     </strong>
                   ) : (
                     <strong
-                      className="companion-title"
+                      className={`companion-title${cueWordUnder ? ' is-under-glyphs' : ''}`}
                       title={
                         audioSent
                           ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
@@ -910,36 +919,40 @@ function FloatingQuestion() {
                     )}
                   </span>
                 )}
-                {(microphoneControl || (live && state.cuesPaused)) && (
-                  <strong className="companion-title" {...dragRegion}>
+                {(microphoneControl || cuesPausedHere) && (
+                  <strong
+                    className={`companion-title${cueWordUnder ? ' is-under-glyphs' : ''}`}
+                    {...dragRegion}
+                  >
                     {microphoneControl ? 'Mic only' : 'Cues off'}
                   </strong>
                 )}
-                {live &&
-                  !!state.autoStarted &&
-                  !state.cuesPaused &&
-                  state.model !== 'stopped' &&
-                  mic?.status !== 'error' && (
-                    <strong
-                      className="companion-title companion-listening"
-                      title="Listening: the session started when the call began"
-                      {...dragRegion}
-                    >
-                      {/* The microphone and its dot already say capture is
+                {startedWithCall && (
+                  <strong
+                    className="companion-title companion-listening"
+                    title="Listening: the session started when the call began"
+                    {...dragRegion}
+                  >
+                    {/* The microphone and its dot already say capture is
                           on; one short word says the session is live, so it
                           fits beside the cloud on the 320px bar, where
                           "Listening" was cut to "Liste…". */}
-                      <span aria-hidden="true">Live</span>
-                      <span className="visually-hidden">
-                        Listening: the session started when the call began
-                      </span>
-                    </strong>
-                  )}
+                    <span aria-hidden="true">Live</span>
+                    <span className="visually-hidden">
+                      Listening: the session started when the call began
+                    </span>
+                  </strong>
+                )}
                 {/* A quiet word under the glyphs: it takes no room from them,
-                    and nothing moves when it comes or goes. */}
+                    and nothing moves when it comes or goes. It gives way to
+                    a word there that matters more. */}
                 {live && state.screenReading === 'reading' && (
                   <span
-                    className="companion-screen"
+                    className={
+                      cueWordUnder || statusUnder
+                        ? 'visually-hidden'
+                        : 'companion-screen'
+                    }
                     title="Reading the meeting window on this Mac"
                     {...dragRegion}
                   >
@@ -954,7 +967,13 @@ function FloatingQuestion() {
                     any other state is spelled out. */}
                 <span
                   role="status"
-                  className={capturing ? 'visually-hidden' : undefined}
+                  className={
+                    statusUnder
+                      ? 'is-under-glyphs'
+                      : capturing
+                        ? 'visually-hidden'
+                        : undefined
+                  }
                   {...dragRegion}
                 >
                   {live && densePeekBar && statusText === 'Unavailable' ? (
