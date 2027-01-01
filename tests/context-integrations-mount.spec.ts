@@ -815,3 +815,28 @@ test('Integrations says every limit in words and shows no internal identifier bu
     ),
   ).toBeNull();
 });
+
+test('Imported context says a meeting’s limits in the words Integrations uses, with no code', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved&ffTotal=3');
+  await page.getByText('Prior context', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse imported context' }).click();
+  const detail = page.getByRole('article', {
+    name: 'Details for Fictional Fireflies meeting 1',
+  });
+  await detail.getByText('Record details', { exact: true }).click();
+  const notes = detail
+    .getByText('Coverage notes', { exact: true })
+    .locator('xpath=following-sibling::ul[1]');
+  const sentences = await notes.getByRole('listitem').allInnerTexts();
+  expect(sentences.length).toBeGreaterThan(0);
+  for (const sentence of sentences)
+    expect(sentence).toMatch(/^[A-Z][^]*\s[^]*\.$/);
+  await expect(notes).toContainText(
+    'Only what your own Fireflies account can see is read.',
+  );
+  // A joined-up name such as accountScoped.
+  expect((await notes.innerText()).match(/\b[a-z]+[A-Z]\w*/g)).toBeNull();
+  await expect(notes.locator('code')).toHaveCount(0);
+});

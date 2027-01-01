@@ -12,7 +12,15 @@ export interface PanelSizes {
 export interface SettingsStatus {
   saving: 'on' | 'labRun' | 'unavailable' | 'newer';
   error?: string;
+  /** What of the saved settings could not be read at launch, so that defaults
+   * are in use; absent when all was read, and after a reset. */
+  unread?: 'all' | 'some';
 }
+
+export const SETTINGS_UNREAD = {
+  all: 'Your saved settings could not be read, so TalkQTE is using its defaults.',
+  some: 'Some of your saved settings could not be read, so TalkQTE is using its defaults for those.',
+};
 
 /** Said in place of a setting's controls when it could not be read, so that no
  * default is taken for what is saved. Settings reads it again when opened. */

@@ -385,8 +385,8 @@ export type SummaryEditResult =
   | { ok: true; entry: CatalogEntry }
   | { ok: false; error: 'conflict' | 'empty'; message: string };
 
-/** What each fixed limit means, in words. Settings → Integrations shows only
- * these; the codes themselves stay in the archive and in Meetings. */
+/** What each fixed limit means, in words. Settings → Integrations and Meetings
+ * → Imported context show only these; the codes stay in the archive. */
 const COVERAGE_LABELS: Record<string, string> = {
   // Shared catalog codes (integration_catalog.rs)
   retainedComponentsNotConfirmed:

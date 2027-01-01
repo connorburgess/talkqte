@@ -765,9 +765,7 @@ export function ContextLibrary({
                         <p className="ci-banner-title">Coverage notes</p>
                         <ul className="ci-list-bullets">
                           {selected.entry.source.coverage.map((code) => (
-                            <li key={code}>
-                              {describeCoverageCode(code)} <code>{code}</code>
-                            </li>
+                            <li key={code}>{describeCoverageCode(code)}</li>
                           ))}
                         </ul>
                       </>

@@ -11,9 +11,11 @@
 //! The file is read once at launch. Every field is checked on its own; one
 //! that is missing, unknown or invalid takes its default, and the whole
 //! result is built before any of it is applied, so a damaged file never stops
-//! the app and is never half applied. Writes replace the file atomically
-//! (a temporary file in the same directory, flushed, then renamed) and are
-//! readable by the owner only.
+//! the app and is never half applied. What could not be read is never silent:
+//! `Status::unread` says so for this launch, and the first write over such a
+//! file keeps it beside the new one (`UNREADABLE_PREFIX`) until Reset
+//! settings. Writes replace the file atomically (a temporary file in the same
+//! directory, flushed, then renamed) and are readable by the owner only.
 //!
 //! A lab run neither reads nor writes it: its launch settings describe the
 //! whole run, and the person's own choices must not leak into its evidence.
@@ -26,16 +28,20 @@ use crate::{
     llm_provider::{self, CueProvider},
     transcription::cloud::{Language, Provider as TranscriptionProvider},
 };
-use serde::Serialize;
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
+    cell::Cell,
     fs,
-    io::Write,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
 pub const FILE_NAME: &str = "settings.json";
+/// A file that could not be read is kept under this name and a number before
+/// it is replaced.
+const UNREADABLE_PREFIX: &str = "settings-unreadable-";
 /// The file's format. A file without this version is not read: its fields
 /// may mean something else, so every setting takes its default. A file from
 /// a newer version is also left untouched (see `Saving::Newer`).
@@ -273,67 +279,97 @@ fn known_skip(bundle_id: &str) -> bool {
     call_prompt::kind(bundle_id).is_some()
 }
 
-/// One field: its value if valid, otherwise the default.
-fn field<T: serde::de::DeserializeOwned>(object: &Map<String, Value>, key: &str, default: T) -> T {
-    object
-        .get(key)
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .unwrap_or(default)
+/// How much of a settings file that is there could not be read, so that its
+/// defaults are in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Unread {
+    /// Nothing in it: every setting has its default.
+    All,
+    /// Some choices: those have their defaults, the others are as saved.
+    Some,
+}
+
+/// The fields of one JSON object, and whether a saved one was not a value its
+/// setting can have. A value that is understood and not used is not counted:
+/// a model no longer offered, or a size outside the limits.
+struct Fields<'a> {
+    object: &'a Map<String, Value>,
+    damaged: &'a Cell<bool>,
+}
+
+impl Fields<'_> {
+    /// Its value if valid, otherwise the default.
+    fn or<T: DeserializeOwned>(&self, key: &str, default: T) -> T {
+        let Some(value) = self.object.get(key) else {
+            return default;
+        };
+        serde_json::from_value(value.clone()).unwrap_or_else(|_| {
+            self.damaged.set(true);
+            default
+        })
+    }
+
+    /// Its value if valid and not null, which is how no choice is saved.
+    fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        self.or(key, None)
+    }
 }
 
 /// Reads settings from the file's bytes. Never fails: anything unreadable
 /// gives the defaults, field by field.
 pub fn parse(bytes: &[u8]) -> Settings {
+    examine(bytes).0
+}
+
+/// As `parse`, and what could not be read.
+fn examine(bytes: &[u8]) -> (Settings, Option<Unread>) {
     let defaults = Settings::default();
     let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(bytes) else {
-        return defaults;
+        return (defaults, Some(Unread::All));
     };
     if object.get("version").and_then(Value::as_u64) != Some(VERSION) {
-        return defaults;
+        return (defaults, Some(Unread::All));
     }
-    let cue_model_override = object
-        .get("cueModelOverride")
-        .and_then(Value::as_str)
-        .and_then(|value| llm_provider::validate_model_id(value).ok().flatten());
-    let notes_model = object
-        .get("notesModel")
-        .and_then(Value::as_str)
-        .and_then(crate::anthropic_api::model)
+    let damaged = Cell::new(false);
+    let fields = Fields {
+        object: &object,
+        damaged: &damaged,
+    };
+    let cue_model_override = fields
+        .get::<String>("cueModelOverride")
+        .and_then(|value| llm_provider::validate_model_id(&value).ok().flatten());
+    let notes_model = fields
+        .get::<String>("notesModel")
+        .and_then(|id| crate::anthropic_api::model(&id))
         .map_or(defaults.notes_model, |model| model.id);
-    let notes_model_override = object
-        .get("notesModelOverride")
-        .and_then(Value::as_str)
-        .and_then(|value| llm_provider::validate_model_id(value).ok().flatten());
-    let panels = object
-        .get("panels")
-        .and_then(Value::as_object)
-        .map(|panels| {
-            Panels {
-                sidebar_width: panels.get("sidebarWidth").and_then(Value::as_f64),
-                notes_ratio: panels.get("notesRatio").and_then(Value::as_f64),
-            }
-            .validated()
-        })
-        .unwrap_or_default();
-    let user_name = object
-        .get("userName")
-        .and_then(Value::as_str)
-        .and_then(valid_name);
-    let call_prompt = object.get("callPrompt").and_then(Value::as_object);
-    let call_prompt_enabled = call_prompt
-        .and_then(|prompt| prompt.get("offerOn"))
-        .and_then(Value::as_bool)
-        .unwrap_or(defaults.call_prompt_enabled);
-    let call_prompt_auto_start = call_prompt
-        .and_then(|prompt| prompt.get("autoStart"))
-        .and_then(Value::as_bool)
-        .unwrap_or(defaults.call_prompt_auto_start);
+    let notes_model_override = fields
+        .get::<String>("notesModelOverride")
+        .and_then(|value| llm_provider::validate_model_id(&value).ok().flatten());
+    let panels: Map<String, Value> = fields.get("panels").unwrap_or_default();
+    let panels = Fields {
+        object: &panels,
+        damaged: &damaged,
+    };
+    let panels = Panels {
+        sidebar_width: panels.get("sidebarWidth"),
+        notes_ratio: panels.get("notesRatio"),
+    }
+    .validated();
+    let user_name = fields
+        .get::<String>("userName")
+        .and_then(|name| valid_name(&name));
+    let call_prompt: Map<String, Value> = fields.get("callPrompt").unwrap_or_default();
+    let call_prompt = Fields {
+        object: &call_prompt,
+        damaged: &damaged,
+    };
+    let call_prompt_enabled = call_prompt.or("offerOn", defaults.call_prompt_enabled);
+    let call_prompt_auto_start = call_prompt.or("autoStart", defaults.call_prompt_auto_start);
     let mut call_prompt_not_for: Vec<String> = Vec::new();
-    for bundle in call_prompt
-        .and_then(|prompt| prompt.get("notFor"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+    let not_for: Vec<Value> = call_prompt.get("notFor").unwrap_or_default();
+    for bundle in not_for
+        .iter()
         .filter_map(Value::as_str)
         .filter(|bundle| known_skip(bundle))
     {
@@ -341,65 +377,53 @@ pub fn parse(bytes: &[u8]) -> Settings {
             call_prompt_not_for.push(bundle.to_string());
         }
     }
-    Settings {
-        transcription_provider: field(
-            &object,
-            "transcriptionProvider",
-            defaults.transcription_provider,
-        ),
-        transcription_language: field(
-            &object,
-            "transcriptionLanguage",
-            defaults.transcription_language,
-        ),
-        cue_provider: field(&object, "cueProvider", defaults.cue_provider),
+    let settings = Settings {
+        transcription_provider: fields.or("transcriptionProvider", defaults.transcription_provider),
+        transcription_language: fields.or("transcriptionLanguage", defaults.transcription_language),
+        cue_provider: fields.or("cueProvider", defaults.cue_provider),
         cue_model_override,
         notes_model,
         notes_model_override,
-        cue_running_list: field(&object, "cueRunningListOn", defaults.cue_running_list),
-        live_list: field(&object, "liveListOn", defaults.live_list),
-        cue_utterances: field(&object, "cueWholeUtterancesOn", defaults.cue_utterances),
-        cue_owner_date_rule: field(&object, "cueOwnerDateRuleOn", defaults.cue_owner_date_rule),
-        question_size: field(&object, "questionSize", defaults.question_size),
-        companion_position: field(&object, "companionPosition", defaults.companion_position),
-        sensitivity: field(&object, "sensitivity", defaults.sensitivity),
-        overlay_enabled: field(&object, "floatingWindow", defaults.overlay_enabled),
+        cue_running_list: fields.or("cueRunningListOn", defaults.cue_running_list),
+        live_list: fields.or("liveListOn", defaults.live_list),
+        cue_utterances: fields.or("cueWholeUtterancesOn", defaults.cue_utterances),
+        cue_owner_date_rule: fields.or("cueOwnerDateRuleOn", defaults.cue_owner_date_rule),
+        question_size: fields.or("questionSize", defaults.question_size),
+        companion_position: fields.or("companionPosition", defaults.companion_position),
+        sensitivity: fields.or("sensitivity", defaults.sensitivity),
+        overlay_enabled: fields.or("floatingWindow", defaults.overlay_enabled),
         panels,
         user_name,
         call_prompt_enabled,
         call_prompt_auto_start,
         call_prompt_not_for,
-        calendar_prompts: field(&object, "calendarPrompts", defaults.calendar_prompts),
-        calendar_agenda: field(&object, "calendarAgenda", defaults.calendar_agenda),
+        calendar_prompts: fields.or("calendarPrompts", defaults.calendar_prompts),
+        calendar_agenda: fields.or("calendarAgenda", defaults.calendar_agenda),
         calendar_selected_ids: crate::calendar_agenda::parse_ids(object.get("calendarSelectedIds")),
-        keep_running_in_menu_bar: field(
-            &object,
-            "keepRunningInMenuBarOn",
-            defaults.keep_running_in_menu_bar,
-        ),
-        after_session_keep: field(&object, "afterSessionKeep", defaults.after_session_keep),
-        check_for_updates_at_launch: field(
-            &object,
+        keep_running_in_menu_bar: fields
+            .or("keepRunningInMenuBarOn", defaults.keep_running_in_menu_bar),
+        after_session_keep: fields.or("afterSessionKeep", defaults.after_session_keep),
+        check_for_updates_at_launch: fields.or(
             "checkForUpdatesAtLaunch",
             defaults.check_for_updates_at_launch,
         ),
-        auto_prior_context: field(&object, "autoPriorContext", defaults.auto_prior_context),
-        meet_speaker_names: field(&object, "meetSpeakerNames", defaults.meet_speaker_names),
-        speaker_sides_from_attendees: field(
-            &object,
+        auto_prior_context: fields.or("autoPriorContext", defaults.auto_prior_context),
+        meet_speaker_names: fields.or("meetSpeakerNames", defaults.meet_speaker_names),
+        speaker_sides_from_attendees: fields.or(
             "speakerSidesFromAttendees",
             defaults.speaker_sides_from_attendees,
         ),
-        calendar_series_agreed: object.get("calendarSeriesAgreed").and_then(Value::as_bool),
-        mention_cues: field(&object, "mentionCuesOn", defaults.mention_cues),
-        time_check: field(&object, "timeCheckOn", defaults.time_check),
-        record_audio: field(&object, "recordAudio", defaults.record_audio),
-        screen_reading: object.get("screenReading").and_then(Value::as_bool),
+        calendar_series_agreed: fields.get("calendarSeriesAgreed"),
+        mention_cues: fields.or("mentionCuesOn", defaults.mention_cues),
+        time_check: fields.or("timeCheckOn", defaults.time_check),
+        record_audio: fields.or("recordAudio", defaults.record_audio),
+        screen_reading: fields.get("screenReading"),
         // Only `true` turns it on: a damaged value shares nothing.
-        meetings_for_ai_apps: object.get(MEETINGS_FOR_AI_APPS_KEY) == Some(&Value::Bool(true)),
+        meetings_for_ai_apps: fields.or(MEETINGS_FOR_AI_APPS_KEY, defaults.meetings_for_ai_apps),
         companion_dragged: companion_dragged(object.get("companionDragged")),
         companion_dragged_display: companion_dragged(object.get("companionDraggedDisplay")),
-    }
+    };
+    (settings, damaged.get().then_some(Unread::Some))
 }
 
 /// The file's bytes for `settings`.
@@ -484,25 +508,94 @@ pub enum Contents {
 /// Reads the file at `path`. A missing, oversized, unreadable or damaged
 /// file gives the defaults.
 pub fn read(path: &Path) -> Contents {
-    let defaults = Contents::Settings(Settings::default());
-    let Ok(file) = fs::File::open(path) else {
-        return defaults;
+    read_noting(path).0
+}
+
+/// As `read`, and what of a file that is there could not be read.
+fn read_noting(path: &Path) -> (Contents, Option<Unread>) {
+    let defaults = |unread| (Contents::Settings(Settings::default()), unread);
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return defaults(None),
+        Err(_) => return defaults(Some(Unread::All)),
     };
     if file
         .metadata()
         .map_or(true, |meta| !meta.is_file() || meta.len() > MAX_BYTES)
     {
-        return defaults;
+        return defaults(Some(Unread::All));
     }
     let mut bytes = Vec::new();
     use std::io::Read;
     if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err() {
-        return defaults;
+        return defaults(Some(Unread::All));
     }
     if newer(&bytes) {
-        return Contents::Newer;
+        return (Contents::Newer, None);
     }
-    Contents::Settings(parse(&bytes))
+    let (settings, unread) = examine(&bytes);
+    (Contents::Settings(settings), unread)
+}
+
+/// Keeps the file at `path` under a name of its own beside it, over no
+/// earlier one. A link needs no reading, so a file that can't be opened is
+/// kept too; where the disk has no links, its bytes are copied.
+fn keep_unreadable(path: &Path) -> std::io::Result<()> {
+    let mut number = 1;
+    loop {
+        let copy = path.with_file_name(format!("{UNREADABLE_PREFIX}{number}.json"));
+        let kept = fs::hard_link(path, &copy).or_else(|error| match error.kind() {
+            ErrorKind::AlreadyExists | ErrorKind::NotFound => Err(error),
+            _ => copy_new(path, &copy),
+        });
+        match kept {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => number += 1,
+            // Gone since launch: there is nothing to keep.
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            other => return other,
+        }
+    }
+}
+
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = fs::File::open(from)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut copy = options.open(to)?;
+    let result = std::io::copy(&mut source, &mut copy).and_then(|_| copy.sync_all());
+    if result.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    result
+}
+
+/// Removes every file `keep_unreadable` kept beside `path`.
+fn remove_unreadable(path: &Path) -> std::io::Result<()> {
+    let Some(directory) = path.parent() else {
+        return Ok(());
+    };
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .and_then(|name| name.strip_prefix(UNREADABLE_PREFIX)?.strip_suffix(".json"))
+            .is_some_and(|number| number.parse::<u32>().is_ok())
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Replaces the file at `path` with `settings`, atomically, owner-only.
@@ -591,6 +684,9 @@ pub struct Status {
     /// The last write's failure, if it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What this launch could not read of the saved settings, until a reset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Unread>,
 }
 
 struct Inner {
@@ -598,6 +694,10 @@ struct Inner {
     saving: Saving,
     saved: Settings,
     error: Option<String>,
+    unread: Option<Unread>,
+    /// The file could not be read and is still in place: it is kept beside
+    /// the new one before the first write.
+    keep_first: bool,
 }
 
 /// The settings file for this launch: what it holds and where it is.
@@ -612,7 +712,9 @@ impl Store {
             (false, None) => (None, Saving::Unavailable),
             (false, Some(path)) => (Some(path), Saving::On),
         };
-        let (saving, saved) = match path.as_deref().map(read) {
+        let (contents, unread) = path.as_deref().map(read_noting).unzip();
+        let unread = unread.flatten();
+        let (saving, saved) = match contents {
             Some(Contents::Newer) => (Saving::Newer, Settings::default()),
             Some(Contents::Settings(saved)) => (saving, saved),
             None if lab_run => (
@@ -629,6 +731,8 @@ impl Store {
             saving,
             saved: saved.clone(),
             error: None,
+            unread,
+            keep_first: unread.is_some(),
         }));
         (store, saved)
     }
@@ -657,16 +761,19 @@ impl Store {
             .map(|inner| Status {
                 saving: inner.saving,
                 error: inner.error.clone(),
+                unread: inner.unread,
             })
             .unwrap_or(Status {
                 saving: Saving::Unavailable,
                 error: None,
+                unread: None,
             })
     }
 
     /// Records a change the person made and writes the file when it changed
     /// anything. A failed write leaves the choice in effect for this launch
-    /// and is reported in Settings.
+    /// and is reported in Settings. A file that could not be read is kept
+    /// first; if it can't be, it is not written over.
     pub fn record(&self, change: impl FnOnce(&mut Settings)) {
         let Ok(mut inner) = self.0.lock() else {
             return;
@@ -680,15 +787,24 @@ impl Store {
         let Some(path) = inner.path.clone().filter(|_| inner.saving == Saving::On) else {
             return;
         };
-        inner.error = write(&path, &inner.saved)
+        let kept = if inner.keep_first {
+            keep_unreadable(&path)
+        } else {
+            Ok(())
+        };
+        inner.keep_first &= kept.is_err();
+        inner.error = kept
+            .and_then(|()| write(&path, &inner.saved))
             .err()
             .map(|_| "Your settings could not be saved, so they last until you quit.".into());
     }
 
-    /// Deletes the file; every setting is back to its default.
+    /// Deletes the file, and any unreadable one kept beside it; every setting
+    /// is back to its default.
     pub fn reset(&self) -> Result<(), String> {
         let mut inner = self.0.lock().map_err(|_| "Settings are unavailable.")?;
         if let Some(path) = &inner.path {
+            remove_unreadable(path).map_err(|_| "The settings file could not be removed.")?;
             match fs::remove_file(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -697,6 +813,8 @@ impl Store {
         }
         inner.saved = Settings::default();
         inner.error = None;
+        inner.unread = None;
+        inner.keep_first = false;
         if inner.saving == Saving::Newer {
             inner.saving = Saving::On;
         }
@@ -937,6 +1055,181 @@ mod tests {
         assert!(!folder.file().exists());
         store.record(|settings| settings.sensitivity = Sensitivity::Focused);
         assert_eq!(read(&folder.file()), Contents::Settings(store.saved()));
+    }
+
+    fn put(file: &Path, bytes: &[u8]) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, bytes).unwrap();
+    }
+
+    /// What was kept beside `file`, in order.
+    fn kept(file: &Path) -> Vec<Vec<u8>> {
+        (1..)
+            .map(|n| file.with_file_name(format!("settings-unreadable-{n}.json")))
+            .map_while(|copy| fs::read(copy).ok())
+            .collect()
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_read_is_said_and_kept_before_it_is_replaced() {
+        let oversized = vec![b' '; (MAX_BYTES + 1) as usize];
+        for damaged in [
+            &b""[..],
+            b"{\"version\": 1, \"liveListOn\": fal",
+            b"[1, 2]",
+            b"{\"liveListOn\": false}",
+            b"{\"version\": 0, \"liveListOn\": false}",
+            b"\xff\xfe",
+            &oversized,
+        ] {
+            let folder = folder();
+            let file = folder.file();
+            put(&file, damaged);
+            let (store, applied) = Store::open(Some(file.clone()), false);
+            assert_eq!(applied, Settings::default());
+            let status = store.status();
+            assert_eq!((status.saving, status.error), (Saving::On, None));
+            assert_eq!(status.unread, Some(Unread::All));
+            // Launch, and a choice that changes nothing, leave it alone.
+            store.record(|_| {});
+            assert_eq!(fs::read(&file).unwrap(), damaged);
+            assert!(kept(&file).is_empty());
+
+            store.record(|settings| settings.live_list = false);
+            store.record(|settings| settings.time_check = false);
+            assert_eq!(store.status().error, None);
+            assert_eq!(kept(&file), [damaged], "one copy, whole");
+            assert_eq!(read(&file), Contents::Settings(store.saved()));
+            // Still said in this launch, and not in the next.
+            assert_eq!(store.status().unread, Some(Unread::All));
+            let (next, saved) = Store::open(Some(file.clone()), false);
+            assert_eq!(next.status().unread, None);
+            assert!(!saved.live_list);
+
+            // Damaged again: the earlier copy is not replaced.
+            put(&file, b"again");
+            let (store, _) = Store::open(Some(file.clone()), false);
+            store.record(|settings| settings.live_list = false);
+            assert_eq!(kept(&file), [damaged, b"again"]);
+
+            // Reset settings leaves nothing of them.
+            let other = file.with_file_name("settings-unreadable-notes.txt");
+            put(&other, b"not ours");
+            store.reset().unwrap();
+            assert!(!file.exists() && kept(&file).is_empty() && other.exists());
+            assert_eq!(store.status().unread, None);
+            store.record(|settings| settings.live_list = false);
+            assert!(kept(&file).is_empty());
+        }
+    }
+
+    #[test]
+    fn one_choice_that_could_not_be_read_is_said_and_the_others_hold() {
+        for (damaged, wrong) in [
+            (r#""liveListOn": "no""#, "a switch"),
+            (r#""liveListOn": null"#, "a switch without a value"),
+            (r#""cueProvider": "fictional""#, "a provider"),
+            (r#""callPrompt": {"offerOn": 0}"#, "the call offer"),
+            (r#""callPrompt": false"#, "the call offer's group"),
+            (r#""screenReading": "no""#, "a choice that can be absent"),
+            (r#""meetingsForAiAppsOn": 1"#, "sharing"),
+            (r#""notesModelOverride": 4"#, "a model"),
+            (r#""panels": {"sidebarWidth": "wide"}"#, "a size"),
+        ] {
+            let folder = folder();
+            let file = folder.file();
+            let bytes = format!(r#"{{"version": 1, "timeCheckOn": false, {damaged}}}"#);
+            put(&file, bytes.as_bytes());
+            let (store, applied) = Store::open(Some(file.clone()), false);
+            assert_eq!(store.status().unread, Some(Unread::Some), "{wrong}");
+            let expected = Settings {
+                time_check: false,
+                ..Settings::default()
+            };
+            assert_eq!(applied, expected, "{wrong}");
+            store.record(|settings| settings.sensitivity = Sensitivity::Quiet);
+            assert_eq!(kept(&file), [bytes.as_bytes()], "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_was_read_or_was_never_there_is_not_called_unread() {
+        let folder = folder();
+        let file = folder.file();
+        let (store, _) = Store::open(Some(file.clone()), false);
+        assert_eq!(store.status().unread, None);
+        store.record(|settings| *settings = chosen());
+        let whole = [
+            render(&chosen()),
+            render(&Settings::default()),
+            // Left out, unknown, retired, no longer offered, out of bounds.
+            br#"{"version": 1}"#.to_vec(),
+            br#"{"version": 1, "later": [], "mentionCues": "x"}"#.to_vec(),
+            br#"{"version": 1, "notesModel": "fictional-model"}"#.to_vec(),
+            br#"{"version": 1, "panels": {"notesRatio": 7}}"#.to_vec(),
+            br#"{"version": 2, "liveListOn": "x"}"#.to_vec(),
+        ];
+        for bytes in whole {
+            put(&file, &bytes);
+            let (store, _) = Store::open(Some(file.clone()), false);
+            let text = String::from_utf8_lossy(&bytes);
+            assert_eq!(store.status().unread, None, "{text}");
+            store.record(|settings| settings.user_name = Some("Mina".into()));
+            assert!(kept(&file).is_empty(), "{text}");
+        }
+        // A lab run does not look.
+        put(&file, b"damaged");
+        let (lab, _) = Store::open(Some(file.clone()), true);
+        assert_eq!(lab.status().unread, None);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_kept_is_not_written_over() {
+        let folder = folder();
+        let file = folder.file();
+        // A folder where the file should be can be neither linked nor copied.
+        fs::create_dir_all(file.join("fictional")).unwrap();
+        let (store, _) = Store::open(Some(file.clone()), false);
+        assert_eq!(store.status().unread, Some(Unread::All));
+        store.record(|settings| settings.live_list = false);
+        assert!(store.status().error.is_some());
+        assert!(!store.saved().live_list, "the choice holds until Quit");
+        assert!(file.join("fictional").exists());
+        assert!(kept(&file).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_without_read_access_is_said_and_kept_as_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = folder();
+        let file = folder.file();
+        put(&file, &render(&chosen()));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(&file).is_ok() {
+            return; // Run as an administrator, who can read anything.
+        }
+        let (store, _) = Store::open(Some(file.clone()), false);
+        assert_eq!(store.status().unread, Some(Unread::All));
+        store.record(|settings| settings.time_check = false);
+        assert_eq!(store.status().error, None);
+        let copy = file.with_file_name("settings-unreadable-1.json");
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(read(&copy), Contents::Settings(chosen()));
+        assert_eq!(read(&file), Contents::Settings(store.saved()));
+    }
+
+    #[test]
+    fn where_files_cannot_be_linked_the_bytes_are_copied_over_nothing() {
+        let folder = folder();
+        let (from, to) = (folder.file(), folder.file().with_file_name("copy"));
+        put(&from, b"damaged");
+        copy_new(&from, &to).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"damaged");
+        put(&from, b"later");
+        let refused = copy_new(&from, &to).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&to).unwrap(), b"damaged");
     }
 
     /// Version 1 as this release writes it. A later format must still read

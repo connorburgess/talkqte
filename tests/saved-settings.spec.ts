@@ -5,7 +5,7 @@ import { standIn } from './fixtures/stand-in';
 // side and keeps the "file" in memory: nothing is written to disk.
 
 type Saved = {
-  status?: { saving: string; error?: string };
+  status?: { saving: string; error?: string; unread?: 'all' | 'some' };
   panels?: { sidebarWidth: number | null; notesRatio: number | null };
 };
 
@@ -151,4 +151,86 @@ test('a failed save is reported', async ({ page }) => {
   ).toHaveText(
     'Your settings could not be saved, so they last until you quit.',
   );
+});
+
+const UNREAD = {
+  all: 'Your saved settings could not be read, so TalkQTE is using its defaults.',
+  some: 'Some of your saved settings could not be read, so TalkQTE is using its defaults for those.',
+};
+
+for (const unread of ['all', 'some'] as const)
+  for (const width of [390, 1320])
+    test(`${width}px: settings that could not be read (${unread}) are said before a session, once, and explained in Settings`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((unread) => {
+        Object.assign(window, {
+          standInSavedSettings: { status: { saving: 'on', unread } },
+        });
+      }, unread);
+      await standIn(page, '/?live&keys=set');
+      const said = page.getByText(UNREAD[unread]);
+      await expect(said).toHaveCount(1);
+      await expect(said).toHaveText(
+        `${UNREAD[unread]} Check them before you start.`,
+      );
+      await expect(said).toHaveRole('status');
+      // It stands in the way of nothing.
+      await expect(
+        page.getByRole('button', { name: 'Start live session', exact: true }),
+      ).toBeEnabled();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+
+      await page
+        .getByRole('button', { name: 'Check settings', exact: true })
+        .click();
+      const section = page.getByRole('region', { name: 'Saved settings' });
+      await expect(
+        section.getByRole('heading', { name: 'Saved settings' }),
+      ).toBeFocused();
+      await expect(section).toContainText(
+        `${UNREAD[unread]} Saving a change keeps a copy of the old file beside the new one. Reset settings deletes both.`,
+      );
+
+      // Said once: back in the notebook it is gone.
+      await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: 'Start live session', exact: true }),
+      ).toBeVisible();
+      await expect(said).toHaveCount(0);
+
+      // Nothing unreadable is left after a reset.
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await section.getByRole('button', { name: 'Reset settings…' }).click();
+      await section
+        .getByRole('button', { name: 'Reset settings', exact: true })
+        .click();
+      await expect(
+        page.getByText('Settings are back to their defaults.'),
+      ).toBeAttached();
+      await expect(section).not.toContainText('could not be read');
+    });
+
+test('the notice about unread settings is not shown during a session', async ({
+  page,
+}) => {
+  await open(page, { status: { saving: 'on', unread: 'all' } });
+  await expect(page.getByText(UNREAD.all)).toBeVisible();
+  await page.evaluate(() => window.liveTest.start());
+  await expect(
+    page.getByRole('heading', { name: 'Live session in progress' }),
+  ).toBeVisible();
+  await expect(page.getByText(UNREAD.all)).toHaveCount(0);
+});
+
+test('settings that were read say nothing', async ({ page }) => {
+  await open(page);
+  await expect(sidebar(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/settings could not be read/)).toHaveCount(0);
 });
