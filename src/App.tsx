@@ -4023,6 +4023,8 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  // Turned off, or stopped by an error or a limit: no cue can come.
+  const cuesOff = live && !!capture.state?.processor && !capture.state.approved;
   // A request made with nothing to stop is dropped, not kept for the next
   // session.
   useEffect(() => {
@@ -6912,9 +6914,11 @@ function Notebook() {
                                   ? 'Transcription stopped.'
                                   : state.cuesPaused
                                     ? 'Cues are paused.'
-                                    : live || simulated
-                                      ? 'A little room to think.'
-                                      : 'Cues have stopped.'}
+                                    : cuesOff
+                                      ? 'Cues are off.'
+                                      : live || simulated
+                                        ? 'A little room to think.'
+                                        : 'Cues have stopped.'}
                           </h3>
                           <p>
                             {preparing
@@ -6927,9 +6931,11 @@ function Notebook() {
                                   ? 'Check the alert above to restore live cues.'
                                   : state.cuesPaused
                                     ? 'Speech during the pause won’t trigger cues.'
-                                    : live || simulated
-                                      ? 'Nothing to answer.'
-                                      : 'Start a new session for cues.'}
+                                    : cuesOff
+                                      ? 'New speech won’t trigger cues.'
+                                      : live || simulated
+                                        ? 'Nothing to answer.'
+                                        : 'Start a new session for cues.'}
                           </p>
                         </div>
                       }

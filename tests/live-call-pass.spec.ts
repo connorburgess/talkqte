@@ -126,3 +126,20 @@ test('the list peek keeps the error ink for a list that stopped', async ({
   await expect(status).toHaveText('List stopped: the provider did not answer.');
   expect(await ink()).toBe('error');
 });
+
+test('with cues turned off or stopped, the cue’s place says so', async ({
+  page,
+}) => {
+  await open(page, 1320, 880, '/?live&processor&hosted');
+  const cues = page.getByRole('complementary', { name: 'Question companion' });
+  await expect(cues).toContainText('A little room to think.');
+  await page.getByRole('button', { name: 'Turn off cues' }).click();
+  await expect(cues).toContainText('Cues are off.');
+  await expect(cues).toContainText('New speech won’t trigger cues.');
+  await expect(cues).not.toContainText('A little room to think.');
+  await page.evaluate(() =>
+    window.liveTest.setProcessing({ issue: 'keyRateLimited' }),
+  );
+  await expect(cues).toContainText('Cues are off.');
+  await expect(cues).not.toContainText('Nothing to answer.');
+});
