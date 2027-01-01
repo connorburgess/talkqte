@@ -4467,6 +4467,17 @@ function Notebook() {
             : 'The meeting window won’t be read: macOS doesn’t allow it yet. See Settings → Capture & prompts.'}
         </p>
       )}
+      {/* The session reads the setting for itself, so it may read the window
+        though this page does not know. */}
+      {screenReading.unread && platform && !notMacos(platform) && (
+        <p className="session-start-disclosure">
+          TalkQTE may also read the text in the Google Meet or Zoom window on
+          this Mac: it could not read whether that is on. No picture is kept or
+          sent, and the text goes to{' '}
+          {liveStatus.cueProvider ?? 'your cue provider'} only with a question
+          you send.
+        </p>
+      )}
       {/* Only when notes are selected as prior context; otherwise there is
         nothing more that could be sent. */}
       {contextItems.length > 0 && (

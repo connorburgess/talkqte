@@ -4,6 +4,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-direct-calendar';
+import type {} from './fixtures/native-screen-reading';
 
 const REFUSED = 'Fictional refusal: nothing was saved.';
 
@@ -621,3 +622,67 @@ test('Open Login Items says when it did not open, and the message goes on the ne
   await open.click();
   await expect(presence.getByRole('alert')).toHaveCount(0);
 });
+
+const readyDetails = async (page: Page) => {
+  const details = page.locator('.session-ready-details');
+  await details.locator('summary').click();
+  await expect(details).toContainText('Start begins capture');
+  return details;
+};
+
+for (const width of [390, 1320])
+  test.describe(`before a session at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test('Details says the meeting window may be read when its setting could not be', async ({
+      page,
+    }) => {
+      // The session reads the setting for itself, so this page not knowing it
+      // stops nothing.
+      await page.addInitScript(() => {
+        Object.assign(window, {
+          standInScreenReading: { on: true, access: 'granted' },
+        });
+      });
+      await refuseFromLaunch(page, ['screen_reading_status']);
+      await standIn(page, '/?live&keys=set');
+      const details = await readyDetails(page);
+      await expect(details.getByText(/Google Meet or Zoom window/)).toHaveText(
+        /^TalkQTE may also read the text in the Google Meet or Zoom window on this Mac: it could not read whether that is on\. No picture is kept or sent, and the text goes to .+ only with a question you send\.$/,
+      );
+      await noOverflow(page);
+      await expect(
+        page.getByRole('button', { name: 'Start live session', exact: true }),
+      ).toBeEnabled();
+      // Saying so turns nothing on and asks for nothing.
+      expect(
+        await page.evaluate(() =>
+          window.screenReadingTest.calls.filter(
+            ({ command }) => command !== 'screen_reading_status',
+          ),
+        ),
+      ).toEqual([]);
+
+      // Read after all: the plain sentence is back.
+      await allowAgain(page);
+      await openSection(page, 'Capture & prompts');
+      await expect(
+        region(page, 'Read the meeting window').getByRole('switch'),
+      ).toBeChecked();
+      await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+      await expect(
+        (await readyDetails(page)).getByText(/Google Meet or Zoom window/),
+      ).toHaveText(/^TalkQTE also reads the text/);
+    });
+  });
+
+for (const platform of ['windows', 'linux'])
+  test(`Details says nothing of the meeting window on ${platform}, which has no reader`, async ({
+    page,
+  }) => {
+    await refuseFromLaunch(page, ['screen_reading_status']);
+    await standIn(page, `/?live&keys=set&platform=${platform}`);
+    const details = await readyDetails(page);
+    await page.waitForTimeout(500);
+    await expect(details).not.toContainText('Google Meet or Zoom window');
+  });
