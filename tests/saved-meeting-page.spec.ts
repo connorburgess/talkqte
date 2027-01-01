@@ -162,3 +162,22 @@ test('View transcript takes the keyboard to the transcript, not only the page', 
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport();
 });
+
+for (const width of [390, 1320])
+  test(`the AI apps tick box stands level with its words at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, {}, { aiApps: true });
+    const middle = (part: string) =>
+      page
+        .locator('.history-ai-apps')
+        .locator(part)
+        .evaluate((element) => {
+          const { top, height } = element.getBoundingClientRect();
+          return top + height / 2;
+        });
+    expect(
+      Math.abs((await middle('input')) - (await middle('span'))),
+    ).toBeLessThan(1.5);
+  });

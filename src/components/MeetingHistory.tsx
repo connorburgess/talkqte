@@ -1903,7 +1903,7 @@ export function MeetingHistory({
           )}
           {aiApps?.on && (
             <label
-              className="processing-option history-ai-apps"
+              className="history-check history-ai-apps"
               // A held Space or Enter does not press it again and again.
               onKeyDown={dropHeldPresses}
             >
