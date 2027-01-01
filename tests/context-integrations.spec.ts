@@ -137,7 +137,7 @@ test('displays rate-limit backoff, fetching stoppable progress, failed offline, 
   // Fireflies 30-day creation window honesty check (never "Meetings in last 30 days")
   await expect(firefliesCard).toContainText('Records created in last 30 days');
   await expect(firefliesCard).toContainText(
-    'last30TranscriptCreationDaysNotMeetingDays',
+    'Covers transcripts created in the last 30 days, not meetings held in them',
   );
 
   // Check reconnectRequired state explicitly

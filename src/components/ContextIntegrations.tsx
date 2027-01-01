@@ -898,10 +898,15 @@ export function ContextIntegrations({
                       <li>
                         <strong>Connection:</strong> {item.authLabel}
                       </li>
-                      {item.status.coverage.map((code) => (
-                        <li key={code}>
-                          {describeCoverageCode(code)} <code>{code}</code>
+                      {item.accountId && (
+                        <li>
+                          <strong>{item.displayName} account ID:</strong>{' '}
+                          <code>{item.accountId}</code>. Support can need it to
+                          tell two accounts apart.
                         </li>
+                      )}
+                      {item.status.coverage.map((code) => (
+                        <li key={code}>{describeCoverageCode(code)}</li>
                       ))}
                     </ul>
                   </details>

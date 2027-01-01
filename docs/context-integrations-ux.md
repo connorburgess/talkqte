@@ -34,7 +34,7 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 | `unavailableCount` | `number` | Count of locally retained meetings marked unavailable/withdrawn by the provider. |
 | `lastScanAtMs` | `number \| null` | Device local clock of last completed accessible scan (kept strictly separate from per-entry `fetchedAtMs`). |
 | `nextAttemptAtMs` | `number \| null` | Next scheduled attempt or persisted `Retry-After` deadline (`retryNotBeforeMs` survives Stop, Disconnect, re-enable, and restart, including late rate limits on cancelled in-flight requests). |
-| `coverage` | `string[]` | Explicit partial-coverage disclosures; UI never claims complete history. |
+| `coverage` | `string[]` | Explicit partial-coverage disclosures; UI never claims complete history. Settings → Integrations shows each as a sentence and never the code; Meetings → Imported context still shows the code beside it. |
 | `pagesInScan` | `number` | Visible resumable page progress while `state === 'fetching'`. |
 
 ### Canonical Archived Entry

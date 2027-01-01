@@ -56,7 +56,7 @@ test('a build without the Fireflies connector never tells a Mac user that Window
   ).toBeVisible();
 });
 
-test('Integrations keep plain limits visible and fold coverage codes and planned work', async ({
+test('Integrations keep plain limits visible and fold the finer limits and planned work', async ({
   page,
 }) => {
   await openFireflies(page);
@@ -78,14 +78,16 @@ test('Integrations keep plain limits visible and fold coverage codes and planned
   await expect(fireflies).toContainText('Stored on this computer: 30 meetings');
   await expect(fireflies.getByText('What sync covers')).toBeVisible();
   await expect(fireflies).not.toContainText('listing IPC');
-  const code = fireflies.locator('code', { hasText: 'accountScoped' });
-  await expect(code).toBeHidden();
+  const limit = fireflies.getByText(
+    'Only what your own Fireflies account can see is read, never your whole team.',
+  );
+  await expect(limit).toBeHidden();
   const technical = fireflies.locator('summary', {
     hasText: 'Technical details',
   });
   await technical.focus();
   await page.keyboard.press('Enter');
-  await expect(code).toBeVisible();
+  await expect(limit).toBeVisible();
 
   // Planned, not built work is one closed disclosure at the end.
   await expect(page.getByText(/AskFred Custom MCP Connector/)).toBeHidden();

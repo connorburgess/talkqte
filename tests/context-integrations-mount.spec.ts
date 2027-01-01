@@ -742,3 +742,76 @@ for (const width of [390, 1320])
     ).toBeFocused();
     expect(await disconnects()).toBe(1);
   });
+
+test('Integrations says every limit in words and shows no internal identifier but the account ID', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+  const granola = page.locator('article[data-provider="granola"]');
+  const fireflies = page.locator('article[data-provider="fireflies"]');
+  await expect(fireflies).toContainText('Account: Key saved, not checked');
+
+  // Every code the native side can report for the whole archive, and one that
+  // only a newer one would.
+  const codes = [
+    'accountScoped',
+    'noWorkspaceBinding',
+    'offsetScanNotSnapshot',
+    'accessibleHistoryOnly',
+    'providerCreationDateNotMeetingDate',
+    'noDeletionFeed',
+    'appOutputsAndCustomSummarySectionsNotImported',
+    'mediaNotImported',
+    'liveRecordsDeferred',
+    'last30TranscriptCreationDaysNotMeetingDays',
+    'allAvailableCreationDatesRequested',
+    'olderOrUnknownRevision',
+    'scanIncomplete',
+    'aLimitFromALaterVersion',
+  ];
+  await page.evaluate(async (coverage) => {
+    const host = window.firefliesHostTest!;
+    const now = host.status();
+    await host.setStatus({
+      ...now,
+      revision: (now.revision ?? 0) + 1,
+      credentialVerified: true,
+      status: { ...now.status!, coverage },
+    });
+  }, codes);
+  await expect(fireflies).toContainText('Account: Connected');
+
+  for (const card of [granola, fireflies])
+    await card.locator('summary', { hasText: 'Technical details' }).click();
+  await expect(granola).toContainText(
+    'TalkQTE cannot yet confirm which Granola workspace it would read from.',
+  );
+  // One sentence each, all different, and only the unknown one says so.
+  const limits = await fireflies
+    .locator('details', { hasText: 'Technical details' })
+    .getByRole('listitem')
+    .allInnerTexts();
+  const sentences = limits.filter(
+    (text) => !/^(Connection|Fireflies account)/.test(text),
+  );
+  expect(sentences).toHaveLength(codes.length);
+  expect(new Set(sentences).size).toBe(codes.length);
+  expect(
+    sentences.filter((text) => text.startsWith('Another limit applies')),
+  ).toHaveLength(1);
+
+  await expect(
+    fireflies.getByText('Fireflies account ID: user_harbor_04'),
+  ).toBeVisible();
+  const words = (
+    await page.getByRole('region', { name: /Context Integrations/ }).innerText()
+  ).replace('user_harbor_04', '');
+  // A joined-up name such as workspaceBindingUnverified or user_id.
+  expect(
+    words.match(
+      /\b[a-z]+(?:[A-Z][a-z]+|\d+[A-Z][a-z]+)+\w*|\b[a-z]+_[a-z_]+\b/g,
+    ),
+  ).toBeNull();
+});
