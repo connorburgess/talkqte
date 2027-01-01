@@ -177,13 +177,15 @@ pub(crate) fn decline(store: &Store, live: bool, meeting_id: &str) -> Result<(),
 /// `accounts.json` or one from a newer build: then nothing is known about the
 /// accounts, so every answer stays. No offer is made meanwhile, since none is
 /// connected. Nor is anything known about the agreement when a newer build
-/// wrote the settings file: nothing is read, offered or removed.
+/// wrote the settings file, or when the file or that answer in it could not
+/// be read: nothing is read, offered or removed. Once the file can be read,
+/// what it says holds, and a file without an answer is no agreement.
 pub(crate) fn clean_at_launch(
     store: &Store,
     settings: &SettingsStore,
     connected: Option<&[String]>,
 ) {
-    if settings.status().saving == Saving::Newer {
+    if settings.status().saving == Saving::Newer || settings.series_answer_unread() {
         return;
     }
     if !agreed(settings) {
