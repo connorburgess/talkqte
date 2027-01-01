@@ -313,3 +313,29 @@ for (const reason of ['callEnded', 'noSpeech'] as const)
       'running',
     );
   });
+
+for (const width of [1320, 900, 390])
+  test(`at ${width}px the header says once that audio is recorded, and where`, async ({
+    page,
+  }) => {
+    await open(page, width, 880, '/?live&processor&hosted');
+    const header = page.locator('.live-header-shell');
+    const said = async () =>
+      (await header.innerText()).match(/record(ed|ing)\b/gi) ?? [];
+    await expect(header).toContainText('Your microphone · audio not recorded');
+    await publish(page, { recordAudio: true, recording: { on: true } });
+    const mark = header.getByText('Recording audio on this Mac');
+    for (const cuesPaused of [false, true]) {
+      await publish(page, { cuesPaused });
+      await expect(mark).toBeInViewport({ ratio: 1 });
+      expect(await said()).toEqual(['Recording']);
+    }
+    // Opened, the details still say where it stays and that it stays there.
+    await header.getByText('Routing, input & transcript saving').click();
+    await expect(header).toContainText(
+      'TalkQTE keeps a recording of it on this Mac only.',
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });

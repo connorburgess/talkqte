@@ -4507,10 +4507,9 @@ function Notebook() {
     if (req === exportCopyReq.current) setExportCopyStatus(status);
   };
 
-  // Said beside the capture source: whether this session's audio is kept.
-  const audioKept = state?.recording?.on
-    ? `audio recorded on ${thisDevice(platform)}`
-    : 'audio not recorded';
+  // Said beside the capture source, unless the heading row already says that
+  // this session's audio is being recorded, and where.
+  const audioKept = state?.recording?.on ? '' : ' · audio not recorded';
   // Resume continues the ended meeting, whether kept or still in memory.
   const canResume =
     isEnded &&
@@ -4969,7 +4968,7 @@ function Notebook() {
                                 className="session-recording-dot"
                                 aria-hidden="true"
                               />
-                              Recording audio
+                              Recording audio on {thisDevice(platform)}
                             </span>
                           )}
                         </div>
@@ -4993,10 +4992,10 @@ function Notebook() {
                                     ? 'App audio and transcript continue. Stop live session when done.'
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
-                                    ? `Audio from ${sourceApp} · ${audioKept}`
+                                    ? `Audio from ${sourceApp}${audioKept}`
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
-                                      : `${heardStatus(state.sources)} · ${audioKept}`}
+                                      : `${heardStatus(state.sources)}${audioKept}`}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -5362,10 +5361,10 @@ function Notebook() {
                                     ? 'App audio and transcript continue. Stop live session when done.'
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
-                                    ? `Audio from ${sourceApp} · ${audioKept}`
+                                    ? `Audio from ${sourceApp}${audioKept}`
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
-                                      : `${heardStatus(state.sources)} · ${audioKept}`
+                                      : `${heardStatus(state.sources)}${audioKept}`
                                 : sessionHistory?.copyWaits
                                   ? `Not saved — a copy stays on ${thisDevice(platform)} until you save or discard it.`
                                   : 'Not saved — you can lose it if you start another session, return home or quit.'
