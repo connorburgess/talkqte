@@ -418,3 +418,60 @@ test.describe('the page says why', () => {
     await expect(under).toHaveCount(0);
   });
 });
+
+test.describe('a waiting update', () => {
+  async function withUpdate(page: Page, width: number, available = true) {
+    await page.setViewportSize({ width, height: 880 });
+    await page.addInitScript(
+      (value) => Object.assign(window, { standInUpdates: value }),
+      available
+        ? {
+            available: { version: '0.2.0', notes: 'Fictional notes.' },
+            phase: 'available',
+          }
+        : {},
+    );
+    await standIn(page, '/?live');
+  }
+  const settings = (page: Page) =>
+    page.getByRole('button', { name: /^Settings/ });
+  const mark = (page: Page) =>
+    page.getByRole('img', { name: 'Update available' });
+
+  for (const width of [390, 760])
+    test(`is marked on Settings at ${width}px`, async ({ page }) => {
+      await withUpdate(page, width);
+      await expect(mark(page)).toBeVisible();
+      await expect(settings(page)).toHaveAccessibleName(
+        'Settings Update available',
+      );
+      await expect(page.locator('.build-version-update')).toBeHidden();
+      // Inside the button, so it is pressed with it.
+      const [on, dot] = [
+        (await settings(page).boundingBox())!,
+        (await mark(page).boundingBox())!,
+      ];
+      expect(dot.x).toBeGreaterThanOrEqual(on.x);
+      expect(dot.y).toBeGreaterThanOrEqual(on.y);
+      expect(dot.x + dot.width).toBeLessThanOrEqual(on.x + on.width);
+      // As before a session, it goes while one runs.
+      await startLive(page);
+      await expect(mark(page)).toHaveCount(0);
+      await expect(settings(page)).toHaveAccessibleName('Settings');
+    });
+
+  test('has its notice and no second mark on a wide window', async ({
+    page,
+  }) => {
+    await withUpdate(page, 1320);
+    await expect(page.locator('.build-version-update')).toBeVisible();
+    await expect(mark(page)).toHaveCount(0);
+    await expect(settings(page)).toHaveAccessibleName('Settings');
+  });
+
+  test('is not claimed on a narrow window without one', async ({ page }) => {
+    await withUpdate(page, 390, false);
+    await expect(settings(page)).toHaveAccessibleName('Settings');
+    await expect(mark(page)).toHaveCount(0);
+  });
+});

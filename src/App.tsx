@@ -2673,6 +2673,10 @@ function Notebook() {
       stop?.();
     };
   }, []);
+  const updateVersion =
+    updateStatus && !updateStatus.hold
+      ? (updateStatus.available?.version ?? null)
+      : null;
   const openUpdatesSection = () => {
     openSettingsSection('privacy');
     requestAnimationFrame(() => {
@@ -4735,13 +4739,17 @@ function Notebook() {
             >
               <Settings size={19} />
               Settings
+              {/* Narrow windows have no room for the notice below. */}
+              {updateVersion && (
+                <span
+                  className="nav-item-update"
+                  role="img"
+                  aria-label="Update available"
+                />
+              )}
             </button>
             <BuildVersion
-              updateVersion={
-                updateStatus && !updateStatus.hold
-                  ? (updateStatus.available?.version ?? null)
-                  : null
-              }
+              updateVersion={updateVersion}
               onOpenUpdates={openUpdatesSection}
             />
           </div>

@@ -50,6 +50,36 @@
   flex-shrink: 0;
 }
 
+/* The same mark on Settings, where the window is too narrow for the notice:
+   over the corner of the icon, set off from it by a ring of the surface. It
+   takes no room, so the button keeps its size. */
+.nav-item-update {
+  display: none;
+}
+@media (max-width: 760px) {
+  .nav-item-update {
+    display: block;
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin: 0 -2px 0 -6px;
+    border-radius: 50%;
+    background: var(--accent-ink);
+    box-shadow: 0 0 0 2px var(--band);
+    transform: translateY(-8px);
+  }
+  .nav-item.selected > .nav-item-update {
+    box-shadow: 0 0 0 2px var(--paper);
+  }
+}
+@media (forced-colors: active) {
+  .nav-item-update {
+    forced-color-adjust: none;
+    background: LinkText;
+    box-shadow: none;
+  }
+}
+
 .build-version-update-label {
   min-width: 0;
   overflow: hidden;
