@@ -6292,24 +6292,26 @@ function Notebook() {
                                 ? `${matchIndex + 1} of ${matches.length}`
                                 : 'No matches'}
                             </span>
-                            <button
-                              type="button"
-                              className="text-button"
-                              data-steps
-                              disabled={matches.length < 2}
-                              onClick={() => moveMatch(-1)}
-                            >
-                              Previous
-                            </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              data-steps
-                              disabled={matches.length < 2}
-                              onClick={() => moveMatch(1)}
-                            >
-                              Next
-                            </button>
+                            <span className="live-find-steps">
+                              <button
+                                type="button"
+                                className="text-button"
+                                data-steps
+                                disabled={matches.length < 2}
+                                onClick={() => moveMatch(-1)}
+                              >
+                                Previous
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button"
+                                data-steps
+                                disabled={matches.length < 2}
+                                onClick={() => moveMatch(1)}
+                              >
+                                Next
+                              </button>
+                            </span>
                           </>
                         )}
                         {reading && (

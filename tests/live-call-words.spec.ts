@@ -339,3 +339,30 @@ for (const width of [1320, 900, 390])
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
   });
+
+test('Previous and Next stay on one row together at every width', async ({
+  page,
+}) => {
+  await open(page, 1320, 880, '/?live&processor&hosted');
+  await publish(page, { transcript: lines(12) });
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  await page.getByLabel('Find in live transcript').fill('orchard');
+  const row = page.locator('.live-find');
+  await expect(row.getByRole('button', { name: 'Next' })).toBeEnabled();
+  for (let width = 1480; width >= 360; width -= 40) {
+    await page.setViewportSize({ width, height: 880 });
+    // Read together, once the panels have settled on the new width.
+    await expect(async () => {
+      const { previous, next, area } = await row.evaluate((element) => {
+        const [previous, next] = [
+          ...element.querySelectorAll('button[data-steps]'),
+        ].map((button) => button.getBoundingClientRect());
+        return { previous, next, area: element.getBoundingClientRect() };
+      });
+      expect(Math.abs(previous.y - next.y)).toBeLessThanOrEqual(1);
+      expect(next.left).toBeGreaterThan(previous.right);
+      expect(next.left - previous.right).toBeLessThan(24);
+      expect(next.right).toBeLessThanOrEqual(area.right + 1);
+    }, `${width}px`).toPass({ timeout: 2_000 });
+  }
+});

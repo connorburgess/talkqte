@@ -3745,6 +3745,12 @@ svg {
   flex-basis: 12rem;
   margin-inline: var(--space-4);
 }
+/* Previous and Next wrap together, never one without the other. */
+.live-find-steps {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-12);
+}
 .live-find .text-button {
   font-size: var(--text-sm);
   min-height: var(--control-h-sm);
