@@ -8,6 +8,7 @@ import {
   type IntegrationProviderSnapshot,
   type ProviderId,
 } from '../lib/integrationCatalog';
+import { dropSecondPress } from '../lib/secondPress';
 import './context-integrations.css';
 
 export interface ContextIntegrationsProps {
@@ -90,6 +91,17 @@ export function ContextIntegrations({
      * the failure banner explains. */
     failuresBefore: string;
   } | null>(null);
+  // Keyboard focus follows the Disconnect question: the safe answer when it
+  // opens, back to Disconnect… when kept, the provider's name once it is gone.
+  const root = useRef<HTMLElement>(null);
+  const focusAfterDisconnect = useRef('');
+  useEffect(() => {
+    if (focusAfterDisconnect.current)
+      root.current
+        ?.querySelector<HTMLElement>(focusAfterDisconnect.current)
+        ?.focus();
+    focusAfterDisconnect.current = '';
+  }, [confirmDisconnect]);
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
   const keepRef = useRef<HTMLButtonElement | null>(null);
   const outcomeRef = useRef<HTMLDivElement | null>(null);
@@ -162,6 +174,7 @@ export function ContextIntegrations({
 
   return (
     <section
+      ref={root}
       className="ci-root"
       aria-labelledby={headingId}
       data-backend-activated={anyActivated ? 'true' : 'false'}
@@ -269,7 +282,13 @@ export function ContextIntegrations({
               >
                 <div className="ci-provider-head">
                   <div className="ci-provider-title">
-                    <h4 className="ci-part-heading">{item.displayName}</h4>
+                    <h4
+                      className="ci-part-heading"
+                      data-provider-name={item.provider}
+                      tabIndex={-1}
+                    >
+                      {item.displayName}
+                    </h4>
                     <span
                       className={
                         stateMeta.tone === 'amber'
@@ -381,12 +400,16 @@ export function ContextIntegrations({
                       </button>
                     )}
 
-                    {isConnected && (
+                    {isConnected && confirmDisconnect !== item.provider && (
                       <button
                         type="button"
                         className="text-button"
+                        data-disconnect={item.provider}
                         disabled={controlsDisabled}
-                        onClick={() => {
+                        onClick={(event) => {
+                          dropSecondPress(event.nativeEvent);
+                          focusAfterDisconnect.current =
+                            '[data-keep-connected]';
                           setConfirmDelete(null);
                           setConfirmDisconnect(item.provider);
                         }}
@@ -406,6 +429,63 @@ export function ContextIntegrations({
                     )}
                   </div>
                 </div>
+
+                {/* Asked right under the button; the local archive stays. */}
+                {confirmDisconnect === item.provider && (
+                  <div
+                    className="ci-banner is-amber"
+                    role="group"
+                    aria-label={`Confirm disconnecting ${item.displayName}`}
+                  >
+                    <p className="ci-banner-title">
+                      Disconnect {item.displayName}? (Keeps local archive)
+                    </p>
+                    <p>
+                      {item.provider === 'fireflies'
+                        ? 'Stops sync and removes the saved API key from this Mac’s Keychain. The key is not revoked at Fireflies; revoke it there if you want. Your '
+                        : 'Stops future sync and clears credentials. Your '}
+                      <strong>
+                        {item.status.retainedCount} locally archived{' '}
+                        {item.displayName}{' '}
+                        {item.status.retainedCount === 1
+                          ? 'meeting'
+                          : 'meetings'}
+                      </strong>{' '}
+                      (and any local summary edits) stay on this computer until
+                      you delete them with Delete local {item.displayName}{' '}
+                      archive.
+                    </p>
+                    <div className="ci-actions">
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={(event) => {
+                          dropSecondPress(event.nativeEvent);
+                          focusAfterDisconnect.current = `[data-provider-name="${item.provider}"]`;
+                          onDisconnect?.(item.provider);
+                          setConfirmDisconnect(null);
+                          setStatusNotice(
+                            `${item.displayName} disconnected. Local archive (${item.status.retainedCount}) kept intact.`,
+                          );
+                        }}
+                      >
+                        Disconnect {item.displayName}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        data-keep-connected
+                        onClick={(event) => {
+                          dropSecondPress(event.nativeEvent);
+                          focusAfterDisconnect.current = `[data-disconnect="${item.provider}"]`;
+                          setConfirmDisconnect(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {!providerActive && anyActivated && (
                   <div className="ci-banner is-amber" role="status">
@@ -829,56 +909,6 @@ export function ContextIntegrations({
 
                 {item.manualExportNote && (
                   <p className="ci-copy">{item.manualExportNote}</p>
-                )}
-
-                {/* Inline Disconnect Confirmation (keeps local archive intact!) */}
-                {confirmDisconnect === item.provider && (
-                  <div
-                    className="ci-banner is-amber"
-                    role="group"
-                    aria-label={`Confirm disconnecting ${item.displayName}`}
-                  >
-                    <p className="ci-banner-title">
-                      Disconnect {item.displayName}? (Keeps local archive)
-                    </p>
-                    <p>
-                      {item.provider === 'fireflies'
-                        ? 'Stops sync and removes the saved API key from this Mac’s Keychain. The key is not revoked at Fireflies; revoke it there if you want. Your '
-                        : 'Stops future sync and clears credentials. Your '}
-                      <strong>
-                        {item.status.retainedCount} locally archived{' '}
-                        {item.displayName}{' '}
-                        {item.status.retainedCount === 1
-                          ? 'meeting'
-                          : 'meetings'}
-                      </strong>{' '}
-                      (and any local summary edits) stay on this computer until
-                      you delete them with Delete local {item.displayName}{' '}
-                      archive.
-                    </p>
-                    <div className="ci-actions">
-                      <button
-                        type="button"
-                        className="primary-button"
-                        onClick={() => {
-                          onDisconnect?.(item.provider);
-                          setConfirmDisconnect(null);
-                          setStatusNotice(
-                            `${item.displayName} disconnected. Local archive (${item.status.retainedCount}) kept intact.`,
-                          );
-                        }}
-                      >
-                        Disconnect {item.displayName}
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={() => setConfirmDisconnect(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
                 )}
 
                 {platformKeystoreUnsupported && (

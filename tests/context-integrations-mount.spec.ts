@@ -679,3 +679,66 @@ test('leaving and returning to Settings -> Integrations isolates held older comm
   await expect(page.getByText('Fictional retired sync error')).toHaveCount(0);
   await expect(firefliesCard).toHaveAttribute('data-sync-state', 'fetching');
 });
+
+for (const width of [390, 1320])
+  test(`Disconnect… asks right under its button at ${width}px and the focus follows the question`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openMountedApp(page, 'ffMode=restartSaved');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+    const card = page.locator('article[data-provider="fireflies"]');
+    const ask = card.getByRole('button', { name: 'Disconnect…' });
+    const question = card.getByRole('group', {
+      name: 'Confirm disconnecting Fireflies',
+    });
+    /** Within the card, so that scrolling does not count. */
+    const place = (selector: string) =>
+      card.evaluate((node, selector) => {
+        const box = node.querySelector(selector)!.getBoundingClientRect();
+        const top = node.getBoundingClientRect().top;
+        return { top: box.top - top, bottom: box.bottom - top };
+      }, selector);
+
+    const button = await place('[data-disconnect]');
+    await ask.focus();
+    await page.keyboard.press('Enter');
+    const cancel = question.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toBeFocused();
+    const box = await place('[aria-label="Confirm disconnecting Fireflies"]');
+    expect(Math.abs(box.top - button.bottom)).toBeLessThan(80);
+    await expect(question).toContainText(
+      'Disconnect Fireflies? (Keeps local archive)',
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    await page.waitForTimeout(650);
+    await page.keyboard.press('Enter');
+    await expect(question).toHaveCount(0);
+    await expect(ask).toBeFocused();
+    const disconnects = () =>
+      page.evaluate(
+        () =>
+          window
+            .firefliesHostTest!.calls()
+            .filter(({ cmd }) => cmd === 'fireflies_disconnect').length,
+      );
+    expect(await disconnects()).toBe(0);
+
+    await page.waitForTimeout(650);
+    await page.keyboard.press('Enter');
+    await question
+      .getByRole('button', { name: 'Disconnect Fireflies' })
+      .focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveAttribute('data-sync-state', 'disconnected');
+    await expect(
+      card.getByRole('heading', { name: 'Fireflies', exact: true }),
+    ).toBeFocused();
+    expect(await disconnects()).toBe(1);
+  });
