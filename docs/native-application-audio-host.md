@@ -455,7 +455,8 @@ the session, as above. Once Stop is under way, or cleanup failed or was
 abandoned, it is not offered; the line says how cleanup is going.
 
 In a session for an application alone, the microphone panel says the
-application's audio is transcribed by Deepgram once cue processing is enabled
+application's audio is sent to Deepgram once cue processing is enabled (and,
+from the approval on, that it is sent for transcription)
 and that the microphone is not used, and Stop live session ends the session. The session strip, the cue
 pause hint and the Transcript tab credit the application instead of the
 microphone. The finishing line names application audio only while the source

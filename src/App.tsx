@@ -4046,6 +4046,15 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  // The app reports the approval of the session's audio only while it runs;
+  // what was transcribed stays so while the session stops and after it.
+  const audioApprovedIn = useRef<string | null>(null);
+  if (state?.transcription?.audioApproved)
+    audioApprovedIn.current = state.session;
+  const transcription =
+    state?.transcription && audioApprovedIn.current === state.session
+      ? { ...state.transcription, audioApproved: true }
+      : state?.transcription;
   // Turned off, or stopped by an error or a limit: no cue can come.
   const cuesOff = live && !!capture.state?.processor && !capture.state.approved;
   // A request made with nothing to stop is dropped, not kept for the next
@@ -5112,7 +5121,7 @@ function Notebook() {
                       }
                       sourceSession={sourceApp}
                       sources={state?.sources}
-                      transcription={state?.transcription}
+                      transcription={transcription}
                       recording={!!state?.recording?.on}
                       history={history}
                       action={liveCaptureAction}
@@ -5135,7 +5144,7 @@ function Notebook() {
                     }
                     sourceSession={sourceApp}
                     sources={state?.sources}
-                    transcription={state?.transcription}
+                    transcription={transcription}
                     recording={!!state?.recording?.on}
                     history={history}
                     action={liveCaptureAction}
@@ -6344,15 +6353,15 @@ function Notebook() {
                             {sessionLive
                               ? (sourcesHeading(
                                   state.sources,
-                                  state.transcription,
+                                  transcription,
                                   state.transcript.some(
                                     (segment) =>
                                       segment.speakerId !== undefined,
                                   ),
                                 ) ??
                                 (sourceApp
-                                  ? `Audio from ${sourceApp} · ${transcribedWhere(state.transcription)}`
-                                  : `Your microphone · ${transcribedWhere(state.transcription)}`))
+                                  ? `Audio from ${sourceApp} · ${transcribedWhere(transcription)}`
+                                  : `Your microphone · ${transcribedWhere(transcription)}`))
                               : 'Fictional replay · not from microphone audio'}
                           </p>
                         )}

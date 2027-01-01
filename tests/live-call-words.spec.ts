@@ -218,3 +218,78 @@ for (const [name, extra] of [
     await publish(page, { status: 'ended', live: false });
     await expect(page.getByText('No mic')).toHaveCount(0);
   });
+
+test('where audio is transcribed is said as it is, also with cues off and after Stop', async ({
+  page,
+}) => {
+  await open(page, 1320, 880, '/?live&processor&hosted&lab');
+  await publish(page, { transcript: lines(4) });
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  const heading = page.locator('.transcript-toolbar p');
+  const routing = page.locator('.microphone-disclosures > p').first();
+  await page.getByText('Routing, input & transcript saving').click();
+  // Before the review nothing is transcribed.
+  await expect(heading).toHaveText(
+    'Your microphone · transcribed by Deepgram once cue processing is enabled',
+  );
+  await expect(routing).toContainText(
+    'Your microphone is sent to Deepgram once cue processing is enabled; until then nothing is transcribed.',
+  );
+
+  await page.getByRole('button', { name: 'Review processing' }).click();
+  await page.getByRole('button', { name: 'Review selected sources' }).click();
+  await page.getByRole('button', { name: 'Enable for this session' }).click();
+  const isSaid = async () => {
+    await expect(heading).toHaveText(
+      'Your microphone · transcribed by Deepgram',
+    );
+    await expect(routing).toContainText(
+      'Your microphone is sent to Deepgram for transcription.',
+    );
+    await expect(routing).not.toContainText('nothing is transcribed');
+  };
+  await isSaid();
+  await page.getByRole('button', { name: 'Turn off cues' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Review processing' }),
+  ).toBeVisible();
+  await isSaid();
+  // Cues that stopped on an error leave the audio as it is.
+  await page.evaluate(() =>
+    window.liveTest.setProcessing({
+      phase: 'unavailable',
+      issue: 'keyRejected',
+    }),
+  );
+  await isSaid();
+  await publish(page, { status: 'ended' });
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  await expect(heading).toHaveText('Your microphone · transcribed by Deepgram');
+});
+
+test('with both sources heard the transcript heading says who transcribes it', async ({
+  page,
+}) => {
+  await open(page, 1320, 880, '/?live&processor&hosted');
+  const sources = {
+    microphone: true,
+    application: 'System audio',
+    applicationAttached: true,
+  };
+  await publish(page, { transcript: lines(4), sources });
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  const heading = page.locator('.transcript-toolbar p');
+  await expect(heading).toHaveText(
+    'You: your microphone · Them: system audio · transcribed by Deepgram. The labels say where a line was heard, not who said it.',
+  );
+  await publish(page, {
+    sources: {
+      ...sources,
+      microphone: false,
+      microphoneUnavailable: 'disconnected',
+    },
+  });
+  await expect(heading).toHaveText(
+    'Them: system audio · transcribed by Deepgram. Your microphone is not heard.',
+  );
+});

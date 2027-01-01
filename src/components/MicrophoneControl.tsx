@@ -150,8 +150,12 @@ export function MicrophoneControl({
       : 'TalkQTE does not record audio.';
     const heard = heardStatus(sources);
     const heardSent = `${heard} ${heard.includes(' and ') ? 'are' : 'is'} sent to ${provider}`;
+    // Turning cues off, or cues stopping on an error, ends the approval of
+    // cues and not that of the audio: it is still sent and transcribed.
     const routingLine =
-      processingConfigured && !processingApproved
+      processingConfigured &&
+      !processingApproved &&
+      !transcription?.audioApproved
         ? sourceSession
           ? `Audio from ${sourceSession} is sent to ${provider} once cue processing is enabled; until then nothing is transcribed. The microphone is not used. ${kept}`
           : `${heardSent} once cue processing is enabled; until then nothing is transcribed. ${kept}`

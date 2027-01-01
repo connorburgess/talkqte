@@ -92,7 +92,9 @@ captures audio and throws it away: it is not queued for later, and nothing is
 transcribed. Audio captured before the approval is never sent, even when it
 reaches the stream after it; the first audio sent starts at the approval's
 time on the session clock. The notebook says "transcribed by Deepgram once cue
-processing is enabled", and the companion says "not transcribing yet".
+processing is enabled", and the companion says "not transcribing yet". From the
+approval on, the notebook says "transcribed by Deepgram", also while cues are
+paused, turned off or stopped by an error, because the audio is still sent.
 
 With a development selection, the token file's presence and permissions are checked, without reading the
 token, when Settings checks readiness and when a session starts, so a bad

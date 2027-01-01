@@ -109,11 +109,16 @@ export function transcriptionStopText(
   return `Transcription by ${transcription.provider} stopped: ${reason}. The live session ended; nothing fell back to another transcription service.`;
 }
 
-/** The short description of where speech is transcribed. */
+/** The short description of where speech is transcribed. Once the session's
+ * audio is approved that is so, whether cues are on, paused, turned off or
+ * stopped; before that nothing is transcribed. */
 export function transcribedWhere(
   transcription: CloudTranscription | undefined,
 ): string {
-  return `transcribed by ${transcription?.provider ?? 'the transcription service'} once cue processing is enabled`;
+  const where = `transcribed by ${transcription?.provider ?? 'the transcription service'}`;
+  return transcription?.audioApproved
+    ? where
+    : `${where} once cue processing is enabled`;
 }
 
 /** The capture sources a live session was started with, and how they are
