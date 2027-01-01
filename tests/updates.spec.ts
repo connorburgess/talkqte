@@ -186,7 +186,9 @@ test('Updates defer during an active live session, mic check, or dictation and r
   await page.evaluate(() =>
     window.microphoneTest.send({ status: 'listening', canStart: false }),
   );
-  await expect(section).toContainText('Update paused until this session ends');
+  await expect(section).toContainText(
+    'Update paused while the microphone is in use',
+  );
   await page.evaluate(() =>
     window.microphoneTest.send({ status: 'off', canStart: true }),
   );

@@ -10601,9 +10601,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     <span class="sk-chip">v0.1.0</span>
                   </div>
                   <p class="panel-muted" style="margin-top: 4px">
-                    Checks signed GitHub Releases for newer versions. Updates
-                    never check, prompt, or restart during a live session,
-                    microphone check, or voice dictation.
+                    Checks signed GitHub Releases. Never during a session, mic
+                    check, or dictation.
                   </p>
                   <div
                     style="
@@ -10654,8 +10653,11 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       font-size: 13px;
                     "
                   >
-                    State 4 (active session, mic check, or dictation): Update
-                    paused until this session ends
+                    State 4, by what is running: Update paused until this
+                    session ends · Update paused while the microphone is in use
+                    · Update paused until dictation stops · Update paused while
+                    an app’s audio is being captured. Not shown in State 2 or a
+                    lab run, where there is nothing to pause.
                   </div>
                   <div
                     style="
