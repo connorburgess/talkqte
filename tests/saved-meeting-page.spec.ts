@@ -105,3 +105,23 @@ for (const [what, change] of [
       page.getByRole('button', { name: 'Delete meeting…' }),
     ).toBeInViewport({ ratio: 1 });
   });
+
+for (const hasTouch of [true, false])
+  test.describe(hasTouch ? 'with a touch screen' : 'with a mouse', () => {
+    test.use({ hasTouch });
+    test(`a turn’s time that plays it is ${hasTouch ? 'a 44px target' : 'as small as it was'}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, {}, { audio: true });
+      const times = page.locator('.transcript-play-time');
+      await expect(times).toHaveCount(2);
+      for (const time of await times.all()) {
+        const { width, height } = (await time.boundingBox())!;
+        if (hasTouch) {
+          expect(height).toBeGreaterThanOrEqual(43.99);
+          expect(width).toBeGreaterThanOrEqual(43.99);
+        } else expect(height).toBeLessThan(30);
+      }
+    });
+  });

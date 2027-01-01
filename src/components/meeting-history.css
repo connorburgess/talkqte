@@ -1160,7 +1160,8 @@
     min-height: 44px;
     justify-content: center;
   }
-  .transcript-speaker-filter-btn {
+  .transcript-speaker-filter-btn,
+  .transcript-play-time {
     min-width: 44px;
     min-height: 44px;
   }
