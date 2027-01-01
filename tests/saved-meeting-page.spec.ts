@@ -151,3 +151,14 @@ test('a meeting without notes is offered its first ones, and is not told that it
     page.getByRole('region', { name: 'Regenerate meeting notes' }),
   ).toContainText('Existing notes stay until you replace them.');
 });
+
+test('View transcript takes the keyboard to the transcript, not only the page', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('button', { name: 'View transcript' }).focus();
+  await page.keyboard.press('Enter');
+  const heading = page.getByRole('heading', { name: /^Transcript/ });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
