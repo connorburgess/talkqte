@@ -2844,9 +2844,10 @@ svg {
   text-overflow: ellipsis;
 }
 /* One word under the glyphs, where "Screen" goes, whole and clear of them: it
-   needs no room in the bar and moves nothing. With five or six controls,
-   where nothing fits beside the glyphs: what is not captured, or the cue
-   state. Only one of them, and "Screen" gives way to it. */
+   needs no room in the bar and moves nothing. "No mic" beside call audio in
+   any bar; with five or six controls, where nothing fits beside the glyphs,
+   anything else not captured, or the cue state. Only one of them, and
+   "Screen" gives way to it. */
 .companion-bar .companion-status .is-under-glyphs:not(.visually-hidden) {
   position: absolute;
   top: calc(50% + 10px);

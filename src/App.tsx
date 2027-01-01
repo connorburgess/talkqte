@@ -586,9 +586,10 @@ function FloatingQuestion() {
     cueWordShown || microphoneControl || startedWithCall || !capturing;
   // Where five or six controls leave no room beside the glyphs, one word
   // stands under them, whole, and moves nothing. What is not captured comes
-  // first, then the cue state, then "Screen".
-  const cueWordUnder = densePeekBar && cueWordShown && capturing;
-  const statusUnder = densePeekBar && !capturing;
+  // first, then the cue state, then "Screen". A microphone that is not heard
+  // while call audio carries on is said there in any bar.
+  const cueWordUnder = densePeekBar && cueWordShown && capturing && !callOnly;
+  const statusUnder = callOnly || (densePeekBar && !capturing);
   // The bar's glyphs in words, for a press on the status area: why cues
   // stopped first, then what is captured and where it goes, then the rest.
   // These are the words the tooltips and assistive technology already have.
@@ -964,7 +965,8 @@ function FloatingQuestion() {
                 )}
                 {/* Always there for assistive technology. While capture is
                     on and well the glyph and its dot say it for the eye;
-                    any other state is spelled out. */}
+                    any other state is spelled out, and so is a microphone
+                    that is not heard beside the call audio. */}
                 <span
                   role="status"
                   className={
@@ -974,11 +976,13 @@ function FloatingQuestion() {
                         ? 'visually-hidden'
                         : undefined
                   }
+                  title={callOnly ? statusText : undefined}
                   {...dragRegion}
                 >
-                  {live && densePeekBar && statusText === 'Unavailable' ? (
-                    // Five or six controls leave about 50px: the short words
-                    // fit whole there, and say what is missing.
+                  {callOnly ||
+                  (live && densePeekBar && statusText === 'Unavailable') ? (
+                    // About 50px: the short words fit whole there, and say
+                    // what is missing. Call audio may carry on without it.
                     <>
                       <span aria-hidden="true">No mic</span>
                       <span className="visually-hidden">{statusText}</span>

@@ -170,3 +170,51 @@ for (const notes of [false, true])
     await publish(page, { ...on, screenReading: 'reading' });
     expect((await bar(page)).under).toEqual(['Screen']);
   });
+
+for (const [name, extra] of [
+  ['the plain bar', {}],
+  ['a full bar', { liveList: list, model: 'stopped', modelIssue: 'billing' }],
+] as const)
+  test(`a microphone lost while call audio carries on reads No mic until the session ends: ${name}`, async ({
+    page,
+  }) => {
+    await open(page, 320, 76, '/?window=cue&live');
+    await publish(page, {
+      transcription: { provider: 'Deepgram', audioApproved: true },
+      modelProvider: 'Anthropic',
+      model: 'on',
+      screenReading: 'reading',
+      ...extra,
+    });
+    await page.evaluate(() => document.fonts.ready);
+    const before = await bar(page);
+    await publish(page, {
+      sources: {
+        microphone: false,
+        application: 'System audio',
+        applicationAttached: true,
+        microphoneUnavailable: 'disconnected',
+      },
+    });
+    // The device is released a moment later; the word does not change.
+    for (const status of ['error', 'stopping', 'off'] as const) {
+      await page.evaluate(
+        (status) => window.microphoneTest.send({ status, canStart: true }),
+        status,
+      );
+      await expect(
+        page.getByRole('img', { name: 'Call audio on' }),
+      ).toBeVisible();
+      const now = await bar(page);
+      expect(now.under, status).toEqual(['No mic']);
+      expect(now.whole, status).toBe(true);
+      expect(now.places.slice(1), status).toEqual(before.places.slice(1));
+      expect(now.scrolls, status).toBe(false);
+      // Assistive technology hears the whole state.
+      await expect(
+        page.locator('header.companion-bar').getByRole('status'),
+      ).toContainText('Call audio only · microphone unavailable');
+    }
+    await publish(page, { status: 'ended', live: false });
+    await expect(page.getByText('No mic')).toHaveCount(0);
+  });
