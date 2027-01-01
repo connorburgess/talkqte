@@ -321,3 +321,100 @@ test.describe('what needs an answer comes directly under the session', () => {
     });
   }
 });
+
+test.describe('the page says why', () => {
+  const EMPTY =
+    'That session had no transcript lines or notes, so no meeting was saved.';
+  const strip = (page: Page) => page.locator('.session-strip');
+
+  test('a call in which nothing was said says that no meeting was saved, until something else is opened', async ({
+    page,
+  }) => {
+    await standIn(page, '/?live');
+    await expect(strip(page)).not.toContainText(EMPTY);
+    await startLive(page);
+    await endAndSave(page);
+    await expect(
+      page.getByRole('heading', { name: 'Ready for a meeting' }),
+    ).toBeVisible();
+    await expect(
+      strip(page).getByRole('status').filter({ hasText: EMPTY }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => window.historyTest.meetings())).toEqual(
+      [],
+    );
+    await button(page, 'Meetings').click();
+    await button(page, 'Notebook').click();
+    await expect(
+      page.getByRole('heading', { name: 'Ready for a meeting' }),
+    ).toBeVisible();
+    await expect(strip(page)).not.toContainText(EMPTY);
+  });
+
+  test('a call with notes and nothing said is saved, and does not say otherwise', async ({
+    page,
+  }) => {
+    await standIn(page, '/?live');
+    await startLive(page);
+    await page.evaluate(() =>
+      window.liveTest.publish({ notes: 'Fictional: bring the latch.' }),
+    );
+    await endAndSave(page);
+    await expect(button(page, 'Open in Meetings')).toBeVisible();
+    await expect(strip(page)).not.toContainText(EMPTY);
+    // Nor once that meeting is left for the home page.
+    await page
+      .locator('.breadcrumb')
+      .getByRole('button', { name: 'Notebook' })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Ready for a meeting' }),
+    ).toBeVisible();
+    await expect(strip(page)).not.toContainText(EMPTY);
+  });
+
+  test('a start that is cancelled is not a call', async ({ page }) => {
+    await standIn(page, '/?live');
+    await page.evaluate(() => window.captureTest.holdStart());
+    await button(page, 'Start live session').click();
+    await button(page, 'Cancel start').click();
+    await page.evaluate(() => window.captureTest.releaseStart());
+    await expect(button(page, 'Start live session')).toBeEnabled();
+    await expect(strip(page)).not.toContainText(EMPTY);
+  });
+
+  test('during a microphone check the reason Start waits is on the page, and only then', async ({
+    page,
+  }) => {
+    const why = 'Start is available once the microphone check stops.';
+    await standIn(page, '/?live');
+    const start = button(page, 'Start live session');
+    await expect(start).toBeEnabled();
+    await expect(start).toHaveAccessibleDescription('');
+    const under = page.locator('.session-start-group > p');
+    await expect(under).toHaveCount(0);
+    await button(page, 'Settings').click();
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('link', { name: 'Capture & prompts', exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: 'Start microphone', exact: true })
+      .click();
+    await button(page, 'Notebook').click();
+    await expect(start).toBeDisabled();
+    await expect(under).toHaveText([why]);
+    await expect(under).toBeVisible();
+    await expect(start).toHaveAccessibleDescription(why);
+    // Long enough after Start that this press is not taken for its second.
+    await settled(page);
+    await page
+      .getByRole('button', { name: 'Stop microphone', exact: true })
+      .click();
+    await page.evaluate(() =>
+      window.microphoneTest.send({ status: 'off', canStart: true }),
+    );
+    await expect(start).toBeEnabled();
+    await expect(under).toHaveCount(0);
+  });
+});

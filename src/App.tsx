@@ -4103,9 +4103,31 @@ function Notebook() {
           : 'export';
   // It can change long after the press that caused it, under a still pointer.
   useLayoutEffect(settleAfterSession, [endedMain]);
+  /** The running session, until the page has shown how it ended. */
+  const ran = useRef<{ resumed: boolean } | null>(null);
+  const [endedEmpty, setEndedEmpty] = useState<string | null>(null);
+  const readyAgain = !!state && !state.live && state.status === 'ready';
   useEffect(() => {
-    if (live) starting.current = false;
-  }, [live]);
+    if (live) {
+      starting.current = false;
+      ran.current ??= { resumed: resuming.current };
+      setEndedEmpty(null);
+    } else if (readyAgain && ran.current) {
+      // Rust ends a session without lines or notes as if it had not been.
+      setEndedEmpty(
+        ran.current.resumed
+          ? 'The resumed part had no transcript lines or notes, so no transcript was added.'
+          : 'That session had no transcript lines or notes, so no meeting was saved.',
+      );
+      ran.current = null;
+    } else if (isEnded) ran.current = null;
+  }, [live, readyAgain, isEnded]);
+  // Said until the person goes on to something else.
+  const endedEmptySeen = useRef(false);
+  useEffect(() => {
+    if (view === 'notebook') endedEmptySeen.current = !!endedEmpty;
+    else if (endedEmptySeen.current) setEndedEmpty(null);
+  }, [view, endedEmpty]);
   const liveCaptureBar = live || preparing || finishing;
   const micCheckActive =
     (microphone.active && !microphoneNotCapturing(microphone.state)) ||
@@ -4453,6 +4475,8 @@ function Notebook() {
   const resumeMeetingHelp =
     'Resume adds a marker for the time not transcribed and starts as a new session does: keys are read again, audio goes to transcription again, and earlier lines are never sent to a cue provider.';
   const isReady = !isActive && !isEnded;
+  // The only words under Start, and only while it cannot be pressed for this.
+  const startWaits = micCheckActive && !!liveStatus?.available;
   const liveUnsavedText = cannotSaveWhileLive(history);
   const endedUnsavedText =
     isEnded && !sessionHistory?.copyWaits
@@ -5320,6 +5344,11 @@ function Notebook() {
                         return statusLine ? <p>{statusLine}</p> : null;
                       })()
                     )}
+                    {isReady && !simulated && !micCheckActive && endedEmpty && (
+                      <p className="live-header-notice-line" role="status">
+                        {endedEmpty}
+                      </p>
+                    )}
                     {readyDisclosure && cannotSaveBeforeStart(history) && (
                       <p className="live-header-notice-line" role="status">
                         {cannotSaveBeforeStart(history)}
@@ -5624,7 +5653,7 @@ function Notebook() {
                               type="button"
                               className="secondary-button"
                               disabled={busy || startPending || micCheckActive}
-                              aria-describedby="resume-meeting-summary resume-meeting-help"
+                              aria-describedby={`${startWaits ? 'start-waits ' : ''}resume-meeting-summary resume-meeting-help`}
                               data-starts
                               onClick={resumeLive}
                             >
@@ -5645,6 +5674,9 @@ function Notebook() {
                               }
                               ref={startButton}
                               disabled={busy || startPending || micCheckActive}
+                              aria-describedby={
+                                startWaits ? 'start-waits' : undefined
+                              }
                               data-starts
                               onClick={startLive}
                             >
@@ -5667,6 +5699,14 @@ function Notebook() {
                           )}
                         </div>
                       </div>
+                      {startWaits && (
+                        <p
+                          id="start-waits"
+                          className="session-start-disclosure"
+                        >
+                          Start is available once the microphone check stops.
+                        </p>
+                      )}
                       {isEnded &&
                         endedStartSummary(
                           liveStatus,
