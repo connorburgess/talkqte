@@ -82,6 +82,17 @@ for (const pointer of ['touch', 'mouse'] as const)
       });
   });
 
+for (const width of [390, 1320])
+  test(`an unsaved meeting stands clear of the calendar above it at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 880 });
+    await withRecovery(page);
+    const calendar = (await page.locator('.calendar-optin-bar').boundingBox())!;
+    const offer = (await page.locator('.recovery-offer').boundingBox())!;
+    expect(offer.y - (calendar.y + calendar.height)).toBeGreaterThanOrEqual(12);
+  });
+
 test('the questions before ending and before leaving are in the ink of a title', async ({
   page,
 }) => {
