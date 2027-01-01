@@ -619,6 +619,10 @@
   gap: var(--space-8);
   padding: var(--space-4) 0 var(--space-8);
 }
+/* What can be done with the meeting stands a little apart from what it is. */
+.history-detail-actions {
+  margin-top: var(--space-4);
+}
 /* The line under the tabs stands clear of whatever the page starts with. */
 .history-page > .ci-rule {
   margin-bottom: var(--space-16);
@@ -837,7 +841,8 @@
   .history-detail-bar {
     gap: var(--space-8);
   }
-  .history-detail-bar .secondary-button {
+  .history-detail-bar .secondary-button,
+  .history-detail-actions .secondary-button {
     min-height: 44px;
     padding: 6px 10px;
     font-size: var(--text-sm);

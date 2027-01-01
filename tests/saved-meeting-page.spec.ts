@@ -181,3 +181,122 @@ for (const width of [390, 1320])
       Math.abs((await middle('input')) - (await middle('span'))),
     ).toBeLessThan(1.5);
   });
+
+for (const width of [390, 1320])
+  for (const [what, change] of [
+    ['a full meeting', {}],
+    ['a title that is one long word', { title: word(120) }],
+    [
+      'a nearly empty meeting',
+      { notes: '', meetingNotes: undefined, transcript: [] },
+    ],
+  ] as const)
+    test(`${what} says what it is before what can be done with it, to the eye, to Tab and in the page, at ${width} px`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page, change);
+      const inOrder = [
+        page.getByRole('button', { name: 'Back to meetings' }),
+        page.getByRole('heading', { level: 1 }),
+        page.locator('.history-meta').first(),
+        page.getByRole('button', { name: 'Link meetings' }),
+        page.getByRole('heading', { name: 'Your notes' }),
+      ];
+      // To the eye: each starts below the end of the one before it.
+      const boxes = await Promise.all(
+        inOrder.map(async (part) => (await part.boundingBox())!),
+      );
+      for (const [index, box] of boxes.entries())
+        if (index)
+          expect(box.y).toBeGreaterThanOrEqual(
+            boxes[index - 1].y + boxes[index - 1].height - 1,
+          );
+      // In the page, which is what a screen reader follows.
+      const handles = await Promise.all(
+        inOrder.map(async (part) => (await part.elementHandle())!),
+      );
+      for (const [index, handle] of handles.entries())
+        if (index)
+          expect(
+            await handle.evaluate(
+              (element, before) =>
+                !!(
+                  before.compareDocumentPosition(element) &
+                  Node.DOCUMENT_POSITION_FOLLOWING
+                ),
+              handles[index - 1],
+            ),
+          ).toBe(true);
+      // To Tab: the actions are met in the order they are seen.
+      const tab =
+        browserName === 'webkit' && process.platform === 'darwin'
+          ? 'Alt+Tab'
+          : 'Tab';
+      await expect(inOrder[0]).toBeFocused();
+      const actions = page.locator('.history-detail-actions button');
+      await expect(actions).toHaveCount(5);
+      await expect(async () => {
+        await page.keyboard.press(tab);
+        await expect(actions.first()).toBeFocused({ timeout: 200 });
+      }).toPass({ timeout: 2_000 });
+      let last = { x: -1, y: -1 };
+      for (const action of await actions.all()) {
+        await expect(action).toBeFocused();
+        const { x, y } = (await action.boundingBox())!;
+        expect(y > last.y + 1 || x > last.x).toBe(true);
+        last = { x, y };
+        await page.keyboard.press(tab);
+      }
+    });
+
+for (const width of [390, 1320])
+  test(`what each action opens is in view, and closing it goes back to that action, at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page);
+    const action = (name: string) =>
+      page
+        .locator('.history-detail-actions')
+        .getByRole('button', { name, exact: true });
+
+    await action('Rename').click();
+    const field = page.getByRole('textbox', { name: 'Meeting title' });
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(action('Rename')).toBeFocused();
+
+    await action('Delete meeting…').click();
+    const sure = page.getByRole('group', { name: /^Delete “/ });
+    await expect(sure).toBeFocused();
+    await expect(sure).toBeInViewport({ ratio: 1 });
+    // The question is asked right under the actions, over the rest.
+    expect((await sure.boundingBox())!.y).toBeLessThan(
+      (await page.getByRole('heading', { name: 'Your notes' }).boundingBox())!
+        .y,
+    );
+    await sure.getByRole('button', { name: 'Cancel' }).click();
+    await expect(action('Delete meeting…')).toBeFocused();
+
+    await action('Export Markdown…').click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
+    await expect(action('Export Markdown…')).toBeFocused();
+
+    await action('Link meetings').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(action('Link meetings')).toBeFocused();
+
+    await action('Archive').focus();
+    await page.keyboard.press('Enter');
+    await expect(action('Unarchive')).toBeVisible();
+    await expect(page.locator('.history-meta').first()).toContainText(
+      'Archived',
+    );
+  });
