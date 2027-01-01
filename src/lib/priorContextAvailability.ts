@@ -69,7 +69,7 @@ export function savedNotesExplanation(state: PriorContextAvailability): {
     return {
       title: 'Saved notes could not be checked.',
       detail:
-        'Retry, choose kept meetings directly, or add notes from a file or Granola. Nothing was imported.',
+        'Retry, choose saved meetings directly, or add notes from a file or Granola. Nothing was imported.',
     };
   const { listing, status } = state;
   switch (listing.availability) {
@@ -122,7 +122,7 @@ export function savedNotesExplanation(state: PriorContextAvailability): {
     return {
       title: 'No prior notes selected.',
       detail:
-        'Choose kept meetings to check which have written notes or kept meeting notes. Transcripts are not used as prior context.',
+        'Choose saved meetings to check which have written notes or kept meeting notes. Transcripts are not used as prior context.',
       review: 'meetings',
     };
   const withNotes = listing.meetings.filter(
@@ -139,20 +139,20 @@ export function savedNotesExplanation(state: PriorContextAvailability): {
     return {
       title: 'Saved notes are archived.',
       detail:
-        'Archived meetings are not auto-selected. Choose kept meetings to select their notes manually, or review Meetings to unarchive them.',
+        'Archived meetings are not auto-selected. Choose saved meetings to select their notes manually, or review Meetings to unarchive them.',
       review: 'meetings',
     };
   if (!status.autoPriorContext)
     return {
       title: 'Automatic prior context is off.',
       detail:
-        'Saved notes are available. Choose kept meetings to review and add them yourself, or change automatic selection in Settings → Meetings.',
+        'Saved notes are available. Choose saved meetings to review and add them yourself, or change automatic selection in Settings → Meetings.',
       review: 'settings',
     };
   return {
     title: 'No notes selected for this session.',
     detail:
-      'Saved notes are available. Choose kept meetings to review and add them. Notes removed for this session stay removed unless you choose them again.',
+      'Saved notes are available. Choose saved meetings to review and add them. Notes removed for this session stay removed unless you choose them again.',
     review: 'meetings',
   };
 }

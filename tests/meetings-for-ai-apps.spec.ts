@@ -97,7 +97,7 @@ test('it is off until switched on, and a meeting shows nothing about it', async 
   await expect(theSwitch(page)).toBeEnabled();
   // What turning it on means is said before it is turned on.
   for (const words of [
-    'Off. When on, AI apps can read the kept meetings you share, one by one, and no others.',
+    'Off. When on, AI apps can read the saved meetings you share, one by one, and no others.',
     'Sharing is with every AI app or other program on this computer that is given TalkQTE’s entry, shown here once this is on, not with one app you choose.',
     'An AI app may send what it reads to its own AI provider, under your own account there.',
     'What was read cannot be taken back.',
@@ -316,7 +316,7 @@ test('a choice that could not be saved is said, and the switch shows what is sav
   const refused = await top(section(page).getByRole('alert'));
   expect(refused).toBeGreaterThan(await top(theSwitch(page)));
   for (const below of [
-    section(page).getByText('AI apps can read the kept meetings you share'),
+    section(page).getByText('AI apps can read the saved meetings you share'),
     section(page).getByRole('status').first(),
     section(page).getByRole('button', { name: 'Choose in Meetings' }),
   ])
@@ -373,7 +373,7 @@ test('a status that could not be read says why the switch cannot be changed', as
   // It does not say Off: the program an AI app starts reads the settings
   // file by itself, so one that was on is still on.
   const means =
-    'When on, AI apps can read the kept meetings you share, one by one, and no others. If it was on before, they still can.';
+    'When on, AI apps can read the saved meetings you share, one by one, and no others. If it was on before, they still can.';
   await expect(section(page)).toContainText(means);
   await expect(section(page)).not.toContainText('Off.');
   await expect(section(page).getByRole('status').first()).toHaveText('');
@@ -454,7 +454,7 @@ test('a meeting deleted while its tick is being pressed is closed, with the reas
   });
   await page.evaluate(() => window.historyTest.releaseWrite());
   await expect(page.getByRole('alert')).toHaveText(
-    'That meeting is no longer kept.',
+    'That meeting is no longer saved.',
   );
   await expect(row(page, 'Garden rota')).toBeVisible();
   await expect(row(page, 'Supplier call')).toHaveCount(0);

@@ -51,11 +51,7 @@ export function EndPrompt({
       aria-labelledby="end-prompt-title"
     >
       <p id="end-prompt-title" className="call-prompt-title" role="status">
-        {prompt.state === 'saved'
-          ? 'Meeting saved'
-          : prompt.state === 'kept'
-            ? 'Kept'
-            : 'Meeting ended'}
+        {prompt.state === 'ask' ? 'Meeting ended' : 'Meeting saved'}
       </p>
       <p className="call-prompt-detail">
         {prompt.state === 'ask'

@@ -639,11 +639,11 @@ test('kept meetings can be selected into Prior context (notes only), approved in
   const context = page.getByRole('region', { name: 'Prior context' });
   await context.locator('summary').click();
   await context
-    .getByRole('button', { name: 'Choose kept meetings', exact: true })
+    .getByRole('button', { name: 'Choose saved meetings', exact: true })
     .click();
 
   const chooser = page.getByRole('dialog', {
-    name: /Choose notes from kept meetings/,
+    name: /Choose notes from saved meetings/,
   });
   await expect(chooser).toBeVisible();
   await expect(chooser).toContainText('1 more note is not listed');
@@ -660,7 +660,7 @@ test('kept meetings can be selected into Prior context (notes only), approved in
   await expect(chooser).not.toBeVisible();
 
   await expect(context).toContainText('Orchard supplier sync');
-  await expect(context).toContainText('From a kept meeting');
+  await expect(context).toContainText('From a saved meeting');
   await expect(context).toContainText('Legal needs two days for review.');
   await expect(context).toContainText('Check gate hinge bolts.');
   await expect(context).not.toContainText(
@@ -682,13 +682,13 @@ test('kept meetings can be selected into Prior context (notes only), approved in
     .getByRole('button', { name: 'Review processing', exact: true })
     .click();
   const historyCheckbox = panel.getByRole('checkbox', {
-    name: /Orchard supplier sync.*Kept meeting.*2026-11-02/,
+    name: /Orchard supplier sync.*Saved meeting.*2026-11-02/,
   });
   await expect(historyCheckbox).not.toBeChecked();
   await historyCheckbox.check();
   await panel.getByRole('button', { name: 'Review selected sources' }).click();
   await expect(panel).toContainText('Orchard supplier sync');
-  await expect(panel).toContainText('Kept meeting · 2026-11-02 · prior note');
+  await expect(panel).toContainText('Saved meeting · 2026-11-02 · prior note');
   await panel.getByRole('button', { name: 'Enable for this session' }).click();
 
   // Cue citing the kept meeting discloses it with Kept meeting provenance.
@@ -722,7 +722,7 @@ test('kept meetings can be selected into Prior context (notes only), approved in
   }, id);
   const cue = page.getByRole('region', { name: 'Suggested question' });
   await expect(cue).toContainText(
-    'Orchard supplier sync · Kept meeting · 2026-11-02 · prior note',
+    'Orchard supplier sync · Saved meeting · 2026-11-02 · prior note',
   );
   await expect(cue).toContainText('Legal needs two days for review.');
 });
@@ -1052,7 +1052,7 @@ test('auto-selects relevant recent meetings on launch and Focus match, respects 
   await focusInput.blur();
 
   await expect(context).toContainText('Orchard gate supplier');
-  await expect(context).toContainText('Auto-selected from kept meetings');
+  await expect(context).toContainText('Auto-selected from saved meetings');
   await expect(context).not.toContainText('Secret transcript from orchard');
 
   // Remove one auto-selected item for this session: it stays removed even when Focus changes again.

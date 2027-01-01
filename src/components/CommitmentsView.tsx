@@ -516,7 +516,7 @@ export function CommitmentsView({
             </>
           ) : (
             <p>
-              No confirmed commitments yet. Open a kept meeting with Action
+              No confirmed commitments yet. Open a saved meeting with Action
               items in its notes and confirm the ones you want to track here, or
               keep a line you marked as a commitment.
             </p>

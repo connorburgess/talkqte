@@ -64,7 +64,7 @@ const SOURCE_UNVERIFIED_AFTER_DELETION_MESSAGE =
 
 function defaultTitle(startedAtMs: number): string {
   const when = new Date(startedAtMs);
-  if (Number.isNaN(when.getTime())) return 'Kept meeting';
+  if (Number.isNaN(when.getTime())) return 'Saved meeting';
   const date = when.toLocaleDateString(undefined, {
     day: 'numeric',
     month: 'short',
@@ -732,9 +732,9 @@ function toContextItem(meeting: KeptMeeting): ContextItem | null {
 
 export function listForContext(): PickedNotes {
   if (availability === 'newer')
-    throw 'Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
+    throw 'Your meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
   if (availability !== 'on')
-    throw 'Kept meetings are not available in this launch.';
+    throw 'Saved meetings are not available in this launch.';
   const sorted = [...meetings].sort((a, b) => b.startedAtMs - a.startedAtMs);
   const items: ContextItem[] = [];
   let skipped = 0;
@@ -745,7 +745,7 @@ export function listForContext(): PickedNotes {
   }
   pendingContext = items;
   return {
-    fileName: 'kept meetings',
+    fileName: 'saved meetings',
     notes: items.map((item) => {
       const flat = item.excerpt.replace(/\s+/g, ' ').trim();
       return {
@@ -1138,7 +1138,7 @@ window.savedNotesTest = {
 /** For other stand-ins: the notebook did not ask for this, so `calls` omits it. */
 export function storedMeeting(id: string) {
   const meeting = meetings.find((item) => item.id === id);
-  if (!meeting) throw 'That meeting is no longer kept.';
+  if (!meeting) throw 'That meeting is no longer saved.';
   return structuredClone(meeting);
 }
 
@@ -1313,7 +1313,7 @@ export function command(
     }
     case 'update_kept_session_meeting': {
       const meeting = meetings.find((item) => item.id === sessionKept?.id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (meeting.notes !== sessionKept!.notes)
         throw 'The saved meeting has been changed since, so it was left as it is. Copy your text from here to keep it, or return to Notebook and discard your changes.';
       meeting.notes = current().notes;
@@ -1545,7 +1545,7 @@ export function command(
         marked: boolean;
       };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       const line = meeting.transcript[index];
       if (meeting.revision !== revision || !line || (marked && line.echo))
         throw 'This meeting changed, so its marks were left as they are. Try again.';
@@ -1572,7 +1572,7 @@ export function command(
         edit: string | null;
       };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (meeting.revision !== revision)
         throw 'This meeting changed. Reopen it before saving your edit.';
       if (
@@ -1611,7 +1611,7 @@ export function command(
     case 'rename_kept_meeting': {
       const { id, title } = args as { id: string; title: string };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (!title.trim())
         throw 'Give the meeting a title of up to 200 characters.';
       meeting.title = title.trim().replace(/\s+/g, ' ');
@@ -1626,7 +1626,7 @@ export function command(
         name: string;
       };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       const normalized = name.trim().replace(/\s+/g, ' ');
       if ([...normalized].length > 80 || /[\p{Cc}]/u.test(name)) {
         throw 'Give the speaker a name of up to 80 characters.';
@@ -1652,7 +1652,7 @@ export function command(
         intoSpeakerId?: number;
       };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       const heard = (speaker: number) =>
         meeting.transcript.some((line) => line.speakerId === speaker);
       let next: Record<number, number>;
@@ -1691,7 +1691,7 @@ export function command(
     case 'set_kept_meeting_shared_with_ai_apps': {
       const { id, shared } = args as { id: string; shared: boolean };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (shared) meeting.sharedWithAiApps = true;
       else delete meeting.sharedWithAiApps;
       meeting.revision += 1;
@@ -1701,7 +1701,7 @@ export function command(
     case 'set_kept_meeting_archived': {
       const { id, archived } = args as { id: string; archived: boolean };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       meeting.archived = archived;
       meeting.revision += 1;
       if (archived) {
@@ -1714,7 +1714,7 @@ export function command(
     case 'delete_kept_meeting': {
       const { id } = args as { id: string };
       if (!meetings.some((item) => item.id === id))
-        throw 'That meeting is no longer kept.';
+        throw 'That meeting is no longer saved.';
       meetings = meetings.filter((item) => item.id !== id);
       if (removedCommitment?.id.meetingId === id) removedCommitment = null;
       deletionCounter += 1;
@@ -1759,9 +1759,9 @@ export function command(
     }
     case 'create_meeting_folder': {
       if (availability === 'newer')
-        throw 'Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
+        throw 'Your meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const clean = cleanFolderName((args as { name: string }).name);
       if (folders.some((f) => f.toLowerCase() === clean.toLowerCase()))
         throw 'A folder with that name already exists.';
@@ -1770,9 +1770,9 @@ export function command(
     }
     case 'rename_meeting_folder': {
       if (availability === 'newer')
-        throw 'Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
+        throw 'Your meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { oldName, newName } = args as { oldName: string; newName: string };
       const idx = folders.findIndex(
         (f) => f.toLowerCase() === oldName.trim().toLowerCase(),
@@ -1798,9 +1798,9 @@ export function command(
     }
     case 'delete_meeting_folder': {
       if (availability === 'newer')
-        throw 'Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
+        throw 'Your meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { name } = args as { name: string };
       const idx = folders.findIndex(
         (f) => f.toLowerCase() === name.trim().toLowerCase(),
@@ -1824,7 +1824,7 @@ export function command(
         throw failure;
       }
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { id, folder, anchorId, placement } = args as {
         id: string;
         folder: string | null;
@@ -1836,7 +1836,7 @@ export function command(
         folder === null
           ? null
           : folders.find((f) => f.toLowerCase() === folder.toLowerCase());
-      if (!meeting || anchorId === id) throw 'That meeting is no longer kept.';
+      if (!meeting || anchorId === id) throw 'That meeting is no longer saved.';
       if (canonical === undefined) throw 'That folder no longer exists.';
       if (
         anchorId &&
@@ -1844,7 +1844,7 @@ export function command(
           (item) => item.id === anchorId && (item.folder ?? null) === canonical,
         )
       )
-        throw 'That meeting is no longer kept.';
+        throw 'That meeting is no longer saved.';
       meetings = meetings.filter((item) => item.id !== id);
       if (canonical === null) delete meeting.folder;
       else meeting.folder = canonical;
@@ -1867,12 +1867,12 @@ export function command(
     }
     case 'set_kept_meeting_folder': {
       if (availability === 'newer')
-        throw 'Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
+        throw 'Your meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.';
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { id, folder } = args as { id: string; folder: string | null };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (folder === null) {
         delete meeting.folder;
       } else {
@@ -1901,7 +1901,7 @@ export function command(
         selection?: ExportSelection;
       };
       const meeting = meetings.find((item) => item.id === id);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       const flat = (text: string) => text.trim().replace(/\s+/g, ' ');
       const source =
         meeting.sources === 'microphone'
@@ -2027,7 +2027,7 @@ export function command(
     }
     case 'create_meeting_series': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { name: rawName, members } = args as {
         name: string;
         members: MeetingRef[];
@@ -2036,14 +2036,14 @@ export function command(
       if (!cleanName || cleanName.length > 120)
         throw 'Give the series a short name.';
       if (!Array.isArray(members) || members.length < 2)
-        throw 'Choose at least two different kept meetings to link.';
+        throw 'Choose at least two different saved meetings to link.';
       const seen = new Set<string>();
       for (const m of members) {
         if (seen.has(m.id))
-          throw 'Choose at least two different kept meetings to link.';
+          throw 'Choose at least two different saved meetings to link.';
         seen.add(m.id);
         const found = meetings.find((item) => item.id === m.id);
-        if (!found) throw 'That meeting is no longer kept.';
+        if (!found) throw 'That meeting is no longer saved.';
         if (found.revision !== m.revision)
           throw 'That meeting changed while you were choosing. Review the updated list and try again.';
       }
@@ -2057,7 +2057,7 @@ export function command(
     }
     case 'add_meetings_to_series': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { seriesId, members } = args as {
         seriesId: string;
         members: MeetingRef[];
@@ -2065,14 +2065,14 @@ export function command(
       const target = seriesList.find((s) => s.id === seriesId);
       if (!target) throw 'That series no longer exists.';
       if (!Array.isArray(members) || members.length === 0)
-        throw 'Choose at least one kept meeting to add.';
+        throw 'Choose at least one saved meeting to add.';
       const seen = new Set<string>();
       for (const m of members) {
         if (seen.has(m.id) || target.meetingIds.includes(m.id))
-          throw 'Choose different kept meetings that are not already in this series.';
+          throw 'Choose different saved meetings that are not already in this series.';
         seen.add(m.id);
         const found = meetings.find((item) => item.id === m.id);
-        if (!found) throw 'That meeting is no longer kept.';
+        if (!found) throw 'That meeting is no longer saved.';
         if (found.revision !== m.revision)
           throw 'That meeting changed while you were choosing. Review the updated list and try again.';
       }
@@ -2081,7 +2081,7 @@ export function command(
     }
     case 'unlink_meeting_from_series': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { seriesId, meetingId } = args as {
         seriesId: string;
         meetingId: string;
@@ -2106,7 +2106,7 @@ export function command(
     }
     case 'read_meeting_series_loose_ends': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { seriesId } = args as { seriesId: string };
       const target = seriesList.find((s) => s.id === seriesId);
       if (!target) throw 'That series no longer exists.';
@@ -2115,7 +2115,7 @@ export function command(
       for (let i = 0; i < target.meetingIds.length; i++) {
         const mid = target.meetingIds[i];
         const meeting = meetings.find((item) => item.id === mid);
-        if (!meeting) throw 'That meeting is no longer kept.';
+        if (!meeting) throw 'That meeting is no longer saved.';
         // One linked meeting that cannot be read refuses the whole page.
         if (unreadableMeetings.has(meeting.id))
           throw 'That meeting could not be read.';
@@ -2264,7 +2264,7 @@ export function command(
             : fallback;
         };
         if (availability !== 'on')
-          fail('Kept meetings are not available in this launch.');
+          fail('Saved meetings are not available in this launch.');
         const target = seriesList.find((s) => s.id === provenance.seriesId);
         if (!target) fail('That series no longer exists.');
         const expectedIds = provenance.sources.map((s) => s.id);
@@ -2276,7 +2276,7 @@ export function command(
         }
         for (const source of provenance.sources) {
           const meeting = meetings.find((item) => item.id === source.id);
-          if (!meeting) fail('That meeting is no longer kept.');
+          if (!meeting) fail('That meeting is no longer saved.');
           if (meeting!.revision !== source.revision)
             fail('That meeting changed. Open the series again.');
         }
@@ -2290,10 +2290,10 @@ export function command(
     }
     case 'confirm_meeting_commitment': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { input } = args as { input: ConfirmCommitmentInput };
       const meeting = meetings.find((item) => item.id === input.meetingId);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (meeting.revision !== input.meetingRevision)
         throw 'This meeting changed. Reopen it and try again.';
       const currentNotesRevision = meeting.notesRevision ?? 1;
@@ -2339,7 +2339,7 @@ export function command(
     }
     case 'keep_line_commitment': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { input } = args as { input: KeepLineCommitmentInput };
       const keep = () => keepLine(input);
       if (!holdKeep) return keep();
@@ -2350,10 +2350,10 @@ export function command(
     }
     case 'update_meeting_commitment': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { input } = args as { input: UpdateCommitmentInput };
       const meeting = meetings.find((item) => item.id === input.id.meetingId);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (meeting.revision !== input.meetingRevision)
         throw 'This meeting changed. Reopen it and try again.';
       if (input.id.notesRevision === 0) {
@@ -2407,13 +2407,13 @@ export function command(
     }
     case 'remove_meeting_commitment': {
       if (availability !== 'on')
-        throw 'Kept meetings are not available in this launch.';
+        throw 'Saved meetings are not available in this launch.';
       const { id, meetingRevision } = args as {
         id: CommitmentId;
         meetingRevision: number;
       };
       const meeting = meetings.find((item) => item.id === id.meetingId);
-      if (!meeting) throw 'That meeting is no longer kept.';
+      if (!meeting) throw 'That meeting is no longer saved.';
       if (meeting.revision !== meetingRevision)
         throw 'This meeting changed. Reopen it and try again.';
       if (id.notesRevision === 0) {
@@ -2517,7 +2517,7 @@ export function command(
       const clear = (): NextCallCleared => {
         if (failClears) throw 'That could not be saved. Try again.';
         if (availability !== 'on')
-          throw 'Kept meetings are not available in this launch.';
+          throw 'Saved meetings are not available in this launch.';
         pruneNextCall();
         const before = nextCall.length;
         const gone = { ...NO_GONE };
@@ -2767,7 +2767,7 @@ const NEXT_CALL_STALE = 'That changed since this page was read.';
  * Returns whether the stored list changed. */
 function setNextCallChoice(choice: NextCallChoice, on: boolean): boolean {
   if (availability !== 'on')
-    throw 'Kept meetings are not available in this launch.';
+    throw 'Saved meetings are not available in this launch.';
   pruneNextCall();
   const before = JSON.stringify(nextCall);
   const meetingId =
@@ -2915,7 +2915,7 @@ function keepLine(
     throw problem;
   }
   const meeting = meetings.find((item) => item.id === input.meetingId);
-  if (!meeting) throw 'That meeting is no longer kept.';
+  if (!meeting) throw 'That meeting is no longer saved.';
   const correction = sanitizeCommitmentCorrection(input.correction);
   if (!correction.owner) throw 'Type who this is for.';
   const line = meeting.transcript[input.lineIndex];
@@ -2965,13 +2965,13 @@ function undoRemoval(id: CommitmentId): CommitmentUndo {
       message: 'That removal can no longer be undone.',
     };
   if (availability !== 'on')
-    throw 'Kept meetings are not available in this launch.';
+    throw 'Saved meetings are not available in this launch.';
   const end = (message: string): CommitmentUndo => {
     removedCommitment = null;
     return { kind: 'ended', message };
   };
   const meeting = meetings.find((item) => item.id === id.meetingId);
-  if (!meeting) return end('That meeting is no longer kept.');
+  if (!meeting) return end('That meeting is no longer saved.');
   if (unreadableMeetings.has(meeting.id))
     throw 'That meeting could not be read.';
   const notes = (meeting.commitments ??= []);

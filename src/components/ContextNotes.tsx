@@ -432,7 +432,7 @@ export function ContextNotes({
                   onClick={chooseHistory}
                 >
                   <History size={15} />
-                  Choose kept meetings
+                  Choose saved meetings
                 </button>
               )}
               {bridge.desktop &&
@@ -609,8 +609,8 @@ export function ContextNotes({
                         ? 'From Granola'
                         : item.provider === 'history'
                           ? item.autoSelected
-                            ? 'Auto-selected from kept meetings'
-                            : 'From a kept meeting'
+                            ? 'Auto-selected from saved meetings'
+                            : 'From a saved meeting'
                           : 'From a file'}
                     </span>
                     <ContextExcerpt text={item.excerpt} title={item.title} />
@@ -797,7 +797,7 @@ export function ContextNotes({
             {pickedFrom === 'granola'
               ? ': Granola returned a partial list, or it exceeds the 200-note chooser limit.'
               : pickedFrom === 'history'
-                ? ': only kept meetings with your notes or kept meeting notes (up to 200) are listed.'
+                ? ': only saved meetings with your notes or kept meeting notes (up to 200) are listed.'
                 : ': the selected files have repeated IDs or exceed the 200-note review limit.'}
           </p>
         )}

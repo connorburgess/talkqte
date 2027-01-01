@@ -143,7 +143,7 @@ for (const [mode, audio, said] of [
     if (mode === 'ask')
       await page.getByRole('button', { name: 'Keep meeting' }).click();
     const card = page.getByRole('region', {
-      name: mode === 'auto' ? 'Meeting saved' : 'Kept',
+      name: 'Meeting saved',
     });
     await expect(card.getByRole('alert')).toHaveText(said);
     await expect(card).toContainText('Saved to Meetings.');
@@ -227,16 +227,16 @@ test('Ask mode offers Keep meeting in the dock and retries inline on failure', a
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 
   await page.evaluate(() =>
-    window.historyTest.failNext('Could not write to kept meetings.'),
+    window.historyTest.failNext('Could not write to saved meetings.'),
   );
   await askCard.getByRole('button', { name: 'Keep meeting' }).click();
   await expect(askCard.getByRole('alert')).toHaveText(
-    'Could not write to kept meetings.',
+    'Could not write to saved meetings.',
   );
   expect(await page.evaluate(() => window.historyTest.meetings())).toEqual([]);
 
   await askCard.getByRole('button', { name: 'Keep meeting' }).click();
-  const keptCard = page.getByRole('region', { name: 'Kept' });
+  const keptCard = page.getByRole('region', { name: 'Meeting saved' });
   await expect(keptCard).toBeVisible();
   await expect(keptCard).toContainText('Saved to Meetings.');
   await expect(keptCard.getByRole('button', { name: 'Open' })).toBeVisible();

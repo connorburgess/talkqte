@@ -35,7 +35,7 @@ It is not a server that listens. An AI app starts it as its own child process an
 Both are read from disk again **at every tool call**. A change in the app therefore applies to the AI app's next request, without restarting the AI app. A test turns each off and on between two calls of one running process.
 
 - **Absent means off.** Neither key is written until it is turned on, so the files of someone who never uses this are written exactly as before. Only the value `true` counts: any other value is off, and a damaged value in a meeting's file does not make the meeting unreadable in the app.
-- **The sentence while off** is `Sharing meetings with AI apps is off in TalkQTE, so there is nothing to read. The person using TalkQTE can turn it on in its Settings, under Meetings, and choose there which kept meetings to share.` It holds no title and no count. The three tools are still listed, because the list of tools holds nothing of the person's.
+- **The sentence while off** is `Sharing meetings with AI apps is off in TalkQTE, so there is nothing to read. The person using TalkQTE can turn it on in its Settings, under Meetings, and choose there which saved meetings to share.` It holds no title and no count. The three tools are still listed, because the list of tools holds nothing of the person's.
 - **Also off:** a settings file from a newer TalkQTE, a damaged one, a lab run, and a computer with no data folder.
 - **A shared meeting that goes on** stays shared: resuming it or updating it adds the new lines to what an AI app can read.
 - **Sharing raises the meeting's revision**, like a rename. An Ask answer or a notes draft that was on its way for that meeting is withdrawn, as after any other change of it.
@@ -196,7 +196,7 @@ See the rows in the [release path](release-path.md#going-back-to-an-older-build)
 - **The controls show what is saved, not what was pressed.** The switch and the tick move when Rust answers. While a change is being saved they show the earlier state, and a second press during it, or within half a second after it, is taken for the same press.
 - **A choice that could not be saved** is said in Rust's own sentence, and the state is read again. For the switch that means AI apps read what they could before.
 - **Where it cannot be changed** the switch is there, off and not pressable, with the reason: a lab run, a settings file from a newer TalkQTE, or no folder for settings.
-- **A meeting deleted while its tick is pressed** is closed, and the list says it is no longer kept.
+- **A meeting deleted while its tick is pressed** is closed, and the list says it is no longer saved.
 - **Outside the desktop app, and when the state cannot be read,** the switch is unticked and fixed, with the reason that the setting could not be read, so it may be on or off: nothing is offered that may fail. The words under it do not say Off. They say that if it was on before, AI apps still can read: the settings file decides, and `talkqte mcp` reads it by itself.
 
 Browser tests cover each of these on the native stand-in with made-up meetings, in Chromium and WebKit, with a mouse, a keyboard and a phone-sized touch screen (`tests/meetings-for-ai-apps.spec.ts`); the states are drawn in [the specimen sheet](brand/meetings-for-ai-apps.html). The stand-in answers the commands in memory, so these tests say nothing about the built app.

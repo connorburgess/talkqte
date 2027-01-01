@@ -305,7 +305,7 @@ test('a meeting deleted since the search is refused and leaves the results', asy
   await change(page, 'delete');
   await hit.click();
   await expect(page.getByRole('alert')).toHaveText(
-    'That meeting is no longer kept.',
+    'That meeting is no longer saved.',
   );
   await expect(results(page)).toHaveCount(0);
   await expect(results(page, 'Fictional shed inventory 1')).toBeVisible();

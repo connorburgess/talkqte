@@ -1073,7 +1073,7 @@ export function ContextIntegrations({
                         </li>
                         <li>
                           TalkQTE has not copied these meetings into Prior
-                          context or kept meetings, so nothing else needs
+                          context or saved meetings, so nothing else needs
                           deleting. Backups, such as Time Machine, may still
                           hold copies, and files are deleted, not securely
                           erased.

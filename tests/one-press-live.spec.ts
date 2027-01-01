@@ -451,7 +451,7 @@ for (const [how, press] of [
       await keep.focus();
       await press(page);
     } else await doubleClickInPlace(page, keep);
-    const kept = page.getByRole('region', { name: 'Kept' });
+    const kept = page.getByRole('region', { name: 'Meeting saved' });
     await expect(kept).toBeVisible();
     await settled(page);
     await expect(kept).toBeVisible();
