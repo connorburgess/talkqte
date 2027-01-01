@@ -194,6 +194,39 @@ for (const width of [390, 1320])
       await expect(meetings.getByRole('combobox')).toHaveCount(0);
       await noOverflow(page);
     });
+
+    test('a default model fits in its empty field', async ({ page }) => {
+      await standIn(page, '/?live&keys=set');
+      await openSection(page, 'Providers & keys');
+      const keys = region(page, 'Your API keys');
+      await keys.getByText('Custom model ID & meeting notes model').click();
+      for (const provider of ['anthropic', 'openai', 'gemini']) {
+        await keys
+          .getByLabel('Cue & notes provider', { exact: true })
+          .selectOption(provider);
+        for (const name of [
+          'Custom cue model ID (optional)',
+          'Custom meeting notes model ID (optional)',
+        ]) {
+          const field = keys.getByLabel(name, { exact: true });
+          await expect(field).toBeEnabled();
+          await expect(field).toHaveAttribute('placeholder', /^\D/);
+          const spare = await field.evaluate((input: HTMLInputElement) => {
+            const style = getComputedStyle(input, '::placeholder');
+            const pen = document.createElement('canvas').getContext('2d')!;
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const own = getComputedStyle(input);
+            return (
+              input.clientWidth -
+              parseFloat(own.paddingLeft) -
+              parseFloat(own.paddingRight) -
+              pen.measureText(input.placeholder).width
+            );
+          });
+          expect(spare, `${provider}: ${name}`).toBeGreaterThan(0);
+        }
+      }
+    });
   });
 
 test('saved meetings that could not be counted leave the setting and Delete all in place', async ({

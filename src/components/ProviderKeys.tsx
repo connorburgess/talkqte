@@ -601,7 +601,7 @@ function CueProviderAndModelChoice({
               autoCapitalize="off"
               spellCheck={false}
               disabled={!prefs || busy}
-              placeholder={`Leave blank for the default (${defaultModel})`}
+              placeholder={`Default: ${defaultModel}`}
               aria-describedby={`${id}-custom-cue-help${error ? ` ${id}-cue-error` : ''}`}
               onChange={(event) => setCustomDraft(event.target.value)}
             />

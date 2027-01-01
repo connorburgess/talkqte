@@ -193,7 +193,7 @@ export function MeetingNotesModel({
         autoCapitalize="off"
         spellCheck={false}
         disabled={unread || model === undefined || busy}
-        placeholder={`Leave blank for the default (${defaultModel})`}
+        placeholder={`Default: ${defaultModel}`}
         aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
         onChange={(event) => setCustomDraft(event.target.value)}
       />
