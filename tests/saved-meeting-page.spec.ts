@@ -125,3 +125,29 @@ for (const hasTouch of [true, false])
       }
     });
   });
+
+test('a meeting without notes is offered its first ones, and is not told that it has some', async ({
+  page,
+}) => {
+  await open(page, { meetingNotes: undefined });
+  const first = page.getByRole('region', {
+    name: 'Generate meeting notes',
+    exact: true,
+  });
+  await expect(first).toContainText('This meeting has no meeting notes yet.');
+  await expect(page.getByText('Existing notes stay')).toHaveCount(0);
+  await first.getByRole('button', { name: 'Review request' }).click();
+  await first.getByRole('button', { name: 'Send reviewed request' }).click();
+  await expect(
+    first.getByRole('textbox', { name: 'Review and edit generated notes' }),
+  ).toBeFocused();
+  await expect(first).not.toContainText(/regenerate|replac/i);
+  await first.getByRole('button', { name: 'Save notes' }).click();
+  // Now it has notes, so the next ones would replace them.
+  await expect(
+    page.getByRole('region', { name: 'Meeting notes', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Regenerate meeting notes' }),
+  ).toContainText('Existing notes stay until you replace them.');
+});
