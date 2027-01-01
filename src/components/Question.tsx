@@ -254,7 +254,7 @@ function Sources({
                   source.provenance.provider === 'granola'
                     ? 'Granola'
                     : source.provenance.provider === 'history'
-                      ? 'Kept meeting'
+                      ? 'Saved meeting'
                       : 'Imported file'
                 } · ${source.provenance.date || 'Unknown date'} · prior note`
               : `This conversation · ${clockTime(source.provenance.atMs)} · ${source.provenance.speaker}`}

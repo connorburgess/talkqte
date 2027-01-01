@@ -60,7 +60,7 @@ test('the confirmation says what goes and what stays, and deleting empties the l
     'Your Fireflies connection and saved API key stay',
   );
   await expect(confirm).toContainText(
-    'TalkQTE has not copied these meetings into Prior context or kept meetings',
+    'TalkQTE has not copied these meetings into Prior context or saved meetings',
   );
   await expect(confirm).toContainText('Time Machine');
   expect(

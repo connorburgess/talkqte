@@ -210,7 +210,7 @@ export async function granolaStatus() {
 export async function listKeptMeetingsForContext() {
   if (preview)
     return {
-      fileName: 'kept meetings',
+      fileName: 'saved meetings',
       notes: [],
       skipped: 0,
       asksForDates: false,

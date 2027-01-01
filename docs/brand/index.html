@@ -7222,7 +7222,7 @@
               </div>
               <div class="dock-prompt-preview">
                 <div class="dock-prompt-card">
-                  <div class="dock-prompt-title">Kept</div>
+                  <div class="dock-prompt-title">Meeting saved</div>
                   <p class="dock-prompt-copy">
                     12 lines · notes · Saved to Meetings.
                   </p>
@@ -7248,7 +7248,7 @@
               <code>Delete</code>, and <code>Dismiss</code>. Under
               <code>ask</code> mode: <code>Meeting ended</code> with
               <code>Keep meeting</code>, <code>Write notes</code>, and
-              <code>Dismiss</code>, briefly confirming <code>Kept</code>. If
+              <code>Dismiss</code>, briefly confirming <code>Meeting saved</code>. If
               audio attachment fails, the card stays open for the listener to
               dismiss. If a save fails, whatever the mode,
               <code>Meeting ended</code> adds “The meeting could not be saved.
@@ -9146,7 +9146,7 @@
                         color: var(--g-muted);
                         margin-top: 2px;
                       "
-                      >2026-11-02 · AUTO-SELECTED FROM KEPT MEETINGS</span
+                      >2026-11-02 · AUTO-SELECTED FROM SAVED MEETINGS</span
                     >
                     <p class="panel-muted" style="margin-top: 4px">
                       Check south latch bolts before supplier delivery.
@@ -13833,7 +13833,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
             </div>
           </div>
           <p>
-            Live Notebook and kept Meetings use the same inline editor.
+            Live Notebook and saved Meetings use the same inline editor.
             Fictional content; speaker numbers are provider guesses and names
             apply to this meeting only.
           </p>
@@ -13977,7 +13977,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   >Surface 06 · Designed, not built</span
                 >
                 <span class="mono-label" style="color: var(--g-amber-ink)"
-                  >Kept meetings: built, awaiting styling</span
+                  >Saved meetings: built, awaiting styling</span
                 >
               </div>
               <h2>Designed, Not Built</h2>
@@ -14037,7 +14037,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <code>secondary-button</code> styles; not drawn here yet.
               </p>
               <p class="up-boundary" id="upcoming-kept-meetings">
-                <strong>Meetings &amp; kept meetings</strong>
+                <strong>Meetings &amp; saved meetings</strong>
                 <a href="saved-notes-regeneration.html"
                   >Saved regeneration: explicit source review, waiting, draft,
                   replacement and failures</a
@@ -14053,12 +14053,12 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 cover the organization controls. Other history states still
                 await dedicated specimens. Component boundaries:
                 <code>KeepInHistory.tsx</code> (after a non-empty live session
-                ends: kept confirmation or Update kept meeting under default
+                ends: kept confirmation or Update saved meeting under default
                 <code>auto</code>, or keep offer under <code>ask</code>; a
                 failed keep), <code>EndPrompt.tsx</code> (floating companion
                 card on non-empty live session stop:
-                <code>Meeting saved</code> / <code>Meeting ended</code> /
-                <code>Kept</code>),
+                <code>Meeting saved</code>, or <code>Meeting ended</code> and then
+                <code>Meeting saved</code>),
                 <code>MeetingHistory.tsx</code> (the Meetings page: unfiled list in the saved order, optional
                 collapsible folder sections, search that shows where it found
                 the words, empty/unreadable/lab-run/newer states, saved meeting
@@ -14066,8 +14066,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 notes/meeting notes/cues/marks/transcript, inline rename, Archive/Unarchive with
                 Show archived filter, inline delete confirmation, and export
                 review dialog), and
-                <code>MeetingHistorySettings.tsx</code> (Settings → Kept
-                meetings: the <code>After a live session ends</code> choice
+                <code>MeetingHistorySettings.tsx</code> (Settings →
+                Meetings &amp; storage: the <code>After a live session ends</code> choice
                 (<code>auto</code> default, <code>ask</code>, <code>off</code>)
                 showing only the chosen option’s line, with its save exceptions
                 (the <a href="transcript-retention.html">live capture panel</a>
@@ -14080,9 +14080,9 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
               <div
                 id="kept-meeting-questions-asked"
                 class="up-boundary"
-                aria-label="Kept meeting: questions asked in Ask"
+                aria-label="Saved meeting: questions asked in Ask"
               >
-                <strong>Kept meeting → questions asked in Ask</strong>
+                <strong>Saved meeting → questions asked in Ask</strong>
                 (<code>MeetingHistory.tsx</code>, built): one more item in the
                 detail's existing <code>history-meta</code> line, no new style.
                 A number only, counted while the live session ran; a meeting
@@ -16499,7 +16499,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
       <h2>Rundown (designed, not built)</h2>
       <p>
         <a href="rundown.html"
-          >Three to five real moments at the top of a kept meeting, at both
+          >Three to five real moments at the top of a saved meeting, at both
           widths: ready with audio and pictures, playing, pictures only, audio
           only, neither, from marks alone, being made, an older meeting, no
           key, cues off, failed, too few moments, too long, a line that
@@ -16578,7 +16578,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
           copying blocked, the path not known, cannot be changed (a lab run,
           settings from a newer TalkQTE, no folder, the setting not read) with
           the reason, and a
-          choice that could not be saved; a kept meeting’s tick box off, on
+          choice that could not be saved; a saved meeting’s tick box off, on
           and refused; and the mark in the Meetings list</a
         >
       </p>

@@ -1903,7 +1903,7 @@ export function MeetingHistory({
           )}
           {aiApps?.on && (
             <label
-              className="processing-option history-ai-apps"
+              className="history-check history-ai-apps"
               // A held Space or Enter does not press it again and again.
               onKeyDown={dropHeldPresses}
             >
@@ -2208,9 +2208,12 @@ export function MeetingHistory({
           onViewTranscript={() => {
             ++citationRequest.current;
             setCitedEcho(undefined);
-            document
-              .getElementById('saved-meeting-transcript')
-              ?.scrollIntoView({ block: 'start' });
+            const section = document.getElementById('saved-meeting-transcript');
+            section?.scrollIntoView({ block: 'start' });
+            // The keyboard goes on from the transcript, not from Ask.
+            section
+              ?.querySelector<HTMLElement>('h2')
+              ?.focus({ preventScroll: true });
           }}
           meeting={selected}
           screensRemovedAt={screensRemovedAt}

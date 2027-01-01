@@ -181,7 +181,7 @@ function NoteLabel({ note }: { note: ProcessingNote }) {
         {note.provider === 'granola'
           ? 'Granola'
           : note.provider === 'history'
-            ? 'Kept meeting'
+            ? 'Saved meeting'
             : 'Imported file'}{' '}
         · {note.sourceDate || 'Unknown date'} · prior note
         {note.originalChars

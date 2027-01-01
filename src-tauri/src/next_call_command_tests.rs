@@ -95,7 +95,7 @@ fn each_next_call_command_refuses_a_window_that_is_not_the_notebook() {
     };
     let (main, cue) = (window("main"), window("cue"));
     let handle = || app.handle().clone();
-    const ONLY_NOTEBOOK: &str = "Only the notebook can use kept meetings.";
+    const ONLY_NOTEBOOK: &str = "Only the notebook can use saved meetings.";
 
     let listed = block_on(list_next_call(cue.clone(), handle()));
     assert_eq!(listed.unwrap_err(), ONLY_NOTEBOOK);

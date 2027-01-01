@@ -53,6 +53,11 @@ export function SavedNotesRegeneration({
       if (ticket.current) void cancelSavedNotes(ticket.current).catch(() => {});
     };
   }, []);
+  // Without notes there is nothing to write again or to replace.
+  const first =
+    meeting.meetingNotesEdit === undefined &&
+    meeting.meetingNotesGeneration === undefined &&
+    meeting.meetingNotes === undefined;
   const source = { id: meeting.id, revision: meeting.revision };
   const current = (operation: number) =>
     mounted.current && epoch.current === operation;
@@ -152,7 +157,7 @@ export function SavedNotesRegeneration({
     } catch (cause) {
       if (current(operation)) {
         setError(
-          `${failure(cause, 'The saved notes operation could not finish.')} Your draft is kept here. You can retry Replace if the saved revision is unchanged, without another provider send. Copy your draft before reopening; reopening discards it.`,
+          `${failure(cause, 'The saved notes operation could not finish.')} Your draft is kept here. You can retry ${first ? 'Save notes' : 'Replace'} if the saved revision is unchanged, without another provider send. Copy your draft before reopening; reopening discards it.`,
         );
         requestAnimationFrame(() => errorBox.current?.focus());
       }
@@ -179,10 +184,12 @@ export function SavedNotesRegeneration({
       <div className="saved-notes-regen-head">
         <div>
           <h2 id={`${id}-heading`} ref={heading} tabIndex={-1}>
-            Regenerate meeting notes
+            {first ? 'Generate meeting notes' : 'Regenerate meeting notes'}
           </h2>
           <p className="history-help">
-            Existing notes stay until you replace them.
+            {first
+              ? 'This meeting has no meeting notes yet.'
+              : 'Existing notes stay until you replace them.'}
           </p>
         </div>
         {!plan && !draft && (
@@ -198,7 +205,11 @@ export function SavedNotesRegeneration({
               }
               onClick={() => void review()}
             >
-              {busy === 'review' ? 'Preparing review…' : 'Review regeneration'}
+              {busy === 'review'
+                ? 'Preparing review…'
+                : first
+                  ? 'Review request'
+                  : 'Review regeneration'}
             </button>
           </div>
         )}
@@ -217,7 +228,7 @@ export function SavedNotesRegeneration({
           {meeting.transcriptCut === true && (
             <p className="history-help">
               This saved transcript is known to omit earlier lines. Whole-source
-              regeneration is unavailable.
+              {first ? ' generation' : ' regeneration'} is unavailable.
             </p>
           )}
         </>
@@ -325,8 +336,8 @@ export function SavedNotesRegeneration({
         <>
           <p className="history-help">
             Generated with {draft.providerName} ({draft.model}). Inspect the
-            checked sources before replacing. Your edits are not
-            citation-validated.
+            checked sources before {first ? 'saving' : 'replacing'}. Your edits
+            are not citation-validated.
           </p>
           {draft.draft.notice && (
             <p className="history-help saved-notes-notice">
@@ -334,7 +345,7 @@ export function SavedNotesRegeneration({
             </p>
           )}
           <label className="saved-notes-label" htmlFor={`${id}-draft`}>
-            Review and edit regenerated notes
+            Review and edit {first ? 'generated' : 'regenerated'} notes
           </label>
           <textarea
             id={`${id}-draft`}
@@ -388,7 +399,13 @@ export function SavedNotesRegeneration({
               disabled={!!busy || invalid}
               onClick={() => void replace()}
             >
-              {busy === 'replace' ? 'Replacing…' : 'Replace saved notes'}
+              {busy === 'replace'
+                ? first
+                  ? 'Saving…'
+                  : 'Replacing…'
+                : first
+                  ? 'Save notes'
+                  : 'Replace saved notes'}
             </button>
             <button
               type="button"
@@ -396,7 +413,7 @@ export function SavedNotesRegeneration({
               disabled={!!busy}
               onClick={clear}
             >
-              Discard regenerated draft
+              Discard {first ? 'draft' : 'regenerated draft'}
             </button>
           </div>
         </>

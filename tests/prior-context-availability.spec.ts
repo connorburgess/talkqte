@@ -64,7 +64,7 @@ test('saved meetings without notes explain transcript exclusion and offer a revi
     .click();
   await expect(page.getByText('Opened Meetings for review.')).toBeVisible();
   await panel(page)
-    .getByRole('button', { name: 'Choose kept meetings' })
+    .getByRole('button', { name: 'Choose saved meetings' })
     .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(
@@ -75,7 +75,7 @@ test('saved meetings without notes explain transcript exclusion and offer a revi
   ).toBeDisabled();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(
-    panel(page).getByRole('button', { name: 'Choose kept meetings' }),
+    panel(page).getByRole('button', { name: 'Choose saved meetings' }),
   ).toBeFocused();
 });
 
@@ -86,7 +86,7 @@ test('archived written notes can still be reviewed and explicitly imported witho
   await expect(panel(page)).toContainText('Saved notes are archived.');
   await expect(panel(page)).toContainText('select their notes manually');
   await panel(page)
-    .getByRole('button', { name: 'Choose kept meetings' })
+    .getByRole('button', { name: 'Choose saved meetings' })
     .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('separate processing review and approval');
@@ -140,11 +140,11 @@ for (const [scenario, heading] of [
     }
     if (['labRun', 'newer', 'unavailable'].includes(scenario))
       await expect(
-        panel(page).getByRole('button', { name: 'Choose kept meetings' }),
+        panel(page).getByRole('button', { name: 'Choose saved meetings' }),
       ).toBeDisabled();
     else
       await expect(
-        panel(page).getByRole('button', { name: 'Choose kept meetings' }),
+        panel(page).getByRole('button', { name: 'Choose saved meetings' }),
       ).toBeEnabled();
   });
 }
@@ -207,7 +207,7 @@ test('importing file notes does not leave the history chooser disabled by a reti
 }) => {
   await open(page, 'unavailable');
   const choose = panel(page).getByRole('button', {
-    name: 'Choose kept meetings',
+    name: 'Choose saved meetings',
   });
   await expect(choose).toBeDisabled();
   await page.evaluate(() => window.priorContextTest.useFileNotes());
@@ -229,7 +229,7 @@ test('narrow guidance and chooser remain readable and keyboard accessible', asyn
   await open(page, 'archived');
   await expect(panel(page)).toContainText('Saved notes are archived.');
   await panel(page)
-    .getByRole('button', { name: 'Choose kept meetings' })
+    .getByRole('button', { name: 'Choose saved meetings' })
     .focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
@@ -244,7 +244,7 @@ test('narrow guidance and chooser remain readable and keyboard accessible', asyn
   expect(axe.violations).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(
-    panel(page).getByRole('button', { name: 'Choose kept meetings' }),
+    panel(page).getByRole('button', { name: 'Choose saved meetings' }),
   ).toBeFocused();
   expect(
     await page.evaluate(

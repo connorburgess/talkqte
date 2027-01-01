@@ -4327,7 +4327,7 @@ mod auto_prior_context_tests {
     #[test]
     fn auto_prior_context_respects_max_items_keeps_manual_history_and_is_idempotent() {
         let mut runtime = Runtime::default();
-        // Manually import one kept meeting (Choose kept meetings) and 17 file notes = 18 manual items.
+        // Manually import one kept meeting (Choose saved meetings) and 17 file notes = 18 manual items.
         runtime.merge_imported_notes(
             context::Provider::History,
             &["manual-kept".into()],

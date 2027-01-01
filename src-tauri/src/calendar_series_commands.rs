@@ -46,7 +46,7 @@ pub(crate) struct View {
 fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
     (window.label() == "main")
         .then_some(())
-        .ok_or_else(|| "Only the notebook can use kept meetings.".into())
+        .ok_or_else(|| "Only the notebook can use saved meetings.".into())
 }
 
 /// Whether the person turned the suggestion on. Undecided is off.
@@ -231,7 +231,7 @@ async fn blocking<T: Send + 'static>(
         work(&app.state::<Store>(), &app.state::<Joined>())
     })
     .await
-    .map_err(|_| "Kept meetings are unavailable.".to_string())
+    .map_err(|_| "Saved meetings are unavailable.".to_string())
 }
 
 #[tauri::command]

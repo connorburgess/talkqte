@@ -4167,7 +4167,7 @@ fn prior_context_handles_deleted_archived_unarchived_and_empty_kept_meetings_cle
         vec![saved_2.id.as_str(), saved_1.id.as_str()]
     );
 
-    // Deleting a kept meeting removes it from both Auto and Choose kept meetings (HistorySource).
+    // Deleting a kept meeting removes it from both Auto and Choose saved meetings (HistorySource).
     store.delete(&saved_2.id).unwrap();
     let auto_after_delete = store.suggest_prior_context(&[], None, 3).unwrap();
     assert_eq!(

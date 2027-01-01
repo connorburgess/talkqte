@@ -38,10 +38,10 @@ export const AI_APPS_MARK = 'AI apps can read';
  * settings file by itself at every request, so when this page could not read
  * the setting, one that was on is still on. */
 export const AI_APPS_MEANS = {
-  on: 'AI apps can read the kept meetings you share, one by one, and no others.',
-  off: 'Off. When on, AI apps can read the kept meetings you share, one by one, and no others.',
+  on: 'AI apps can read the saved meetings you share, one by one, and no others.',
+  off: 'Off. When on, AI apps can read the saved meetings you share, one by one, and no others.',
   unread:
-    'When on, AI apps can read the kept meetings you share, one by one, and no others. If it was on before, they still can.',
+    'When on, AI apps can read the saved meetings you share, one by one, and no others. If it was on before, they still can.',
 };
 
 /** The entry a person adds to an AI app's MCP settings. */

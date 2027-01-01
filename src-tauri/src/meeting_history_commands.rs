@@ -22,7 +22,7 @@ use tauri::{Emitter, Manager};
 fn main_only<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
     (window.label() == "main")
         .then_some(())
-        .ok_or_else(|| "Only the notebook can use kept meetings.".into())
+        .ok_or_else(|| "Only the notebook can use saved meetings.".into())
 }
 
 fn message(error: Error) -> String {
@@ -131,7 +131,7 @@ impl Keeping {
         let keeping = self
             .0
             .lock()
-            .map_err(|_| "Kept meetings are unavailable.")?;
+            .map_err(|_| "Saved meetings are unavailable.")?;
         Ok(keeping
             .kept
             .as_ref()
@@ -147,7 +147,7 @@ impl Keeping {
     pub(crate) fn reviewed_export(&self) -> Result<String, &'static str> {
         self.0
             .lock()
-            .map_err(|_| "Kept meetings are unavailable.")?
+            .map_err(|_| "Saved meetings are unavailable.")?
             .export
             .clone()
             .ok_or("Review the export before choosing a destination.")
@@ -488,7 +488,7 @@ async fn blocking<R: tauri::Runtime, T: Send + 'static>(
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || work(&app.state::<Store>()))
         .await
-        .map_err(|_| "Kept meetings are unavailable.".to_string())
+        .map_err(|_| "Saved meetings are unavailable.".to_string())
 }
 
 #[tauri::command]
@@ -504,7 +504,7 @@ pub(crate) fn meeting_history_status(
     let keeping = keeping
         .0
         .lock()
-        .map_err(|_| "Kept meetings are unavailable.")?;
+        .map_err(|_| "Saved meetings are unavailable.")?;
     let session = runtime.engine.history_session();
     let after_session_keep = app
         .try_state::<SettingsStore>()
@@ -944,7 +944,7 @@ pub(crate) async fn keep_meeting_in_history(
         let (content, allowance) = runtime
             .engine
             .keepable_with_allowance(include_application)
-            .ok_or("Only a live session that has ended, with a transcript, can be kept.")?;
+            .ok_or("Only a live session that has ended, with a transcript, can be saved.")?;
         (runtime.engine.history_session(), content, allowance)
     };
     {
@@ -952,13 +952,13 @@ pub(crate) async fn keep_meeting_in_history(
         let keeping = keeping
             .0
             .lock()
-            .map_err(|_| "Kept meetings are unavailable.")?;
+            .map_err(|_| "Saved meetings are unavailable.")?;
         if keeping
             .kept
             .as_ref()
             .is_some_and(|kept| kept.session == session)
         {
-            return Err("This meeting is already kept.".into());
+            return Err("This meeting is already saved.".into());
         }
     }
     let worker = app.clone();
@@ -1044,7 +1044,7 @@ pub(crate) async fn update_kept_session_meeting(
         let keeping = keeping
             .0
             .lock()
-            .map_err(|_| "Kept meetings are unavailable.")?;
+            .map_err(|_| "Saved meetings are unavailable.")?;
         let kept = keeping.kept.as_ref().ok_or(message(Error::Missing))?;
         (
             kept.id.clone(),
@@ -1057,12 +1057,12 @@ pub(crate) async fn update_kept_session_meeting(
         let state = app.state::<AppState>();
         let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
         if runtime.engine.history_session() != session {
-            return Err("A new session has started; the kept meeting stays as it was.".into());
+            return Err("A new session has started; the saved meeting stays as it was.".into());
         }
         runtime
             .engine
             .keepable_meeting(include_application)
-            .ok_or("This session can no longer be kept.")?
+            .ok_or("This session can no longer be saved.")?
     };
     let stored = content.clone();
     let target = id.clone();
@@ -1894,7 +1894,7 @@ pub(crate) async fn list_kept_meetings_for_context(
     runtime.pending_import = Some(crate::context_import::PendingImport::new(Box::new(source)));
     Ok(crate::PickedNotes {
         files: vec![],
-        file_name: "kept meetings".into(),
+        file_name: "saved meetings".into(),
         notes,
         skipped,
         asks_for_dates: false,
@@ -2868,7 +2868,7 @@ pub(crate) async fn answer_recovery(
         let mut keeping = keeping
             .0
             .lock()
-            .map_err(|_| "Kept meetings are unavailable.")?;
+            .map_err(|_| "Saved meetings are unavailable.")?;
         keeping.take_offer(offer_id)?
     };
     let worker = app.clone();
@@ -3003,7 +3003,7 @@ pub(crate) async fn respond_to_end_prompt(
                 let (content, allowance) = runtime
                     .engine
                     .keepable_with_allowance(false)
-                    .ok_or("Only an ended session with transcript or notes can be kept.")?;
+                    .ok_or("Only an ended session with transcript or notes can be saved.")?;
                 (
                     content,
                     runtime.engine.meeting_title().map(str::to_string),

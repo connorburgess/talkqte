@@ -404,7 +404,7 @@ test('a refused Undo says why, changes nothing and is not offered again', async 
     }),
   );
   await expect(page.getByRole('alert')).toHaveText(
-    'That meeting is no longer kept.',
+    'That meeting is no longer saved.',
   );
   await expect(cards(page)).toHaveCount(0);
 });

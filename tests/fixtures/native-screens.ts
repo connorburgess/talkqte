@@ -93,7 +93,7 @@ export async function removeKept(
     screen: string | null;
   };
   const meeting = find();
-  if (!meeting) throw 'That meeting is no longer kept.';
+  if (!meeting) throw 'That meeting is no longer saved.';
   if (meeting.revision !== revision)
     throw 'This meeting changed. Reopen it before saving your edit.';
   const screens = (meeting.screens ?? []).filter(

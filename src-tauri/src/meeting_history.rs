@@ -1052,7 +1052,7 @@ pub fn default_title(started_at_ms: u64) -> String {
         .and_then(chrono::DateTime::from_timestamp_millis);
     match dt {
         Some(when) => when.format("Meeting, %-d %b %Y, %H:%M UTC").to_string(),
-        None => "Kept meeting".to_string(),
+        None => "Saved meeting".to_string(),
     }
 }
 
@@ -1347,9 +1347,9 @@ impl Error {
             Error::CurrentMeeting => "The recovery you answered is part of the meeting open now, so nothing was changed. It is saved or discarded with that meeting.",
             Error::AlreadySaved => "The recovery you answered is already saved in Meetings, so nothing was changed. Any audio still waiting is added when TalkQTE next opens.",
             Error::SaveWaits => "Saving the meeting you answered was interrupted, so nothing was changed. TalkQTE finishes it when it next opens.",
-            Error::Off => "Kept meetings are not available in this launch.",
-            Error::Newer => "Your kept meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.",
-            Error::Full => "You have kept 1,000 meetings. Delete one to keep another.",
+            Error::Off => "Saved meetings are not available in this launch.",
+            Error::Newer => "Your meetings were saved by a newer TalkQTE. This version leaves them as they are; update TalkQTE to change them.",
+            Error::Full => "You have 1,000 saved meetings. Delete one to save another.",
             Error::Title => "Give the meeting a title of up to 200 characters.",
             Error::SpeakerName => "Give the speaker a name of up to 80 characters.",
             Error::SpeakerMerge => "Those speakers can no longer be joined or split. Reopen the meeting and try again.",
@@ -1357,7 +1357,7 @@ impl Error {
             Error::FolderExists => "A folder with that name already exists.",
             Error::FolderMissing => "That folder no longer exists.",
             Error::FoldersFull => "You can create up to 200 folders. Delete one to create another.",
-            Error::Missing => "That meeting is no longer kept.",
+            Error::Missing => "That meeting is no longer saved.",
             Error::Unreadable => "That meeting could not be read.",
             Error::Write => "The meeting could not be saved. Nothing was changed.",
             Error::PendingRecovery => "Keep or discard the undecided recovery first, then restart TalkQTE before deleting meetings.",
@@ -1370,7 +1370,7 @@ impl Error {
             Error::SummaryIndex => "The notes file was saved, but its listing could not be updated. Reopen this meeting to check before trying again.",
             Error::Invalid => "This meeting is too large to keep.",
             Error::SeriesName => "Give the series a name of up to 120 characters.",
-            Error::SeriesMembers => "Choose two or more distinct kept meetings to link.",
+            Error::SeriesMembers => "Choose two or more distinct saved meetings to link.",
             Error::SeriesMissing => "That meeting series no longer exists.",
             Error::SeriesFull => "You can create up to 200 meeting series. Unlink one to create another.",
             Error::SeriesRepairFailed => "Linked meeting records could not be repaired. Reopen Meetings to try again.",

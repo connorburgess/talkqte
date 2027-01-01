@@ -67,7 +67,7 @@ mockIPC(
         };
       case 'list_kept_meetings_for_context':
         return {
-          fileName: 'kept meetings',
+          fileName: 'saved meetings',
           notes: listing()
             .meetings.filter((meeting) => meeting.hasNotes)
             .map((meeting) => ({

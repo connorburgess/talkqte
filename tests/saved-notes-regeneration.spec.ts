@@ -445,10 +445,13 @@ test('first generation has effective-notes badge and never invents an original s
   page,
 }) => {
   await setup(page, undefined, true);
-  await draft(page);
-  await region(page)
-    .getByRole('button', { name: 'Replace saved notes' })
-    .click();
+  const first = page.getByRole('region', {
+    name: 'Generate meeting notes',
+    exact: true,
+  });
+  await first.getByRole('button', { name: 'Review request' }).click();
+  await first.getByRole('button', { name: 'Send reviewed request' }).click();
+  await first.getByRole('button', { name: 'Save notes' }).click();
   const notes = page.getByRole('region', {
     name: 'Meeting notes',
     exact: true,

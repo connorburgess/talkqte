@@ -1,6 +1,9 @@
 # Saved meeting notes regeneration boundary
 
-In **Meetings**, **Review regeneration** prepares a request without sending.
+In **Meetings**, **Review regeneration** prepares a request without sending. For
+a meeting that has no meeting notes yet, the section is **Generate meeting
+notes** and its buttons are **Review request** and **Save notes**; the request and
+its limits are the same.
 Review its saved ID/revision, title, whole available transcript count, optional
 written notes, provider/model/destination, serialized request size and estimates.
 **Send reviewed request** sends only that frozen scope. If the chosen notes model was retired, it stays off until you keep the model that replaces it. There is no automatic

@@ -311,7 +311,7 @@ export function MeetingSeriesPicker({
           </legend>
           {candidates.length === 0 ? (
             <p className="history-help">
-              No other kept meetings are available to link.
+              No other saved meetings are available to link.
             </p>
           ) : (
             <ul className="series-picker-list">
