@@ -163,3 +163,30 @@ test('a microphone lost during the session is not said to have never started', a
   );
   await expect(alert).not.toContainText('did not start');
 });
+
+for (const width of [1320, 900, 390])
+  test(`at ${width}px Stop live session stays where it was pressed while its question is open`, async ({
+    page,
+  }) => {
+    await open(page, width, 880, '/?live&processor&hosted');
+    await publish(page, { transcript: lines(4) });
+    const stop = page.getByRole('button', { name: 'Stop live session' });
+    const status = page.locator('.microphone-unified-status');
+    await page.evaluate(() => document.fonts.ready);
+    const before = (await stop.boundingBox())!;
+    const beside = (await status.boundingBox())!;
+    await stop.click();
+    const question = page.getByRole('group', { name: 'End this meeting?' });
+    await expect(question).toBeVisible();
+    const after = (await stop.boundingBox())!;
+    expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+    const still = (await status.boundingBox())!;
+    expect(Math.abs(still.y - beside.y)).toBeLessThanOrEqual(1);
+    const box = (await question.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(after.y + after.height);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });

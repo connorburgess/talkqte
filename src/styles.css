@@ -644,13 +644,23 @@ svg {
   align-items: flex-end;
   gap: 4px;
   min-width: 0;
+  /* On a row of its own it keeps to the right, where it was. */
+  margin-left: auto;
 }
 .microphone-unified-bar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px 10px;
+}
+/* The question opens on a row of its own, so Stop stays where it was pressed
+   and the microphone's status stays beside it. */
+.microphone-unified-bar .end-session {
+  display: contents;
+}
+.microphone-unified-bar .end-session-confirm {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 .microphone-unified-status {
   display: inline-flex;
@@ -738,11 +748,11 @@ svg {
 }
 @media (max-width: 760px) {
   .live-header-primary .microphone-panel.is-unified {
+    margin-left: 0;
     align-items: flex-start;
     width: 100%;
   }
   .microphone-unified-bar {
-    justify-content: space-between;
     width: 100%;
   }
   .microphone-more.is-unified-details > summary,
