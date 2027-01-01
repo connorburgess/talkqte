@@ -687,8 +687,80 @@ for (const width of [390, 1320]) {
   });
 }
 
+for (const width of [390, 1320])
+  test(`setting: an answer that could not be read says what happens to earlier ones, until there is an answer, at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 880 });
+    await open(page, '&dcMode=connected&series=unread');
+    await openCalendarSettings(page);
+    const section = page.getByRole('region', { name: 'Connected calendars' });
+    const setting = section.getByRole('checkbox', {
+      name: 'Suggest a series for repeating meetings',
+    });
+    const words =
+      'TalkQTE could not read whether this was on, so it is off for now. Any earlier answers about repeating meetings are removed if you turn it on, or the next time TalkQTE opens after saving a changed setting. Series you linked stay.';
+    const said = section.getByText(words);
+    await expect(said).toBeVisible();
+    await expect(setting).not.toBeChecked();
+    await expect(setting).toBeEnabled();
+    // Heard with the switch, before it is pressed.
+    await expect(setting).toHaveAccessibleDescription(
+      new RegExp(`^${words.replaceAll('.', '\\.')} If you turn this on, `),
+    );
+    await setting.scrollIntoViewIfNeeded();
+    if (process.env.CALENDAR_SERIES_SHOTS)
+      await page.screenshot({
+        path: `${process.env.CALENDAR_SERIES_SHOTS}/unread-${width}-${test.info().project.name}.png`,
+      });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    // A refused change answers nothing, so it is still true.
+    await page.evaluate(() => window.calendarSeriesTest.failNextWrite());
+    await setting.click();
+    await expect(section.getByRole('alert')).toHaveText(
+      'The setting was not changed.',
+    );
+    await expect(said).toBeVisible();
+
+    await setting.check();
+    await expect(said).toHaveCount(0);
+    await setting.uncheck();
+    await expect(setting).not.toBeChecked();
+    await expect(said).toHaveCount(0);
+  });
+
+test('setting: after Reset settings no answer is unread any more', async ({
+  page,
+}) => {
+  await open(page, '&dcMode=connected&series=unread');
+  await openCalendarSettings(page);
+  const said = page.getByText('could not read whether this was on');
+  await expect(said).toBeVisible();
+  await openSettingsSection(page, 'Privacy & setup');
+  await page.getByRole('button', { name: 'Reset settings…' }).click();
+  await page.waitForTimeout(SETTLED_MS);
+  await page
+    .getByRole('button', { name: 'Reset settings', exact: true })
+    .click();
+  await expect(
+    page.getByText('Settings are back to their defaults.'),
+  ).toBeAttached();
+  await openSettingsSection(page, 'Capture & prompts');
+  await expect(
+    page.getByRole('checkbox', {
+      name: 'Suggest a series for repeating meetings',
+    }),
+  ).not.toBeChecked();
+  await expect(said).toHaveCount(0);
+});
+
 test('setting: not shown without a Google account', async ({ page }) => {
-  await open(page, '');
+  await open(page, '&series=unread');
   await openCalendarSettings(page);
   await expect(
     page.getByRole('region', { name: 'Connected calendars' }),
@@ -697,5 +769,8 @@ test('setting: not shown without a Google account', async ({ page }) => {
     page.getByRole('checkbox', {
       name: 'Suggest a series for repeating meetings',
     }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText('could not read whether this was on'),
   ).toHaveCount(0);
 });

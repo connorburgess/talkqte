@@ -102,7 +102,7 @@ export function SavedSettings({ onReset }: { onReset: () => void }) {
         <div className="setting-control">
           <p id="reset-settings-question">
             Return every setting to its default? Notes prepared for calendar
-            meetings are cleared too.
+            meetings and your answers about repeating meetings are cleared too.
           </p>
           <button
             type="button"
