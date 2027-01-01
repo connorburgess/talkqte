@@ -426,6 +426,9 @@ for (const [name, opens, closes] of [
     const { picture: _, ...plain } = screen(4, 800_000, 'Fictional notes');
     await open(page, [...three, plain]);
     await page.getByRole('button', { name: 'Show text' }).click();
+    // The page scrolls, and the next button can land where this one was: a
+    // press there this soon would be taken for the second of a double click.
+    await pause(page);
     await page.getByRole('button', { name: opens }).first().click();
     const close = act(page, closes);
     await expect(close).toBeVisible();

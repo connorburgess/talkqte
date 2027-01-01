@@ -1668,152 +1668,7 @@ export function MeetingHistory({
               </button>
             )}
           </div>
-          <div className="history-actions">
-            <button
-              ref={linkButton}
-              type="button"
-              className="secondary-button"
-              disabled={busy || listing?.availability !== 'on'}
-              // A key held on Close comes here with the focus.
-              onKeyDown={dropHeldPresses}
-              onClick={() => {
-                setRenaming(false);
-                setConfirmDelete(false);
-                setError('');
-                setPickerOpen(true);
-              }}
-            >
-              <Link2 size={15} aria-hidden="true" />
-              Link meetings
-            </button>
-            {!renaming && (
-              <button
-                ref={renameButton}
-                type="button"
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => {
-                  setDraftTitle(selected.title);
-                  setConfirmDelete(false);
-                  setDeleteFailed(false);
-                  setError('');
-                  setRenaming(true);
-                }}
-              >
-                <Pencil size={15} />
-                Rename
-              </button>
-            )}
-            <button
-              ref={exportButton}
-              type="button"
-              className="secondary-button"
-              disabled={busy}
-              onClick={() => void openExport()}
-            >
-              <ArrowUpRight size={16} />
-              Export Markdown…
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy}
-              onClick={() =>
-                void toggleArchived(selected.id, !selected.archived)
-              }
-            >
-              {selected.archived ? 'Unarchive' : 'Archive'}
-            </button>
-            {!confirmDelete && (
-              <button
-                ref={deleteButton}
-                type="button"
-                className="secondary-button history-danger"
-                disabled={busy || deletionWaits}
-                aria-describedby={
-                  deletionWaits ? `${id}-delete-waits` : undefined
-                }
-                onClick={() => {
-                  setRenaming(false);
-                  setDeleteFailed(false);
-                  setError('');
-                  setConfirmDelete(true);
-                }}
-              >
-                <Trash2 size={15} />
-                Delete meeting…
-              </button>
-            )}
-          </div>
         </div>
-
-        {deletionWaits && !confirmDelete && (
-          <p className="history-help" id={`${id}-delete-waits`}>
-            {DELETE_WHILE_LIVE}
-          </p>
-        )}
-
-        <p className="visually-hidden" role="status">
-          {notice}
-        </p>
-
-        {error && (
-          <p ref={detailErrorBox} tabIndex={-1} role="alert">
-            {error}
-          </p>
-        )}
-
-        {confirmDelete && (
-          <div
-            ref={confirmDeleteBox}
-            tabIndex={-1}
-            className="history-confirm"
-            role="group"
-            aria-labelledby={`${id}-delete-title`}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !busy) {
-                event.preventDefault();
-                setConfirmDelete(false);
-                setDeleteFailed(false);
-                setError('');
-                requestAnimationFrame(() => deleteButton.current?.focus());
-              }
-            }}
-          >
-            <p id={`${id}-delete-title`}>
-              Delete “{selected.title}” from {thisDevice(platform)}? This cannot
-              be undone.
-              {selected.id === followUpWarningId &&
-                ' This also clears your uncopied follow-up edits.'}
-            </p>
-            {deletionWaits && (
-              <p className="history-help">{DELETE_WHILE_LIVE}</p>
-            )}
-            <div className="history-actions">
-              <button
-                type="button"
-                className="secondary-button history-danger"
-                disabled={busy || deletionWaits}
-                onClick={() => void confirmDeleteMeeting()}
-              >
-                {deleteFailed ? 'Retry delete' : 'Delete meeting'}
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmDelete(false);
-                  setDeleteFailed(false);
-                  setError('');
-                  requestAnimationFrame(() => deleteButton.current?.focus());
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
 
         <header className="history-detail-head">
           {renaming ? (
@@ -1900,6 +1755,171 @@ export function MeetingHistory({
             <p className="history-ended-automatically">
               {selected.endedAutomatically}
             </p>
+          )}
+          {selected.transcript.length > 0 && (
+            <button
+              type="button"
+              className="text-button history-view-transcript"
+              onClick={() => {
+                ++citationRequest.current;
+                setCitedEcho(undefined);
+                const section = transcriptSection.current;
+                section?.scrollIntoView({ block: 'start' });
+                // The keyboard goes on from the transcript, not from up here.
+                section
+                  ?.querySelector<HTMLElement>('h2')
+                  ?.focus({ preventScroll: true });
+              }}
+            >
+              View transcript
+            </button>
+          )}
+          {/* The title and what the meeting is come before what can be done with
+              it. This is the order in the page, so the eye, Tab and a screen
+              reader all meet the same one at every width. */}
+          <div className="history-actions history-detail-actions">
+            <button
+              ref={linkButton}
+              type="button"
+              className="secondary-button"
+              disabled={busy || listing?.availability !== 'on'}
+              // A key held on Close comes here with the focus.
+              onKeyDown={dropHeldPresses}
+              onClick={() => {
+                setRenaming(false);
+                setConfirmDelete(false);
+                setError('');
+                setPickerOpen(true);
+              }}
+            >
+              <Link2 size={15} aria-hidden="true" />
+              Link meetings
+            </button>
+            {!renaming && (
+              <button
+                ref={renameButton}
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => {
+                  setDraftTitle(selected.title);
+                  setConfirmDelete(false);
+                  setDeleteFailed(false);
+                  setError('');
+                  setRenaming(true);
+                }}
+              >
+                <Pencil size={15} />
+                Rename
+              </button>
+            )}
+            <button
+              ref={exportButton}
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => void openExport()}
+            >
+              <ArrowUpRight size={16} />
+              Export Markdown…
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() =>
+                void toggleArchived(selected.id, !selected.archived)
+              }
+            >
+              {selected.archived ? 'Unarchive' : 'Archive'}
+            </button>
+            {!confirmDelete && (
+              <button
+                ref={deleteButton}
+                type="button"
+                className="secondary-button history-danger"
+                disabled={busy || deletionWaits}
+                aria-describedby={
+                  deletionWaits ? `${id}-delete-waits` : undefined
+                }
+                onClick={() => {
+                  setRenaming(false);
+                  setDeleteFailed(false);
+                  setError('');
+                  setConfirmDelete(true);
+                }}
+              >
+                <Trash2 size={15} />
+                Delete meeting…
+              </button>
+            )}
+          </div>
+          {deletionWaits && !confirmDelete && (
+            <p className="history-help" id={`${id}-delete-waits`}>
+              {DELETE_WHILE_LIVE}
+            </p>
+          )}
+
+          <p className="visually-hidden" role="status">
+            {notice}
+          </p>
+
+          {error && (
+            <p ref={detailErrorBox} tabIndex={-1} role="alert">
+              {error}
+            </p>
+          )}
+
+          {confirmDelete && (
+            <div
+              ref={confirmDeleteBox}
+              tabIndex={-1}
+              className="history-confirm"
+              role="group"
+              aria-labelledby={`${id}-delete-title`}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && !busy) {
+                  event.preventDefault();
+                  setConfirmDelete(false);
+                  setDeleteFailed(false);
+                  setError('');
+                  requestAnimationFrame(() => deleteButton.current?.focus());
+                }
+              }}
+            >
+              <p id={`${id}-delete-title`}>
+                Delete “{selected.title}” from {thisDevice(platform)}? This
+                cannot be undone.
+                {selected.id === followUpWarningId &&
+                  ' This also clears your uncopied follow-up edits.'}
+              </p>
+              {deletionWaits && (
+                <p className="history-help">{DELETE_WHILE_LIVE}</p>
+              )}
+              <div className="history-actions">
+                <button
+                  type="button"
+                  className="secondary-button history-danger"
+                  disabled={busy || deletionWaits}
+                  onClick={() => void confirmDeleteMeeting()}
+                >
+                  {deleteFailed ? 'Retry delete' : 'Delete meeting'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    setDeleteFailed(false);
+                    setError('');
+                    requestAnimationFrame(() => deleteButton.current?.focus());
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           )}
           {aiApps?.on && (
             <label
@@ -2205,16 +2225,6 @@ export function MeetingHistory({
         </section>
 
         <SavedMeetingAsk
-          onViewTranscript={() => {
-            ++citationRequest.current;
-            setCitedEcho(undefined);
-            const section = document.getElementById('saved-meeting-transcript');
-            section?.scrollIntoView({ block: 'start' });
-            // The keyboard goes on from the transcript, not from Ask.
-            section
-              ?.querySelector<HTMLElement>('h2')
-              ?.focus({ preventScroll: true });
-          }}
           meeting={selected}
           screensRemovedAt={screensRemovedAt}
           onCitation={focusTranscriptLine}

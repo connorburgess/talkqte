@@ -285,7 +285,9 @@ export function SelectLines({
   return (
     <>
       <div className="select-lines-head">
-        <h2 id={`${id}-heading`}>Select the lines to ask about</h2>
+        <h2 id={`${id}-heading`} tabIndex={-1}>
+          Select the lines to ask about
+        </h2>
         <button type="button" className="text-button" onClick={onCancel}>
           Cancel
         </button>
