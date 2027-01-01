@@ -3722,7 +3722,9 @@ svg {
 
 .live-find {
   position: sticky;
-  top: 0;
+  /* The panel's own top padding counts: at 0 a strip of the line behind
+     showed above the field. */
+  top: calc(-1 * var(--space-12));
   /* Keep the open Marks list above the sticky Jump to latest control. */
   z-index: 3;
   display: flex;

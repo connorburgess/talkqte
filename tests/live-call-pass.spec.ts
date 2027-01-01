@@ -190,3 +190,26 @@ for (const width of [1320, 900, 390])
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
   });
+
+test('no strip of a line shows above what stays at the top of the transcript', async ({
+  page,
+}) => {
+  await open(page, 1320, 880, '/');
+  await publish(page, { transcript: lines(40) });
+  await page.getByRole('tab', { name: /Transcript/ }).click();
+  const panel = page.locator('#transcript-panel');
+  /** How far below the panel's top edge the kept heading starts. */
+  const gap = (selector: string) =>
+    panel.evaluate((element, selector) => {
+      element.scrollTop = element.scrollHeight / 2;
+      return (
+        element.querySelector(selector)!.getBoundingClientRect().top -
+        element.getBoundingClientRect().top
+      );
+    }, selector);
+  await expect(page.getByLabel('Find in live transcript')).toBeVisible();
+  expect(Math.abs(await gap('.live-find'))).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: /Select lines/ }).click();
+  await expect(page.getByText('Select the lines to ask about')).toBeVisible();
+  expect(Math.abs(await gap('.select-lines-head'))).toBeLessThanOrEqual(1);
+});
