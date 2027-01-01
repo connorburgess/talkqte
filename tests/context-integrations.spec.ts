@@ -199,6 +199,9 @@ test('dated searchable library deduplicates components, keeps Fireflies creation
     'withheld from Prior context and cues',
   );
   await expect(unavailableDetail).toContainText(
+    'Previously imported component bytes were preserved after an omitted or empty/placeholder provider response; not freshly confirmed.',
+  );
+  await expect(unavailableDetail).not.toContainText(
     'retainedComponentsNotConfirmed',
   );
   // Aged-out rolling-window entry preserves its older per-entry fetchedAtMs
