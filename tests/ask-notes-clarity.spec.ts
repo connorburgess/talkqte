@@ -156,8 +156,12 @@ test('Saved-meeting Ask omits Use latest transcript when scope is ready and reve
   await expect(
     ask.getByRole('button', { name: 'Use latest transcript' }),
   ).toHaveCount(0);
+  // The way to the transcript is at the top of the page, not here as well.
   await expect(
     ask.getByRole('button', { name: 'View transcript', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'View transcript', exact: true }),
   ).toBeVisible();
 });
 

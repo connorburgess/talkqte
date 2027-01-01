@@ -487,7 +487,7 @@ export function SelectedLinesAsk({
       ) : (
         <>
           <div className="select-lines-head">
-            <h2>
+            <h2 tabIndex={-1}>
               Ask about {lineCount(count)}, {timeRange(scope.lines)}
             </h2>
             <button type="button" className="text-button" onClick={close}>

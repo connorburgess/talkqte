@@ -8,7 +8,6 @@ export function SavedMeetingAsk({
   meeting,
   screensRemovedAt,
   onCitation,
-  onViewTranscript,
   onWriteNotes,
 }: {
   meeting: KeptMeeting;
@@ -16,7 +15,6 @@ export function SavedMeetingAsk({
    * one before it is kept. */
   screensRemovedAt?: number;
   onCitation: (index: number) => void;
-  onViewTranscript: () => void;
   onWriteNotes?: () => void;
 }) {
   const draft = useRef({ question: '', out: false });
@@ -31,7 +29,6 @@ export function SavedMeetingAsk({
         const match = /^saved-line-(\d+)$/.exec(id);
         if (match) onCitation(Number(match[1]));
       }}
-      onViewTranscript={onViewTranscript}
       onWriteNotes={onWriteNotes}
     />
   );
