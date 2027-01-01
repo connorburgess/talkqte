@@ -7773,15 +7773,25 @@
               </div>
               <div class="panel-row">
                 <div>
-                  <div class="panel-h2">No session yet</div>
+                  <div class="panel-h2">Ready for a meeting</div>
                   <p class="panel-muted">
-                    Nothing is being captured. Start a live session when your
-                    meeting begins.
+                    <span style="text-decoration: underline">Details</span>
                   </p>
                 </div>
                 <div class="nb-session-actions">
-                  <span class="nb-btn">↗ Export</span
-                  ><span class="nb-btn-primary">▶ Start live session</span>
+                  <span class="nb-btn-primary">▶ Start live session</span>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <div class="panel-h2">No session yet</div>
+                  <p class="panel-muted">
+                    Nothing is captured. Add your Anthropic API key in Settings
+                    to start a live session.
+                  </p>
+                </div>
+                <div class="nb-session-actions">
+                  <span class="nb-btn">⚙ Configure keys</span>
                 </div>
               </div>
               <div class="panel-row">
@@ -7791,12 +7801,8 @@
                     ><span class="panel-h2">Preparing live session</span>
                   </div>
                   <p class="panel-muted">
-                    Starting · capture status shown above (Cancel start in top
-                    capture bar)
+                    Audio is not recorded. (Cancel start in top capture bar)
                   </p>
-                </div>
-                <div class="nb-session-actions">
-                  <span class="nb-btn is-disabled">↗ Export</span>
                 </div>
               </div>
               <div class="panel-row">
@@ -7881,8 +7887,25 @@
                   </p>
                 </div>
                 <div class="nb-session-actions">
-                  <span class="nb-clock">Length 4:38</span
-                  ><span class="nb-btn">↗ Export</span
+                  <span class="nb-btn">↗ Export Markdown…</span
+                  ><span class="nb-btn">↺ Resume this meeting</span
+                  ><span class="nb-btn-primary">▶ Start live session</span>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <div class="panel-h2">Live session ended · Saved</div>
+                  <p class="panel-muted">
+                    “Greenhouse rota” · Open in Meetings
+                  </p>
+                  <p class="panel-muted">
+                    On a touch screen the Notebook breadcrumb, Session details
+                    and Include my notes are 44px targets.
+                  </p>
+                </div>
+                <div class="nb-session-actions">
+                  <span class="nb-btn">↗ Export Markdown…</span
+                  ><span class="nb-btn">↺ Resume this meeting</span
                   ><span class="nb-btn-primary">▶ Start live session</span>
                 </div>
               </div>
@@ -8124,8 +8147,10 @@
                 <span class="sk-btn-primary">Keep in Meetings</span>
                 <span class="sk-btn-secondary">Discard</span>
                 <p class="panel-muted">
-                  Each new offer starts at its heading with a separate decision.
-                  Only a retry shows the earlier error.
+                  The offer stands 16px under the calendar. Each new offer
+                  starts at its heading, with the amber focus ring when the
+                  keyboard is in use, and with a separate decision. Only a retry
+                  shows the earlier error.
                 </p>
               </div>
               <div class="panel-section">
@@ -8148,7 +8173,10 @@
                 </p>
               </div>
               <div class="panel-section">
-                <strong class="panel-h3">Offer withdrawn, message only</strong>
+                <strong class="panel-h3"
+                  >Offer withdrawn, message only, in the shared error
+                  box</strong
+                >
                 <p role="alert">
                   The recovery you answered is part of the meeting open now, so
                   nothing was changed. It is saved or discarded with that
