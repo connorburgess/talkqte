@@ -91,7 +91,11 @@ function SpeakerSidesSetting() {
         For a Google Calendar meeting you prepare. Attendee names and email
         domains stay on {thisDevice(platform)}; turning this off clears them.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="call-prompt-setting-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -143,7 +147,11 @@ function SeriesSuggestionSetting() {
         or title, on {thisDevice(platform)}. Turning it off removes the
         fingerprints; series you linked stay.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="call-prompt-setting-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -241,7 +241,7 @@ export function cameraStateLabel(state: CameraCheckState): string {
     case 'disconnected':
       return 'Camera disconnected';
     case 'unavailable':
-      return 'Not available yet';
+      return 'Not available';
     case 'error':
       return 'Could not start';
   }

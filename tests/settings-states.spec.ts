@@ -1,0 +1,332 @@
+// Settings in the states a person meets when something is wrong: a choice that
+// could not be read or saved, a check that is waiting, an update that waits.
+// Fictional data only.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { standIn, startLive } from './fixtures/stand-in';
+
+const REFUSED = 'Fictional refusal: nothing was saved.';
+
+async function openSection(page: Page, label: string) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: label, exact: true })
+    .click();
+}
+
+/** These commands are refused from here on; no argument lets them through. */
+const refuse = (page: Page, commands: string[]) =>
+  page.evaluate(
+    ([names, reason]) => {
+      const app = window as unknown as {
+        allowed?: (command: string, ...rest: unknown[]) => Promise<unknown>;
+        __TAURI_INTERNALS__: {
+          invoke: (command: string, ...rest: unknown[]) => Promise<unknown>;
+        };
+      };
+      const invoke = (app.allowed ??= app.__TAURI_INTERNALS__.invoke);
+      app.__TAURI_INTERNALS__.invoke = (command, ...rest) =>
+        names.includes(command)
+          ? Promise.reject(reason)
+          : invoke(command, ...rest);
+    },
+    [commands, REFUSED] as const,
+  );
+
+const region = (page: Page, name: string) =>
+  page.getByRole('region', { name, exact: true });
+
+/** The colour a token has on this page, as the browser reports colours. */
+const ink = (page: Page, token: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  }, token);
+
+const noOverflow = async (page: Page) =>
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('the switch for reading the meeting window is a 44px target and a tap at its edge turns it off', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        standInScreenReading: { on: true, access: 'granted' },
+      });
+    });
+    await standIn(page, '/?live&keys=set');
+    await openSection(page, 'Capture & prompts');
+    const toggle = page.getByRole('switch', {
+      name: 'Read the meeting window',
+      exact: true,
+    });
+    await expect(toggle).toBeChecked();
+    const target = page.locator('label.switch-target', { has: toggle });
+    const box = (await target.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await target.tap({ position: { x: box.width - 3, y: box.height - 3 } });
+    await expect(toggle).not.toBeChecked();
+  });
+});
+
+test('a paused update names what it waits for', async ({ page }) => {
+  await standIn(page, '/?live&keys=set');
+  await openSection(page, 'Privacy & setup');
+  const updates = region(page, 'Updates');
+  const paused = updates.locator('.update-paused');
+  await expect(
+    updates.getByRole('button', { name: 'Check for updates' }),
+  ).toBeEnabled();
+  await expect(paused).toHaveCount(0);
+
+  await page.evaluate(() =>
+    window.microphoneTest.send({ status: 'listening', canStart: false }),
+  );
+  await expect(paused).toHaveText(
+    'Update paused while the microphone is in use',
+  );
+  await page.evaluate(() =>
+    window.microphoneTest.send({ status: 'off', canStart: true }),
+  );
+  await expect(paused).toHaveCount(0);
+  await startLive(page);
+  await expect(paused).toHaveText('Update paused until this session ends');
+});
+
+test('a copy that is not set up for updates never says one is paused', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { standInUpdates: { configured: false } });
+  });
+  await standIn(page, '/?live&keys=set');
+  await startLive(page);
+  await openSection(page, 'Privacy & setup');
+  const updates = region(page, 'Updates');
+  await expect(updates).toContainText('Automatic updates are not set up');
+  await expect(updates).not.toContainText('paused');
+});
+
+for (const width of [390, 1320])
+  test.describe(`at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test('what cue requests carry is not shown as on when it could not be read', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await refuse(page, ['provider_preferences']);
+      await openSection(page, 'Cues & companion');
+      const requests = region(page, 'Requests to your cue service');
+      const why =
+        'These can’t be changed just now: TalkQTE could not read them, so each may be on or off.';
+      await expect(requests).toContainText(why);
+      const boxes = requests.getByRole('checkbox');
+      await expect(boxes).toHaveCount(3);
+      for (const box of await boxes.all()) {
+        await expect(box).not.toBeChecked();
+        await expect(box).toBeDisabled();
+        await expect(box).toHaveAccessibleDescription(
+          new RegExp(`^${why.slice(0, 40)}`),
+        );
+      }
+      await noOverflow(page);
+
+      // Opened again once it can be read, each shows what is saved.
+      await refuse(page, []);
+      await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+      await openSection(page, 'Cues & companion');
+      await expect(boxes.first()).toBeChecked();
+      await expect(boxes.first()).toBeEnabled();
+      await expect(requests).not.toContainText('could not read');
+    });
+
+    test('services and models that could not be read are not named as chosen', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await refuse(page, [
+        'provider_preferences',
+        'transcription_provider',
+        'transcription_language',
+        'cue_usage',
+      ]);
+      await openSection(page, 'Providers & keys');
+      const keys = region(page, 'Your API keys');
+      await keys.getByText('Custom model ID & meeting notes model').click();
+      const shown = (name: string) =>
+        keys.getByLabel(name, { exact: true }).locator('option:checked');
+      for (const name of [
+        'Transcription provider',
+        'Transcription language',
+        'Cue & notes provider',
+        'Cue model',
+        'Model for meeting notes',
+      ])
+        await expect(shown(name), name).toHaveText('Could not be read');
+      await expect(keys.getByText('Selected', { exact: true })).toHaveCount(0);
+      await expect(keys).toContainText('TalkQTE could not read these choices.');
+      await expect(keys).toContainText(
+        'What this session used could not be read.',
+      );
+      await expect(keys).not.toContainText('No session has used');
+      await noOverflow(page);
+
+      // A service can still be chosen, and is then the one shown.
+      await keys
+        .getByLabel('Transcription provider', { exact: true })
+        .selectOption('elevenlabs');
+      await expect(shown('Transcription provider')).toHaveText('ElevenLabs');
+      await expect(keys.getByText('Selected', { exact: true })).toHaveCount(1);
+    });
+
+    test('Meetings stays in Settings when how they are saved could not be read', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await refuse(page, ['meeting_history_status']);
+      await openSection(page, 'Meetings & storage');
+      const meetings = region(page, 'Meetings');
+      await expect(meetings).toContainText(
+        'TalkQTE could not read how meetings are saved, so it can’t be changed just now.',
+      );
+      await expect(meetings.getByRole('combobox')).toHaveCount(0);
+      await noOverflow(page);
+    });
+
+    test('a default model fits in its empty field', async ({ page }) => {
+      await standIn(page, '/?live&keys=set');
+      await openSection(page, 'Providers & keys');
+      const keys = region(page, 'Your API keys');
+      await keys.getByText('Custom model ID & meeting notes model').click();
+      for (const provider of ['anthropic', 'openai', 'gemini']) {
+        await keys
+          .getByLabel('Cue & notes provider', { exact: true })
+          .selectOption(provider);
+        for (const name of [
+          'Custom cue model ID (optional)',
+          'Custom meeting notes model ID (optional)',
+        ]) {
+          const field = keys.getByLabel(name, { exact: true });
+          await expect(field).toBeEnabled();
+          await expect(field).toHaveAttribute('placeholder', /^\D/);
+          const spare = await field.evaluate((input: HTMLInputElement) => {
+            const style = getComputedStyle(input, '::placeholder');
+            const pen = document.createElement('canvas').getContext('2d')!;
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const own = getComputedStyle(input);
+            return (
+              input.clientWidth -
+              parseFloat(own.paddingLeft) -
+              parseFloat(own.paddingRight) -
+              pen.measureText(input.placeholder).width
+            );
+          });
+          expect(spare, `${provider}: ${name}`).toBeGreaterThan(0);
+        }
+      }
+    });
+  });
+
+test('saved meetings that could not be counted leave the setting and Delete all in place', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await refuse(page, ['kept_meetings']);
+  await openSection(page, 'Meetings & storage');
+  const meetings = region(page, 'Meetings');
+  await expect(meetings.getByLabel('After a live session ends')).toHaveValue(
+    'auto',
+  );
+  const remove = meetings.getByRole('button', { name: 'Delete all meetings…' });
+  await expect(remove).toBeEnabled();
+  await expect(remove).toHaveAccessibleDescription(
+    'Your saved meetings could not be counted just now.',
+  );
+});
+
+test('a refusal is drawn in the error ink', async ({ page }) => {
+  await standIn(page, '/?live&keys=set');
+  let danger = '';
+  const isRefusal = async (alert: Locator) => {
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveCSS('color', danger);
+  };
+  await refuse(page, [
+    'set_call_prompt',
+    'set_calendar_prompts',
+    'set_cue_running_list',
+    'provider_keys_status',
+    'check_for_updates',
+  ]);
+  await openSection(page, 'Providers & keys');
+  danger = await ink(page, '--danger');
+  await isRefusal(
+    region(page, 'Your API keys')
+      .getByRole('alert')
+      .filter({ hasText: 'Your keys could not be read.' }),
+  );
+  await openSection(page, 'Cues & companion');
+  const requests = region(page, 'Requests to your cue service');
+  await requests.getByRole('checkbox').first().click();
+  await isRefusal(requests.getByRole('alert'));
+  await openSection(page, 'Privacy & setup');
+  const updates = region(page, 'Updates');
+  await updates.getByRole('button', { name: 'Check for updates' }).click();
+  await isRefusal(updates.getByRole('alert'));
+  await openSection(page, 'Capture & prompts');
+  for (const name of ['When a call starts', 'Meeting prompts']) {
+    await region(page, name).getByRole('checkbox').first().click();
+    await isRefusal(region(page, name).getByRole('alert'));
+  }
+});
+
+test('waiting for the microphone is not drawn as an error, and an error is', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await openSection(page, 'Capture & prompts');
+  const microphone = region(page, 'Microphone');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'starting',
+      canStart: false,
+      message: 'Waiting for microphone audio…',
+    }),
+  );
+  const message = microphone.getByText('Waiting for microphone audio…');
+  await expect(message).toHaveCSS('color', await ink(page, '--muted'));
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'error',
+      canStart: true,
+      message: 'The microphone stopped delivering audio.',
+    }),
+  );
+  await expect(microphone.getByRole('alert')).toHaveCSS(
+    'color',
+    await ink(page, '--danger'),
+  );
+});
+
+test('a camera check that only failed to open does not say it is not built', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await openSection(page, 'Capture & prompts');
+  const camera = region(page, 'Camera check');
+  await expect(camera).toContainText('open it again to retry');
+  await expect(camera.getByRole('status').first()).toHaveText('Not available');
+});

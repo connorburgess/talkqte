@@ -10,6 +10,7 @@ import {
   downloadAndInstallUpdate,
   setCheckForUpdatesAtLaunch,
   watchUpdates,
+  type UpdateHoldReason,
   type UpdateStatus,
 } from '../lib/updates';
 
@@ -18,6 +19,14 @@ function failureMessage(failure: unknown, fallback: string) {
   if (failure instanceof Error && failure.message) return failure.message;
   return fallback;
 }
+
+/** What an update waits for, in the words of what is running. */
+const PAUSED: Record<UpdateHoldReason, string> = {
+  liveSession: 'Update paused until this session ends',
+  microphone: 'Update paused while the microphone is in use',
+  applicationAudio: 'Update paused while an app’s audio is being captured',
+  dictation: 'Update paused until dictation stops',
+};
 
 function progressSummary(status: UpdateStatus): string {
   if (status.phase === 'installing') return 'Installing update…';
@@ -167,9 +176,10 @@ export function UpdateSettings({
           </p>
         )}
 
-        {paused && (
+        {/* A copy that never updates has nothing to pause. */}
+        {status.hold && status.configured && !status.labRun && (
           <p className="update-paused" role="status">
-            Update paused until this session ends
+            {PAUSED[status.hold]}
           </p>
         )}
 

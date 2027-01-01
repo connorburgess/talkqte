@@ -78,22 +78,25 @@ export function ScreenReadingSetting({
             )}
           </h3>
           {!undecided && (
-            <input
-              ref={control}
-              id="screen-reading"
-              type="checkbox"
-              role="switch"
-              aria-describedby="screen-reading-help"
-              checked={setup.on === true}
-              disabled={busy}
-              onChange={(event) => {
-                const on = event.target.checked;
-                void run(async () => {
-                  await set(on);
-                  setNextSession(on && live);
-                });
-              }}
-            />
+            <label className="switch-target">
+              <input
+                ref={control}
+                id="screen-reading"
+                type="checkbox"
+                role="switch"
+                aria-labelledby="screen-reading-title"
+                aria-describedby="screen-reading-help"
+                checked={setup.on === true}
+                disabled={busy}
+                onChange={(event) => {
+                  const on = event.target.checked;
+                  void run(async () => {
+                    await set(on);
+                    setNextSession(on && live);
+                  });
+                }}
+              />
+            </label>
           )}
         </div>
         <div id="screen-reading-help">
