@@ -2833,6 +2833,20 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* With five or six controls there is no room beside the glyphs, where
+   "Starting…" was cut to "Star…". It goes under them, where "Screen" goes:
+   the meeting window is not read while the microphone starts, fails or stops. */
+.companion-bar.has-peek-dense
+  .companion-status
+  [role='status']:not(.visually-hidden) {
+  position: absolute;
+  top: calc(50% + 10px);
+  left: 0;
+  max-width: 100%;
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 12px;
+}
 .companion-control {
   width: 44px;
   min-width: 44px;

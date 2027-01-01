@@ -1,0 +1,96 @@
+// What a person sees at a glance during a call: nothing cut in the
+// companion's bar, nothing untrue in the notebook, and no control that moves
+// from under the pointer. Fictional stand-in only: no microphone, provider or
+// network request.
+import { expect, test, type Page } from '@playwright/test';
+import { standIn, startLive } from './fixtures/stand-in';
+import type { LiveList, Segment } from '../src/lib/types';
+
+const lines = (count: number): Segment[] =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `p${index}`,
+    atMs: 9_000 * (index + 1),
+    speaker: index % 2 ? 'You' : 'Speaker 1',
+    ...(index % 2 ? {} : { speakerId: 0 }),
+    text: `Fictional line ${index} about the seed swap and the greenhouse roof.`,
+  }));
+const list = (phase: LiveList['phase'], stopReason?: string): LiveList => ({
+  phase,
+  updatedAtMs: 60_000,
+  ...(stopReason ? { stopReason } : {}),
+  sections: ['topic'],
+  items: ['Greenhouse roof', 'Seed swap room'].map((text, index) => ({
+    id: `T${index}`,
+    section: 'topic',
+    text,
+    state: 'open',
+    addedAtMs: 10_000,
+    changedAtMs: 10_000,
+    current: index === 1,
+    citations: [],
+  })),
+});
+
+async function open(page: Page, width: number, height: number, path: string) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width, height });
+  await standIn(page, path);
+  await startLive(page);
+}
+const publish = (page: Page, value: Record<string, unknown>) =>
+  page.evaluate((value) => window.liveTest.publish(value as never), value);
+
+for (const notes of [false, true])
+  test(`the bar spells out a microphone that is not on, whole, with ${notes ? 'six' : 'five'} controls`, async ({
+    page,
+  }) => {
+    await open(page, 320, 76, '/?window=cue&live');
+    await publish(page, {
+      transcript: lines(4),
+      liveList: list('updated'),
+      model: 'on',
+      ...(notes ? { preparedNotes: { notes: 'Fictional point.' } } : {}),
+    });
+    const bar = page.locator('header.companion-bar');
+    await expect(bar.locator('.companion-control')).toHaveCount(notes ? 6 : 5);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [status, word] of [
+      ['starting', 'Starting…'],
+      // Stopping ends the list and the notes, so six never say it.
+      ...(notes ? [] : [['stopping', 'Stopping…'] as const]),
+      ['error', 'No mic'],
+    ] as const) {
+      await page.evaluate(
+        (status) =>
+          window.microphoneTest.send({
+            status,
+            activity: 'quiet',
+            canStart: status === 'error',
+          }),
+        status,
+      );
+      const words = bar.getByRole('status');
+      await expect(words).toContainText(word);
+      // Assistive technology hears the word the notebook shows.
+      if (status === 'error') await expect(words).toContainText('Unavailable');
+      const fit = await words.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const area = element
+          .closest('.companion-status')!
+          .getBoundingClientRect();
+        const glyphs = [
+          ...element.closest('.companion-status')!.querySelectorAll('svg'),
+        ].map((glyph) => glyph.getBoundingClientRect().bottom);
+        return {
+          cut: element.scrollWidth > element.clientWidth + 1,
+          inside: box.right <= area.right + 0.5 && box.bottom <= area.bottom,
+          underGlyphs: box.top >= Math.max(...glyphs) - 1,
+        };
+      });
+      expect(fit, word).toEqual({
+        cut: false,
+        inside: true,
+        underGlyphs: true,
+      });
+    }
+  });

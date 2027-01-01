@@ -957,7 +957,16 @@ function FloatingQuestion() {
                   className={capturing ? 'visually-hidden' : undefined}
                   {...dragRegion}
                 >
-                  {statusText}
+                  {live && densePeekBar && statusText === 'Unavailable' ? (
+                    // Five or six controls leave about 50px: the short words
+                    // fit whole there, and say what is missing.
+                    <>
+                      <span aria-hidden="true">No mic</span>
+                      <span className="visually-hidden">{statusText}</span>
+                    </>
+                  ) : (
+                    statusText
+                  )}
                 </span>
                 {/* For the keyboard and assistive technology, with a mouse or
                     on a touch screen. A pointer goes through it to the
