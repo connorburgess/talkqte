@@ -94,3 +94,35 @@ for (const notes of [false, true])
       });
     }
   });
+
+test('the list peek keeps the error ink for a list that stopped', async ({
+  page,
+}) => {
+  await open(page, 320, 232, '/?window=cue&live');
+  await publish(page, { transcript: lines(4), liveList: list('off') });
+  await page.getByRole('button', { name: /^Live list/ }).click();
+  const status = page.locator('.companion-list-status');
+  const ink = () =>
+    status.evaluate((element) => {
+      const probe = document.createElement('i');
+      element.append(probe);
+      const named = (name: string) => {
+        probe.style.color = `var(${name})`;
+        return getComputedStyle(probe).color;
+      };
+      const [danger, muted] = [named('--danger'), named('--muted')];
+      probe.remove();
+      const color = getComputedStyle(element).color;
+      return color === danger ? 'error' : color === muted ? 'muted' : color;
+    });
+  await expect(status).toHaveText('List off for this session · cues carry on');
+  expect(await ink()).toBe('muted');
+  await publish(page, { liveList: list('paused') });
+  await expect(status).toHaveText('List paused while cues are off');
+  expect(await ink()).toBe('muted');
+  await publish(page, {
+    liveList: list('stopped', 'the provider did not answer.'),
+  });
+  await expect(status).toHaveText('List stopped: the provider did not answer.');
+  expect(await ink()).toBe('error');
+});
