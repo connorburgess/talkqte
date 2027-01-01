@@ -1756,6 +1756,24 @@ export function MeetingHistory({
               {selected.endedAutomatically}
             </p>
           )}
+          {selected.transcript.length > 0 && (
+            <button
+              type="button"
+              className="text-button history-view-transcript"
+              onClick={() => {
+                ++citationRequest.current;
+                setCitedEcho(undefined);
+                const section = transcriptSection.current;
+                section?.scrollIntoView({ block: 'start' });
+                // The keyboard goes on from the transcript, not from up here.
+                section
+                  ?.querySelector<HTMLElement>('h2')
+                  ?.focus({ preventScroll: true });
+              }}
+            >
+              View transcript
+            </button>
+          )}
           {/* The title and what the meeting is come before what can be done with
               it. This is the order in the page, so the eye, Tab and a screen
               reader all meet the same one at every width. */}
@@ -2207,16 +2225,6 @@ export function MeetingHistory({
         </section>
 
         <SavedMeetingAsk
-          onViewTranscript={() => {
-            ++citationRequest.current;
-            setCitedEcho(undefined);
-            const section = document.getElementById('saved-meeting-transcript');
-            section?.scrollIntoView({ block: 'start' });
-            // The keyboard goes on from the transcript, not from Ask.
-            section
-              ?.querySelector<HTMLElement>('h2')
-              ?.focus({ preventScroll: true });
-          }}
           meeting={selected}
           screensRemovedAt={screensRemovedAt}
           onCitation={focusTranscriptLine}

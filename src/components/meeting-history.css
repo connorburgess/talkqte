@@ -619,6 +619,12 @@
   gap: var(--space-8);
   padding: var(--space-4) 0 var(--space-8);
 }
+/* A way down the page, not something done to the meeting: a link's look. */
+.history-detail-head .history-view-transcript {
+  justify-self: start;
+  min-height: var(--control-h-sm);
+  margin-block: calc(-1 * var(--space-4));
+}
 /* What can be done with the meeting stands a little apart from what it is. */
 .history-detail-actions {
   margin-top: var(--space-4);
