@@ -93,6 +93,23 @@ for (const width of [390, 1320])
     expect(offer.y - (calendar.y + calendar.height)).toBeGreaterThanOrEqual(12);
   });
 
+test('with the keyboard, a heading that takes focus shows the amber ring', async ({
+  page,
+}) => {
+  await withRecovery(page);
+  await button(page, 'Discard').focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Keep it for now')).toBeFocused();
+  // Longer than a second press is taken for the first.
+  await page.waitForTimeout(650);
+  await button(page, 'Discard for good').focus();
+  await page.keyboard.press('Enter');
+  const heading = page.getByRole('heading', { name: 'Ready for a meeting' });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS('outline-color', AMBER);
+  await expect(heading).toHaveCSS('outline-style', 'solid');
+});
+
 test('the questions before ending and before leaving are in the ink of a title', async ({
   page,
 }) => {

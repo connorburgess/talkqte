@@ -48,6 +48,13 @@ select:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
+/* A heading or message the keyboard is sent to once its button has gone. No
+   specificity, so a part's own ring, or none, still wins. */
+:where(.workspace [tabindex='-1']:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--radius-control);
+}
 ::selection {
   background: var(--selection);
   color: var(--ink);
