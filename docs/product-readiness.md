@@ -6,6 +6,28 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Saved meetings, Settings and the docs after #1049 — 1 January 2027
+
+Reviewed the diffs and source of #1051 to #1056 (**M1**, **P1**, **P3**, **U6**, **U7**). Nothing here closes a roadmap item.
+
+- **One word (#1051).** The app says "saved meeting" everywhere it said "kept meeting". Buttons that are a choice to keep something, such as **Keep meeting**, and "kept meeting notes", which are generated notes the person pressed Keep on, stay. The docs now follow; dated notes on this page keep the older word.
+- **A saved meeting's page (#1051, #1052).** The [title and details come before the actions](meeting-history.md#the-top-of-a-saved-meeting), and **View transcript** is under the details instead of in Ask. A long word wraps instead of widening the page, a turn's play time is a 44 px target on touch, and a meeting without meeting notes offers **Generate meeting notes**.
+- **Settings says what it could not read (#1054, #1055).** A choice, switch or count whose read failed says so instead of showing a default or disappearing. **Remove key…** asks first, and **Disconnect…** for Fireflies asks beside its button. A paused update names what it waits for. Integrations gives its limits in sentences, without internal codes.
+- **Settings that could not be read at launch (#1056).** With a damaged or unreadable `settings.json`, the notebook says that defaults are in use, with **Check settings**. The first change keeps the old file beside the new one, and **Reset settings** deletes both. If only the meeting window's setting could not be read, **Details** before a session says that the window may be read.
+- **Limit.** The notice doesn't list the defaults in use, and some are on, automatic saving among them. If a change is made before the person has seen the notice, the next launch reads a good file and says nothing; the kept copy remains.
+
+#1053 splits each engine's browser tests into [six parts](repository-setup.md#automated-checks) and describes merging as it is done.
+
+**Evidence.** Fictional Rust tests for the settings file, and Chromium and WebKit tests with a stand-in for the native side (`tests/saved-meeting-page.spec.ts`, `tests/settings-states.spec.ts`, `tests/saved-settings.spec.ts`). No installed build, real damaged file, real key, screen reader or touch device was used.
+
+**Installed.** None of these changes. The last install recorded here is still the one of [31 December](#picture-screens-touch-and-the-docs-after-1036--31-december-2026), from `7cf6de4a`.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with this source. #1056 had already added the kept settings files. Changed: "saved meetings" for "kept meetings", the button **Choose saved meetings**, that **Remove key…** asks first, and **Save notes** beside **Replace saved notes**. Nothing else is stored or sent.
+
+**Capability and documentation review.** README was read against these changes and left as it is: #1051 changed its wording, and it describes none of the rest. Changed: PRIVACY.md, the roadmap's wording and its list of reviews, CONTRIBUTING.md's example of one browser part, [architecture](architecture.md), the [release path](release-path.md#going-back-to-an-older-build), [troubleshooting](troubleshooting.md#saved-settings), the [rundown design](rundown-design.md#on-the-page), the guides' word for saved meetings, and this page (checks 49 and 50). Nothing is checked off.
+
+**Next readiness blocker (P1, U6, U7):** nobody has used these changes in a built app. **Acceptance check:** checks 49 and 50 [below](#native-mac-checks-still-open) pass on a build that has #1056, with the build and macOS version recorded.
+
 ## Picture screens, touch and the docs after #1036 — 31 December 2026
 
 Reviewed the diffs and source of #1038 to #1049 (**M1**, **T6**, **U7**, **U10**, **U18**, **U19**, **V4**, **V8**). Three have their own notes below: [touch, second round](#touch-first-second-round--30-december-2026) (#1045), [meetings for AI apps](#meetings-for-ai-apps--30-december-2026) (#1041, #1044) and the [phone cue test page](#phone-cue-test-page--30-december-2026) (#1042). The entries here cover the rest. Nothing here closes a roadmap item.
@@ -240,7 +262,7 @@ What changed for the person (P3, U6, U14):
 
 The only list, also for the entries of 21 to 24 December. Use a built app in an isolated macOS profile, with fictional material and separate authorization. Live sessions use real provider keys and can be billed. Record the build, macOS version and result. The most valuable come first, and each should take one person a few minutes.
 
-The build of 31 December 2026 ([`7cf6de4a`](#picture-screens-touch-and-the-docs-after-1036--31-december-2026)) has every feature that checks 1 to 47 name, so none of them waits for a newer one. None has been done on it. Check 47 also needs a touch-screen computer, and check 48 needs phones and no built app.
+The build of 31 December 2026 ([`7cf6de4a`](#picture-screens-touch-and-the-docs-after-1036--31-december-2026)) has every feature that checks 1 to 47 name, so none of them waits for a newer one. None has been done on it. Check 47 also needs a touch-screen computer, and check 48 needs phones and no built app. In check 21 that build's card says **Kept** after **Keep meeting**, where newer ones say **Meeting saved**. Checks 49 and 50 need a build with #1056, which is not installed.
 
 1. **Crash, then Discard.** With recording on, speak, wait 20 seconds and force TalkQTE to quit. Relaunch and leave **Unsaved meeting found** unanswered. Hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard**: no text or audio of that meeting may remain in the data folder. _Shown only for [a prepared folder](#marks-pairs-search-and-selected-lines--25-december-2026). Still open: a recording that crashes, and the meeting held in between._
 2. **Crash, then Keep.** Do the same, but choose **Keep in Meetings**. The meeting must be listed once, play its audio and not be offered again. _Shown only for a prepared folder. Still open: a recording that crashes, and hearing the audio._
@@ -340,6 +362,11 @@ These came with [touch first](#touch-first-second-round--30-december-2026). The 
 
 47. **Touch.** With cues stopped, tap the companion bar's status area: the reason must be read in the bar without the window changing size, and a waiting cue must not move. The word **Hold** must show on a cue without a press. In **Meetings**, move a meeting with **Move up** and the **Folder** menu. Go through Settings and first run with a finger: no control may be missed.
 48. **The phone cue page.** Follow the [next experiment](mobile.md#next-experiment) with the [phone cue test page](mobile.md#the-phone-cue-test-page) on one iPhone and one Android phone, fill in its record for each, and stop the server afterwards. This needs no built app.
+
+These came with [saved meetings and Settings](#saved-meetings-settings-and-the-docs-after-1049--1-january-2027):
+
+49. **Settings that could not be read.** With TalkQTE quit, copy `settings.json` somewhere safe and cut the original off halfway. Launch: under **Ready for a meeting** the notebook must say that the saved settings could not be read, and **Check settings** must open **Saved settings** with the same words. Change one setting: `settings-unreadable-1.json` must hold the cut file exactly. Choose **Reset settings**: both files must be gone. Quit and put the copy back.
+50. **A saved meeting's page and a key.** With VoiceOver on, open a fictional saved meeting: the title must be read before the actions, and **View transcript** must move to the Transcript heading. In **Settings → Your API keys**, press **Remove key…** for a made-up key: the focus must be on **Keep key**, and the key must stay until **Remove key** is pressed.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

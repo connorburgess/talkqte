@@ -74,7 +74,7 @@ Two teams discuss different budgets in one call. Select the second exchange, rev
 
 A date in today's kept notes differs from last week's. Open the two cited decisions side by side and follow each back to its transcript.
 
-**Why drop it?** Useful in a dispute, but it requires two kept records with cited notes before it helps once.
+**Why drop it?** Useful in a dispute, but it requires two saved meetings with cited notes before it helps once.
 
 **First version** · 3 days · Local. **Proof** · Each citation opens the correct meeting even when the two timestamps match.
 
@@ -98,7 +98,7 @@ Accept 11 only as a fictional offline test. Someone who has never seen the match
 
 ### 9. Since last time
 
-Before a weekly planning call, choose **Link meetings** and select two or more kept records in order. See cited decisions, open questions and actions immediately, newest meeting first, and follow any line back to the words behind it.
+Before a weekly planning call, choose **Link meetings** and select two or more saved meetings in order. See cited decisions, open questions and actions immediately, newest meeting first, and follow any line back to the words behind it.
 
 **Why open it?** See why the venue changed without rereading two transcripts. No pairing is required. Optionally link two entries to mark a change and show both sources. Never infer a change or resolution. The page lists old questions under **Open questions**, as the notes had them.
 

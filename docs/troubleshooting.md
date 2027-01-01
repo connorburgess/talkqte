@@ -102,6 +102,13 @@ Earlier development builds could download a speech model for on-device transcrip
 | The companion sits over something important      | Drag it away with a mouse, or use Settings → Companion position, which offers three corners and top center. Near-camera placement is optional, never automatic.               |
 | A question stays after the conversation moved on | Choose Dismiss. Untouched questions expire on their own; one you held stays until dismissed.                                                                                  |
 
+## Saved settings
+
+| You see                                                                                                        | What to do                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Your saved settings could not be read, so TalkQTE is using its defaults." (or "Some of your saved settings…") | Choose **Check settings** and set your choices again before you start: some defaults are on. The first change keeps the old file beside the new one until **Reset settings**. |
+| "TalkQTE could not read this setting, so it may be on or off"                                                  | Leave Settings and open it again. Until it can be read, it can’t be changed.                                                                                                  |
+
 ## Export
 
 | You see                                                   | What to do                                                                                                               |
@@ -136,7 +143,7 @@ There is no support service for this prototype. Open an issue on the [GitHub rep
 
 Do not include meeting content, transcripts, or recordings. The app writes no diagnostic file. **Settings → Diagnostics → Show diagnostics** shows the app version, your settings, whether each key is set and the fixed codes of what last went wrong, with nothing from a meeting; read it, choose **Copy diagnostics** and paste it into the issue.
 
-While the microphone is listening, choose **Show diagnostics** or **Refresh** to see the current microphone backend. VoiceProcessingIO and CPAL identify the stream delivering input. When macOS falls back to CPAL, the fallback stage (and, when CoreAudio returned an error code, its numeric OSStatus) identifies where opening VoiceProcessingIO ended. A dash means the field is unavailable or inapplicable. Each preview describes the microphone at refresh time. A saved meeting records which backend its capture opened with and shows it in **Meetings** under **Meeting diagnostics**; meetings kept by builds without PR #700 have none. Neither says how much echo was removed; assessing echo suppression requires a separate audio check.
+While the microphone is listening, choose **Show diagnostics** or **Refresh** to see the current microphone backend. VoiceProcessingIO and CPAL identify the stream delivering input. When macOS falls back to CPAL, the fallback stage (and, when CoreAudio returned an error code, its numeric OSStatus) identifies where opening VoiceProcessingIO ended. A dash means the field is unavailable or inapplicable. Each preview describes the microphone at refresh time. A saved meeting records which backend its capture opened with and shows it in **Meetings** under **Meeting diagnostics**; meetings saved by builds without PR #700 have none. Neither says how much echo was removed; assessing echo suppression requires a separate audio check.
 
 On macOS the same preview also shows **Default input device type**, **Default output device type** and **Input and output on one device**: the transport type (such as `builtIn`, `usb`, `bluetooth`, `aggregate` or `virtual`) and nominal sample rate of the default input and output devices, read just before VoiceProcessingIO was tried. No device name is shown. These are shown live only; a saved meeting records the backend, not the devices.
 

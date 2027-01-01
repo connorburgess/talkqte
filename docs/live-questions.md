@@ -172,8 +172,8 @@ Each line has its number, its time in the meeting and its words. A line you name
 - the ticket was used, replaced by a newer review, or belongs to another meeting, a question or a selection;
 - the provider or model changed since the review;
 - another request is out, the two-second gap has not passed, or the 20 sends or $5 are used up;
-- a call that continues this meeting is running or still finishing: one resumed from it, or the session it was kept from (“This meeting’s call is running again… Stop it first.”);
-- a call is starting from the session this meeting was kept from. Until it has started, nothing says whether it resumes this meeting or is a new call, so the message is “A call is starting… Try again in a moment.”;
+- a call that continues this meeting is running or still finishing: one resumed from it, or the session it was saved from (“This meeting’s call is running again… Stop it first.”);
+- a call is starting from the session this meeting was saved from. Until it has started, nothing says whether it resumes this meeting or is a new call, so the message is “A call is starting… Try again in a moment.”;
 - a call that continued this meeting has ended and its new lines are not in the saved meeting: in the moment before the stop writes them, or for as long as that save has failed.
 
 The same refusals are made at review.

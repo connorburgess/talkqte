@@ -30,7 +30,7 @@ Marks and commitments are not sent to the provider: [TalkQTE sends them to no pr
 
 ## On the page
 
-The rundown is the first thing under a saved meeting's title, above **Your notes**. See the [sheet](brand/rundown.html) for every state at 390 px and 1320 px.
+The rundown is the first section of a saved meeting, above **Your notes**. Since 1 January 2027 **View transcript**, the actions and the folder stand between the title and **Your notes**; the sheet was drawn before that, so its place among them is still to be drawn. See the [sheet](brand/rundown.html) for every state at 390 px and 1320 px.
 
 - **Heading row.** **Rundown**, the number of moments and the running time, and one button: **Play rundown**, which becomes **Pause** while it plays.
 - **Moments.** One row each: a play control for that moment when there is audio, the time, the speaker, the caption, and the line's own words under it. The words open the line in the transcript. A moment the person chose says **Marked** or **Commitment**.
@@ -43,7 +43,7 @@ The rundown is the first thing under a saved meeting's title, above **Your notes
 
 ## What it replaces, sits above and reuses
 
-A saved meeting today opens on **Your notes**, then **Focus**, kept **Meeting notes**, **Commitments**, **Cues shown**, **Ask**, **Audio**, **Marks**, shared screens and the transcript.
+Below its [title, details and actions](meeting-history.md#the-top-of-a-saved-meeting), a saved meeting today shows **Your notes**, then **Focus**, kept **Meeting notes**, **Commitments**, **Cues shown**, **Ask**, **Audio**, **Marks**, shared screens and the transcript.
 
 - **Sits above** all of them. It is the only new section.
 - **Is not a summary.** It has no paragraph, no list of decisions or actions and no topics. It claims only that these lines were said. Kept **Meeting notes** stay the one written summary, where they are, and are never used to make a rundown.

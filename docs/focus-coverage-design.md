@@ -90,17 +90,17 @@ The view is quiet. It adds no card, no sound, no cue-slot use, no change of focu
 
 **States, sketched in words.** Each state uses fictional Focus lines:
 
-| State                                      | What the view shows                                                                                                                          |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| No Focus lines                             | Nothing. The view is absent.                                                                                                                 |
-| Before Start                               | The Focus lines as today, with no entries.                                                                                                   |
-| Session running, nothing close yet         | `Confirm the pilot owner` over muted `Nothing found yet`.                                                                                    |
-| Session running, a close line found        | `Agree the launch window` over `Closest so far · 12:04` and `Them: "we could ship the week after the trade fair, if legal is happy"`.        |
-| Focus line edited mid-meeting              | An unchanged line keeps its entry. A new or edited line starts again at `Nothing found yet`.                                                 |
-| Cues paused, live list off, or cues off    | The entries stay as they were, unchanged. The existing status line says the list is paused or off. No separate message.                      |
-| Provider failure (option A only)           | The entries stay as they were. The existing live list status line carries the failure. Transcription and cues continue.                      |
-| Session without a cue provider (rule-only) | Entries only if option C below passes its own check. Otherwise the Focus lines appear as today, without entries.                             |
-| After Stop                                 | The entries stay in the notebook as they ended. They are not saved in a saved meeting, its recovery file, an export, Ask or a notes request. |
+| State                                      | What the view shows                                                                                                                           |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| No Focus lines                             | Nothing. The view is absent.                                                                                                                  |
+| Before Start                               | The Focus lines as today, with no entries.                                                                                                    |
+| Session running, nothing close yet         | `Confirm the pilot owner` over muted `Nothing found yet`.                                                                                     |
+| Session running, a close line found        | `Agree the launch window` over `Closest so far · 12:04` and `Them: "we could ship the week after the trade fair, if legal is happy"`.         |
+| Focus line edited mid-meeting              | An unchanged line keeps its entry. A new or edited line starts again at `Nothing found yet`.                                                  |
+| Cues paused, live list off, or cues off    | The entries stay as they were, unchanged. The existing status line says the list is paused or off. No separate message.                       |
+| Provider failure (option A only)           | The entries stay as they were. The existing live list status line carries the failure. Transcription and cues continue.                       |
+| Session without a cue provider (rule-only) | Entries only if option C below passes its own check. Otherwise the Focus lines appear as today, without entries.                              |
+| After Stop                                 | The entries stay in the notebook as they ended. They are not stored in a saved meeting, its recovery file, an export, Ask or a notes request. |
 
 A brand specimen marked **Designed, not built** is in [docs/brand/index.html](brand/index.html#focus-closest-said). It shows the line states above in fictional text using the shared tokens.
 
