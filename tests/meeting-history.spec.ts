@@ -128,7 +128,9 @@ test('keeping in Ask mode uses the title typed, leaves the application name out 
   await offer(page).getByRole('button', { name: 'Keep meeting' }).click();
   const kept = page.locator('.session-ended-kept');
   await expect(kept).toHaveText('“Orchard review”');
-  await expect(kept).toBeFocused();
+  await expect(
+    page.getByRole('button', { name: 'Open in Meetings' }),
+  ).toBeFocused();
   const [meeting] = await page.evaluate(() => window.historyTest.meetings());
   expect(meeting.title).toBe('Orchard review');
   expect(meeting.application).toBeUndefined();

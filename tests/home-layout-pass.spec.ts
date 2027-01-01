@@ -101,7 +101,7 @@ for (const [size, width, height] of [
     expect(Math.abs(startBox.x + startBox.width - strip)).toBeLessThanOrEqual(
       1,
     );
-    // Same row: their centres line up (Start is the taller, primary button).
+    // Same row: their centres line up.
     const centre = (box: { y: number; height: number }) =>
       box.y + box.height / 2;
     expect(Math.abs(centre(resumeBox) - centre(startBox))).toBeLessThanOrEqual(
@@ -126,8 +126,5 @@ for (const [size, width, height] of [
       .locator('.session-details-disclosure > summary')
       .boundingBox())!;
     expect(endedSummaryBox.height).toBeGreaterThanOrEqual(24);
-    await expect(sessionStrip.locator('.session-ended-meta')).not.toHaveText(
-      /^\s*·/,
-    );
   });
 }

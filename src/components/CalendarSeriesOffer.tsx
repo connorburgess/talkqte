@@ -167,7 +167,8 @@ export function CalendarSeriesOffer({
         <div className="calendar-series-actions">
           <button
             type="button"
-            className="primary-button"
+            // After Stop the page's one main button is about the meeting.
+            className={afterStop ? 'secondary-button' : 'primary-button'}
             onKeyDown={dropHeldPress}
             onClick={(event) =>
               press(

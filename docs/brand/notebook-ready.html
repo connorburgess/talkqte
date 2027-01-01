@@ -380,16 +380,9 @@
                 <div class="session-heading-row">
                   <h1>Live session ended</h1>
                   <span class="session-badge is-saved">Saved</span>
-                  <span class="session-ended-meta">
-                    <span aria-hidden="true">·</span>
-                    <span class="session-ended-kept"
-                      >“Fictional welcome guide sync”</span
-                    >
-                    <span aria-hidden="true">·</span>
-                    <button type="button" class="text-button session-open-kept">
-                      Open in Meetings
-                    </button>
-                  </span>
+                  <span class="session-ended-kept"
+                    >“Fictional welcome guide sync”</span
+                  >
                 </div>
                 <p class="session-ended-echo">
                   3 likely echo lines hidden from cues — review in Transcript.
@@ -413,13 +406,16 @@
             <div class="session-actions">
               <div class="session-start-group">
                 <div class="session-start-buttons">
+                  <button type="button" class="primary-button">
+                    Open in Meetings
+                  </button>
                   <button type="button" class="secondary-button export-button">
                     Export Markdown…
                   </button>
                   <button type="button" class="secondary-button">
                     Resume this meeting
                   </button>
-                  <button type="button" class="primary-button">
+                  <button type="button" class="secondary-button">
                     Start live session
                   </button>
                 </div>
@@ -443,7 +439,7 @@
                 questions.
               </p>
               <div class="meeting-notes-controls">
-                <button type="button" class="primary-button">
+                <button type="button" class="secondary-button">
                   Generate notes
                 </button>
                 <div class="meeting-notes-choice">
@@ -529,6 +525,43 @@
                   >
                 </button>
               </div>
+            </div>
+            <div class="version-specimen-card">
+              <p>
+                Update available at 760px and narrower: a dot on Settings, named
+                “Update available”
+              </p>
+              <button
+                type="button"
+                class="nav-item"
+                style="position: relative; width: 44px; padding: 9px"
+                aria-label="Settings Update available"
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <circle cx="12" cy="12" r="8" stroke-dasharray="4 2.3" />
+                </svg>
+                <span
+                  aria-hidden="true"
+                  style="
+                    position: absolute;
+                    top: calc(50% - 13px);
+                    left: calc(50% + 4px);
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 50%;
+                    background: var(--accent-ink);
+                  "
+                ></span>
+              </button>
             </div>
             <div class="version-specimen-card">
               <p>Modified working tree</p>

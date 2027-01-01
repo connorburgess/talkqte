@@ -498,6 +498,62 @@ fn a_failed_update_waits_with_its_audio_when_another_meeting_starts() {
     }
 }
 
+/// The ended page's own button saves the resumed part, whatever the setting.
+#[test]
+fn a_failed_update_can_be_saved_from_the_ended_page() {
+    let retry = |app: &App| {
+        let session = app.state.0.lock().unwrap().engine.history_session();
+        retry_resumed_update(
+            &app.store,
+            &app.state,
+            &app.keeping,
+            &app.recordings,
+            session,
+        )
+    };
+    for mode in MODES {
+        let (app, id, second) = failed_update(mode);
+        let lines = || {
+            let saved = app.store.open_meeting(&id).unwrap().content;
+            saved.transcript.len()
+        };
+        let before = (said(&app), lines());
+        // Refused again: it still waits, and the companion's card is as it was.
+        app.store.fail_next_summary_commit_for_test(&id);
+        let told = retry(&app).unwrap_err();
+        assert!(told.contains("It waits on"), "{told}");
+        assert_eq!((said(&app), lines()), before, "{mode:?}");
+        assert!(ended_unsaved(&app.store, &app.state.0.lock().unwrap().engine).0);
+
+        assert_eq!(retry(&app).unwrap().id, id, "{mode:?}");
+        assert_eq!(lines(), before.1 + 1, "{mode:?}");
+        assert_eq!(audio(&app.root(), &id), (vec![0, second], vec![]));
+        assert_eq!(app.store.list(None).meetings.len(), 1);
+        let app = relaunched(app, mode);
+        assert_eq!(on_screen(&app), NOTHING, "{mode:?}");
+    }
+}
+
+/// Deleted meanwhile, it is not brought back by the button.
+#[test]
+fn a_failed_update_of_a_meeting_deleted_since_is_not_saved_into_a_new_one() {
+    let (app, id, _) = failed_update(AfterSessionKeep::Off);
+    let session = app.state.0.lock().unwrap().engine.history_session();
+    app.store.delete(&id).unwrap();
+    let told = retry_resumed_update(
+        &app.store,
+        &app.state,
+        &app.keeping,
+        &app.recordings,
+        session,
+    )
+    .unwrap_err();
+    assert_eq!(told, message(Error::Missing));
+    assert!(app.store.list(None).meetings.is_empty());
+    let engine = &app.state.0.lock().unwrap().engine;
+    assert!(engine.deleted_continuation());
+}
+
 #[test]
 fn an_unanswered_ask_is_left_whether_or_not_an_older_offer_waits() {
     for older in [false, true] {

@@ -935,17 +935,19 @@ pub(crate) async fn keep_meeting_in_history(
         })
         .await?;
     }
-    let (session, content, allowance) = {
+    let (session, kept) = {
         let state = app.state::<AppState>();
         let runtime = state.0.lock().map_err(|_| "The notebook is unavailable.")?;
+        let session = runtime.engine.history_session();
         if runtime.engine.resumed_kept().is_some() {
-            return Err("This continuation can only update its original meeting.".into());
+            (session, None)
+        } else {
+            let kept = runtime
+                .engine
+                .keepable_with_allowance(include_application)
+                .ok_or("Only a live session that has ended, with a transcript, can be saved.")?;
+            (session, Some(kept))
         }
-        let (content, allowance) = runtime
-            .engine
-            .keepable_with_allowance(include_application)
-            .ok_or("Only a live session that has ended, with a transcript, can be saved.")?;
-        (runtime.engine.history_session(), content, allowance)
     };
     {
         let keeping = app.state::<Keeping>();
@@ -962,6 +964,36 @@ pub(crate) async fn keep_meeting_in_history(
         }
     }
     let worker = app.clone();
+    let Some((content, allowance)) = kept else {
+        let result = blocking(&app, move |store| {
+            retry_resumed_update(
+                store,
+                &worker.state::<AppState>(),
+                &worker.state::<Keeping>(),
+                crate::recording_lifecycle::state(),
+                session,
+            )
+        })
+        .await?;
+        if result.is_ok() {
+            drop_prepared_after_keep(&app, session);
+        }
+        if let Ok(mut runtime) = app.state::<AppState>().0.lock() {
+            if result.is_ok()
+                && runtime
+                    .end_prompt
+                    .as_ref()
+                    .is_some_and(|prompt| prompt.session == session)
+            {
+                runtime.end_prompt = None;
+            }
+            crate::publish(&app, &mut runtime);
+        }
+        // Also when it was refused: the meeting can have been deleted.
+        let _ = app.emit_to("main", "meeting-history:changed", ());
+        crate::companion::refresh(&app);
+        return result;
+    };
     let (summary, _) = blocking(&app, move |store| {
         let state = worker.state::<AppState>();
         let mut runtime = state.0.lock().map_err(|_| message(Error::Unreadable))?;
@@ -2492,6 +2524,46 @@ fn update_resumed_meeting_in(
             Some(StopOutcome::ResumedFailed)
         }
     }
+}
+
+/// Saves the resumed part again after its update failed: the same update Stop
+/// tried, as it can only go into the meeting it continues.
+fn retry_resumed_update(
+    store: &Store,
+    state: &AppState,
+    keeping: &Keeping,
+    recordings: &Mutex<crate::recording_lifecycle::State>,
+    session: u64,
+) -> Result<Summary, String> {
+    let unavailable = || message(Error::Unreadable);
+    let shown = {
+        let runtime = state.0.lock().map_err(|_| unavailable())?;
+        if runtime.engine.history_session() != session {
+            return Err(message(Error::Revision));
+        }
+        runtime.end_prompt.clone()
+    };
+    let outcome = update_resumed_meeting_in(store, state, keeping, recordings, session);
+    if outcome == Some(StopOutcome::Kept) {
+        let id = keeping
+            .0
+            .lock()
+            .ok()
+            .and_then(|keeping| keeping.kept.as_ref().map(|kept| kept.id.clone()))
+            .ok_or_else(unavailable)?;
+        return store
+            .open_meeting(&id)
+            .map(|meeting| meeting.summary())
+            .map_err(message);
+    }
+    let mut runtime = state.0.lock().map_err(|_| unavailable())?;
+    if runtime.engine.deleted_continuation() {
+        return Err(message(Error::Missing));
+    }
+    // The page that asked says why. The companion's card stays as it was.
+    let error = runtime.end_prompt.take().and_then(|prompt| prompt.error);
+    runtime.end_prompt = shown;
+    Err(error.unwrap_or_else(unavailable))
 }
 
 /// The recovery file's contents for `engine`'s session so far, if it has

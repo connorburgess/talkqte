@@ -531,7 +531,7 @@ test('The keyboard follows a slow start and a slow resume', async ({
   await expect(button(page, 'Keep the meeting going')).toBeFocused();
   await button(page, /^End (and save|meeting)$/).focus();
   await page.keyboard.press('Enter');
-  await expect(button(page, 'Start live session')).toBeFocused();
+  await expect(button(page, 'Open in Meetings')).toBeFocused();
   const resume = button(page, 'Resume this meeting');
   await expect(resume).toBeEnabled();
   await resume.focus();

@@ -7784,6 +7784,41 @@
               </div>
               <div class="panel-row">
                 <div>
+                  <div class="panel-h2">Ready for a meeting</div>
+                  <p class="panel-muted">
+                    After a call without lines or notes: That session had no
+                    transcript lines or notes, so no meeting was saved.
+                  </p>
+                  <p class="panel-muted">
+                    After such a resumed part: The resumed part had no transcript
+                    lines or notes, so no transcript was added.
+                  </p>
+                </div>
+                <div class="nb-session-actions">
+                  <span class="nb-btn-primary">▶ Start live session</span>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <div class="panel-h2">No session yet</div>
+                  <p class="panel-muted">
+                    No live session. Mic check is on; nothing is recorded or
+                    transcribed.
+                  </p>
+                </div>
+                <div>
+                  <div class="nb-session-actions">
+                    <span class="nb-btn-primary" style="opacity: 0.55"
+                      >▶ Start live session</span
+                    >
+                  </div>
+                  <p class="panel-muted">
+                    Start is available once the microphone check stops.
+                  </p>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
                   <div class="panel-h2">No session yet</div>
                   <p class="panel-muted">
                     Nothing is captured. Add your Anthropic API key in Settings
@@ -7882,21 +7917,52 @@
                     return home or quit.
                   </p>
                   <p class="panel-muted">
-                    After a failed save: Not saved — a copy stays on this Mac
-                    until you save or discard it.
+                    While a save is offered below, Keep meeting is the page’s
+                    one black button. Without that offer it is Export Markdown….
+                  </p>
+                </div>
+                <div class="nb-session-actions">
+                  <span class="nb-btn-primary">↗ Export Markdown…</span
+                  ><span class="nb-btn">↺ Resume this meeting</span
+                  ><span class="nb-btn">▶ Start live session</span>
+                </div>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <div class="panel-h2">Live session ended · In memory</div>
+                  <p class="panel-muted">
+                    After a failed save, under every setting: Not saved — a copy
+                    stays on this Mac until you save or discard it.
+                  </p>
+                  <strong class="panel-h3">Keep this meeting?</strong>
+                  <p class="panel-muted">
+                    Directly under the session, before the notes card. A resumed
+                    part reads Keep the resumed part? Updates the saved meeting
+                    it continues. Its buttons are Update saved meeting and
+                    Discard….
+                  </p>
+                  <div class="nb-session-actions">
+                    <span class="nb-btn-primary">Keep meeting</span
+                    ><span class="nb-btn">Discard…</span>
+                  </div>
+                  <p class="panel-muted">
+                    Footer: An unencrypted recovery copy stays on this Mac until
+                    you save or discard it. It doesn’t include later changes.
                   </p>
                 </div>
                 <div class="nb-session-actions">
                   <span class="nb-btn">↗ Export Markdown…</span
                   ><span class="nb-btn">↺ Resume this meeting</span
-                  ><span class="nb-btn-primary">▶ Start live session</span>
+                  ><span class="nb-btn">▶ Start live session</span>
                 </div>
               </div>
               <div class="panel-row">
                 <div>
                   <div class="panel-h2">Live session ended · Saved</div>
+                  <p class="panel-muted">“Greenhouse rota”</p>
                   <p class="panel-muted">
-                    “Greenhouse rota” · Open in Meetings
+                    Open in Meetings takes the keyboard after Stop, and is the
+                    page’s one black button.
                   </p>
                   <p class="panel-muted">
                     On a touch screen the Notebook breadcrumb, Session details
@@ -7904,9 +7970,10 @@
                   </p>
                 </div>
                 <div class="nb-session-actions">
-                  <span class="nb-btn">↗ Export Markdown…</span
+                  <span class="nb-btn-primary">Open in Meetings</span
+                  ><span class="nb-btn">↗ Export Markdown…</span
                   ><span class="nb-btn">↺ Resume this meeting</span
-                  ><span class="nb-btn-primary">▶ Start live session</span>
+                  ><span class="nb-btn">▶ Start live session</span>
                 </div>
               </div>
             </article>
@@ -8147,7 +8214,8 @@
                 <span class="sk-btn-primary">Keep in Meetings</span>
                 <span class="sk-btn-secondary">Discard</span>
                 <p class="panel-muted">
-                  The offer stands 16px under the calendar. Each new offer
+                  The offer stands directly under the session, 16px above the
+                  calendar. Each new offer
                   starts at its heading, with the amber focus ring when the
                   keyboard is in use, and with a separate decision. Only a retry
                   shows the earlier error.
@@ -8225,7 +8293,7 @@
                 <div>
                   <strong class="panel-h3">Live session ended · Saved</strong>
                   <p class="panel-muted">
-                    “Greenhouse rota” · Open in Meetings
+                    “Greenhouse rota”
                   </p>
                   <p class="panel-muted" role="status">
                     This session’s audio wasn’t saved.
@@ -8236,7 +8304,7 @@
                 <div>
                   <strong class="panel-h3">Live session ended · Saved</strong>
                   <p class="panel-muted">
-                    “Greenhouse rota” · Open in Meetings
+                    “Greenhouse rota”
                   </p>
                   <p class="panel-muted" role="status">
                     This session’s audio isn’t in the meeting yet. TalkQTE will
@@ -11898,7 +11966,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     context, cues and audio are excluded.
                   </p>
                   <div class="sk-actions">
-                    <span class="sk-btn-primary">Generate notes</span
+                    <span class="sk-btn">Generate notes</span
                     ><span class="sk-check"
                       ><span class="sk-check-box"></span>Include my notes</span
                     >
