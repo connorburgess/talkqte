@@ -29,7 +29,7 @@ URLs, descriptions, locations, attendees, or the live session's meeting title.
 
 **Prepare session** opens the notebook with an editable default meeting title;
 it does not start capture. **Start live session** then uses that title for the
-local session and kept-meeting record. **Clear** explicitly starts without the
+local session and saved-meeting record. **Clear** explicitly starts without the
 calendar title. Starting directly from the notebook while an offer is visible
 also uses the matched title. Calendar access does not itself send titles to transcription or cue providers.
 A title kept with a session can later accompany explicitly approved saved context. Turning Calendar prompts off clears the native pending title and offer.
@@ -53,7 +53,7 @@ The next readiness blocker is a separately authorized native acceptance run with
 a fictional calendar and provider dispatch disabled: verify first permission
 request, denial and later recovery, relaunch with the toggle off/on, event edits
 and recurring occurrences, focus-preserving companion presentation at standard and
-large sizes, and the title in a local kept meeting. Check macOS 14+ full access
+large sizes, and the title in a local saved meeting. Check macOS 14+ full access
 and the legacy authorization fallback on a supported older OS. No roadmap
 capability is marked complete by this implementation or its browser fixtures.
 

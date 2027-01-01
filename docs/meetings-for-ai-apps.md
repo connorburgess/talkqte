@@ -1,13 +1,13 @@
 # Meetings for AI apps (built, off until a person turns it on)
 
-The goal: in Claude Desktop, Claude Code or another app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a person adds TalkQTE once and then asks "what did we decide in Tuesday's supplier call?" The app reads only the kept meetings that person chose to share with it.
+The goal: in Claude Desktop, Claude Code or another app that speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), a person adds TalkQTE once and then asks "what did we decide in Tuesday's supplier call?" The app reads only the saved meetings that person chose to share with it.
 
-**Status, 31 December 2026.** Both halves are built and tested with made-up meetings: the Rust side that answers, and the two controls a person presses. It is off until someone turns it on in **Settings → Meetings & storage → AI apps** and then ticks **AI apps can read this meeting** on a kept meeting. One real MCP client without any AI model, the official MCP Inspector, was run against a debug build on made-up meetings and got the right answers in both generations of the protocol ([the client check](#the-client-check)). **No AI app has been connected**, on any computer. The build installed on one Mac on 31 December has both halves, but only `talkqte mcp` with its input closed was run in it: it ended with status 0 and printed nothing, and with no request it reads no setting and no meeting.
+**Status, 31 December 2026.** Both halves are built and tested with made-up meetings: the Rust side that answers, and the two controls a person presses. It is off until someone turns it on in **Settings → Meetings & storage → AI apps** and then ticks **AI apps can read this meeting** on a saved meeting. One real MCP client without any AI model, the official MCP Inspector, was run against a debug build on made-up meetings and got the right answers in both generations of the protocol ([the client check](#the-client-check)). **No AI app has been connected**, on any computer. The build installed on one Mac on 31 December has both halves, but only `talkqte mcp` with its input closed was run in it: it ended with status 0 and printed nothing, and with no request it reads no setting and no meeting.
 
 | Built                                                                              | Not checked                                                              |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `talkqte mcp`: the same executable, started without the app, answering three tools | An AI app of any name, and what it does with the entry                   |
-| The switch in Settings and the tick box on a kept meeting, both off by default     | The installed app: the switch, the path it shows, and a client beside it |
+| The switch in Settings and the tick box on a saved meeting, both off by default    | The installed app: the switch, the path it shows, and a client beside it |
 | The entry to copy into an AI app, with this computer's path of TalkQTE             | A release build, a signed bundle                                         |
 | Tests of every rule on this page, on macOS; CI runs them on Windows and Linux too  | Windows outside CI's debug build; a screen reader; a phone or tablet     |
 
@@ -30,7 +30,7 @@ It is not a server that listens. An AI app starts it as its own child process an
 | Switch            | Where it is kept                                    | While it is off                                                                              |
 | ----------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | The whole feature | `meetingsForAiAppsOn` in `settings.json`            | Every tool answers with one sentence and nothing else                                        |
-| One kept meeting  | `sharedWithAiApps` in that meeting's `meeting.json` | The meeting is not listed, read or searched, and its ID answers like one that does not exist |
+| One saved meeting | `sharedWithAiApps` in that meeting's `meeting.json` | The meeting is not listed, read or searched, and its ID answers like one that does not exist |
 
 Both are read from disk again **at every tool call**. A change in the app therefore applies to the AI app's next request, without restarting the AI app. A test turns each off and on between two calls of one running process.
 
@@ -76,7 +76,7 @@ All three only read. Each answer is JSON in one text block.
 
 ## What the switch does and does not protect
 
-Kept meetings are **unencrypted files** in TalkQTE's data folder ([kept meetings](meeting-history.md)). Any program that runs as this person can already read all of them, shared or not, without TalkQTE. And any such program can start `talkqte mcp`.
+Saved meetings are **unencrypted files** in TalkQTE's data folder ([saved meetings](meeting-history.md)). Any program that runs as this person can already read all of them, shared or not, without TalkQTE. And any such program can start `talkqte mcp`.
 
 So the two switches are **not a lock**. What they do:
 
@@ -173,7 +173,7 @@ Only the notebook window may call them (`capabilities/main.json`). The companion
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `meetings_for_ai_apps_status`          | Whether the feature is on, whether it can be changed and if not why (a lab run, a newer settings file, no folder), and the path of the running executable |
 | `set_meetings_for_ai_apps`             | Turns it on or off in `settings.json`. If the file cannot be written, nothing changes and the command says so                                             |
-| `set_kept_meeting_shared_with_ai_apps` | Shares one kept meeting, or stops that. Refuses an ID that is no meeting's                                                                                |
+| `set_kept_meeting_shared_with_ai_apps` | Shares one saved meeting, or stops that. Refuses an ID that is no meeting's                                                                               |
 
 A meeting's flag is read with the meeting: `kept_meetings` and `open_kept_meeting` return `sharedWithAiApps` when it is on.
 
@@ -190,7 +190,7 @@ See the rows in the [release path](release-path.md#going-back-to-an-older-build)
 | Settings → Meetings & storage, AI apps | One switch, off. Beside it, before it is turned on: sharing is with every AI app or other program on this computer that is given the entry; an AI app may send what it reads to its own AI provider under the person's own account; what was read cannot be taken back; turning it off stops AI apps reading from their next request on. No second question |
 | The same place, while on               | How many meetings are shared, **Choose in Meetings**, and **Connect an AI app**: the entry, **Copy entry**, and the sentence that TalkQTE changes no other app's settings                                                                                                                                                                                   |
 | The same place, while off              | If meetings were ticked before: how many, and that turning it on shares them again                                                                                                                                                                                                                                                                          |
-| A kept meeting, only while it is on    | One tick box under the meeting's details, **AI apps can read this meeting**, and the mark **AI apps can read** beside its date. No button is added to the meeting's actions                                                                                                                                                                                 |
+| A saved meeting, only while it is on   | One tick box under the meeting's details, **AI apps can read this meeting**, and the mark **AI apps can read** beside its date. No button is added to the meeting's actions                                                                                                                                                                                 |
 | The Meetings list, only while it is on | The same mark on each shared meeting. Sharing is not changed from the list                                                                                                                                                                                                                                                                                  |
 
 - **The controls show what is saved, not what was pressed.** The switch and the tick move when Rust answers. While a change is being saved they show the earlier state, and a second press during it, or within half a second after it, is taken for the same press.

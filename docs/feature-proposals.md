@@ -134,7 +134,7 @@ During wrap-up, review an action beside its quote, correct who promised what and
 
 Someone remembers that a deposit was mentioned, but not in which call. Search **Meetings**, see the line in each match and open the meeting there.
 
-**First version built** (approved 25 December 2026; fictional Rust and Chromium/WebKit tests only). Results come from the existing word search, on this Mac, with nothing new stored. A result that no longer matches its meeting is refused rather than opened elsewhere. VoiceOver, the installed app and use with real meetings remain open. See [kept meetings](meeting-history.md).
+**First version built** (approved 25 December 2026; fictional Rust and Chromium/WebKit tests only). Results come from the existing word search, on this Mac, with nothing new stored. A result that no longer matches its meeting is refused rather than opened elsewhere. VoiceOver, the installed app and use with real meetings remain open. See [saved meetings](meeting-history.md).
 
 ### 11. Meeting memory · research only
 
@@ -224,7 +224,7 @@ Open last week's fair planning call. At the top are four moments: who said what,
 
 **Why open it?** See how a meeting went without rereading it, from moments that can each be checked against their line. Proposed by the owner on 30 December 2026.
 
-**Designed, not built.** Three to five real moments of a kept meeting, with no generated voice, picture or video. Marks and commitments come first and can make one with no provider request; otherwise one request chooses the rest. See the [design](rundown-design.md) and its [specimen sheet](brand/rundown.html). **U19** in the [roadmap](../ROADMAP.md#first-usable-version).
+**Designed, not built.** Three to five real moments of a saved meeting, with no generated voice, picture or video. Marks and commitments come first and can make one with no provider request; otherwise one request chooses the rest. See the [design](rundown-design.md) and its [specimen sheet](brand/rundown.html). **U19** in the [roadmap](../ROADMAP.md#first-usable-version).
 
 **Proof and stop** · A blind replay on invented and public meetings, with the bars set first: at least 60% of chosen moments among those a blind judge marked as important, at most 5% of captions wrong or misleading, and at most $0.01 per meeting hour. Not run. It is not on by default until that passes.
 

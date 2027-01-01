@@ -476,7 +476,7 @@ including its overlap.
 - **Usage.** List requests count in the session's usage line ("N cue requests
   and M list updates") and in the spend estimate.
 - **After the session.** The notebook can still show a final topic that
-  arrives after Stop. A kept meeting and a recovery file each contain the
+  arrives after Stop. A saved meeting and a recovery file each contain the
   list as it stood when that copy was saved, including the times of cited
   lines. A late reply alone does not rewrite either copy. If the meeting
   was saved automatically, its list can therefore differ from the notebook.

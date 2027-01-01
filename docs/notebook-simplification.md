@@ -78,7 +78,7 @@ Following the owner's brand selection, the app adopted Direction C on a white ba
 
 ### First-run onboarding and provider keys — 23 November 2026
 
-The four-step onboarding flow (`src/components/Onboarding.tsx`) shares the single provider-keys surface (`src/components/ProviderKeys.tsx`, `src/lib/providerKeys.ts`) with **Settings → Your API keys** in Direction C, alongside Direction C styling for the export dialog's kept-meeting controls (`src/components/KeepMeetingChoice.tsx`). Builds without the Rust key commands never open onboarding automatically. See [First-run onboarding and provider keys](onboarding.md).
+The four-step onboarding flow (`src/components/Onboarding.tsx`) shares the single provider-keys surface (`src/components/ProviderKeys.tsx`, `src/lib/providerKeys.ts`) with **Settings → Your API keys** in Direction C, alongside Direction C styling for the export dialog's saved-meeting controls (`src/components/KeepMeetingChoice.tsx`). Builds without the Rust key commands never open onboarding automatically. See [First-run onboarding and provider keys](onboarding.md).
 
 | Before a session, ordinary build                                                  | Live session, development build, Cue processing not yet approved                               |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |

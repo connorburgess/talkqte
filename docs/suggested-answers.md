@@ -2,7 +2,7 @@
 
 Status: design, 13 December 2026, roadmap item **U13**. Nothing here is built. A blind replay check on recorded meetings was run before any build. It was **inconclusive for every reach level**, and what it did show points against the design as prompted, so no level may be offered yet ([result](#blind-replay-result-13-december-2026)). At the present speed an answer offered by itself would also come too late ([speed check](#speed-check-settled-without-a-run-30-december-2026)). This page describes what would be built; it is not a claim about the app today.
 
-When a question is put to the person during a call, the companion shows a short suggested answer drawn from their prep notes, their kept meetings, the call so far and the model's general knowledge, with a line saying where it came from. When it does not know, it shows nothing. A **Reach** setting decides how widely it looks for things to suggest, from questions put to the person up to topics being discussed that were not put to them.
+When a question is put to the person during a call, the companion shows a short suggested answer drawn from their prep notes, their saved meetings, the call so far and the model's general knowledge, with a line saying where it came from. When it does not know, it shows nothing. A **Reach** setting decides how widely it looks for things to suggest, from questions put to the person up to topics being discussed that were not put to them.
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -10,7 +10,7 @@ When a question is put to the person during a call, the companion shows a short 
 │ The pilot covers the two Leeds depots, start │
 │ date 3 March.                                │
 │ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬░░░░░░░░░░░░░░░ │
-│ FROM YOUR PREP NOTES · KEPT MEETING 2 DEC    │
+│ FROM YOUR PREP NOTES · SAVED MEETING 2 DEC   │
 └──────────────────────────────────────────────┘
 ```
 
@@ -20,7 +20,7 @@ When a question is put to the person during a call, the companion shows a short 
 
 - **"Asked you" (U4).** When a line puts a question to the person by name, the engine raises an "Asked you" card that stays 45 s (`ASKED_MS`) with no countdown. The name comes from Settings. The rule is `asked_of` in `src-tauri/src/engine.rs`: the name opens the sentence ("Robin, can you take the draft?"), closes it ("What do you think, Robin?"), or opens a question without a comma ("Robin how many came?"). A line that only names the person raises "Mentioned you" instead, if that is switched on. The card shows the question; it never suggests an answer.
 - **Ask.** The person types a question; **Send** shares it with the whole available transcript and up to three earlier exchanges with their chosen provider and own key (`src-tauri/src/meeting_qa.rs`, `meeting_qa_commands.rs`). Answers must cite transcript line IDs, which Rust checks. Each question reserves at most $1.00, within 20 sends and $5 per session, with a 30-second deadline. Ask never looks at other meetings, notes or prior context ([details](live-questions.md)).
-- **Prior context.** Kept meetings can be selected as prior context, but only their notes go (never their transcripts), and they reach a cue provider only after the person ticks them in the processing review ([privacy](../PRIVACY.md#current-prototype)).
+- **Prior context.** Saved meetings can be selected as prior context, but only their notes go (never their transcripts), and they reach a cue provider only after the person ticks them in the processing review ([privacy](../PRIVACY.md#current-prototype)).
 - **No key press.** The companion cannot take focus, and the app registers no global keyboard shortcut today.
 
 ## Triggers
@@ -47,7 +47,7 @@ Only a level that passes its own blind check may be offered. The [result below](
 
 - **The call so far:** the transcript from the start, up to about 24,000 characters, then the earliest lines are dropped with a note saying so. The question is the last line. Lines carry their speaker labels, so the model can tell the person's own lines from others'. Cue requests today send only `Speaker`, so this is a change the processing review would have to name. The replay check used the transcripts' speaker names.
 - **Prep notes:** the session's working notes and Focus lines, numbered.
-- **Kept meetings:** up to six short excerpts (a line and its neighbours) from the person's kept meetings, found on this computer by word overlap with the question; no model is used to find them. This would be the first feature to send words from other meetings' transcripts to a provider (prior context sends notes only), so it would need its own line in the processing review and its own off switch.
+- **Saved meetings:** up to six short excerpts (a line and its neighbours) from the person's saved meetings, found on this computer by word overlap with the question; no model is used to find them. This would be the first feature to send words from other meetings' transcripts to a provider (prior context sends notes only), so it would need its own line in the processing review and its own off switch.
 - **General knowledge:** the model's own, labelled as such on the card.
 - **The person's name**, so the model knows who it is helping.
 - **Web search:** never by default. A separate setting, off until enabled, would let the provider search the web for questions the material does not settle; the card then says "From the web" and names the site. Web search is not part of the replay check and would need its own check.
@@ -56,7 +56,7 @@ Nothing else: no audio, no imported notes the person has not ticked, no calendar
 
 ## The card's source line
 
-The model must list what it relied on (`P` prep note, `K` kept-meeting excerpt, `C` a line of this call by time, `G` general knowledge). Rust checks each tag before anything is shown: a prep note or excerpt number that was not supplied, a call time that is not a line at or before the question, or an answer over 40 words withholds the card. The source row then reads, for example, "From your prep notes · Kept meeting 2 Dec" or "General knowledge, not from your notes". A checked tag shows that the source was supplied, not that the answer is true.
+The model must list what it relied on (`P` prep note, `K` saved-meeting excerpt, `C` a line of this call by time, `G` general knowledge). Rust checks each tag before anything is shown: a prep note or excerpt number that was not supplied, a call time that is not a line at or before the question, or an answer over 40 words withholds the card. The source row then reads, for example, "From your prep notes · Saved meeting 2 Dec" or "General knowledge, not from your notes". A checked tag shows that the source was supplied, not that the answer is true.
 
 ## Abstaining
 
@@ -76,11 +76,11 @@ Either way the card shows nothing; an "Asked you" card still shows the question.
 
 | What                                                           | Where                                     | When                                                |
 | -------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------- |
-| Call so far, prep notes, kept-meeting excerpts, name, question | The person's chosen cue provider, own key | Only with **Suggested answers** on, on each trigger |
+| Call so far, prep notes, saved-meeting excerpts, name, question | The person's chosen cue provider, own key | Only with **Suggested answers** on, on each trigger |
 | The search query                                               | The cue provider's web search tool        | Only with **Web search for suggestions** also on    |
 | Audio                                                          | The transcription provider only, as today | Unchanged                                           |
 
-Both settings are off until the person turns them on, and the processing review names them before a session starts. Turning cues off or pausing them stops suggestions. A request already sent cannot be recalled. Suggestions are kept in memory only and are not saved with a kept meeting or exported.
+Both settings are off until the person turns them on, and the processing review names them before a session starts. Turning cues off or pausing them stops suggestions. A request already sent cannot be recalled. Suggestions are kept in memory only and are not saved with a saved meeting or exported.
 
 ## How it relates to Ask and "Asked you"
 

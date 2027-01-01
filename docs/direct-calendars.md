@@ -340,7 +340,7 @@ calendar event is the person's own notebook content. A selected meeting keeps
 its title; its notes, focus and session type stay in `prepared-meetings.json`
 (which holds no title, time, link or calendar ID, keyed by a hash) until they
 are saved, 30 days after the meeting, **Delete all meetings** or **Reset
-settings**; and a kept meeting keeps the calendar title it was saved under until
+settings**; and a saved meeting keeps the calendar title it was saved under until
 the person renames or deletes it.
 
 **Retention.**
@@ -356,7 +356,7 @@ the person renames or deletes it.
   at Stop, on preparing another event, on Disconnect and when the setting is
   turned off (existing tests in `speaker_name_suggestions` and `lib.rs`).
 - A calendar event's title becomes the default title of a session prepared
-  from it, and so the saved title of a kept meeting (auto-save included) and of
+  from it, and so the saved title of a saved meeting (auto-save included) and of
   `recovery.json` while the session runs. It is kept like any meeting title.
 
 **What leaves the Mac.**
@@ -377,7 +377,7 @@ the person renames or deletes it.
   of that Ask conversation; neither builder takes a title or attendees. A
   **Teammate** or **External** label the person accepts is a speaker name and
   goes where speaker names go.
-- *Exports:* the Markdown export of a kept meeting starts with its title, so a
+- *Exports:* the Markdown export of a saved meeting starts with its title, so a
   calendar title appears there; the person reviews the export and chooses where
   to save it. No attendee data is exported.
 - *Companion and diagnostics:* the companion snapshot carries no meeting title
