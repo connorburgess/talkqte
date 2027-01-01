@@ -106,7 +106,7 @@ test('a summary answer shows what the checker removed; an unchecked answer says 
   );
   await alert.getByRole('button', { name: 'Write meeting notes' }).click();
   await expect(
-    page.getByRole('heading', { name: 'Regenerate meeting notes' }),
+    page.getByRole('heading', { name: 'Generate meeting notes' }),
   ).toBeFocused();
   expect(
     await page.evaluate(
