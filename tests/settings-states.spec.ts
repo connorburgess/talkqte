@@ -1,7 +1,7 @@
 // Settings in the states a person meets when something is wrong: a choice that
 // could not be read or saved, a check that is waiting, an update that waits.
 // Fictional data only.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { standIn, startLive } from './fixtures/stand-in';
 
 const REFUSED = 'Fictional refusal: nothing was saved.';
@@ -35,6 +35,17 @@ const refuse = (page: Page, commands: string[]) =>
 
 const region = (page: Page, name: string) =>
   page.getByRole('region', { name, exact: true });
+
+/** The colour a token has on this page, as the browser reports colours. */
+const ink = (page: Page, token: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  }, token);
 
 const noOverflow = async (page: Page) =>
   expect(
@@ -243,5 +254,69 @@ test('saved meetings that could not be counted leave the setting and Delete all 
   await expect(remove).toBeEnabled();
   await expect(remove).toHaveAccessibleDescription(
     'Your saved meetings could not be counted just now.',
+  );
+});
+
+test('a refusal is drawn in the error ink', async ({ page }) => {
+  await standIn(page, '/?live&keys=set');
+  let danger = '';
+  const isRefusal = async (alert: Locator) => {
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveCSS('color', danger);
+  };
+  await refuse(page, [
+    'set_call_prompt',
+    'set_calendar_prompts',
+    'set_cue_running_list',
+    'provider_keys_status',
+    'check_for_updates',
+  ]);
+  await openSection(page, 'Providers & keys');
+  danger = await ink(page, '--danger');
+  await isRefusal(
+    region(page, 'Your API keys')
+      .getByRole('alert')
+      .filter({ hasText: 'Your keys could not be read.' }),
+  );
+  await openSection(page, 'Cues & companion');
+  const requests = region(page, 'Requests to your cue service');
+  await requests.getByRole('checkbox').first().click();
+  await isRefusal(requests.getByRole('alert'));
+  await openSection(page, 'Privacy & setup');
+  const updates = region(page, 'Updates');
+  await updates.getByRole('button', { name: 'Check for updates' }).click();
+  await isRefusal(updates.getByRole('alert'));
+  await openSection(page, 'Capture & prompts');
+  for (const name of ['When a call starts', 'Meeting prompts']) {
+    await region(page, name).getByRole('checkbox').first().click();
+    await isRefusal(region(page, name).getByRole('alert'));
+  }
+});
+
+test('waiting for the microphone is not drawn as an error, and an error is', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await openSection(page, 'Capture & prompts');
+  const microphone = region(page, 'Microphone');
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'starting',
+      canStart: false,
+      message: 'Waiting for microphone audio…',
+    }),
+  );
+  const message = microphone.getByText('Waiting for microphone audio…');
+  await expect(message).toHaveCSS('color', await ink(page, '--muted'));
+  await page.evaluate(() =>
+    window.microphoneTest.send({
+      status: 'error',
+      canStart: true,
+      message: 'The microphone stopped delivering audio.',
+    }),
+  );
+  await expect(microphone.getByRole('alert')).toHaveCSS(
+    'color',
+    await ink(page, '--danger'),
   );
 });

@@ -411,7 +411,11 @@ svg {
   font-size: var(--text-sm);
   line-height: 1.45;
 }
+/* Waiting for the microphone's first sound is not an error. */
 .microphone-panel .microphone-message {
+  color: var(--muted);
+}
+.microphone-panel .microphone-message[role='alert'] {
   color: var(--danger);
 }
 .microphone-input {
@@ -2358,6 +2362,12 @@ svg {
 }
 .setting > div > p + button {
   margin-top: var(--space-12);
+}
+/* A refusal keeps its own ink and size: a setting's plain text is muted. */
+.setting p:is(.call-prompt-setting-error, .update-error, .dc-connect-failure),
+.provider-keys-intro > p.provider-keys-error[role='alert'] {
+  color: var(--danger);
+  font-size: var(--text-sm);
 }
 .setting select {
   max-width: 100%;
