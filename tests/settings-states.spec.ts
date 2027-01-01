@@ -320,3 +320,13 @@ test('waiting for the microphone is not drawn as an error, and an error is', asy
     await ink(page, '--danger'),
   );
 });
+
+test('a camera check that only failed to open does not say it is not built', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await openSection(page, 'Capture & prompts');
+  const camera = region(page, 'Camera check');
+  await expect(camera).toContainText('open it again to retry');
+  await expect(camera.getByRole('status').first()).toHaveText('Not available');
+});
