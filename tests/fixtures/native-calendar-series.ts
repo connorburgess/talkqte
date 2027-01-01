@@ -38,6 +38,11 @@ declare global {
 
 /** Off until the person turns it on; `series=on` opens as if they had. */
 let enabled = new URLSearchParams(location.search).get('series') === 'on';
+/** `series=unread` opens as if the saved answer could not be read at launch,
+ * which is off; any answer, or Reset settings, ends that. */
+let fileUnread =
+  new URLSearchParams(location.search).get('series') === 'unread';
+let answerUnread = fileUnread;
 let name = '';
 let meetingIds: string[] = [];
 let declined = false;
@@ -210,14 +215,25 @@ internals.invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
         throw 'The fictional settings file could not be written.';
       }
       enabled = args.enabled === true;
+      answerUnread = false;
       // Turning it off removes every record.
       if (!enabled) forget();
       return enabled;
     case 'reset_settings':
       // Back to undecided, which is off and keeps nothing.
       enabled = false;
+      fileUnread = false;
+      answerUnread = false;
       forget();
       return previous(cmd, args);
+    case 'settings_status': {
+      const status = (await previous(cmd, args)) as object;
+      return {
+        ...status,
+        ...(fileUnread && { unread: 'some' }),
+        ...(answerUnread && { seriesAnswerUnread: true }),
+      };
+    }
     case 'start_live_session': {
       starting += 1;
       try {

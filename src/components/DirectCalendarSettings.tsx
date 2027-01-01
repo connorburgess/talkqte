@@ -18,7 +18,7 @@ import {
   type DirectCalendarProvider,
   type DirectCalendarStatus,
 } from '../lib/directCalendar';
-import { SETTING_NOT_READ } from '../lib/savedSettings';
+import { SETTING_NOT_READ, settingsStatus } from '../lib/savedSettings';
 import { dropSecondPress } from '../lib/secondPress';
 import {
   readSuggestCalendarSeries,
@@ -127,12 +127,17 @@ function SeriesSuggestionSetting() {
   const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [unread, setUnread] = useState(false);
+  const [answerUnread, setAnswerUnread] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    readSuggestCalendarSeries().then(
-      (value) => live && setEnabled(value),
+    Promise.all([readSuggestCalendarSeries(), settingsStatus()]).then(
+      ([value, status]) => {
+        if (!live) return;
+        setEnabled(value);
+        setAnswerUnread(status?.seriesAnswerUnread === true);
+      },
       () => live && setUnread(true),
     );
     return () => {
@@ -148,19 +153,32 @@ function SeriesSuggestionSetting() {
           type="checkbox"
           checked={enabled}
           disabled={busy}
-          aria-describedby={`${id}-help`}
+          aria-describedby={
+            answerUnread ? `${id}-unread ${id}-help` : `${id}-help`
+          }
           onChange={(event) => {
             const next = event.target.checked;
             setBusy(true);
             setError('');
             setSuggestCalendarSeries(next)
-              .then(setEnabled)
+              .then((value) => {
+                setEnabled(value);
+                setAnswerUnread(false);
+              })
               .catch(() => setError('The setting was not changed.'))
               .finally(() => setBusy(false));
           }}
         />
         <span>{SERIES}</span>
       </label>
+      {answerUnread && (
+        <p className="dc-boundary-note" id={`${id}-unread`}>
+          TalkQTE could not read whether this was on, so it is off for now. Any
+          earlier answers about repeating meetings are removed if you turn it
+          on, or the next time TalkQTE opens after saving a changed setting.
+          Series you linked stay.
+        </p>
+      )}
       <p className="dc-boundary-note" id={`${id}-help`}>
         If you turn this on, TalkQTE reads which repeating Google Calendar event
         a meeting belongs to and keeps a fingerprint of that event, not its ID

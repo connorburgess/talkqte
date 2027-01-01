@@ -189,17 +189,11 @@ pub struct Settings {
 }
 
 /// The largest coordinate a saved companion position may hold; anything
-/// beyond it is ignored as damaged.
+/// beyond it is not used.
 const MAX_COMPANION_COORDINATE: i64 = 100_000;
 
-/// A saved corner of the companion or of its display.
-fn companion_dragged(value: Option<&Value>) -> Option<(i32, i32)> {
-    let pair = value?.as_array()?;
-    if pair.len() != 2 {
-        return None;
-    }
-    let x = pair[0].as_i64()?;
-    let y = pair[1].as_i64()?;
+/// A saved corner of the companion or of its display, if within the limits.
+fn companion_corner((x, y): (i64, i64)) -> Option<(i32, i32)> {
     let valid = |n: i64| (-MAX_COMPANION_COORDINATE..=MAX_COMPANION_COORDINATE).contains(&n);
     (valid(x) && valid(y)).then_some((x as i32, y as i32))
 }
@@ -308,7 +302,8 @@ impl Damage {
 
 /// The fields of one JSON object, and whether a saved one was not a value its
 /// setting can have. A value that is understood and not used is not counted:
-/// a model no longer offered, or a size outside the limits.
+/// a model no longer offered, an app no longer known, or a size or position
+/// outside the limits.
 struct Fields<'a> {
     object: &'a Map<String, Value>,
     damaged: &'a Cell<bool>,
@@ -384,15 +379,20 @@ fn examine(bytes: &[u8]) -> (Settings, Damage) {
     let call_prompt_auto_start = call_prompt.or("autoStart", defaults.call_prompt_auto_start);
     let mut call_prompt_not_for: Vec<String> = Vec::new();
     let not_for: Vec<Value> = call_prompt.get("notFor").unwrap_or_default();
-    for bundle in not_for
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|bundle| known_skip(bundle))
-    {
-        if !call_prompt_not_for.iter().any(|kept| kept == bundle) {
-            call_prompt_not_for.push(bundle.to_string());
+    for entry in &not_for {
+        match entry {
+            Value::String(bundle) => {
+                if known_skip(bundle) && !call_prompt_not_for.contains(bundle) {
+                    call_prompt_not_for.push(bundle.clone());
+                }
+            }
+            Value::Null => {}
+            _ => damaged.set(true),
         }
     }
+    // Notes a wrong type only: `parse_ids` decides what is used, and a list
+    // over its limits is understood (an earlier build could save a longer one).
+    let _ = fields.get::<Vec<String>>("calendarSelectedIds");
     let series_damaged = Cell::new(false);
     let calendar_series_agreed = Fields {
         object: &object,
@@ -442,8 +442,10 @@ fn examine(bytes: &[u8]) -> (Settings, Damage) {
         screen_reading: fields.get("screenReading"),
         // Only `true` turns it on: a damaged value shares nothing.
         meetings_for_ai_apps: fields.or(MEETINGS_FOR_AI_APPS_KEY, defaults.meetings_for_ai_apps),
-        companion_dragged: companion_dragged(object.get("companionDragged")),
-        companion_dragged_display: companion_dragged(object.get("companionDraggedDisplay")),
+        companion_dragged: fields.get("companionDragged").and_then(companion_corner),
+        companion_dragged_display: fields
+            .get("companionDraggedDisplay")
+            .and_then(companion_corner),
     };
     let series_answer = series_damaged.get();
     let damage = Damage {
@@ -714,6 +716,10 @@ pub struct Status {
     /// What this launch could not read of the saved settings, until a reset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unread: Option<Unread>,
+    /// As `Store::series_answer_unread`, for Settings to say beside that
+    /// switch what happens to the answers kept meanwhile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub series_answer_unread: bool,
 }
 
 struct Inner {
@@ -725,6 +731,12 @@ struct Inner {
     /// The file could not be read and is still in place: it is kept beside
     /// the new one before the first write.
     keep_first: bool,
+}
+
+impl Inner {
+    fn series_answer_unread(&self) -> bool {
+        self.damage.series_answer && self.saved.calendar_series_agreed.is_none()
+    }
 }
 
 /// The settings file for this launch: what it holds and where it is.
@@ -789,11 +801,13 @@ impl Store {
                 saving: inner.saving,
                 error: inner.error.clone(),
                 unread: inner.damage.unread,
+                series_answer_unread: inner.series_answer_unread(),
             })
             .unwrap_or(Status {
                 saving: Saving::Unavailable,
                 error: None,
                 unread: None,
+                series_answer_unread: false,
             })
     }
 
@@ -801,9 +815,9 @@ impl Store {
     /// launch, and none was given since: `calendar_series_agreed` is then
     /// undecided, which is off, without saying what the person chose.
     pub(crate) fn series_answer_unread(&self) -> bool {
-        self.0.lock().map_or(true, |inner| {
-            inner.damage.series_answer && inner.saved.calendar_series_agreed.is_none()
-        })
+        self.0
+            .lock()
+            .map_or(true, |inner| inner.series_answer_unread())
     }
 
     /// Records a change the person made and writes the file when it changed
@@ -1172,6 +1186,11 @@ mod tests {
             (r#""meetingsForAiAppsOn": 1"#, "sharing"),
             (r#""notesModelOverride": 4"#, "a model"),
             (r#""panels": {"sidebarWidth": "wide"}"#, "a size"),
+            (r#""companionDragged": "left""#, "a position"),
+            (r#""companionDragged": [640]"#, "half a position"),
+            (r#""companionDragged": [640, "48"]"#, "a position in words"),
+            (r#""companionDraggedDisplay": {"x": 0}"#, "a display"),
+            (r#""callPrompt": {"notFor": [4]}"#, "a skipped app"),
         ] {
             let folder = folder();
             let file = folder.file();
@@ -1186,6 +1205,122 @@ mod tests {
             assert_eq!(applied, expected, "{wrong}");
             store.record(|settings| settings.sensitivity = Sensitivity::Quiet);
             assert_eq!(kept(&file), [bytes.as_bytes()], "{wrong}");
+        }
+    }
+
+    #[test]
+    fn what_can_still_be_read_beside_a_damaged_value_is_used() {
+        for (damaged, expected) in [
+            (
+                r#""callPrompt": {"notFor": ["us.zoom.xos", {}, "com.apple.Safari"]}"#,
+                Settings {
+                    call_prompt_not_for: vec!["us.zoom.xos".into(), "com.apple.Safari".into()],
+                    ..Settings::default()
+                },
+            ),
+            (
+                r#""companionDragged": [640, 48], "companionDraggedDisplay": [0]"#,
+                Settings {
+                    companion_dragged: Some((640, 48)),
+                    ..Settings::default()
+                },
+            ),
+            // A calendar choice that is not known includes no calendar.
+            (
+                r#""calendarSelectedIds": ["fictional-calendar", 7]"#,
+                Settings {
+                    calendar_selected_ids: Some(vec![]),
+                    ..Settings::default()
+                },
+            ),
+            (
+                r#""calendarSelectedIds": "fictional-calendar""#,
+                Settings {
+                    calendar_selected_ids: Some(vec![]),
+                    ..Settings::default()
+                },
+            ),
+        ] {
+            let folder = folder();
+            let file = folder.file();
+            let bytes = format!(r#"{{"version": 1, {damaged}}}"#);
+            put(&file, bytes.as_bytes());
+            let (store, applied) = Store::open(Some(file.clone()), false);
+            assert_eq!(applied, expected, "{damaged}");
+            assert_eq!(store.status().unread, Some(Unread::Some), "{damaged}");
+            store.record(|settings| settings.time_check = false);
+            assert_eq!(kept(&file), [bytes.as_bytes()], "{damaged}");
+        }
+    }
+
+    /// Every build since 24 November wrote these keys as lists of text, pairs
+    /// of 32-bit whole numbers, null, or not at all.
+    #[test]
+    fn what_earlier_builds_wrote_for_calendars_position_and_skipped_apps_is_not_damage() {
+        let long: Vec<_> = (0..100).map(|n| format!("{n:0>400}")).collect();
+        let over_a_later_limit = format!(r#""calendarSelectedIds": {}"#, json!(long));
+        for written in [
+            // 24 November (945a6fcc), before the other keys existed.
+            r#""callPrompt": {"enabled": true, "notFor": []}"#,
+            r#""callPrompt": {"enabled": true, "notFor": ["us.zoom.xos", "com.example.retired"]}"#,
+            // 28 November (1171234c): no choice of calendars, none, and more
+            // text than a later build takes.
+            r#""calendarSelectedIds": null"#,
+            r#""calendarSelectedIds": []"#,
+            &over_a_later_limit,
+            // 1 December (e1e8487e): never moved, moved, and off any display.
+            r#""companionDragged": null"#,
+            r#""companionDragged": [-1440, 320]"#,
+            r#""companionDragged": [2147483647, -2147483648]"#,
+            // 29 December (853d5dd1): with the display it was on.
+            r#""companionDragged": null, "companionDraggedDisplay": null"#,
+            r#""companionDragged": [640, 48], "companionDraggedDisplay": null"#,
+            r#""companionDragged": [640, 48], "companionDraggedDisplay": [200000, 0]"#,
+            // Written by none of them, and no value either.
+            r#""callPrompt": {"notFor": null}"#,
+            r#""callPrompt": {"notFor": [null]}"#,
+        ] {
+            let folder = folder();
+            let file = folder.file();
+            put(&file, format!(r#"{{"version": 1, {written}}}"#).as_bytes());
+            let (store, _) = Store::open(Some(file.clone()), false);
+            assert_eq!(store.status().unread, None, "{written:.80}");
+            store.record(|settings| settings.time_check = false);
+            assert!(kept(&file).is_empty(), "{written:.80}");
+        }
+    }
+
+    #[test]
+    fn an_unread_series_answer_is_said_until_one_is_given_or_settings_are_reset() {
+        for (text, unread) in [
+            ("", true),
+            (r#"{"version": 1, "calendarSeriesAgreed": "yes"}"#, true),
+            (r#"{"version": 1, "calendarSeriesAgreed": false}"#, false),
+            (r#"{"version": 1, "liveListOn": "no"}"#, false),
+            (r#"{"version": 2, "calendarSeriesAgreed": "yes"}"#, false),
+        ] {
+            let folder = folder();
+            put(&folder.file(), text.as_bytes());
+            let open = || Store::open(Some(folder.file()), false).0;
+            let said = |store: &Store| {
+                let status = serde_json::to_value(store.status()).unwrap();
+                status.get("seriesAnswerUnread") == Some(&json!(true))
+            };
+            let store = open();
+            assert_eq!(said(&store), unread, "{text}");
+            for on in [true, false] {
+                let store = open();
+                store.record(|settings| settings.calendar_series_agreed = Some(on));
+                assert!(!said(&store), "{text}");
+                put(&folder.file(), text.as_bytes());
+            }
+            // Another choice is no answer: still so in this launch, and the
+            // next one reads a file without any.
+            store.record(|settings| settings.time_check = false);
+            assert_eq!(said(&store), unread, "{text}");
+            assert!(!said(&open()), "{text}");
+            store.reset().unwrap();
+            assert!(!said(&store), "{text}");
         }
     }
 

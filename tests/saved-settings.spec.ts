@@ -60,7 +60,9 @@ test('Settings says what is remembered, and Reset settings asks first and restor
     'Keys stay in your Keychain, and nothing from a meeting is saved there.',
   );
   await section.getByRole('button', { name: 'Reset settings…' }).click();
-  await expect(section).toContainText('Return every setting to its default?');
+  await expect(section).toContainText(
+    'Return every setting to its default? Notes prepared for calendar meetings and your answers about repeating meetings are cleared too.',
+  );
   await section.getByRole('button', { name: 'Keep them' }).click();
   expect((await saved(page)).resets).toBe(0);
 

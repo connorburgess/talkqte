@@ -36,6 +36,15 @@
   color: var(--muted);
 }
 
+/* A second note under one switch lines up with the first. */
+.settings-group
+  .setting
+  .processing-option
+  + .dc-boundary-note
+  + .dc-boundary-note {
+  padding-left: 32px;
+}
+
 .dc-boundary-note strong {
   color: var(--ink);
   font-weight: 600;

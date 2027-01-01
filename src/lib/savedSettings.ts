@@ -15,6 +15,9 @@ export interface SettingsStatus {
   /** What of the saved settings could not be read at launch, so that defaults
    * are in use; absent when all was read, and after a reset. */
   unread?: 'all' | 'some';
+  /** The answer about a series for repeating meetings is among them, and none
+   * was given since. */
+  seriesAnswerUnread?: boolean;
 }
 
 export const SETTINGS_UNREAD = {
