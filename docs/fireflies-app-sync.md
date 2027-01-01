@@ -104,7 +104,7 @@ confirmation names the count; says that transcripts, summaries, speakers,
 meeting details and local summary edits on this computer go, including meetings
 kept from an earlier account or scope; that nothing is deleted at Fireflies;
 that a running scan is stopped first; that the connection and saved key stay
-(Disconnect removes the key); that TalkQTE made no Prior-context, kept-meeting
+(Disconnect removes the key); that TalkQTE made no Prior-context, saved-meeting
 or export copies; and that backups may still hold copies.
 
 - **What is removed.** Every catalog folder under `integrations/fireflies/`

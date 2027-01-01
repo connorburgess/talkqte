@@ -30,7 +30,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 
 ## Meetings, notes and questions
 
-- [Kept meetings](meeting-history.md)
+- [Saved meetings](meeting-history.md)
 - [Meeting notes with your own key](meeting-notes.md)
 - [Saved meeting notes regeneration boundary](saved-notes-regeneration.md)
 - [Ask about a meeting](live-questions.md)
@@ -40,7 +40,7 @@ Guides to TalkQTE, grouped by topic. The [README](../README.md) gives the overvi
 - [Meeting memory test (stopped)](meeting-memory-rules.md)
 - [Focus coverage and changes of plan (design)](focus-coverage-design.md#when-the-plan-changes)
 - [Suggested answers (design, not built)](suggested-answers.md)
-- [Rundown of a kept meeting (design, not built)](rundown-design.md)
+- [Rundown of a saved meeting (design, not built)](rundown-design.md)
 - [Investigating a session with no cues](cue-diagnostics.md)
 - [Session cue outcome diagnostics](cue-outcome-diagnostics.md)
 - [Saved session cue outcome counts](cue-outcome-history.md)

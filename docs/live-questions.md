@@ -172,8 +172,8 @@ Each line has its number, its time in the meeting and its words. A line you name
 - the ticket was used, replaced by a newer review, or belongs to another meeting, a question or a selection;
 - the provider or model changed since the review;
 - another request is out, the two-second gap has not passed, or the 20 sends or $5 are used up;
-- a call that continues this meeting is running or still finishing: one resumed from it, or the session it was kept from (“This meeting’s call is running again… Stop it first.”);
-- a call is starting from the session this meeting was kept from. Until it has started, nothing says whether it resumes this meeting or is a new call, so the message is “A call is starting… Try again in a moment.”;
+- a call that continues this meeting is running or still finishing: one resumed from it, or the session it was saved from (“This meeting’s call is running again… Stop it first.”);
+- a call is starting from the session this meeting was saved from. Until it has started, nothing says whether it resumes this meeting or is a new call, so the message is “A call is starting… Try again in a moment.”;
 - a call that continued this meeting has ended and its new lines are not in the saved meeting: in the moment before the stop writes them, or for as long as that save has failed.
 
 The same refusals are made at review.
@@ -224,7 +224,7 @@ Up to the latest **three accepted Q&A pairs**, within **12 KiB** serialized as w
 
 Ask keeps the latest ten accepted exchanges in memory. It brings the newest answer into view unless keyboard focus is inside an earlier exchange. When a follow-up arrives, a source you are checking with the keyboard stays open and in focus if it remains available. If you scroll away from that source, the reply does not pull you back to it. If the oldest exchange drops out while you are on one of its sources, focus moves to the first remaining question. If history loads late, each answer appears once with its citations, even if you asked the same question twice. When the meeting ends, accepted exchanges remain available for follow-ups while Ask stays open. **Clear conversation** or leaving Ask starts the next conversation without prior exchanges, even during a scope refresh. Neither resets your budget. Switching saved meetings or revisions clears old chat and citations. A saved citation belongs only to its exact saved meeting and revision: positional IDs are not globally stable, and old citations are never remapped into an edited transcript. Q&A is not added to transcripts, saved meetings, generated notes or exports. Quitting loses it.
 
-A [kept meeting](meeting-history.md) shows a local count of questions accepted during the live session, even if an answer failed. When recovery is enabled, the next successful checkpoint includes the updated count even if nobody speaks again. Markdown exports omit it. Asking after the session ends leaves the count unchanged. Resuming a meeting adds the counts from both parts. If either part predates the count, the total stays unknown.
+A [saved meeting](meeting-history.md) shows a local count of questions accepted during the live session, even if an answer failed. When recovery is enabled, the next successful checkpoint includes the updated count even if nobody speaks again. Markdown exports omit it. Asking after the session ends leaves the count unchanged. Resuming a meeting adds the counts from both parts. If either part predates the count, the total stays unknown.
 
 ## Budgets and cancellation
 

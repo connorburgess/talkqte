@@ -2,7 +2,7 @@
 
 [Proposals 4 and 9](feature-proposals.md#9-since-last-time) start with a question someone left open last week. Before today's call, see what the linked meetings recorded. Pick two questions for a private checklist beside the notebook. Only the person can tick them off. A tick means “covered this time” and expires with this session. It never changes the historical record.
 
-This is a design for local kept meetings. Calendar suggestions were outside this slice; one came later, as [a series suggested by the calendar](#a-series-suggested-by-the-calendar). [Pairs](#pair-two-entries), confirmed commitments [on the checklist](#bring-a-confirmed-commitment) and [choices that last until the next call](#before-this-call) came later.
+This is a design for local saved meetings. Calendar suggestions were outside this slice; one came later, as [a series suggested by the calendar](#a-series-suggested-by-the-calendar). [Pairs](#pair-two-entries), confirmed commitments [on the checklist](#bring-a-confirmed-commitment) and [choices that last until the next call](#before-this-call) came later.
 
 **Delivery split.** The Rust storage, explicit linking/unlinking, newest-first note extraction with exact saved note-line citations, deletion counter and stale-read invalidation, atomic deletion cleanup, dangling-membership reconciliation, and main-window Tauri commands landed in PR #885 (covered by offline fictional Rust tests). The follow-up UI slice landed in PR #887, wiring the **Meetings** picker and **Since last time** series view, saved note-line jump, temporary session-only **Loose ends** checklist beside the live notebook, deletion invalidation, and fictional Chromium/WebKit browser specs (`tests/since-last-time.spec.ts`). Native desktop acceptance, VoiceOver, real-meeting use, and any four-of-five lookup comparison with people remain open gates.
 
@@ -32,7 +32,7 @@ Opening a source while choosing leaves the page, so the first choice is lost. Th
 
 ## What qualifies as a source
 
-[Kept history](meeting-history.md) has an important limit. The live draft contains checked items, but the current keep command accepts Markdown. A saved summary or regeneration's checked Markdown does not by itself establish which transcript line supports an edited sentence.
+[Saved history](meeting-history.md) has an important limit. The live draft contains checked items, but the current keep command accepts Markdown. A saved summary or regeneration's checked Markdown does not by itself establish which transcript line supports an edited sentence.
 
 - Read only linked records by ID and current revision. Use the effective kept notes, respecting local edits. For existing records, show verbatim entries under recognized decisions, open questions and action items headings. Cite the exact saved **note** line, including its section, and open it in that revision. Label it as a note. Never turn a typed timestamp into a transcript link. Leave ambiguous formatting in **Open notes**. Free-form personal notes, cues, audio and unkept drafts are outside this extraction.
 - Where verified structured citations become available, resolve the source kind and line index against the exact frozen content in Rust. Require matching text and show whether the source is transcript or written notes. A metadata revision requires a fresh read. On edits, replacement, resume or failed validation, drop stale references before rebuilding. Never attach the old quote to new wording.

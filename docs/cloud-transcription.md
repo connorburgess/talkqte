@@ -216,7 +216,7 @@ from that source replaces it in place; a forming line not updated for 10
 seconds is not shown. With both the microphone and call audio, the
 microphone's forming line is never shown, since until its final line and the
 call's arrive it cannot be told from the call heard through the speakers.
-Forming text is never in the transcript, a kept meeting, an export, a cue
+Forming text is never in the transcript, a saved meeting, an export, a cue
 request, the running list or notes.
 
 **One line per turn (Deepgram).** Deepgram marks a result final (`is_final`)
@@ -293,7 +293,7 @@ labelled **You**. Remote lines from the application or system audio are
 labelled **Speaker 1**, **Speaker 2**, etc. when Deepgram returns diarized
 speaker IDs (and **Them** when no speaker ID is present), and can be renamed
 inline in the transcript. These labels stay on the Mac for the live cue
-model, which still receives the fixed label "Speaker". A kept meeting writes
+model, which still receives the fixed label "Speaker". A saved meeting writes
 the source and speaker labels, with any custom names the person assigned.
 When the microphone also hears the application through the speakers, the same
 words arrive twice. On macOS and Windows, a session with both sources can
@@ -389,7 +389,7 @@ a `Show N likely echo lines` toggle (marked "Likely an echo of Them · not used 
 with **It was me** and **Remove** when expanded), and is
 kept in the meeting marked "You (likely an echo of Them)" unless the person
 removes it. It is never sent to a cue model or meeting notes, even after **It was me**.
-Regenerating a kept meeting's notes, and Ask on it, leave out lines still marked
+Regenerating a saved meeting's notes, and Ask on it, leave out lines still marked
 as likely echoes; a line kept with **It was me** is saved as the person's and is
 included. Because a copy is often recognized only when the
 application's line holding the same words arrives, a few seconds later, a
@@ -454,7 +454,7 @@ minute budget, exactly as **Start live session** gives: the key is read again
 before capture and the review is approved again. No audio from before the new
 approval is sent, and nothing from the earlier part is sent to the
 transcription provider again. The time between the two parts is not
-transcribed and is marked as a gap in the kept meeting
+transcribed and is marked as a gap in the saved meeting
 ([meeting history](meeting-history.md#keeping-a-meeting)).
 
 ### Reconnecting

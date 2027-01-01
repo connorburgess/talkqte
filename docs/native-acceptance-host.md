@@ -99,7 +99,7 @@ authorization to build, acquire an artifact, launch or generate media.
 inline capabilities allow 28 commands. Four are fixture-only: a closed fixed PCM/text or known-turn seed
 step, one-shot fault arm, fixed unavailable diagnostic fixture, and observation.
 The remaining commands are explicitly listed production snapshot, processing,
-Start/Resume/Stop, notes, settings and kept-meeting controls. The central guard
+Start/Resume/Stop, notes, settings and saved-meeting controls. The central guard
 also checks the command/window pair and limits note text to fixed fictional
 strings. The companion gets only snapshot, Hide/Pause and end-prompt actions;
 it cannot invoke fixture controls or browse saved content. Release capability

@@ -91,7 +91,7 @@ future session whose Engine is still retained. They cannot explain an earlier
 unobserved call, establish that quiet was appropriate, recover request wording,
 measure echo cancellation, or prove what the floating companion painted. The
 [current microphone backend](provider-keys.md) remains a separate capture
-observation, not a cue model or acoustic-quality diagnosis. Since PR #700 a kept
+observation, not a cue model or acoustic-quality diagnosis. Since PR #700 a saved
 meeting also records which backend its capture opened with (VoiceProcessingIO,
 or CPAL with the fixed fallback stage and optional numeric CoreAudio OSStatus), shown in **Meetings** under **Meeting
 diagnostics** (`microphone` in `meeting.json`; `keptMicrophoneLabel` in
@@ -137,7 +137,7 @@ read it. Never include free-text fields in an aggregate report.
 ## Remaining acceptance
 
 The session-owned native summary retains dispatch, quiet, failure and retired/gated
-outcomes with newly kept meetings, with fictional lifecycle and redaction coverage.
+outcomes with newly saved meetings, with fictional lifecycle and redaction coverage.
 The current report guard remains unchanged. The UI renders a separate allowlisted
 session summary; neither this summary nor the usage guard establishes live model
 quality. Consented exact-session native acceptance is still needed. Investigate the actual route and safe
@@ -145,4 +145,4 @@ counts before changing policy, scope, settings or provider behavior.
 
 ## In brief
 
-**Local diagnostics.** Review settings, fixed error codes and applicable cue-request counts without meeting text. No saved cues does not prove model quiet; newly kept meetings retain content-free session outcome counts in native metadata; older meetings remain unknown. Diagnostics and saved meeting details explain those outcomes separately from process-global usage. [Investigating missing cues](cue-diagnostics.md).
+**Local diagnostics.** Review settings, fixed error codes and applicable cue-request counts without meeting text. No saved cues does not prove model quiet; newly saved meetings retain content-free session outcome counts in native metadata; older meetings remain unknown. Diagnostics and saved meeting details explain those outcomes separately from process-global usage. [Investigating missing cues](cue-diagnostics.md).
