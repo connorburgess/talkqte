@@ -287,6 +287,11 @@
   margin: 0;
   padding: 4px 12px 8px;
   font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* Only a stop is an error; off, paused and skipped are not. */
+.companion-list-status.is-stopped {
   color: var(--danger);
 }
 

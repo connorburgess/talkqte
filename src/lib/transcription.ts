@@ -190,6 +190,9 @@ export function microphoneUnavailableText(
   sources: SessionSources | undefined,
 ): string | null {
   if (!callAudioOnly(sources)) return null;
+  // It was heard until then: saying it "did not start" would be untrue.
+  if (sources?.microphoneUnavailable === 'disconnected')
+    return 'The microphone stopped during this session, so your own voice is no longer transcribed. Only call audio is heard. Check that it is connected, then start a new session.';
   const fix =
     knownPlatform()?.os === 'windows'
       ? 'turn on Let desktop apps access your microphone in Windows Settings → Privacy & security → Microphone'

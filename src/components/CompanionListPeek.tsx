@@ -291,7 +291,9 @@ export function CompanionListPeek({
       {/* Only the existing grouped inactive status is a live region. */}
       {!empty && (inactive || skipped) && (
         <p
-          className="companion-list-status"
+          className={`companion-list-status${
+            peek.phase === 'stopped' ? ' is-stopped' : ''
+          }`}
           role={groups.length > 0 && inactive ? 'status' : undefined}
         >
           {status}

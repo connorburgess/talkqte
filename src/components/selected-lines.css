@@ -39,6 +39,10 @@
 .select-lines-head:has(~ .select-lines-list) {
   top: 0;
 }
+/* The live panel's top padding counts, or a strip of a line shows above. */
+.transcript-scroll .select-lines-head:has(~ .select-lines-list) {
+  top: calc(-1 * var(--space-12));
+}
 .select-lines-foot {
   bottom: 0;
   display: flex;

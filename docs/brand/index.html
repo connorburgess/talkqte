@@ -8553,6 +8553,64 @@
                 </div>
               </div>
             </article>
+            <article class="panel-card" id="live-header-states">
+              <div class="panel-card-tag mono-label">
+                <span>Live session · Stop and a lost microphone</span>
+                <span>Built · fictional example</span>
+              </div>
+              <div class="panel-section">
+                <div
+                  style="
+                    display: grid;
+                    grid-template-columns: 1fr auto;
+                    align-items: center;
+                    gap: 8px 10px;
+                  "
+                >
+                  <span class="mono-label">On · Signal detected</span>
+                  <span class="sk-btn">Stop live session</span>
+                  <div
+                    style="
+                      grid-column: 1 / -1;
+                      justify-self: end;
+                      max-width: 34rem;
+                      padding: 12px;
+                      border: 1px solid var(--g-border);
+                      border-radius: 8px;
+                    "
+                  >
+                    <strong class="panel-h3">End this meeting?</strong>
+                    <p class="panel-muted">
+                      Transcription and cues stop for the rest of the call, and
+                      the transcript so far is saved to Meetings. To stop cues
+                      only, use Pause cues: the transcript keeps going.
+                    </p>
+                    <span class="sk-btn">Keep the meeting going</span>
+                    <span class="sk-btn">End and save</span>
+                  </div>
+                </div>
+                <p class="panel-muted">
+                  The question opens under Stop, on a row of its own. Stop and
+                  the microphone’s status stay where they were.
+                </p>
+              </div>
+              <div class="panel-row">
+                <div>
+                  <strong class="panel-h3"
+                    >Call audio only · microphone unavailable</strong
+                  >
+                  <p class="panel-muted" role="alert">
+                    The microphone stopped during this session, so your own
+                    voice is no longer transcribed. Only call audio is heard.
+                    Check that it is connected, then start a new session.
+                  </p>
+                  <p class="panel-muted">
+                    When it never started, the message says that instead, with
+                    where to allow it.
+                  </p>
+                </div>
+              </div>
+            </article>
             <!-- 4. Cue processing: No connection, Off, Approved, Paused -->
             <article class="panel-card">
               <div class="panel-card-tag mono-label">
@@ -9079,7 +9137,7 @@
             <article class="panel-card is-wide" id="cue-place-states">
               <div class="panel-card-tag mono-label">
                 <span>07c · The cue's place during a session</span
-                ><span>Waiting · cue · paused · one height</span>
+                ><span>Waiting · cue · paused · off · one height</span>
               </div>
               <p class="panel-muted">
                 During a session the cue keeps one place of one height (20rem in
@@ -9157,6 +9215,24 @@
                         Speech during the pause won’t trigger cues.
                       </p>
                     </div>
+                  </div>
+                </div>
+                <div class="cue-place">
+                  <span class="mono-label" style="color: var(--g-muted)"
+                    >Off</span
+                  >
+                  <div class="cue-place-slot">
+                    <div class="cue-place-fill">
+                      <p style="font-size: 15px; font-weight: 600">
+                        Cues are off.
+                      </p>
+                      <p class="panel-muted" style="margin-top: 4px">
+                        New speech won’t trigger cues.
+                      </p>
+                    </div>
+                    <p class="nb-cue-foot">
+                      Cues are off until you enable Cue processing above.
+                    </p>
                   </div>
                 </div>
               </div>
