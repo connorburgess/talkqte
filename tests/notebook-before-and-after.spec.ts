@@ -110,6 +110,19 @@ test('with the keyboard, a heading that takes focus shows the amber ring', async
   await expect(heading).toHaveCSS('outline-style', 'solid');
 });
 
+test('a recovery answer that is refused with its offer gone looks like the error it is', async ({
+  page,
+}) => {
+  await withRecovery(page, '&recovery-of-current');
+  await button(page, 'Keep in Meetings').click();
+  const refused = page.getByRole('alert').filter({
+    hasText: 'so nothing was changed',
+  });
+  await expect(refused).toBeFocused();
+  await expect(refused).toHaveCSS('color', DANGER);
+  await expect(refused).toHaveCSS('border-top-color', DANGER);
+});
+
 test('the questions before ending and before leaving are in the ink of a title', async ({
   page,
 }) => {

@@ -81,6 +81,7 @@
   gap: var(--space-8);
 }
 .keep-history [role='alert'],
+.ended-outcomes > [role='alert'],
 .history [role='alert'],
 .history-settings [role='alert'] {
   padding: 8px 12px;
