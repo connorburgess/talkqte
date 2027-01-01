@@ -367,6 +367,14 @@
   color: var(--ink);
   font-weight: 500;
 }
+/* The words beside the box are its target. */
+@media (pointer: coarse) {
+  .meeting-notes-choice label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
 @media (max-width: 520px), (pointer: coarse) {
   .action-follow-up ul ul li {
     display: flex;

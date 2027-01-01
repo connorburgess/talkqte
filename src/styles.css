@@ -48,6 +48,13 @@ select:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
+/* A heading or message the keyboard is sent to once its button has gone. No
+   specificity, so a part's own ring, or none, still wins. */
+:where(.workspace [tabindex='-1']:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--radius-control);
+}
 ::selection {
   background: var(--selection);
   color: var(--ink);
@@ -899,6 +906,11 @@ svg {
 }
 .ended-outcomes:empty {
   display: none;
+}
+/* A recovery offer before a session: clear of the calendar above it. Without
+   one this is empty and takes no room. */
+.is-ready .ended-outcomes {
+  margin-top: var(--space-16);
 }
 .ended-outcomes .meeting-notes,
 .ended-outcomes .keep-history {
@@ -3603,11 +3615,14 @@ svg {
 .return-home-confirm {
   margin-top: var(--space-12);
 }
-.end-session-title {
+.end-session-confirm .end-session-title,
+.return-home-confirm .end-session-title {
   margin: 0;
+  color: var(--ink);
   font-weight: 600;
 }
-.end-session-detail {
+.end-session-confirm .end-session-detail,
+.return-home-confirm .end-session-detail {
   margin: 0;
   color: var(--muted);
 }
@@ -3823,6 +3838,12 @@ svg {
     padding: 12px 0;
   }
   .context-panel .text-button {
+    min-height: 44px;
+  }
+  /* The ended session: the way back to Notebook home, and its details. */
+  .breadcrumb-link,
+  .session-details-disclosure > summary {
+    min-width: 44px;
     min-height: 44px;
   }
   /* What a speaker said, to name them by: all of it, as no pointer can rest
