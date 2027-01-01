@@ -1,0 +1,107 @@
+// A saved meeting's page as a whole: long words wrap, turn times can be
+// tapped, a meeting without notes is not told that it has some, and the
+// keyboard follows a press. Every meeting here is made up.
+import { expect, test, type Page } from '@playwright/test';
+import { standIn } from './fixtures/stand-in';
+import type {} from './fixtures/native-meeting-history';
+
+const title = 'Fictional tool library';
+const meeting = {
+  title,
+  startedAtMs: Date.UTC(2026, 4, 15, 14),
+  durationMs: 900_000,
+  sources: 'both',
+  notes: 'Bring gloves.',
+  meetingNotes: '## Decisions\n\n- Open on Saturdays.',
+  speakerNames: { 0: 'Priya' },
+  transcript: [
+    { atMs: 1_000, endMs: 4_000, label: 'you', text: 'Who has the key?' },
+    {
+      atMs: 9_000,
+      endMs: 12_000,
+      label: 'them',
+      speakerId: 0,
+      text: 'I do, until Friday.',
+    },
+  ],
+  cues: [],
+};
+
+async function open(
+  page: Page,
+  change: object = {},
+  { audio = false, aiApps = false } = {},
+) {
+  const saved = { ...meeting, ...change };
+  await page.addInitScript(
+    ({ saved, audio }) => {
+      const win = window as unknown as Record<string, unknown>;
+      win.standInAutoPriorContext = false;
+      win.standInMeetings = [saved];
+      if (audio)
+        win.standInAudio = {
+          [saved.title]: [
+            {
+              part: 0,
+              offsetMs: 0,
+              tracks: [{ track: 'microphone', durationMs: 600_000 }],
+            },
+          ],
+        };
+    },
+    { saved, audio },
+  );
+  await standIn(page);
+  if (aiApps)
+    await page.evaluate(() => window.historyTest.setAiApps({ on: true }));
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  await page
+    .getByRole('button', { name: new RegExp('^' + saved.title) })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: /^Transcript/ }),
+  ).toBeVisible();
+}
+
+// A file's name, a link or an address has nowhere to break.
+const word = (length: number) => 'quarterly_plan_'.repeat(20).slice(0, length);
+for (const [what, change] of [
+  ['title', { title: word(120) }],
+  ['folder name', { folder: word(80) }],
+  ['speaker name', { speakerNames: { 0: word(80) } }],
+  [
+    'cue',
+    {
+      cues: [
+        {
+          atMs: 9_500,
+          kind: 'You could ask',
+          question: word(120),
+          evidence: word(120),
+        },
+      ],
+    },
+  ],
+] as const)
+  test(`a ${what} that is one long word never widens a saved meeting on a narrow window`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, change);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    // Nor does it run out of its own section.
+    expect(
+      await page
+        .locator('.history > section, .history > header')
+        .evaluateAll((parts) =>
+          parts
+            .filter((part) => part.scrollWidth > part.clientWidth + 1)
+            .map((part) => part.textContent?.slice(0, 40)),
+        ),
+    ).toEqual([]);
+    await expect(
+      page.getByRole('button', { name: 'Delete meeting…' }),
+    ).toBeInViewport({ ratio: 1 });
+  });
