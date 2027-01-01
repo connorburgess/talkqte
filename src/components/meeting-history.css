@@ -171,7 +171,6 @@
 }
 .history {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-12);
   min-width: 0;
 }
@@ -658,6 +657,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
 }
+/* One column no wider than the section. Not on .history as well: with both,
+   WebKit loses the reader's place on leaving Select lines in a long meeting. */
 .history-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
