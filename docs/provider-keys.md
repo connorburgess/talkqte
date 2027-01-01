@@ -20,7 +20,12 @@ key.**, **Could not be read from the Keychain**, or **Unavailable**), a
 non-editable fixed-length masked display with **Replace key** (revealing the
 password field with **Save key** and **Cancel**) when a key is saved, or the
 password field directly when not set, rejected, or unreadable, plus **Test key**
-and **Remove key**. Errors are the fixed messages below, announced as alerts.
+and **Remove key…**. That one asks first, in place of the row's buttons: it names
+the service, says what cannot be used until a key is added, and offers **Remove
+key** and **Keep key**, with the focus on **Keep key**. Nothing is removed until
+the answer, and a removal that fails leaves the key and the question in place.
+First-run setup asks the same. Errors are the fixed messages below, announced as
+alerts.
 Below the key forms, the current session's cue requests and estimated spend are
 shown as `"This session: 12 cue requests, about $0.03 (an estimate, not
 your bill), model claude-haiku-5-5."` (no fixed spend cap) for built-in models, or

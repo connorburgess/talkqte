@@ -3,6 +3,7 @@
 // `?store=`. The stores themselves are covered by the Rust tests, including
 // round trips in CI's real Credential Manager and a throwaway GNOME Keyring.
 import { expect, test, type Page } from '@playwright/test';
+import { removeKey } from './fixtures/remove-key';
 import type {} from './fixtures/native-microphone';
 
 const DEEPGRAM = '0123456789abcdef0123456789abcdef01234567';
@@ -39,9 +40,7 @@ test('Windows: keys are said to be kept in Windows Credential Manager, and remov
   await row(page, 'Deepgram')
     .getByRole('button', { name: 'Configure Deepgram key' })
     .click();
-  await row(page, 'Deepgram')
-    .getByRole('button', { name: 'Remove key' })
-    .click();
+  await removeKey(row(page, 'Deepgram'));
   await expect(row(page, 'Deepgram')).toContainText(
     'Deepgram key removed from Windows Credential Manager.',
   );

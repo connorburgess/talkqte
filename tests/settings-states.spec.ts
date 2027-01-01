@@ -47,6 +47,17 @@ const ink = (page: Page, token: string) =>
     return color;
   }, token);
 
+/** How far down inside `outer` the top of `inner` is, however the page has
+ * scrolled. */
+const below = async (outer: Locator, inner: Locator) => {
+  const from = await outer.elementHandle();
+  return inner.evaluate(
+    (node, outer) =>
+      node.getBoundingClientRect().top - outer!.getBoundingClientRect().top,
+    from,
+  );
+};
+
 const noOverflow = async (page: Page) =>
   expect(
     await page.evaluate(
@@ -330,3 +341,96 @@ test('a camera check that only failed to open does not say it is not built', asy
   await expect(camera).toContainText('open it again to retry');
   await expect(camera.getByRole('status').first()).toHaveText('Not available');
 });
+
+for (const width of [390, 1320])
+  test.describe(`removing a key at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test('asks first, says what stops, and removes nothing until the answer', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await openSection(page, 'Providers & keys');
+      for (const [name, stops] of [
+        [
+          'Deepgram',
+          'Until you add a key, no live session or dictation can start with Deepgram.',
+        ],
+        [
+          'Anthropic',
+          'Until you add a key, Anthropic can’t be used for cues, the live list, Ask or meeting notes, and no live session can start with it.',
+        ],
+      ]) {
+        const row = page.getByRole('form', { name, exact: true });
+        await row
+          .getByRole('button', { name: `Configure ${name} key` })
+          .click();
+        const ask = row.getByRole('button', {
+          name: 'Remove key…',
+          exact: true,
+        });
+        const question = row.getByRole('group', {
+          name: `Confirm removing the ${name} key`,
+        });
+        const before = await below(row, ask);
+        await ask.click();
+        await expect(question).toContainText(
+          `Remove your ${name} key from the Keychain?`,
+        );
+        await expect(question).toContainText(stops);
+        await expect(question).toContainText(
+          `TalkQTE can’t show this key again, and it is not revoked at ${name}.`,
+        );
+        // Where the button was, not somewhere further down.
+        expect(Math.abs((await below(row, question)) - before)).toBeLessThan(
+          120,
+        );
+        await noOverflow(page);
+
+        await question.getByRole('button', { name: 'Keep key' }).click();
+        await expect(question).toHaveCount(0);
+        await expect(ask).toBeFocused();
+        await expect(row).toContainText('Saved ·');
+
+        // A question left open is not there when the row is opened again.
+        await page.waitForTimeout(650);
+        await ask.click();
+        await row.getByRole('button', { name: `Hide ${name} key` }).click();
+        await row
+          .getByRole('button', { name: `Configure ${name} key` })
+          .click();
+        await expect(ask).toBeVisible();
+        await expect(question).toHaveCount(0);
+      }
+      expect(
+        await page.evaluate(
+          () =>
+            window.providerKeysTest.calls.filter(
+              ({ command }) => command === 'remove_provider_key',
+            ).length,
+        ),
+      ).toBe(0);
+
+      // A refused removal keeps the key and the question, on the safe answer.
+      await refuse(page, ['remove_provider_key']);
+      const row = page.getByRole('form', { name: 'Deepgram', exact: true });
+      await page.waitForTimeout(650);
+      await row.getByRole('button', { name: 'Remove key…' }).click();
+      const remove = row.getByRole('button', {
+        name: 'Remove key',
+        exact: true,
+      });
+      await remove.focus();
+      await page.keyboard.press('Enter');
+      await expect(row.getByRole('alert')).toHaveText(REFUSED);
+      await expect(row.getByRole('button', { name: 'Keep key' })).toBeFocused();
+      await expect(row).toContainText('Saved ·');
+
+      await refuse(page, []);
+      await remove.click();
+      await expect(row).toContainText('Not set');
+      await expect(row.getByRole('status')).toHaveText(
+        'Deepgram key removed from the Keychain.',
+      );
+    });
+  });

@@ -217,9 +217,21 @@ test('testing and removing a key keep the focus in its row, and a held Enter sav
   await expect(replace).toBeFocused();
   expect(await sent(page, 'set_provider_key')).toBe(2);
 
-  await row.getByRole('button', { name: 'Remove key' }).focus();
+  const ask = row.getByRole('button', { name: 'Remove key…', exact: true });
+  const keep = row.getByRole('button', { name: 'Keep key', exact: true });
+  await ask.focus();
+  await holdKey(page);
+  await expect(keep).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(ask).toBeFocused();
+  await page.waitForTimeout(650);
+  await doubleClickInPlace(page, ask);
+  await expect(keep).toBeFocused();
+  expect(await sent(page, 'remove_provider_key')).toBe(0);
+  await row.getByRole('button', { name: 'Remove key', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(row.getByLabel('Deepgram API key')).toBeFocused();
+  expect(await sent(page, 'remove_provider_key')).toBe(1);
 });
 
 test('Reset settings: one press asks once, a double click goes no further, and the focus comes back', async ({
