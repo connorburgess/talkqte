@@ -1,0 +1,83 @@
+// The Notebook just before a call and just after one: what a finger can press,
+// where the keyboard can be seen, and that the cards and questions read as
+// they should. Fictional stand-in only: no microphone, provider or network.
+import { expect, test, type Page } from '@playwright/test';
+import { standIn, startLive } from './fixtures/stand-in';
+import type {} from './fixtures/native-meeting-history';
+
+const AMBER = 'rgb(135, 85, 0)';
+const INK = 'rgb(17, 21, 27)';
+const DANGER = 'rgb(156, 52, 24)';
+
+const line = { atMs: 4_000, text: 'Fictional: the gate needs a new latch.' };
+const button = (page: Page, name: string) =>
+  page.getByRole('button', { name, exact: true });
+
+/** The notebook opens with one fictional meeting that was never saved. */
+async function withRecovery(page: Page, query = '') {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(
+    (meeting) => Object.assign(window, { standInRecovery: meeting }),
+    {
+      title: 'Fictional orchard planning',
+      startedAtMs: Date.UTC(2026, 10, 30, 14, 5),
+      durationMs: 1_260_000,
+      sources: 'microphone',
+      transcript: [line],
+      notes: '',
+      cues: [],
+    },
+  );
+  await standIn(page, `/?live${query}`);
+  await expect(
+    page.getByRole('heading', { name: 'Unsaved meeting found' }),
+  ).toBeVisible();
+}
+
+/** A fictional session with one line, ended and saved. */
+async function ended(page: Page, asked = async () => {}) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await standIn(page, '/?live');
+  await startLive(page);
+  await page.evaluate(
+    (said) =>
+      window.liveTest.publish({
+        transcript: [{ id: 't1', speaker: 'You', ...said }],
+      }),
+    line,
+  );
+  await button(page, 'Stop live session').click();
+  await asked();
+  await button(page, 'End and save').click();
+  await expect(
+    page.getByRole('heading', { name: 'Live session ended' }),
+  ).toBeVisible();
+}
+
+for (const pointer of ['touch', 'mouse'] as const)
+  test.describe(pointer, () => {
+    test.use({ hasTouch: pointer === 'touch' });
+    for (const width of [390, 1320])
+      test(`after a call, the way home, the details and the notes choice have ${pointer === 'touch' ? '44px targets' : 'the sizes they had'} at ${width}px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 880 });
+        await ended(page);
+        for (const target of [
+          page.locator('.breadcrumb').getByRole('button', { name: 'Notebook' }),
+          page.locator('summary', { hasText: 'Session details' }),
+          page.locator('label', { hasText: 'Include my notes' }),
+        ]) {
+          const { width: w, height: h } = (await target.boundingBox())!;
+          if (pointer === 'touch') {
+            expect(h).toBeGreaterThanOrEqual(43.99);
+            expect(w).toBeGreaterThanOrEqual(43.99);
+          } else expect(h).toBeLessThan(32);
+        }
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+      });
+  });

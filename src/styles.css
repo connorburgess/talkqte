@@ -3825,6 +3825,12 @@ svg {
   .context-panel .text-button {
     min-height: 44px;
   }
+  /* The ended session: the way back to Notebook home, and its details. */
+  .breadcrumb-link,
+  .session-details-disclosure > summary {
+    min-width: 44px;
+    min-height: 44px;
+  }
   /* What a speaker said, to name them by: all of it, as no pointer can rest
      on it for the rest. */
   .speaker-list-row > .small {
