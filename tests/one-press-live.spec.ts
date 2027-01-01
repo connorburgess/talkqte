@@ -502,13 +502,13 @@ for (const [name, command] of [
     await expect(button(page, name)).toBeFocused();
   });
 
-test('The keyboard stays in the companion after Keep recording', async ({
+test('The keyboard stays in the companion after Keep going', async ({
   page,
 }) => {
   await dock(page, { callEndPrompt: { id: 3, reason: 'callEnded' } });
-  await button(page, 'Keep recording').focus();
+  await button(page, 'Keep going').focus();
   await pressTwice(page);
-  await expect(button(page, 'Keep recording')).toHaveCount(0);
+  await expect(button(page, 'Keep going')).toHaveCount(0);
   await settled(page);
   await expect(button(page, 'Pause cues')).toBeFocused();
   expect(await count(page, 'set_live_cues_paused')).toBe(0);

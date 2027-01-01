@@ -671,7 +671,7 @@ function FloatingQuestion() {
     )
       focusBar();
   }, [busy, cueId]);
-  // Keep recording leaves with its card in the same way.
+  // Keep going leaves with its card in the same way.
   const callEndId = state?.callEndPrompt?.id;
   useEffect(() => {
     if (!answeredCallEnd.current || busy) return;

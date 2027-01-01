@@ -143,7 +143,7 @@ meeting windows; whether 1.5 s, 3 s and 45 s feel right.
 
 On macOS outside lab runs, either prompt can stop capture and request a
 [local save](meeting-history.md#keeping-a-meeting) even with **Ask each time**
-or **Don’t save**. Choose **Stop & save** to end now or **Keep recording** to
+or **Don’t save**. Choose **Stop & save** to end now or **Keep going** to
 dismiss the prompt and restart the timer for missing transcript lines.
 The card shows the initial delay, not a countdown. The timer runs even if
 the companion is hidden. Where [meetings cannot be
@@ -179,6 +179,6 @@ whether other apps hold the microphone or camera, so it misses an end when:
 **False end** (the detector says the call ended while it goes on): a device
 switch, the call application releasing and taking the microphone again, a mute
 in an app that releases the device, or switching from one call to another.
-After **Keep recording**, the detector waits for a known call to settle
+After **Keep going**, the detector waits for a known call to settle
 again before it can raise another **Call ended** prompt. See the
 [detector](../src-tauri/src/call_prompt.rs) (`observe_speech` and its tests).

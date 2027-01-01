@@ -626,7 +626,7 @@ for (const pointer of ['touch', 'mouse'] as const)
         window.liveTest.publish({ callEndPrompt: { id: 11 } }),
       );
       await expect(
-        page.getByRole('button', { name: 'Keep recording' }),
+        page.getByRole('button', { name: 'Keep going' }),
       ).toBeVisible();
       expect(await underSize(page), 'Call ended').toEqual([]);
     });

@@ -18,7 +18,7 @@ async function companion(page: Page, size: 'standard' | 'large' = 'standard') {
   }
 }
 
-test('Call ended dock prompt renders cleanly, passes accessibility checks, and Keep recording continues the live session', async ({
+test('Call ended dock prompt renders cleanly, passes accessibility checks, and Keep going continues the live session', async ({
   page,
 }) => {
   await companion(page);
@@ -42,7 +42,7 @@ test('Call ended dock prompt renders cleanly, passes accessibility checks, and K
   await expect(card).toContainText('Camera and mic look inactive.');
 
   const stopAndSave = card.getByRole('button', { name: 'Stop & save' });
-  const keepRecording = card.getByRole('button', { name: 'Keep recording' });
+  const keepRecording = card.getByRole('button', { name: 'Keep going' });
   await expect(stopAndSave).toBeVisible();
   await expect(keepRecording).toBeVisible();
 
@@ -67,7 +67,7 @@ test('Call ended dock prompt renders cleanly, passes accessibility checks, and K
     .analyze();
   expect(axe.violations).toEqual([]);
 
-  // Keep recording sends keepRecording, clears the card, and keeps the session running.
+  // Keep going sends keepRecording, clears the card, and keeps the session running.
   await keepRecording.click();
   await expect(card).toHaveCount(0);
   expect(

@@ -293,3 +293,23 @@ test('with both sources heard the transcript heading says who transcribes it', a
     'Them: system audio · transcribed by Deepgram. Your microphone is not heard.',
   );
 });
+
+for (const reason of ['callEnded', 'noSpeech'] as const)
+  test(`the card that offers to stop (${reason}) says Keep going, not that anything is recorded`, async ({
+    page,
+  }) => {
+    await open(page, 320, 232, '/?window=cue&live');
+    await publish(page, {
+      callEndPrompt: { id: 31, reason, autoSaveMinutes: 1 },
+    });
+    const card = page.locator('.call-end-prompt');
+    await expect(card).not.toContainText(/record/i);
+    await card.getByRole('button', { name: 'Keep going', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    expect(
+      await page.evaluate(() => window.captureTest.callEndPromptAnswers),
+    ).toEqual([{ id: 31, answer: 'keepRecording' }]);
+    expect(await page.evaluate(() => window.liveTest.session().status)).toBe(
+      'running',
+    );
+  });

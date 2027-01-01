@@ -71,7 +71,7 @@ export function CallEndPrompt({
           disabled={busy}
           onClick={() => onAnswer('keepRecording')}
         >
-          Keep recording
+          Keep going
         </button>
       </div>
     </section>
