@@ -62,15 +62,13 @@ export function declineCalendarSeries(meetingId: string) {
 }
 
 /** Whether TalkQTE offers a series for repeating Google Calendar meetings.
- * On unless turned off; null where the build has no such setting. */
+ * Off until turned on; null in the browser preview, which has no such setting.
+ * Rejects when it could not be read: every desktop build has it. */
 export async function readSuggestCalendarSeries(): Promise<boolean | null> {
   if (!desktop) return null;
-  try {
-    const value = await invoke<unknown>('suggest_calendar_series');
-    return typeof value === 'boolean' ? value : null;
-  } catch {
-    return null;
-  }
+  const value = await invoke<unknown>('suggest_calendar_series');
+  if (typeof value !== 'boolean') throw new Error('not read');
+  return value;
 }
 
 /** Turning it off also removes every fingerprint. */

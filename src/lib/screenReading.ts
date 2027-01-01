@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { desktop } from './bridge';
+import { settingsStatus } from './savedSettings';
 import { useRecheckOnReturn } from './useRecheckOnReturn';
 
 /** Reading the text in the meeting window, as Rust reports it. */
@@ -40,6 +41,11 @@ export const openScreenReadingSettings = () =>
 export interface ScreenReading {
   /** Null while unknown, and where it can't be known (a lab run). */
   setup: ScreenReadingSetup | null;
+  /** It should be known, and could not be read. Never in a lab run, which is
+   * refused on purpose. */
+  unread: boolean;
+  /** Reads it again. Asks macOS for nothing. */
+  retry: () => void;
   /** The one call that can make macOS ask for the permission. */
   allow: () => Promise<void>;
   set: (on: boolean) => Promise<void>;
@@ -49,6 +55,7 @@ export interface ScreenReading {
  * comes back from System Settings. None of these asks macOS for anything. */
 export function useScreenReading(epoch: number): ScreenReading {
   const [setup, setSetup] = useState<ScreenReadingSetup | null>(null);
+  const [unread, setUnread] = useState(false);
   // A reply that was overtaken by a newer request is dropped.
   const turn = useRef(0);
   const read = useCallback(() => {
@@ -56,10 +63,19 @@ export function useScreenReading(epoch: number): ScreenReading {
     const mine = ++turn.current;
     void invoke('screen_reading_status')
       .then(setupOf)
-      .catch(() => null)
-      .then((next) => {
-        if (mine === turn.current) setSetup(next);
-      });
+      .then(
+        (next) => {
+          if (mine !== turn.current) return;
+          setSetup(next);
+          setUnread(false);
+        },
+        async () => {
+          const labRun = (await settingsStatus())?.saving === 'labRun';
+          if (mine !== turn.current) return;
+          setSetup(null);
+          setUnread(!labRun);
+        },
+      );
   }, []);
   useEffect(read, [read, epoch]);
   const changing = useRef(false);
@@ -72,7 +88,10 @@ export function useScreenReading(epoch: number): ScreenReading {
       changing.current = true;
       try {
         const next = setupOf(await invoke(command, args));
-        if (mine === turn.current) setSetup(next);
+        if (mine === turn.current) {
+          setSetup(next);
+          setUnread(false);
+        }
       } finally {
         changing.current = false;
       }
@@ -84,5 +103,5 @@ export function useScreenReading(epoch: number): ScreenReading {
     (on: boolean) => change('set_screen_reading', { on }),
     [change],
   );
-  return { setup, allow, set };
+  return { setup, unread, retry: read, allow, set };
 }

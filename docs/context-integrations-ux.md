@@ -34,7 +34,7 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 | `unavailableCount` | `number` | Count of locally retained meetings marked unavailable/withdrawn by the provider. |
 | `lastScanAtMs` | `number \| null` | Device local clock of last completed accessible scan (kept strictly separate from per-entry `fetchedAtMs`). |
 | `nextAttemptAtMs` | `number \| null` | Next scheduled attempt or persisted `Retry-After` deadline (`retryNotBeforeMs` survives Stop, Disconnect, re-enable, and restart, including late rate limits on cancelled in-flight requests). |
-| `coverage` | `string[]` | Explicit partial-coverage disclosures; UI never claims complete history. |
+| `coverage` | `string[]` | Explicit partial-coverage disclosures; UI never claims complete history. Settings → Integrations shows each as a sentence and never the code; Meetings → Imported context still shows the code beside it. |
 | `pagesInScan` | `number` | Visible resumable page progress while `state === 'fetching'`. |
 
 ### Canonical Archived Entry
@@ -83,7 +83,7 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 
 ## 7. Disconnect vs Delete Local Archive
 
-- **Disconnect** stops sync, retires credentials, and preserves all local copies (including local summary edits). No combined default deletion.
+- **Disconnect** stops sync, retires credentials, and preserves all local copies (including local summary edits). No combined default deletion. Its question opens right under the provider's name and buttons, with the focus on **Cancel**.
 - **Delete local archive** (single meeting or all entries for a provider) is a separate explicit action behind an inline confirmation banner (`--danger-surface` / `--danger` all-round border).
 - **Built for Fireflies (whole archive only):** Settings → Integrations offers **Delete local Fireflies archive…** when the host supports it. The confirmation lists what goes (every stored transcript, summary, speakers, meeting details and local summary edit, earlier scopes included), what does not (nothing at Fireflies; the connection and Keychain key stay; no Prior-context, kept-meeting or export copies exist; backups may keep copies), and that a running scan stops first. **Deleting…** disables the controls; success shows the count removed; a refusal shows the host message; a partial deletion shows which kinds of file remain and **Try deleting again**, and the card keeps the true remaining count. Disconnect's confirmation now says it removes the Keychain key without revoking it at Fireflies and keeps the meetings until they are deleted. Single-meeting deletion in Meetings → Imported context remains unbuilt ([host contract](fireflies-app-sync.md#deleting-the-local-archive)).
 

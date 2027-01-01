@@ -218,6 +218,7 @@
   max-width: 64ch;
   overflow-wrap: anywhere;
 }
+.provider-key-confirm strong,
 .provider-key-where strong {
   color: var(--ink);
   font-weight: 600;

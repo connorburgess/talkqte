@@ -287,6 +287,9 @@ export interface IntegrationProviderSnapshot {
   authKind: 'oauth_mcp' | 'api_key';
   authLabel: string;
   bindingLabel: string | null;
+  /** The service's own ID for the account. Shown only in Technical details,
+   * where support can need it to tell two accounts apart. */
+  accountId?: string | null;
   bindingVerified: boolean;
   /** Per-provider native wiring flag; overrides top-level `backendActivated` when set
    * so one wired provider (e.g. Fireflies PR #503) never enables an unbuilt one (Granola). */
@@ -382,46 +385,52 @@ export type SummaryEditResult =
   | { ok: true; entry: CatalogEntry }
   | { ok: false; error: 'conflict' | 'empty'; message: string };
 
-/** Human-readable explanations for fixed backend and adapter coverage codes. */
+/** What each fixed limit means, in words. Settings → Integrations shows only
+ * these; the codes themselves stay in the archive and in Meetings. */
 const COVERAGE_LABELS: Record<string, string> = {
   // Shared catalog codes (integration_catalog.rs)
   retainedComponentsNotConfirmed:
     'Previously imported component bytes were preserved after an omitted or empty/placeholder provider response; not freshly confirmed.',
   olderOrUnknownRevision:
-    'An older or unversioned provider response was skipped so a newer local copy was not rolled back.',
+    'At least one meeting came back older than the copy stored here, or with no date of change, so the stored copy was kept.',
   scanIncomplete:
-    'Scan in progress or stopped before traversal finished; retained items stay available locally.',
+    'No scan has finished yet, or the latest one has not, so meetings can be missing.',
   // Granola coverage codes
   basicPlan30DayWindow:
     'Granola Basic returns personal and public notes from the last 30 days only.',
   transcriptPlanLimited:
-    'Full transcripts require a paid Granola plan; summary and notes are never labeled as transcripts.',
+    'Full transcripts need a paid Granola plan. A summary or notes are never labeled as a transcript.',
   workspaceBindingUnverified:
-    'Active Granola workspace binding is not yet verified by the adapter.',
-  // Fireflies adapter codes (fafe77a)
+    'TalkQTE cannot yet confirm which Granola workspace it would read from.',
+  // Fireflies adapter codes (fireflies.rs)
   accountScoped:
-    'Scoped to your Fireflies account API view (not an implicit workspace/team sync).',
+    'Only what your own Fireflies account can see is read. With “All you can access”, that can include meetings other people own.',
   noWorkspaceBinding:
-    'Fireflies reviewed schema exposes no stable team/workspace ID; bound to key owner user_id.',
+    'TalkQTE gets no team or workspace from Fireflies, so the copy belongs to the account your key is for.',
   offsetScanNotSnapshot:
-    'Offset pagination (10 items/page) is not an atomic snapshot across pages.',
+    'Meetings are read ten at a time. If the list at Fireflies changes during a scan, the scan can miss one.',
   accessibleHistoryOnly:
-    'Covers accessible API results only; no complete-history guarantee.',
+    'Only meetings Fireflies returns are included. That may not be your full history.',
   providerCreationDateNotMeetingDate:
-    'Fireflies date is transcript creation time, not meeting start; meeting date and timezone stay unknown.',
+    'Fireflies gives the date the transcript was created, not when the meeting was. The meeting’s own date and time zone stay unknown.',
   last30TranscriptCreationDaysNotMeetingDays:
-    'Window covers records created in the last 30 days (not meetings held in the last 30 days); older uploaded recordings can qualify while retained older rows stay intact as the window moves.',
+    'Covers transcripts created in the last 30 days, not meetings held in them: an old recording uploaded recently counts. Meetings already stored stay.',
+  allAvailableCreationDatesRequested:
+    'Asks for transcripts from every creation date, not only the last 30 days.',
   noDeletionFeed:
-    'No provider deletion feed; omissions never delete local copies.',
+    'Fireflies does not tell TalkQTE that a meeting was deleted there, so the copy stored here stays.',
   appOutputsAndCustomSummarySectionsNotImported:
-    'AI App outputs and custom summary sections are not imported in the first slice.',
-  mediaNotImported: 'Audio and video media files are not imported.',
+    'AI App outputs and custom summary sections are not imported.',
+  mediaNotImported: 'Audio and video files are not imported.',
   liveRecordsDeferred:
-    'In-progress live recordings are deferred until complete.',
+    'A meeting Fireflies marks as live is left out until a later scan finds it finished.',
 };
 
 export function describeCoverageCode(code: string): string {
-  return COVERAGE_LABELS[code] ?? `Partial coverage (${code}).`;
+  return (
+    COVERAGE_LABELS[code] ??
+    'Another limit applies that this version of TalkQTE cannot describe.'
+  );
 }
 
 export function describeSyncState(state: SyncState): {
@@ -1016,8 +1025,13 @@ export function firefliesHostStatusToProviderSnapshot(
     authLabel:
       host.keyStoreKind === 'keychain'
         ? 'GraphQL API key · macOS Keychain'
-        : `GraphQL API key · ${host.keyStoreKind}`,
-    bindingLabel: host.scope ? host.scope.accountId : null,
+        : 'GraphQL API key',
+    bindingLabel: host.credentialVerified
+      ? 'Connected'
+      : host.keyState === 'saved'
+        ? 'Key saved, not checked'
+        : null,
+    accountId: host.scope?.accountId ?? null,
     bindingVerified: host.credentialVerified,
     providerActivated: host.backendActivated,
     keyState: host.keyState,
@@ -1169,7 +1183,8 @@ export function createFictionalIntegrationFixtures(): {
       displayName: 'Fireflies',
       authKind: 'api_key',
       authLabel: 'GraphQL API key',
-      bindingLabel: 'Account user_harbor_04 (no workspace binding)',
+      bindingLabel: 'Connected',
+      accountId: firefliesScope.accountId,
       bindingVerified: true,
       accessScope: firefliesScope.accessScope,
       accessScopeOptions: [

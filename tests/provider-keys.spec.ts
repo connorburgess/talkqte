@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { removeKey } from './fixtures/remove-key';
 import type {} from './fixtures/native-microphone';
 
 // These checks run the notebook against stand-ins, never the Rust commands:
@@ -119,7 +120,7 @@ test('browser preview fake: a key is entered, hidden, cleared after saving or re
   await expect(anthropic.getByRole('alert')).toContainText(
     'The browser preview cannot check a key.',
   );
-  await anthropic.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(anthropic);
   await expect(anthropic).toContainText('Not set');
   const clearedInput = anthropic.getByLabel('Anthropic API key');
   await expect(clearedInput).toBeVisible();
@@ -475,7 +476,7 @@ test('native fixture: ElevenLabs key entry, test, removal, and Transcription pro
   );
   await expect(providerChoice).toHaveValue('elevenlabs');
 
-  await elevenlabs.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(elevenlabs);
   await expect(elevenlabs).toContainText('Not set');
 });
 
@@ -533,7 +534,7 @@ test('native fixture: openai and gemini keys validate, cross IPC once, and remov
     expect(JSON.stringify(reply)).not.toContain(OPENAI);
     expect(JSON.stringify(reply)).not.toContain(GEMINI);
   }
-  await gemini.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(gemini);
   await expect(gemini).toContainText('Not set');
 });
 
@@ -830,7 +831,7 @@ test('Live transcription status reflects rejected, missing, unreadable, and read
   );
 
   // Removing the selected transcription key reflects the missing key plainly.
-  await deepgram.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(deepgram);
   await expect(liveStatus).toHaveText(
     'Add your Deepgram API key above to start a live session.',
   );
@@ -845,7 +846,7 @@ test('Live transcription status reflects rejected, missing, unreadable, and read
   await elevenlabs
     .getByRole('button', { name: 'Configure ElevenLabs key' })
     .click();
-  await elevenlabs.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(elevenlabs);
   await page.getByLabel('Transcription provider').selectOption('elevenlabs');
   await expect(liveStatus).toHaveText(
     'Add your ElevenLabs API key above to start a live session.',

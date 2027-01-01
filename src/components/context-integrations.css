@@ -743,10 +743,12 @@
 .ci-record-details > .ci-banner-title {
   margin-top: var(--space-12);
 }
-.ci-detail h3:focus {
+.ci-detail h3:focus,
+.ci-part-heading:focus {
   outline: none;
 }
-.ci-detail h3:focus-visible {
+.ci-detail h3:focus-visible,
+.ci-part-heading:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
   border-radius: 2px;

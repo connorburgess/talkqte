@@ -2,6 +2,8 @@
 // native provider-keys fixture (tests/fixtures/native-provider-keys.ts).
 // No real keys or network requests are ever made.
 import { expect, test, type Page } from '@playwright/test';
+import { holdKey } from './fixtures/held-keys';
+import { removeKey } from './fixtures/remove-key';
 import type {} from './fixtures/native-microphone';
 
 const FICTIONAL_DEEPGRAM_KEY = 'fictionaldeepgramkey0123456789abcdef0123';
@@ -353,8 +355,19 @@ test('key entry clears without echoing, Test -> rejected -> replace -> set and c
   await expect(deepgram.getByLabel('Replace Deepgram key')).toHaveCount(0);
   await expect(deepgram.locator('.provider-key-mask')).toHaveText(SAVED_MASK);
 
+  // Setup asks the same question, and a held key never answers it.
+  const ask = deepgram.getByRole('button', { name: 'Remove key…' });
+  await ask.focus();
+  await holdKey(page);
+  const keep = deepgram.getByRole('button', { name: 'Keep key' });
+  await expect(keep).toBeFocused();
+  await keep.click();
+  await expect(ask).toBeFocused();
+  await expect(deepgram).toContainText('Saved · checked');
+  await page.waitForTimeout(650);
+
   // Remove resets state to Not set and restores the direct API key input.
-  await deepgram.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(deepgram);
   await expect(deepgram).toContainText('Not set');
   await expect(deepgram.getByLabel('Deepgram API key')).toBeVisible();
   await expect(deepgram.getByLabel('Deepgram API key')).not.toHaveAttribute(
@@ -597,7 +610,7 @@ test('saving keys in onboarding Step 2 immediately enables Start live session in
   await deepgram
     .getByRole('button', { name: 'Configure Deepgram key' })
     .click();
-  await deepgram.getByRole('button', { name: 'Remove key' }).click();
+  await removeKey(deepgram);
   await expect(deepgram).toContainText('Not set');
   await page.waitForTimeout(650);
   await page.getByRole('button', { name: 'Next: Permissions' }).click();

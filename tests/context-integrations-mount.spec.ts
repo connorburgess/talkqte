@@ -679,3 +679,139 @@ test('leaving and returning to Settings -> Integrations isolates held older comm
   await expect(page.getByText('Fictional retired sync error')).toHaveCount(0);
   await expect(firefliesCard).toHaveAttribute('data-sync-state', 'fetching');
 });
+
+for (const width of [390, 1320])
+  test(`Disconnect… asks right under its button at ${width}px and the focus follows the question`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openMountedApp(page, 'ffMode=restartSaved');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+    const card = page.locator('article[data-provider="fireflies"]');
+    const ask = card.getByRole('button', { name: 'Disconnect…' });
+    const question = card.getByRole('group', {
+      name: 'Confirm disconnecting Fireflies',
+    });
+    /** Within the card, so that scrolling does not count. */
+    const place = (selector: string) =>
+      card.evaluate((node, selector) => {
+        const box = node.querySelector(selector)!.getBoundingClientRect();
+        const top = node.getBoundingClientRect().top;
+        return { top: box.top - top, bottom: box.bottom - top };
+      }, selector);
+
+    const button = await place('[data-disconnect]');
+    await ask.focus();
+    await page.keyboard.press('Enter');
+    const cancel = question.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toBeFocused();
+    const box = await place('[aria-label="Confirm disconnecting Fireflies"]');
+    expect(Math.abs(box.top - button.bottom)).toBeLessThan(80);
+    await expect(question).toContainText(
+      'Disconnect Fireflies? (Keeps local archive)',
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    await page.waitForTimeout(650);
+    await page.keyboard.press('Enter');
+    await expect(question).toHaveCount(0);
+    await expect(ask).toBeFocused();
+    const disconnects = () =>
+      page.evaluate(
+        () =>
+          window
+            .firefliesHostTest!.calls()
+            .filter(({ cmd }) => cmd === 'fireflies_disconnect').length,
+      );
+    expect(await disconnects()).toBe(0);
+
+    await page.waitForTimeout(650);
+    await page.keyboard.press('Enter');
+    await question
+      .getByRole('button', { name: 'Disconnect Fireflies' })
+      .focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveAttribute('data-sync-state', 'disconnected');
+    await expect(
+      card.getByRole('heading', { name: 'Fireflies', exact: true }),
+    ).toBeFocused();
+    expect(await disconnects()).toBe(1);
+  });
+
+test('Integrations says every limit in words and shows no internal identifier but the account ID', async ({
+  page,
+}) => {
+  await openMountedApp(page, 'ffMode=restartSaved');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Integrations', exact: true }).click();
+  const granola = page.locator('article[data-provider="granola"]');
+  const fireflies = page.locator('article[data-provider="fireflies"]');
+  await expect(fireflies).toContainText('Account: Key saved, not checked');
+
+  // Every code the native side can report for the whole archive, and one that
+  // only a newer one would.
+  const codes = [
+    'accountScoped',
+    'noWorkspaceBinding',
+    'offsetScanNotSnapshot',
+    'accessibleHistoryOnly',
+    'providerCreationDateNotMeetingDate',
+    'noDeletionFeed',
+    'appOutputsAndCustomSummarySectionsNotImported',
+    'mediaNotImported',
+    'liveRecordsDeferred',
+    'last30TranscriptCreationDaysNotMeetingDays',
+    'allAvailableCreationDatesRequested',
+    'olderOrUnknownRevision',
+    'scanIncomplete',
+    'aLimitFromALaterVersion',
+  ];
+  await page.evaluate(async (coverage) => {
+    const host = window.firefliesHostTest!;
+    const now = host.status();
+    await host.setStatus({
+      ...now,
+      revision: (now.revision ?? 0) + 1,
+      credentialVerified: true,
+      status: { ...now.status!, coverage },
+    });
+  }, codes);
+  await expect(fireflies).toContainText('Account: Connected');
+
+  for (const card of [granola, fireflies])
+    await card.locator('summary', { hasText: 'Technical details' }).click();
+  await expect(granola).toContainText(
+    'TalkQTE cannot yet confirm which Granola workspace it would read from.',
+  );
+  // One sentence each, all different, and only the unknown one says so.
+  const limits = await fireflies
+    .locator('details', { hasText: 'Technical details' })
+    .getByRole('listitem')
+    .allInnerTexts();
+  const sentences = limits.filter(
+    (text) => !/^(Connection|Fireflies account)/.test(text),
+  );
+  expect(sentences).toHaveLength(codes.length);
+  expect(new Set(sentences).size).toBe(codes.length);
+  expect(
+    sentences.filter((text) => text.startsWith('Another limit applies')),
+  ).toHaveLength(1);
+
+  await expect(
+    fireflies.getByText('Fireflies account ID: user_harbor_04'),
+  ).toBeVisible();
+  const words = (
+    await page.getByRole('region', { name: /Context Integrations/ }).innerText()
+  ).replace('user_harbor_04', '');
+  // A joined-up name such as workspaceBindingUnverified or user_id.
+  expect(
+    words.match(
+      /\b[a-z]+(?:[A-Z][a-z]+|\d+[A-Z][a-z]+)+\w*|\b[a-z]+_[a-z_]+\b/g,
+    ),
+  ).toBeNull();
+});

@@ -37,6 +37,7 @@ import {
   type TranscriptionLanguage,
   type TranscriptionProvider,
 } from '../lib/providerKeys';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { MeetingNotesModel } from './MeetingNotesModel';
 import './provider-keys.css';
 
@@ -161,6 +162,14 @@ function removedFrom(kind: KeyStore['kind'] | undefined) {
   if (kind === 'credentialManager') return 'Windows Credential Manager';
   if (kind === 'secretService') return 'the keyring';
   return 'the Keychain';
+}
+
+/** What a provider cannot be used for once its key is gone. True whether or
+ * not it is the one selected. */
+function withoutKey({ name, category }: (typeof providers)[number]) {
+  return category === 'transcription'
+    ? `Until you add a key, no live session or dictation can start with ${name}.`
+    : `Until you add a key, ${name} can’t be used for cues, the live list, Ask or meeting notes, and no live session can start with it.`;
 }
 
 /** Shown instead of a per-key error when this system has no store to keep
@@ -714,9 +723,14 @@ function KeyRow({
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const replaceButtonRef = useRef<HTMLButtonElement>(null);
-  const pendingFocusRef = useRef<'input' | 'replace' | null>(null);
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const keepButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingFocusRef = useRef<
+    'input' | 'replace' | 'remove' | 'keep' | null
+  >(null);
   const [draft, setDraft] = useState('');
   const [replacing, setReplacing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState<'save' | 'test' | 'remove' | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -746,6 +760,10 @@ function KeyRow({
   useEffect(() => {
     if (!isSaved) setReplacing(false);
   }, [isSaved]);
+  // Nothing is left to ask about once the key is gone, however it went.
+  useEffect(() => {
+    if (!stored) setConfirming(false);
+  }, [stored]);
 
   useEffect(() => {
     const target = pendingFocusRef.current;
@@ -756,8 +774,14 @@ function KeyRow({
     } else if (target === 'replace' && !showInput && replaceButtonRef.current) {
       pendingFocusRef.current = null;
       replaceButtonRef.current.focus();
+    } else if (target === 'keep' && keepButtonRef.current) {
+      pendingFocusRef.current = null;
+      keepButtonRef.current.focus();
+    } else if (target === 'remove' && removeButtonRef.current) {
+      pendingFocusRef.current = null;
+      removeButtonRef.current.focus();
     }
-  }, [showInput, busy]);
+  }, [showInput, busy, confirming]);
 
   const startReplace = () => {
     pendingFocusRef.current = 'input';
@@ -782,7 +806,7 @@ function KeyRow({
     if (action === 'save' && focusInRow) {
       pendingFocusRef.current = 'replace';
     }
-    // Remove key has nothing left to remove, so the focus goes to the field.
+    // The question goes with the key, so the focus goes to the field.
     if (action === 'remove' && focusInRow) pendingFocusRef.current = 'input';
     setExpanded(true);
     setBusy(action);
@@ -794,14 +818,21 @@ function KeyRow({
         setDraft('');
         setReplacing(false);
       }
+      setConfirming(false);
       if (isKeysStatus(next)) {
         onStatus(next);
         setNote(done(next));
       }
     } catch (failure) {
-      // Save key is disabled again once the refused key is cleared.
-      pendingFocusRef.current =
-        action === 'save' && focusInRow ? 'input' : null;
+      // Save key is disabled again once the refused key is cleared. A key that
+      // was not removed leaves the question open, on the safe answer.
+      pendingFocusRef.current = !focusInRow
+        ? null
+        : action === 'save'
+          ? 'input'
+          : action === 'remove'
+            ? 'keep'
+            : null;
       if (action === 'save') {
         // A refused key is not kept on screen or in memory longer than needed.
         setDraft('');
@@ -827,6 +858,7 @@ function KeyRow({
       ref={formRef}
       className={`provider-key${isOpen ? ' is-open' : ' is-collapsed'}`}
       aria-labelledby={`${id}-name`}
+      onKeyDown={dropHeldPresses}
       onSubmit={save}
     >
       <div className="provider-key-head">
@@ -859,7 +891,10 @@ function KeyRow({
             aria-expanded={isOpen}
             aria-controls={`${id}-panel`}
             aria-label={`${isOpen ? 'Hide' : 'Configure'} ${provider.name} key`}
-            onClick={() => setExpanded(!isOpen)}
+            onClick={() => {
+              setConfirming(false);
+              setExpanded(!isOpen);
+            }}
           >
             <span>{isOpen ? 'Hide' : 'Configure'}</span>
             <ChevronDown
@@ -914,71 +949,122 @@ function KeyRow({
               </span>
             </div>
           )}
-          <div className="provider-key-actions">
-            {showInput ? (
-              <>
+          {confirming && stored ? (
+            <div
+              className="provider-key-confirm"
+              role="group"
+              aria-label={`Confirm removing the ${provider.name} key`}
+            >
+              <p id={`${id}-remove-question`} className="provider-key-role">
+                <strong>
+                  Remove your {provider.name} key from{' '}
+                  {removedFrom(store?.kind)}?
+                </strong>{' '}
+                {withoutKey(provider)} TalkQTE can’t show this key again, and it
+                is not revoked at {provider.name}.
+              </p>
+              <div className="provider-key-actions">
                 <button
-                  type="submit"
-                  className="primary-button provider-key-btn"
-                  disabled={noStore || !draft.trim() || busy !== null}
+                  type="button"
+                  className="secondary-button provider-key-btn provider-key-remove"
+                  aria-describedby={`${id}-remove-question`}
+                  disabled={busy !== null}
+                  onClick={(event) => {
+                    dropSecondPress(event.nativeEvent);
+                    void run(
+                      'remove',
+                      () => removeKey(provider.id),
+                      () =>
+                        `${provider.name} key removed from ${removedFrom(store?.kind)}.`,
+                    );
+                  }}
                 >
-                  {busy === 'save' ? 'Saving…' : 'Save key'}
+                  {busy === 'remove' ? 'Removing…' : 'Remove key'}
                 </button>
-                {isSaved && (
+                <button
+                  ref={keepButtonRef}
+                  type="button"
+                  className="secondary-button provider-key-btn"
+                  aria-describedby={`${id}-remove-question`}
+                  disabled={busy !== null}
+                  onClick={(event) => {
+                    dropSecondPress(event.nativeEvent);
+                    pendingFocusRef.current = 'remove';
+                    setError('');
+                    setConfirming(false);
+                  }}
+                >
+                  Keep key
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="provider-key-actions">
+              {showInput ? (
+                <>
                   <button
-                    type="button"
-                    className="secondary-button provider-key-btn"
-                    disabled={busy !== null}
-                    onClick={cancelReplace}
+                    type="submit"
+                    className="primary-button provider-key-btn"
+                    disabled={noStore || !draft.trim() || busy !== null}
                   >
-                    Cancel
+                    {busy === 'save' ? 'Saving…' : 'Save key'}
                   </button>
-                )}
-              </>
-            ) : (
+                  {isSaved && (
+                    <button
+                      type="button"
+                      className="secondary-button provider-key-btn"
+                      disabled={busy !== null}
+                      onClick={cancelReplace}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  ref={replaceButtonRef}
+                  type="button"
+                  className="secondary-button provider-key-btn"
+                  disabled={busy !== null}
+                  onClick={startReplace}
+                >
+                  Replace key
+                </button>
+              )}
               <button
-                ref={replaceButtonRef}
                 type="button"
                 className="secondary-button provider-key-btn"
-                disabled={busy !== null}
-                onClick={startReplace}
+                disabled={!stored || busy !== null}
+                onClick={() =>
+                  void run(
+                    'test',
+                    () => testKey(provider.id),
+                    (next) =>
+                      next[provider.id]?.state === 'rejected'
+                        ? `${provider.name} rejected the key. Paste a new key above and press Save key.`
+                        : `${provider.name} accepted the key.`,
+                  )
+                }
               >
-                Replace key
+                {busy === 'test' ? 'Checking…' : 'Test key'}
               </button>
-            )}
-            <button
-              type="button"
-              className="secondary-button provider-key-btn"
-              disabled={!stored || busy !== null}
-              onClick={() =>
-                void run(
-                  'test',
-                  () => testKey(provider.id),
-                  (next) =>
-                    next[provider.id]?.state === 'rejected'
-                      ? `${provider.name} rejected the key. Paste a new key above and press Save key.`
-                      : `${provider.name} accepted the key.`,
-                )
-              }
-            >
-              {busy === 'test' ? 'Checking…' : 'Test key'}
-            </button>
-            <button
-              type="button"
-              className="secondary-button provider-key-btn provider-key-remove"
-              disabled={!stored || busy !== null}
-              onClick={() =>
-                void run(
-                  'remove',
-                  () => removeKey(provider.id),
-                  () =>
-                    `${provider.name} key removed from ${removedFrom(store?.kind)}.`,
-                )
-              }
-            >
-              {busy === 'remove' ? 'Removing…' : 'Remove key'}
-            </button>
-          </div>
+              <button
+                ref={removeButtonRef}
+                type="button"
+                className="secondary-button provider-key-btn provider-key-remove"
+                disabled={!stored || busy !== null}
+                onClick={(event) => {
+                  dropSecondPress(event.nativeEvent);
+                  pendingFocusRef.current = 'keep';
+                  setError('');
+                  setNote('');
+                  setConfirming(true);
+                }}
+              >
+                Remove key…
+              </button>
+            </div>
+          )}
           {error ? (
             <p id={`${id}-error`} className="provider-keys-error" role="alert">
               {error}

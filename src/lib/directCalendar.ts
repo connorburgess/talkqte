@@ -640,15 +640,13 @@ export interface DirectCalendarHostRead {
 
 /** Whether a prepared Google Calendar meeting's attendee names and email
  * domains suggest speaker sides, on this Mac only. On unless turned off;
- * null where the build has no such setting. */
+ * null in the browser preview, which has no such setting. Rejects when it
+ * could not be read: every desktop build has it. */
 export async function readSpeakerSidesFromAttendees(): Promise<boolean | null> {
   if (!desktop) return null;
-  try {
-    const value = await invoke<unknown>('speaker_sides_from_attendees');
-    return typeof value === 'boolean' ? value : null;
-  } catch {
-    return null;
-  }
+  const value = await invoke<unknown>('speaker_sides_from_attendees');
+  if (typeof value !== 'boolean') throw new Error('not read');
+  return value;
 }
 
 /** Turning it off also drops every attendee already read. */

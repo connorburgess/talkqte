@@ -10416,7 +10416,14 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                     approval (box checked): “macOS needs your approval …” plus
                     an Open Login Items button · Unavailable (box disabled): “…
                     move it there, open it from there and try again.” · A
-                    refused change shows its reason as an alert.
+                    refused change shows its reason as an alert. So does Open
+                    Login Items when it fails: “Could not open System Settings.”
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
+                    <strong>Not read:</strong> the heading and, with no boxes,
+                    “TalkQTE could not read these settings, so each may be on or
+                    off and can’t be changed just now. Leave Settings and open it
+                    again to retry.”
                   </p>
                   <p class="panel-muted" style="margin-top: 8px">
                     Each help line is the description of its checkbox. Windows
@@ -10747,7 +10754,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     >
                     <span class="sk-btn">Replace key</span>
                     <span class="sk-btn">Test key</span>
-                    <span class="sk-btn is-danger">Remove key</span>
+                    <span class="sk-btn is-danger">Remove key…</span>
                   </div>
                   <p
                     class="panel-muted"
@@ -10779,7 +10786,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                     >
                     <span class="sk-btn-primary">Save key</span>
                     <span class="sk-btn is-disabled">Test key</span>
-                    <span class="sk-btn is-disabled">Remove key</span>
+                    <span class="sk-btn is-disabled">Remove key…</span>
                   </div>
                   <p
                     class="panel-muted"
@@ -10860,7 +10867,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <div class="sk-actions">
                   <span class="sk-btn-primary is-disabled">Save key</span>
                   <span class="sk-btn">Test key</span>
-                  <span class="sk-btn is-danger">Remove key</span>
+                  <span class="sk-btn is-danger">Remove key…</span>
                 </div>
               </div>
 
@@ -10876,8 +10883,37 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <div class="sk-actions">
                   <span class="sk-btn-primary is-disabled">Save key</span>
                   <span class="sk-btn is-disabled">Checking…</span>
-                  <span class="sk-btn is-disabled">Remove key</span>
+                  <span class="sk-btn is-disabled">Remove key…</span>
                 </div>
+              </div>
+
+              <div class="sk-row">
+                <div class="sk-row-head">
+                  <strong class="panel-h3">Deepgram · Remove key… pressed</strong>
+                  <span class="sk-chip is-set">✓ Saved · checked</span>
+                </div>
+                <p class="panel-muted" style="margin-top: 6px">
+                  <strong style="color: var(--g-ink)"
+                    >Remove your Deepgram key from the Keychain?</strong
+                  >
+                  Until you add a key, no live session or dictation can start
+                  with Deepgram. TalkQTE can’t show this key again, and it is
+                  not revoked at Deepgram.
+                </p>
+                <div class="sk-actions">
+                  <span class="sk-btn is-danger">Remove key</span>
+                  <span class="sk-btn sk-focused">Keep key</span>
+                </div>
+                <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
+                  The question takes the place of the row’s buttons. Nothing is
+                  removed until the answer. Keep key has the focus, then Remove
+                  key… again; after Remove key, the empty key field has it. While
+                  removing: Removing…, both disabled. Refused: the reason in the
+                  error box, the question stays, focus on Keep key. Setup’s Your
+                  keys asks the same. For a cue service: Until you add a key,
+                  Anthropic can’t be used for cues, the live list, Ask or meeting
+                  notes, and no live session can start with it.
+                </p>
               </div>
 
               <div class="sk-row">
@@ -10893,7 +10929,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <div class="sk-actions">
                   <span class="sk-btn-primary is-disabled">Save key</span>
                   <span class="sk-btn sk-focused">Test key</span>
-                  <span class="sk-btn is-danger">Remove key</span>
+                  <span class="sk-btn is-danger">Remove key…</span>
                 </div>
               </div>
 
@@ -10947,7 +10983,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                   <div class="sk-actions">
                     <span class="sk-btn-primary is-disabled">Save key</span>
                     <span class="sk-btn">Test key</span>
-                    <span class="sk-btn is-danger">Remove key</span>
+                    <span class="sk-btn is-danger">Remove key…</span>
                   </div>
                 </div>
 
@@ -11090,8 +11126,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <code>ProviderKeys</code> mounted at the top of Settings before
                 Setup walkthrough and Your name, and
                 <code>ProviderKeysRows</code> for Onboarding Step 2).
-                <code>Remove key</code> acts immediately (no inline confirm
-                drawer). Commands: <code>provider_keys_status</code>,
+                <code>Remove key…</code> asks in place first. Commands: <code>provider_keys_status</code>,
                 <code>set_provider_key</code>, <code>test_provider_key</code>,
                 <code>remove_provider_key</code>,
                 <code>provider_preferences</code>,
@@ -12468,7 +12503,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       <div class="sk-actions">
                         <span class="sk-btn-primary is-disabled">Save key</span>
                         <span class="sk-btn">Test key</span>
-                        <span class="sk-btn is-danger">Remove key</span>
+                        <span class="sk-btn is-danger">Remove key…</span>
                       </div>
                     </div>
 
@@ -12502,7 +12537,7 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                       <div class="sk-actions">
                         <span class="sk-btn-primary is-disabled">Save key</span>
                         <span class="sk-btn">Test key</span>
-                        <span class="sk-btn is-danger">Remove key</span>
+                        <span class="sk-btn is-danger">Remove key…</span>
                       </div>
                     </div>
 

@@ -14,6 +14,11 @@ export interface SettingsStatus {
   error?: string;
 }
 
+/** Said in place of a setting's controls when it could not be read, so that no
+ * default is taken for what is saved. Settings reads it again when opened. */
+export const SETTING_NOT_READ =
+  'TalkQTE could not read this setting, so it may be on or off and can’t be changed just now. Leave Settings and open it again to retry.';
+
 const noSizes: PanelSizes = { sidebarWidth: null, notesRatio: null };
 
 /** The saved panel sizes; none in the browser preview, which saves nothing. */

@@ -18,6 +18,7 @@ import {
   type DirectCalendarProvider,
   type DirectCalendarStatus,
 } from '../lib/directCalendar';
+import { SETTING_NOT_READ } from '../lib/savedSettings';
 import { dropSecondPress } from '../lib/secondPress';
 import {
   readSuggestCalendarSeries,
@@ -49,23 +50,40 @@ function ProviderMark({ provider }: { provider: DirectCalendarProvider }) {
   );
 }
 
+/** A switch that could not be read: its name and why, with no box that could
+ * be taken for what is saved. */
+function UnreadSwitch({ name }: { name: string }) {
+  return (
+    <div className="dc-speaker-sides">
+      <p className="dc-unread-name">{name}</p>
+      <p className="dc-boundary-note">{SETTING_NOT_READ}</p>
+    </div>
+  );
+}
+
+const SPEAKER_SIDES = 'Suggest speaker sides from attendees';
+const SERIES = 'Suggest a series for repeating meetings';
+
 /** The off switch for speaker side suggestions from a prepared meeting's
- * attendees. Hidden where the build has no such setting. */
+ * attendees. */
 function SpeakerSidesSetting() {
   const platform = usePlatform();
   const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [unread, setUnread] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void readSpeakerSidesFromAttendees().then((value) => {
-      if (live) setEnabled(value);
-    });
+    readSpeakerSidesFromAttendees().then(
+      (value) => live && setEnabled(value),
+      () => live && setUnread(true),
+    );
     return () => {
       live = false;
     };
   }, []);
+  if (unread) return <UnreadSwitch name={SPEAKER_SIDES} />;
   if (enabled === null) return null;
   return (
     <div className="dc-speaker-sides">
@@ -85,7 +103,7 @@ function SpeakerSidesSetting() {
               .finally(() => setBusy(false));
           }}
         />
-        <span>Suggest speaker sides from attendees</span>
+        <span>{SPEAKER_SIDES}</span>
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
         For a Google Calendar meeting you prepare. Attendee names and email
@@ -103,23 +121,25 @@ function SpeakerSidesSetting() {
 /** The switch for offering a series when saved meetings came from the same
  * repeating Google Calendar event. Off until the person turns it on, which is
  * their agreement to what the words beside it say; nothing else in the app
- * asks for it. Off also removes every fingerprint.
- * Hidden where the build has no such setting. */
+ * asks for it. Off also removes every fingerprint. */
 function SeriesSuggestionSetting() {
   const platform = usePlatform();
   const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [unread, setUnread] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void readSuggestCalendarSeries().then((value) => {
-      if (live) setEnabled(value);
-    });
+    readSuggestCalendarSeries().then(
+      (value) => live && setEnabled(value),
+      () => live && setUnread(true),
+    );
     return () => {
       live = false;
     };
   }, []);
+  if (unread) return <UnreadSwitch name={SERIES} />;
   if (enabled === null) return null;
   return (
     <div className="dc-speaker-sides">
@@ -139,7 +159,7 @@ function SeriesSuggestionSetting() {
               .finally(() => setBusy(false));
           }}
         />
-        <span>Suggest a series for repeating meetings</span>
+        <span>{SERIES}</span>
       </label>
       <p className="dc-boundary-note" id={`${id}-help`}>
         If you turn this on, TalkQTE reads which repeating Google Calendar event
