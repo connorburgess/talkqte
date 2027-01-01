@@ -13,7 +13,8 @@ import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
 
 /** Whether the ended session is offered to be saved. `declined` is the session
- * the person answered Not this one for. */
+ * the person answered Not this one for. A copy that waits after a failed save
+ * is always offered, also under Don't save: it stays until it is answered. */
 export function offersToKeep(
   status: HistoryStatus | null,
   declined: number | null,
@@ -21,8 +22,9 @@ export function offersToKeep(
   return (
     status?.availability === 'on' &&
     !status.kept &&
-    (!!status.deletedContinuation || status.afterSessionKeep !== 'off') &&
-    declined !== status.session
+    (!!status.copyWaits ||
+      ((!!status.deletedContinuation || status.afterSessionKeep !== 'off') &&
+        declined !== status.session))
   );
 }
 
@@ -37,6 +39,7 @@ export function KeepInHistory({
   onKept,
   onJustKept,
   onDeclined,
+  onDiscard,
   onStatus,
 }: {
   snapshot: Snapshot;
@@ -50,6 +53,8 @@ export function KeepInHistory({
   onJustKept?: () => void;
   /** Not this one: the offer went with the button pressed on it. */
   onDeclined?: (session: number) => void;
+  /** Discard a copy that waits: asks first, and returns to the button. */
+  onDiscard: (trigger: HTMLElement) => void;
   /** `failed`: the session has ended, but its status could not be read. */
   onStatus?: (status: HistoryStatus | null, failed?: boolean) => void;
 }) {
@@ -130,11 +135,28 @@ export function KeepInHistory({
       setError(failure(problem, fallback));
       // A failed save can leave a copy waiting, which the session header says.
       const next = await historyStatus().catch(() => null);
-      if (next) onStatus?.(next);
+      if (next) {
+        setStatus(next);
+        onStatus?.(next);
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  const discard = status.copyWaits && (
+    <button
+      type="button"
+      className="secondary-button"
+      disabled={busy}
+      onClick={(event) => {
+        dropSecondPress(event.nativeEvent);
+        onDiscard(event.currentTarget);
+      }}
+    >
+      Discard…
+    </button>
+  );
 
   if (status.deletedContinuation) {
     return (
@@ -149,52 +171,66 @@ export function KeepInHistory({
             ? 'You can keep just the new transcript as a separate meeting. Notes, audio and earlier lines are left out.'
             : 'There are no new transcript lines to save. Your notes stay on screen.'}
         </p>
-        {snapshot.transcript.length > 0 && (
-          <button
-            ref={keepButton}
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={(event) =>
-              void act(
-                event.nativeEvent,
-                () => keepMeeting('', false, snapshot.session),
-                'The new transcript could not be saved.',
-              )
-            }
-          >
-            {busy ? 'Saving…' : 'Keep new transcript only'}
-          </button>
+        {(snapshot.transcript.length > 0 || discard) && (
+          <div className="keep-history-actions">
+            {snapshot.transcript.length > 0 && (
+              <button
+                ref={keepButton}
+                type="button"
+                className="primary-button"
+                disabled={busy}
+                onClick={(event) =>
+                  void act(
+                    event.nativeEvent,
+                    () => keepMeeting('', false, snapshot.session),
+                    'The new transcript could not be saved.',
+                  )
+                }
+              >
+                {busy ? 'Saving…' : 'Keep new transcript only'}
+              </button>
+            )}
+            {discard}
+          </div>
         )}
         {error && <p role="alert">{error}</p>}
       </section>
     );
   }
 
+  // A resumed part goes only into the saved meeting it continues, which has a
+  // title already.
+  const resumed = !!status.updatesSaved;
   return (
     <section
       className="keep-history"
       aria-labelledby={`${id}-title`}
       onKeyDown={dropHeldPresses}
     >
-      <h2 id={`${id}-title`}>Keep this meeting?</h2>
+      <h2 id={`${id}-title`}>
+        {resumed ? 'Keep the resumed part?' : 'Keep this meeting?'}
+      </h2>
       <p className="keep-history-help" id={`${id}-help`}>
-        {snapshot.recording?.captured
-          ? `Saves the transcript, your notes and Focus lines, the cues shown, any live topics, meeting notes, and this session’s audio recording on ${thisDevice(platform)}. Note reminders are left out.`
-          : `Saves the transcript, your notes and Focus lines, the cues shown, any live topics, and meeting notes on ${thisDevice(platform)}. Note reminders are left out.`}
+        {resumed
+          ? 'Updates the saved meeting it continues.'
+          : snapshot.recording?.captured
+            ? `Saves the transcript, your notes and Focus lines, the cues shown, any live topics, meeting notes, and this session’s audio recording on ${thisDevice(platform)}. Note reminders are left out.`
+            : `Saves the transcript, your notes and Focus lines, the cues shown, any live topics, and meeting notes on ${thisDevice(platform)}. Note reminders are left out.`}
       </p>
-      <label className="keep-history-field" htmlFor={`${id}-name`}>
-        Title
-        <input
-          id={`${id}-name`}
-          type="text"
-          value={title}
-          maxLength={200}
-          disabled={busy}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-      </label>
-      {application && (
+      {!resumed && (
+        <label className="keep-history-field" htmlFor={`${id}-name`}>
+          Title
+          <input
+            id={`${id}-name`}
+            type="text"
+            value={title}
+            maxLength={200}
+            disabled={busy}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </label>
+      )}
+      {!resumed && application && (
         <label className="keep-history-check">
           <input
             type="checkbox"
@@ -209,7 +245,7 @@ export function KeepInHistory({
         <button
           ref={keepButton}
           className="primary-button"
-          disabled={busy || !title.trim()}
+          disabled={busy || (!resumed && !title.trim())}
           aria-describedby={`${id}-help`}
           onClick={(event) => {
             void act(
@@ -219,18 +255,20 @@ export function KeepInHistory({
             );
           }}
         >
-          Keep meeting
+          {resumed ? 'Update saved meeting' : 'Keep meeting'}
         </button>
-        <button
-          className="secondary-button"
-          disabled={busy}
-          onClick={(event) => {
-            dropSecondPress(event.nativeEvent);
-            onDeclined?.(status.session);
-          }}
-        >
-          Not this one
-        </button>
+        {discard || (
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={(event) => {
+              dropSecondPress(event.nativeEvent);
+              onDeclined?.(status.session);
+            }}
+          >
+            Not this one
+          </button>
+        )}
       </div>
       {error && <p role="alert">{error}</p>}
     </section>

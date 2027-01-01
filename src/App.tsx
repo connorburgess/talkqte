@@ -5819,6 +5819,11 @@ function Notebook() {
                   setKeepDeclined(session);
                   sessionHeading.current?.focus();
                 }}
+                onDiscard={(trigger) => {
+                  setConfirmNewSession(false);
+                  returnHomeTrigger.current = trigger;
+                  setConfirmReturnHome(true);
+                }}
                 onStatus={(next, failed) => {
                   setHistoryRead(!!next || !!failed);
                   if (
@@ -7311,8 +7316,10 @@ function Notebook() {
                   : sessionLive
                     ? sessionHistory?.kept
                       ? 'Saved meetings stay on this computer until you delete them. Exports and backups have their own lifecycle.'
-                      : (unsavedFooter(history, 'ended') ??
-                        'In memory until you quit or start another session, unless you save or export it.')
+                      : sessionHistory?.copyWaits
+                        ? `An unencrypted recovery copy stays on ${thisDevice(platform)} until you save or discard it. It doesn’t include later changes.`
+                        : (unsavedFooter(history, 'ended') ??
+                          'In memory until you quit or start another session, unless you save or export it.')
                     : preparedCalendarEvent
                       ? preparedInMemory(history)
                         ? 'Notes, focus, and session type for this meeting stay until you quit.'

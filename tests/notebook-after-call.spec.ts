@@ -145,3 +145,124 @@ test.describe('the call that just ended comes first', () => {
     );
   });
 });
+
+const WAITS =
+  'Not saved — a copy stays on this Mac until you save or discard it.';
+const IN_MEMORY =
+  'In memory until you quit or start another session, unless you save or export it.';
+
+test.describe('a recovery copy that waits is saved or discarded', () => {
+  /** Don't save is chosen, and the save that End and save asked for failed.
+   * The stand-in tries none under that choice, so it only says what waits. */
+  async function waiting(page: Page) {
+    await running(page, 'off');
+    await page.evaluate(() =>
+      window.historyTest.setUnsaved({ copyWaits: true }),
+    );
+    await endAndSave(page);
+    await expect(page.getByText(WAITS)).toBeVisible();
+  }
+  const keeps = (page: Page) =>
+    page.evaluate(
+      () =>
+        window.historyTest.calls.filter(
+          ({ command }) => command === 'keep_meeting_in_history',
+        ).length,
+    );
+
+  test('under Don’t save it can be saved, and the choice stays', async ({
+    page,
+  }) => {
+    await waiting(page);
+    await expect(offer(page)).toBeVisible();
+    const footer = page.locator('.notebook-footer');
+    await expect(footer).toHaveText(
+      'An unencrypted recovery copy stays on this Mac until you save or discard it. It doesn’t include later changes.',
+    );
+    // Nothing is saved until it is asked for.
+    expect(await keeps(page)).toBe(0);
+    await offer(page).getByRole('button', { name: 'Keep meeting' }).click();
+    await expect(button(page, 'Open in Meetings')).toBeVisible();
+    expect(
+      await page.evaluate(() => window.historyTest.meetings()),
+    ).toHaveLength(1);
+    expect(
+      await page.evaluate(() =>
+        window.historyTest.calls.filter(
+          ({ command }) => command === 'set_after_session_keep',
+        ),
+      ),
+    ).toEqual([]);
+
+    // The next one is left unsaved, as chosen, and not offered.
+    await page.evaluate(() => window.historyTest.setUnsaved({}));
+    await startLive(page);
+    await page.evaluate(
+      (said) =>
+        window.liveTest.publish({
+          transcript: [{ id: 't2', speaker: 'You', ...said }],
+        }),
+      line,
+    );
+    await endsByItself(page);
+    await expect(footer).toHaveText(IN_MEMORY);
+    await expect(offer(page)).toHaveCount(0);
+    expect(
+      await page.evaluate(() => window.historyTest.meetings()),
+    ).toHaveLength(1);
+  });
+
+  test('under Don’t save it can be discarded, after a question', async ({
+    page,
+  }) => {
+    await waiting(page);
+    const discard = offer(page).getByRole('button', { name: 'Discard…' });
+    await discard.click();
+    const question = page.getByRole('group', {
+      name: 'Return to Notebook home?',
+    });
+    await expect(question).toContainText(
+      'deletes its transcript, notes and any audio',
+    );
+    await question.getByRole('button', { name: 'Stay' }).click();
+    await expect(discard).toBeFocused();
+    expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual(
+      [],
+    );
+    await settled(page);
+    await discard.click();
+    await settled(page);
+    await question
+      .getByRole('button', { name: 'Discard & return home' })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Ready for a meeting' }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => window.liveTest.homeAnswers())).toEqual([
+      true,
+    ]);
+    expect(await page.evaluate(() => window.historyTest.meetings())).toEqual(
+      [],
+    );
+  });
+
+  test('a resumed part that waits updates the meeting it continues', async ({
+    page,
+  }) => {
+    await running(page, 'off');
+    await page.evaluate(() =>
+      window.historyTest.setUnsaved({ copyWaits: true, updatesSaved: true }),
+    );
+    await endsByItself(page);
+    const part = page.getByRole('region', { name: 'Keep the resumed part?' });
+    await expect(part).toContainText('Updates the saved meeting it continues.');
+    // That meeting has its title already.
+    await expect(part.getByRole('textbox')).toHaveCount(0);
+    await expect(part.getByRole('button')).toHaveText([
+      'Update saved meeting',
+      'Discard…',
+    ]);
+    await part.getByRole('button', { name: 'Update saved meeting' }).click();
+    await expect.poll(() => keeps(page)).toBe(1);
+  });
+});
