@@ -187,6 +187,7 @@ function useProviderKeysData(
   const [status, setStatus] = useState<KeysStatus>();
   const [unavailable, setUnavailable] = useState(false);
   const [usage, setUsage] = useState<CueUsage | null>(null);
+  const [usageUnread, setUsageUnread] = useState(false);
   const onKeysChangedRef = useRef(onKeysChanged);
   onKeysChangedRef.current = onKeysChanged;
 
@@ -208,7 +209,7 @@ function useProviderKeysData(
     if (includeUsage) {
       cueUsage().then(
         (next) => live && setUsage(next ?? null),
-        () => {},
+        () => live && setUsageUnread(true),
       );
     }
     watchKeys((next) => receive(next, true)).then(
@@ -221,7 +222,14 @@ function useProviderKeysData(
     };
   }, [includeUsage]);
 
-  return { status, setStatus, unavailable, setUnavailable, usage };
+  return {
+    status,
+    setStatus,
+    unavailable,
+    setUnavailable,
+    usage,
+    usageUnread,
+  };
 }
 
 /** The person's own provider keys, active transcription & cue/notes provider &
@@ -234,17 +242,18 @@ export function ProviderKeys({
   onPreferencesChange?: (provider?: TranscriptionProvider) => void;
   onKeysChanged?: (status?: KeysStatus) => void;
 }) {
-  const { status, setStatus, unavailable, setUnavailable, usage } =
+  const { status, setStatus, unavailable, setUnavailable, usage, usageUnread } =
     useProviderKeysData(true, onKeysChanged);
   const [selectedSttProvider, setSelectedSttProvider] =
-    useState<TranscriptionProvider>('deepgram');
+    useState<TranscriptionProvider | null>('deepgram');
   const [prefs, setPrefs] = useState<ProviderPreferences | null>(null);
+  const [prefsUnread, setPrefsUnread] = useState(false);
 
   useEffect(() => {
     let live = true;
     providerPreferences().then(
       (next) => live && setPrefs(next),
-      () => {},
+      () => live && setPrefsUnread(true),
     );
     const stopPreview = watchPreviewPreferences((next) => {
       if (live) setPrefs(next);
@@ -259,6 +268,9 @@ export function ProviderKeys({
   const activeProviderName = cueProviderName(activeProvider);
 
   const usageLine = () => {
+    if (usageUnread || (!usage && prefsUnread)) {
+      return 'What this session used could not be read.';
+    }
     if (!usage) {
       return `No session has used your ${activeProviderName} key yet.`;
     }
@@ -311,17 +323,20 @@ export function ProviderKeys({
               setSelectedSttProvider(next);
               onPreferencesChange?.(next);
             }}
+            onUnread={() => setSelectedSttProvider(null)}
           />
-          <LanguageChoice provider={selectedSttProvider} />
+          <LanguageChoice provider={selectedSttProvider ?? 'deepgram'} />
         </div>
         <div className="provider-active-card">
           <h4 className="provider-active-heading">Cues &amp; meeting notes</h4>
           <CueProviderAndModelChoice
             prefs={prefs}
+            unread={prefsUnread && !prefs}
             onChange={applyPrefs}
             notesModelSlot={
               <MeetingNotesModel
                 provider={activeProvider}
+                unread={prefsUnread && !prefs}
                 prefs={prefs}
                 onChange={applyPrefs}
               />
@@ -334,7 +349,8 @@ export function ProviderKeys({
         {providers.map((provider) => {
           const selected =
             provider.id === selectedSttProvider ||
-            provider.id === activeProvider;
+            (!prefsUnread && provider.id === activeProvider) ||
+            provider.id === prefs?.cueProvider;
           return (
             <KeyRow
               key={provider.id}
@@ -362,10 +378,13 @@ export function ProviderKeys({
 
 function CueProviderAndModelChoice({
   prefs,
+  unread,
   onChange,
   notesModelSlot,
 }: {
   prefs: ProviderPreferences | null;
+  /** The saved choices could not be read, so none is shown. */
+  unread: boolean;
   onChange: (next: ProviderPreferences) => void;
   notesModelSlot?: ReactNode;
 }) {
@@ -470,13 +489,14 @@ function CueProviderAndModelChoice({
         <label htmlFor={`${id}-cue-provider`}>Cue &amp; notes provider</label>
         <select
           id={`${id}-cue-provider`}
-          value={provider}
+          value={unread ? '' : provider}
           disabled={!prefs || busy}
-          aria-describedby={`${id}-cue-provider-help${error ? ` ${id}-cue-error` : ''}`}
+          aria-describedby={`${id}-cue-provider-help${unread ? ` ${id}-cue-unread` : ''}${error ? ` ${id}-cue-error` : ''}`}
           onChange={(event) =>
             void changeProvider(event.target.value as CueProvider)
           }
         >
+          {unread && <option value="">Could not be read</option>}
           <option value="anthropic">Anthropic</option>
           <option value="openai">OpenAI</option>
           <option value="gemini">Gemini</option>
@@ -485,6 +505,12 @@ function CueProviderAndModelChoice({
           Used from the next live session, question or meeting notes. Never
           falls back to another service if a request fails.
         </p>
+        {unread && (
+          <p id={`${id}-cue-unread`} className="provider-key-note">
+            TalkQTE could not read these choices. Leave Settings and open it
+            again to retry.
+          </p>
+        )}
       </div>
 
       <div className="provider-key provider-language">
@@ -492,7 +518,7 @@ function CueProviderAndModelChoice({
         <select
           id={`${id}-cue-model`}
           ref={menu}
-          value={isCuratedSelected ? effectiveCue : '__custom__'}
+          value={unread ? '' : isCuratedSelected ? effectiveCue : '__custom__'}
           disabled={!prefs || busy}
           aria-describedby={
             [
@@ -508,6 +534,7 @@ function CueProviderAndModelChoice({
             }
           }}
         >
+          {unread && <option value="">Could not be read</option>}
           {curated.map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
@@ -970,11 +997,13 @@ function KeyRow({
 /** Which cloud service transcribes the next live session. */
 function ProviderChoice({
   onChanged,
+  onUnread,
 }: {
   onChanged: (provider: TranscriptionProvider) => void;
+  onUnread: () => void;
 }) {
   const id = useId();
-  const [provider, setProvider] = useState<TranscriptionProvider>();
+  const [provider, setProvider] = useState<TranscriptionProvider | ''>();
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -985,7 +1014,11 @@ function ProviderChoice({
         setProvider(normalized);
         onChanged(normalized);
       },
-      () => live && setProvider('deepgram'),
+      () => {
+        if (!live) return;
+        setProvider('');
+        onUnread();
+      },
     );
     return () => {
       live = false;
@@ -1015,6 +1048,7 @@ function ProviderChoice({
           );
         }}
       >
+        {provider === '' && <option value="">Could not be read</option>}
         <option value="deepgram">Deepgram</option>
         <option value="elevenlabs">ElevenLabs</option>
       </select>
@@ -1038,13 +1072,13 @@ function ProviderChoice({
  * next live session. */
 function LanguageChoice({ provider }: { provider: TranscriptionProvider }) {
   const id = useId();
-  const [language, setLanguage] = useState<TranscriptionLanguage>();
+  const [language, setLanguage] = useState<TranscriptionLanguage | ''>();
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
     transcriptionLanguage().then(
       (value) => live && setLanguage(value === 'multi' ? 'multi' : 'en'),
-      () => live && setLanguage('en'),
+      () => live && setLanguage(''),
     );
     return () => {
       live = false;
@@ -1068,6 +1102,7 @@ function LanguageChoice({ provider }: { provider: TranscriptionProvider }) {
           );
         }}
       >
+        {language === '' && <option value="">Could not be read</option>}
         <option value="en">English</option>
         <option value="multi">Multilingual</option>
       </select>

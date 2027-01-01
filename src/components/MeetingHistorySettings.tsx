@@ -50,7 +50,9 @@ export function MeetingHistorySettings({
   const id = useId();
   const platform = usePlatform();
   const [status, setStatus] = useState<HistoryStatus | null>(null);
-  const [count, setCount] = useState(0);
+  const [unread, setUnread] = useState(false);
+  /** Null when the saved meetings could not be counted. */
+  const [count, setCount] = useState<number | null>(0);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,17 +78,31 @@ export function MeetingHistorySettings({
   const refresh = async () => {
     const [next, listing] = await Promise.all([
       historyStatus(),
-      keptMeetings(),
+      keptMeetings().catch(() => null),
     ]);
     setStatus(next);
-    setCount(listing.meetings.length + listing.unreadable);
+    setUnread(false);
+    setCount(listing && listing.meetings.length + listing.unreadable);
   };
 
   useEffect(() => {
-    refresh().catch(() => setStatus(null));
+    refresh().catch(() => setUnread(true));
   }, []);
 
-  if (!status) return null;
+  if (!status)
+    return unread ? (
+      <section className="setting" aria-labelledby={`${id}-title`}>
+        <div className="history-settings">
+          <h3 className="setting-heading" id={`${id}-title`}>
+            Meetings
+          </h3>
+          <p className="history-help">
+            TalkQTE could not read how meetings are saved, so it can’t be
+            changed just now. Leave Settings and open it again to retry.
+          </p>
+        </div>
+      </section>
+    ) : null;
   const mac = !notMacos(platform);
   const off =
     status.availability === 'labRun' || status.availability === 'unavailable';
@@ -217,9 +233,11 @@ export function MeetingHistorySettings({
                     ? 'No saved meetings.'
                     : deletionWaits
                       ? DELETE_WHILE_LIVE
-                      : count === 1
-                        ? '1 saved meeting.'
-                        : `${count} saved meetings.`}
+                      : count === null
+                        ? 'Your saved meetings could not be counted just now.'
+                        : count === 1
+                          ? '1 saved meeting.'
+                          : `${count} saved meetings.`}
                 </span>
               </div>
             )}

@@ -24,14 +24,17 @@ export function CueRequestSettings({
 }) {
   const id = useId();
   const [prefs, setPrefs] = useState<ProviderPreferences | null>(null);
+  const [unread, setUnread] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
     const receive = (next: ProviderPreferences) => {
-      if (live) setPrefs(next);
+      if (!live) return;
+      setPrefs(next);
+      setUnread(false);
     };
-    providerPreferences().then(receive, () => {});
+    providerPreferences().then(receive, () => live && setUnread(true));
     const stopPreview = watchPreviewPreferences(receive);
     return () => {
       live = false;
@@ -117,12 +120,18 @@ export function CueRequestSettings({
         <h3 className="setting-heading" id={`${id}-title`}>
           Requests to your cue service
         </h3>
+        {unread && (
+          <p id={`${id}-unread`}>
+            These can’t be changed just now: TalkQTE could not read them, so
+            each may be on or off. Leave Settings and open it again to retry.
+          </p>
+        )}
         <label className="processing-option setting-option">
           <input
             type="checkbox"
-            checked={prefs?.cueRunningList ?? true}
+            checked={prefs?.cueRunningList ?? !unread}
             disabled={!prefs || busy}
-            aria-describedby={`${id}-running-list-help ${id}-running-list-more${listError ? ` ${id}-running-list-error` : ''}`}
+            aria-describedby={`${unread ? `${id}-unread ` : ''}${id}-running-list-help ${id}-running-list-more${listError ? ` ${id}-running-list-error` : ''}`}
             onChange={(event) => void changeRunningList(event.target.checked)}
           />
           <span>Send a running list of earlier key lines</span>
@@ -163,9 +172,9 @@ export function CueRequestSettings({
         <label className="processing-option setting-option">
           <input
             type="checkbox"
-            checked={prefs?.cueUtterances ?? true}
+            checked={prefs?.cueUtterances ?? !unread}
             disabled={!prefs || busy}
-            aria-describedby={`${id}-join-help${joinError ? ` ${id}-join-error` : ''}`}
+            aria-describedby={`${unread ? `${id}-unread ` : ''}${id}-join-help${joinError ? ` ${id}-join-error` : ''}`}
             onChange={(event) => void changeUtterances(event.target.checked)}
           />
           <span>Join each speaker's split lines</span>
@@ -194,9 +203,9 @@ export function CueRequestSettings({
           <input
             type="checkbox"
             data-testid="live-list-setting"
-            checked={prefs?.liveList ?? true}
+            checked={prefs?.liveList ?? !unread}
             disabled={!prefs || busy}
-            aria-describedby={`${id}-live-list-help ${id}-live-list-more${liveListError ? ` ${id}-live-list-error` : ''}`}
+            aria-describedby={`${unread ? `${id}-unread ` : ''}${id}-live-list-help ${id}-live-list-more${liveListError ? ` ${id}-live-list-error` : ''}`}
             onChange={(event) => void changeLiveList(event.target.checked)}
           />
           <span>Keep a quiet live list</span>

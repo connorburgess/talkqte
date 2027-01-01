@@ -16,10 +16,13 @@ import {
  * provider. Applies to the next notes request; nothing is sent by choosing. */
 export function MeetingNotesModel({
   provider = 'anthropic',
+  unread = false,
   prefs,
   onChange,
 }: {
   provider?: CueProvider;
+  /** The saved choices could not be read, so no model is shown. */
+  unread?: boolean;
   prefs?: ProviderPreferences | null;
   onChange?: (next: ProviderPreferences) => void;
 }) {
@@ -127,8 +130,8 @@ export function MeetingNotesModel({
       <select
         id={`${id}-model`}
         ref={menu}
-        value={isCurated ? effective : '__custom__'}
-        disabled={model === undefined || busy}
+        value={unread ? '' : isCurated ? effective : '__custom__'}
+        disabled={unread || model === undefined || busy}
         aria-describedby={`${id}-help${prefs?.notesModelNotice ? ` ${id}-retired` : ''}${error ? ` ${id}-error` : ''}`}
         onChange={(event) => {
           if (event.target.value !== '__custom__') {
@@ -136,6 +139,7 @@ export function MeetingNotesModel({
           }
         }}
       >
+        {unread && <option value="">Could not be read</option>}
         {options.map((option) => (
           <option key={option.id} value={option.id}>
             {option.label} · {option.cost}
@@ -188,7 +192,7 @@ export function MeetingNotesModel({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        disabled={model === undefined || busy}
+        disabled={unread || model === undefined || busy}
         placeholder={`Leave blank for the default (${defaultModel})`}
         aria-describedby={`${id}-help${error ? ` ${id}-error` : ''}`}
         onChange={(event) => setCustomDraft(event.target.value)}
@@ -197,7 +201,7 @@ export function MeetingNotesModel({
         <button
           type="submit"
           className="secondary-button provider-key-btn"
-          disabled={model === undefined || busy}
+          disabled={unread || model === undefined || busy}
         >
           Save notes model
         </button>

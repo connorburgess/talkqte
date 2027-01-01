@@ -4,6 +4,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { standIn, startLive } from './fixtures/stand-in';
 
+const REFUSED = 'Fictional refusal: nothing was saved.';
+
 async function openSection(page: Page, label: string) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page
@@ -12,8 +14,34 @@ async function openSection(page: Page, label: string) {
     .click();
 }
 
+/** These commands are refused from here on; no argument lets them through. */
+const refuse = (page: Page, commands: string[]) =>
+  page.evaluate(
+    ([names, reason]) => {
+      const app = window as unknown as {
+        allowed?: (command: string, ...rest: unknown[]) => Promise<unknown>;
+        __TAURI_INTERNALS__: {
+          invoke: (command: string, ...rest: unknown[]) => Promise<unknown>;
+        };
+      };
+      const invoke = (app.allowed ??= app.__TAURI_INTERNALS__.invoke);
+      app.__TAURI_INTERNALS__.invoke = (command, ...rest) =>
+        names.includes(command)
+          ? Promise.reject(reason)
+          : invoke(command, ...rest);
+    },
+    [commands, REFUSED] as const,
+  );
+
 const region = (page: Page, name: string) =>
   page.getByRole('region', { name, exact: true });
+
+const noOverflow = async (page: Page) =>
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
 
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
@@ -78,4 +106,109 @@ test('a copy that is not set up for updates never says one is paused', async ({
   const updates = region(page, 'Updates');
   await expect(updates).toContainText('Automatic updates are not set up');
   await expect(updates).not.toContainText('paused');
+});
+
+for (const width of [390, 1320])
+  test.describe(`at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test('what cue requests carry is not shown as on when it could not be read', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await refuse(page, ['provider_preferences']);
+      await openSection(page, 'Cues & companion');
+      const requests = region(page, 'Requests to your cue service');
+      const why =
+        'These can’t be changed just now: TalkQTE could not read them, so each may be on or off.';
+      await expect(requests).toContainText(why);
+      const boxes = requests.getByRole('checkbox');
+      await expect(boxes).toHaveCount(3);
+      for (const box of await boxes.all()) {
+        await expect(box).not.toBeChecked();
+        await expect(box).toBeDisabled();
+        await expect(box).toHaveAccessibleDescription(
+          new RegExp(`^${why.slice(0, 40)}`),
+        );
+      }
+      await noOverflow(page);
+
+      // Opened again once it can be read, each shows what is saved.
+      await refuse(page, []);
+      await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+      await openSection(page, 'Cues & companion');
+      await expect(boxes.first()).toBeChecked();
+      await expect(boxes.first()).toBeEnabled();
+      await expect(requests).not.toContainText('could not read');
+    });
+
+    test('services and models that could not be read are not named as chosen', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await refuse(page, [
+        'provider_preferences',
+        'transcription_provider',
+        'transcription_language',
+        'cue_usage',
+      ]);
+      await openSection(page, 'Providers & keys');
+      const keys = region(page, 'Your API keys');
+      await keys.getByText('Custom model ID & meeting notes model').click();
+      const shown = (name: string) =>
+        keys.getByLabel(name, { exact: true }).locator('option:checked');
+      for (const name of [
+        'Transcription provider',
+        'Transcription language',
+        'Cue & notes provider',
+        'Cue model',
+        'Model for meeting notes',
+      ])
+        await expect(shown(name), name).toHaveText('Could not be read');
+      await expect(keys.getByText('Selected', { exact: true })).toHaveCount(0);
+      await expect(keys).toContainText('TalkQTE could not read these choices.');
+      await expect(keys).toContainText(
+        'What this session used could not be read.',
+      );
+      await expect(keys).not.toContainText('No session has used');
+      await noOverflow(page);
+
+      // A service can still be chosen, and is then the one shown.
+      await keys
+        .getByLabel('Transcription provider', { exact: true })
+        .selectOption('elevenlabs');
+      await expect(shown('Transcription provider')).toHaveText('ElevenLabs');
+      await expect(keys.getByText('Selected', { exact: true })).toHaveCount(1);
+    });
+
+    test('Meetings stays in Settings when how they are saved could not be read', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live&keys=set');
+      await refuse(page, ['meeting_history_status']);
+      await openSection(page, 'Meetings & storage');
+      const meetings = region(page, 'Meetings');
+      await expect(meetings).toContainText(
+        'TalkQTE could not read how meetings are saved, so it can’t be changed just now.',
+      );
+      await expect(meetings.getByRole('combobox')).toHaveCount(0);
+      await noOverflow(page);
+    });
+  });
+
+test('saved meetings that could not be counted leave the setting and Delete all in place', async ({
+  page,
+}) => {
+  await standIn(page, '/?live&keys=set');
+  await refuse(page, ['kept_meetings']);
+  await openSection(page, 'Meetings & storage');
+  const meetings = region(page, 'Meetings');
+  await expect(meetings.getByLabel('After a live session ends')).toHaveValue(
+    'auto',
+  );
+  const remove = meetings.getByRole('button', { name: 'Delete all meetings…' });
+  await expect(remove).toBeEnabled();
+  await expect(remove).toHaveAccessibleDescription(
+    'Your saved meetings could not be counted just now.',
+  );
 });

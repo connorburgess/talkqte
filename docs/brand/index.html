@@ -9672,7 +9672,14 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                     status <em>Line joining off from the next live session.</em>
                     · during a live session, alert
                     <em>Change line joining when no live session is running.</em>
-                    and the box keeps its value · disabled while saving.
+                    and the box keeps its value · disabled while saving · not
+                    read: all three boxes empty and disabled, and under the
+                    heading
+                    <em
+                      >These can’t be changed just now: TalkQTE could not read
+                      them, so each may be on or off. Leave Settings and open it
+                      again to retry.</em
+                    >
                   </p>
                 </div>
                 <span class="mono-label" style="color: var(--g-muted)"
@@ -10457,6 +10464,14 @@ Open items: sign-off window for contract text, draft handoff date.</pre>
                     <strong>Don’t save:</strong> Saves no new meetings and writes no recovery copy during the session. You can still save with End and save or Stop &amp; save. Leaving “Call ended” or “No final transcript lines” unanswered on macOS can also save. Resuming a saved meeting updates it when the session ends, unless it was deleted.
                   </p>
                   <p class="panel-muted" style="margin-top: 8px">
+                    <strong>Not read:</strong> the heading stays, with TalkQTE
+                    could not read how meetings are saved, so it can’t be
+                    changed just now. Leave Settings and open it again to retry.
+                    If only the count failed, everything stays and beside Delete
+                    all meetings…: Your saved meetings could not be counted just
+                    now.
+                  </p>
+                  <p class="panel-muted" style="margin-top: 8px">
                     Integrations are the prior-context sheet’s.
                   </p>
                 </div>
@@ -10794,6 +10809,8 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
                   Empty state before any session:
                   <strong>No session has used your Anthropic key yet.</strong>
+                  Not read:
+                  <strong>What this session used could not be read.</strong>
                 </p>
               </div>
 
@@ -10887,7 +10904,14 @@ Normalized actions (quiet/show/resolved/withdraw/unknown): 3/0/0/0/0</pre>
                 </div>
                 <p class="panel-muted" style="margin-top: 6px; font-size: 12px">
                   Section-level alert when status fails:
-                  <em>Your keys could not be read. Try again later.</em>
+                  <em>Your keys could not be read. Try again later.</em> A
+                  service, language or model that could not be read shows
+                  <em>Could not be read</em> in its menu, no key is marked
+                  Selected for it, and under Cue &amp; notes provider:
+                  <em
+                    >TalkQTE could not read these choices. Leave Settings and
+                    open it again to retry.</em
+                  >
                 </p>
               </div>
             </article>
