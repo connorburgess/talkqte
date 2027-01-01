@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::calendar_series_commands::{
-    accept, account_connected, answer, clean_at_launch, decline, record_saved, view, Joined,
+    accept, account_connected, agreed, answer, clean_at_launch, decline, record_saved, view, Joined,
 };
 use crate::direct_calendar::Provider;
 use crate::meeting_history::{
@@ -1018,6 +1018,105 @@ fn a_launch_without_agreement_leaves_a_list_it_cannot_read_as_it_is() {
     let newer = settings(&weeks, r#"{"version": 2, "calendarSeriesAgreed": true}"#);
     clean_at_launch(&weeks.store, &newer, Some(&tags()));
     assert_eq!(weeks.index(), good.to_string());
+}
+
+/// Settings files that do not say whether the person agreed, because all of
+/// one, or that answer in it, could not be read.
+const ANSWER_UNREAD: [&str; 6] = [
+    "",
+    r#"{"version": 1, "calendarSeriesAgreed": tr"#,
+    r#"{"calendarSeriesAgreed": true}"#,
+    r#"{"version": 1, "calendarSeriesAgreed": "yes"}"#,
+    r#"{"version": 1, "calendarSeriesAgreed": 1}"#,
+    r#"{"version": 1, "calendarSeriesAgreed": [], "liveListOn": "no"}"#,
+];
+
+#[test]
+fn a_launch_that_cannot_read_whether_the_person_agreed_keeps_every_answer() {
+    for (n, text) in ANSWER_UNREAD.iter().enumerate() {
+        let (weeks, series) = kept_without_agreement(&format!("calendar-answer-unread-{n}"));
+        let before = weeks.index();
+        for connected in [None, Some(tags()), Some(vec![])] {
+            let unread = settings(&weeks, text);
+            clean_at_launch(&weeks.folder.store(), &unread, connected.as_deref());
+            assert_eq!(weeks.index(), before, "{text}");
+            // Unknown is still off, so the calendar is not asked.
+            assert!(!agreed(&unread), "{text}");
+        }
+        assert_eq!(weeks.series(), series);
+
+        // The file can be read again, and says yes: nothing was lost.
+        let yes = settings(&weeks, r#"{"version": 1, "calendarSeriesAgreed": true}"#);
+        clean_at_launch(&weeks.folder.store(), &yes, Some(&tags()));
+        assert_eq!(weeks.index(), before, "{text}");
+    }
+}
+
+#[test]
+fn another_setting_that_cannot_be_read_does_not_change_what_the_answer_does() {
+    let with = |answer: &str| format!(r#"{{"version": 1, "liveListOn": "no"{answer}}}"#);
+    let (weeks, _) = kept_without_agreement("calendar-other-unread");
+    let before = weeks.index();
+    let yes = settings(&weeks, &with(r#", "calendarSeriesAgreed": true"#));
+    clean_at_launch(&weeks.store, &yes, Some(&tags()));
+    assert_eq!(weeks.index(), before);
+    clean_at_launch(&weeks.store, &yes, Some(&[]));
+    assert!(weeks.records().is_null(), "a disconnected account's go");
+
+    for (n, answer) in [
+        "",
+        r#", "calendarSeriesAgreed": null"#,
+        r#", "calendarSeriesAgreed": false"#,
+        r#", "suggestCalendarSeries": true"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (weeks, _) = kept_without_agreement(&format!("calendar-other-unread-{n}"));
+        clean_at_launch(&weeks.store, &settings(&weeks, &with(answer)), None);
+        assert!(!weeks.index().contains("calendarSeries"), "{answer}");
+    }
+}
+
+#[test]
+fn records_kept_while_the_answer_was_unread_go_once_there_is_none_to_read() {
+    for (n, text) in ANSWER_UNREAD.iter().enumerate() {
+        let start = |step: &str| {
+            let (weeks, series) = kept_without_agreement(&format!("calendar-{step}-{n}"));
+            let unread = settings(&weeks, text);
+            clean_at_launch(&weeks.store, &unread, Some(&tags()));
+            assert!(weeks.index().contains("calendarSeries"));
+            (weeks, series, unread)
+        };
+        let gone = |weeks: &Weeks, series: &[Series]| {
+            assert!(!weeks.index().contains("calendarSeries"), "{text}");
+            assert_eq!(weeks.series(), series, "linked series stay");
+        };
+
+        // Another choice replaces the file: it can be read, and holds no
+        // answer, so the next launch does not keep them.
+        let (weeks, series, unread) = start("unread-then-saved");
+        unread.record(|settings| settings.time_check = !settings.time_check);
+        let file = weeks.folder.root().with_file_name("settings.json");
+        let next = crate::settings::Store::open(Some(file), false).0;
+        clean_at_launch(&weeks.folder.store(), &next, Some(&tags()));
+        gone(&weeks, &series);
+
+        // Reset settings: no answer is unread any more.
+        let (weeks, series, unread) = start("unread-then-reset");
+        unread.reset().unwrap();
+        clean_at_launch(&weeks.store, &unread, Some(&tags()));
+        gone(&weeks, &series);
+
+        // A yes covers what is read from now on, as it does without damage.
+        let (weeks, series, unread) = start("unread-then-yes");
+        answer(&weeks.store, &unread, true).unwrap();
+        gone(&weeks, &series);
+        weeks.save("Stand-up", 6, Some(&event("evt-standup")));
+        let kept = weeks.index();
+        clean_at_launch(&weeks.store, &unread, Some(&tags()));
+        assert_eq!(weeks.index(), kept);
+    }
 }
 
 #[test]

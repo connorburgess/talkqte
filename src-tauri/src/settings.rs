@@ -290,6 +290,22 @@ pub enum Unread {
     Some,
 }
 
+/// What could not be read of a settings file that is there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Damage {
+    unread: Option<Unread>,
+    /// The answer about a calendar series is not known: nothing was read, or
+    /// that answer was not one. An answer left out was read, as undecided.
+    series_answer: bool,
+}
+
+impl Damage {
+    const ALL: Self = Self {
+        unread: Some(Unread::All),
+        series_answer: true,
+    };
+}
+
 /// The fields of one JSON object, and whether a saved one was not a value its
 /// setting can have. A value that is understood and not used is not counted:
 /// a model no longer offered, or a size outside the limits.
@@ -323,13 +339,13 @@ pub fn parse(bytes: &[u8]) -> Settings {
 }
 
 /// As `parse`, and what could not be read.
-fn examine(bytes: &[u8]) -> (Settings, Option<Unread>) {
+fn examine(bytes: &[u8]) -> (Settings, Damage) {
     let defaults = Settings::default();
     let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(bytes) else {
-        return (defaults, Some(Unread::All));
+        return (defaults, Damage::ALL);
     };
     if object.get("version").and_then(Value::as_u64) != Some(VERSION) {
-        return (defaults, Some(Unread::All));
+        return (defaults, Damage::ALL);
     }
     let damaged = Cell::new(false);
     let fields = Fields {
@@ -377,6 +393,12 @@ fn examine(bytes: &[u8]) -> (Settings, Option<Unread>) {
             call_prompt_not_for.push(bundle.to_string());
         }
     }
+    let series_damaged = Cell::new(false);
+    let calendar_series_agreed = Fields {
+        object: &object,
+        damaged: &series_damaged,
+    }
+    .get("calendarSeriesAgreed");
     let settings = Settings {
         transcription_provider: fields.or("transcriptionProvider", defaults.transcription_provider),
         transcription_language: fields.or("transcriptionLanguage", defaults.transcription_language),
@@ -413,7 +435,7 @@ fn examine(bytes: &[u8]) -> (Settings, Option<Unread>) {
             "speakerSidesFromAttendees",
             defaults.speaker_sides_from_attendees,
         ),
-        calendar_series_agreed: fields.get("calendarSeriesAgreed"),
+        calendar_series_agreed,
         mention_cues: fields.or("mentionCuesOn", defaults.mention_cues),
         time_check: fields.or("timeCheckOn", defaults.time_check),
         record_audio: fields.or("recordAudio", defaults.record_audio),
@@ -423,7 +445,12 @@ fn examine(bytes: &[u8]) -> (Settings, Option<Unread>) {
         companion_dragged: companion_dragged(object.get("companionDragged")),
         companion_dragged_display: companion_dragged(object.get("companionDraggedDisplay")),
     };
-    (settings, damaged.get().then_some(Unread::Some))
+    let series_answer = series_damaged.get();
+    let damage = Damage {
+        unread: (damaged.get() || series_answer).then_some(Unread::Some),
+        series_answer,
+    };
+    (settings, damage)
 }
 
 /// The file's bytes for `settings`.
@@ -512,29 +539,29 @@ pub fn read(path: &Path) -> Contents {
 }
 
 /// As `read`, and what of a file that is there could not be read.
-fn read_noting(path: &Path) -> (Contents, Option<Unread>) {
-    let defaults = |unread| (Contents::Settings(Settings::default()), unread);
+fn read_noting(path: &Path) -> (Contents, Damage) {
+    let defaults = |damage| (Contents::Settings(Settings::default()), damage);
     let file = match fs::File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return defaults(None),
-        Err(_) => return defaults(Some(Unread::All)),
+        Err(error) if error.kind() == ErrorKind::NotFound => return defaults(Damage::default()),
+        Err(_) => return defaults(Damage::ALL),
     };
     if file
         .metadata()
         .map_or(true, |meta| !meta.is_file() || meta.len() > MAX_BYTES)
     {
-        return defaults(Some(Unread::All));
+        return defaults(Damage::ALL);
     }
     let mut bytes = Vec::new();
     use std::io::Read;
     if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err() {
-        return defaults(Some(Unread::All));
+        return defaults(Damage::ALL);
     }
     if newer(&bytes) {
-        return (Contents::Newer, None);
+        return (Contents::Newer, Damage::default());
     }
-    let (settings, unread) = examine(&bytes);
-    (Contents::Settings(settings), unread)
+    let (settings, damage) = examine(&bytes);
+    (Contents::Settings(settings), damage)
 }
 
 /// Keeps the file at `path` under a name of its own beside it, over no
@@ -694,7 +721,7 @@ struct Inner {
     saving: Saving,
     saved: Settings,
     error: Option<String>,
-    unread: Option<Unread>,
+    damage: Damage,
     /// The file could not be read and is still in place: it is kept beside
     /// the new one before the first write.
     keep_first: bool,
@@ -712,8 +739,8 @@ impl Store {
             (false, None) => (None, Saving::Unavailable),
             (false, Some(path)) => (Some(path), Saving::On),
         };
-        let (contents, unread) = path.as_deref().map(read_noting).unzip();
-        let unread = unread.flatten();
+        let (contents, damage) = path.as_deref().map(read_noting).unzip();
+        let damage: Damage = damage.unwrap_or_default();
         let (saving, saved) = match contents {
             Some(Contents::Newer) => (Saving::Newer, Settings::default()),
             Some(Contents::Settings(saved)) => (saving, saved),
@@ -731,8 +758,8 @@ impl Store {
             saving,
             saved: saved.clone(),
             error: None,
-            unread,
-            keep_first: unread.is_some(),
+            damage,
+            keep_first: damage.unread.is_some(),
         }));
         (store, saved)
     }
@@ -761,13 +788,22 @@ impl Store {
             .map(|inner| Status {
                 saving: inner.saving,
                 error: inner.error.clone(),
-                unread: inner.unread,
+                unread: inner.damage.unread,
             })
             .unwrap_or(Status {
                 saving: Saving::Unavailable,
                 error: None,
                 unread: None,
             })
+    }
+
+    /// Whether the saved answer about a calendar series could not be read at
+    /// launch, and none was given since: `calendar_series_agreed` is then
+    /// undecided, which is off, without saying what the person chose.
+    pub(crate) fn series_answer_unread(&self) -> bool {
+        self.0.lock().map_or(true, |inner| {
+            inner.damage.series_answer && inner.saved.calendar_series_agreed.is_none()
+        })
     }
 
     /// Records a change the person made and writes the file when it changed
@@ -813,7 +849,7 @@ impl Store {
         }
         inner.saved = Settings::default();
         inner.error = None;
-        inner.unread = None;
+        inner.damage = Damage::default();
         inner.keep_first = false;
         if inner.saving == Saving::Newer {
             inner.saving = Saving::On;
@@ -1132,6 +1168,7 @@ mod tests {
             (r#""callPrompt": {"offerOn": 0}"#, "the call offer"),
             (r#""callPrompt": false"#, "the call offer's group"),
             (r#""screenReading": "no""#, "a choice that can be absent"),
+            (r#""calendarSeriesAgreed": "yes""#, "an answer"),
             (r#""meetingsForAiAppsOn": 1"#, "sharing"),
             (r#""notesModelOverride": 4"#, "a model"),
             (r#""panels": {"sidebarWidth": "wide"}"#, "a size"),
