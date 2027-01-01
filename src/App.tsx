@@ -79,7 +79,7 @@ import { MeetNamesCheck } from './components/MeetNamesCheck';
 import { KeepMeetingChoice } from './components/KeepMeetingChoice';
 import { copyMarkdownToClipboard } from './lib/copyMarkdown';
 import { useTouchScreen } from './lib/touchScreen';
-import { KeepInHistory } from './components/KeepInHistory';
+import { KeepInHistory, offersToKeep } from './components/KeepInHistory';
 import {
   cannotSaveAfterStop,
   cannotSaveBeforeStart,
@@ -128,6 +128,7 @@ import {
   dropSecondPress,
   dropSecondPresses,
   focusQuietly,
+  settleAfterSession,
 } from './lib/secondPress';
 import { useFocusAfterBusy } from './lib/useFocusAfterBusy';
 import { useLineTray } from './lib/lineTray';
@@ -1666,6 +1667,9 @@ function Notebook() {
   const resumeButton = useRef<HTMLButtonElement>(null);
   /** The start under way was Resume, where a cancelled one returns to. */
   const resuming = useRef(false);
+  /** A start was pressed and has not gone live, so if it is cancelled the
+   * keyboard returns to the Start it was pressed on. */
+  const starting = useRef(false);
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const stopButton = useRef<HTMLButtonElement | null>(null);
   const restoreStartFocus = useRef(false);
@@ -2546,6 +2550,7 @@ function Notebook() {
     // Whichever Start was pressed goes while the session starts.
     focusCancel.current = document.activeElement !== document.body;
     resuming.current = false;
+    starting.current = true;
     capture.clearError();
     setStartInstalled(false);
     setStartPending(true);
@@ -2576,6 +2581,7 @@ function Notebook() {
   const resumeLive = () => {
     focusCancel.current = document.activeElement === resumeButton.current;
     resuming.current = true;
+    starting.current = true;
     capture.clearError();
     setStartInstalled(false);
     setStartPending(true);
@@ -2753,17 +2759,16 @@ function Notebook() {
   const [endedUpdateError, setEndedUpdateError] = useState('');
   const returnHomeStayButton = useRef<HTMLButtonElement>(null);
   const returnHomeTrigger = useRef<HTMLElement | null>(null);
-  const keptStatusRef = useRef<HTMLSpanElement>(null);
-  const focusJustKept = useRef(false);
+  /** The ended session's status was read, or could not be. */
+  const [historyRead, setHistoryRead] = useState(false);
+  const [keepDeclined, setKeepDeclined] = useState<number | null>(null);
+  const openKeptButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  /** The keyboard goes to the ended page's main button once that is known. */
+  const focusEndedMain = useRef(false);
   useEffect(() => {
     if (confirmReturnHome) returnHomeStayButton.current?.focus();
   }, [confirmReturnHome]);
-  useEffect(() => {
-    if (focusJustKept.current && keptStatusRef.current) {
-      focusJustKept.current = false;
-      keptStatusRef.current.focus();
-    }
-  });
   const [notesPlanTrigger, setNotesPlanTrigger] = useState(0);
   const [openMeetingRequest, setOpenMeetingRequest] = useState<{
     id: string;
@@ -4084,6 +4089,23 @@ function Notebook() {
       setEndedUpdateError('');
     }
   }, [isEnded]);
+  // After Stop one button is the main one: it opens the saved meeting, or
+  // saves one that is not saved yet. Where neither can be done, an export is
+  // the only way left to keep it.
+  const endedMain =
+    !isEnded || !historyRead
+      ? null
+      : sessionHistory?.kept
+        ? 'open'
+        : offersToKeep(sessionHistory, keepDeclined) &&
+            !(sessionHistory.deletedContinuation && !state?.transcript.length)
+          ? 'keep'
+          : 'export';
+  // It can change long after the press that caused it, under a still pointer.
+  useLayoutEffect(settleAfterSession, [endedMain]);
+  useEffect(() => {
+    if (live) starting.current = false;
+  }, [live]);
   const liveCaptureBar = live || preparing || finishing;
   const micCheckActive =
     (microphone.active && !microphoneNotCapturing(microphone.state)) ||
@@ -4106,13 +4128,17 @@ function Notebook() {
     restoreStartFocus.current = false;
     if (document.activeElement !== document.body) return;
     // A second Enter on End and save must not start the next session.
-    if (view === 'notebook' && !showOnboarding)
+    if (view === 'notebook' && !showOnboarding) {
+      if (isEnded && !starting.current) {
+        focusEndedMain.current = true;
+        return;
+      }
       focusQuietly(
         (resuming.current && resumeButton.current) ||
           startButton.current ||
           sessionHeading.current,
       );
-    else if (view !== 'settings') notebookNav.current?.focus();
+    } else if (view !== 'settings') notebookNav.current?.focus();
   }, [
     preparing,
     canCancelStart,
@@ -4124,6 +4150,32 @@ function Notebook() {
     view,
     showOnboarding,
   ]);
+  // After the effect above, which can ask for it.
+  const focusedMain = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    // The save can be known only after the offer to save took the focus.
+    if (focusedMain.current && !focusedMain.current.isConnected) {
+      focusedMain.current = null;
+      focusEndedMain.current ||= isEnded;
+    }
+    if (!focusEndedMain.current) return;
+    if (!isEnded || view !== 'notebook' || showOnboarding) {
+      focusEndedMain.current = false;
+      return;
+    }
+    const button =
+      endedMain === 'open'
+        ? openKeptButton.current
+        : endedMain === 'keep'
+          ? keepButton.current
+          : endedMain && exportButton.current;
+    if (!button || button.disabled) return;
+    focusEndedMain.current = false;
+    if (document.activeElement !== document.body) return;
+    focusedMain.current = button;
+    // A second Enter on End and save does nothing there.
+    focusQuietly(button);
+  });
 
   if (!state)
     return (
@@ -5176,25 +5228,17 @@ function Notebook() {
                       </h1>
                       {isEnded && sessionHistory?.kept ? (
                         <>
-                          <span className="session-badge is-saved">Saved</span>
-                          <span className="session-ended-meta">
-                            <span
-                              className="session-ended-kept"
-                              ref={keptStatusRef}
-                              tabIndex={-1}
-                            >
-                              “{sessionHistory.kept.title}”
-                            </span>{' '}
-                            <span aria-hidden="true">·</span>{' '}
-                            <button
-                              type="button"
-                              className="text-button session-open-kept"
-                              onClick={() =>
-                                openKeptMeeting(sessionHistory.kept!.id)
-                              }
-                            >
-                              Open in Meetings
-                            </button>
+                          <span
+                            id="session-saved"
+                            className="session-badge is-saved"
+                          >
+                            Saved
+                          </span>
+                          <span
+                            id="session-saved-title"
+                            className="session-ended-kept"
+                          >
+                            “{sessionHistory.kept.title}”
                           </span>
                         </>
                       ) : (
@@ -5540,11 +5584,30 @@ function Notebook() {
                   {!preparing && !finishing && !live && !simulated && (
                     <div className="session-start-group">
                       <div className="session-start-buttons">
+                        {isEnded && sessionHistory?.kept && (
+                          <button
+                            ref={openKeptButton}
+                            type="button"
+                            className={
+                              // That question has a main button of its own.
+                              confirmReturnHome && leaving.save
+                                ? 'secondary-button'
+                                : 'primary-button'
+                            }
+                            aria-describedby="session-saved session-saved-title"
+                            onClick={() =>
+                              openKeptMeeting(sessionHistory.kept!.id)
+                            }
+                          >
+                            <History size={16} aria-hidden="true" />
+                            Open in Meetings
+                          </button>
+                        )}
                         {isEnded && showExport && (
                           <button
                             ref={exportButton}
                             type="button"
-                            className="secondary-button export-button"
+                            className={`${endedMain === 'export' ? 'primary-button' : 'secondary-button'} export-button`}
                             {...heldButton}
                             onClick={whenFree(prepareExport)}
                             disabled={!canExport}
@@ -5553,57 +5616,56 @@ function Notebook() {
                             {exportLabel}
                           </button>
                         )}
-                        {canResume && (
-                          <button
-                            ref={resumeButton}
-                            type="button"
-                            className="secondary-button"
-                            disabled={busy || startPending || micCheckActive}
-                            aria-describedby="resume-meeting-summary resume-meeting-help"
-                            data-starts
-                            onClick={resumeLive}
-                          >
-                            <RotateCcw size={15} aria-hidden="true" />
-                            Resume this meeting
-                          </button>
-                        )}
-                        {liveStatus?.available ? (
-                          <button
-                            // One primary Start at a time: while a calendar
-                            // meeting is open in the agenda, its own Start is
-                            // the primary one; this starts the same meeting.
-                            className={
-                              preparedCalendarEvent
-                                ? 'secondary-button'
-                                : 'primary-button'
-                            }
-                            ref={startButton}
-                            disabled={busy || startPending || micCheckActive}
-                            title={
-                              micCheckActive
-                                ? 'Stop the microphone check first.'
-                                : undefined
-                            }
-                            data-starts
-                            onClick={startLive}
-                          >
-                            <Play size={15} />
-                            Start live session
-                          </button>
-                        ) : (
-                          bridge.desktop &&
-                          isReady &&
-                          keysAvailable && (
+                        {/* Resume and Start wrap together. */}
+                        <div className="session-start-pair">
+                          {canResume && (
                             <button
+                              ref={resumeButton}
                               type="button"
                               className="secondary-button"
-                              onClick={() => setView('settings')}
+                              disabled={busy || startPending || micCheckActive}
+                              aria-describedby="resume-meeting-summary resume-meeting-help"
+                              data-starts
+                              onClick={resumeLive}
                             >
-                              <Settings size={15} aria-hidden="true" />
-                              Configure keys
+                              <RotateCcw size={15} aria-hidden="true" />
+                              Resume this meeting
                             </button>
-                          )
-                        )}
+                          )}
+                          {liveStatus?.available ? (
+                            <button
+                              // One primary Start at a time: while a calendar
+                              // meeting is open in the agenda, its own Start is
+                              // the primary one; this starts the same meeting.
+                              // After a call, that call comes first.
+                              className={
+                                preparedCalendarEvent || isEnded
+                                  ? 'secondary-button'
+                                  : 'primary-button'
+                              }
+                              ref={startButton}
+                              disabled={busy || startPending || micCheckActive}
+                              data-starts
+                              onClick={startLive}
+                            >
+                              <Play size={15} />
+                              Start live session
+                            </button>
+                          ) : (
+                            bridge.desktop &&
+                            isReady &&
+                            keysAvailable && (
+                              <button
+                                type="button"
+                                className="secondary-button"
+                                onClick={() => setView('settings')}
+                              >
+                                <Settings size={15} aria-hidden="true" />
+                                Configure keys
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
                       {isEnded &&
                         endedStartSummary(
@@ -5728,6 +5790,7 @@ function Notebook() {
             <div className="ended-outcomes">
               <RecoveryOffer
                 historyRevision={historyRevision}
+                main={!isEnded}
                 onAnswered={() => setHistoryRevision((r) => r + 1)}
                 onLast={() => sessionHeading.current?.focus()}
               />
@@ -5743,15 +5806,21 @@ function Notebook() {
               <KeepInHistory
                 snapshot={state}
                 historyRevision={historyRevision}
+                declined={keepDeclined}
+                keepButton={keepButton}
                 onKept={() => {
                   setConfirmReturnHome(false);
                   setHistoryRevision((r) => r + 1);
                 }}
                 onJustKept={() => {
-                  focusJustKept.current = true;
+                  focusEndedMain.current = true;
                 }}
-                onDeclined={() => sessionHeading.current?.focus()}
-                onStatus={(next) => {
+                onDeclined={(session) => {
+                  setKeepDeclined(session);
+                  sessionHeading.current?.focus();
+                }}
+                onStatus={(next, failed) => {
+                  setHistoryRead(!!next || !!failed);
                   if (
                     next &&
                     next.session === sessionHistory?.session &&

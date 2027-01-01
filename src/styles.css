@@ -787,30 +787,16 @@ svg {
   padding-bottom: var(--space-12);
   margin-bottom: var(--space-12);
 }
-.session-ended-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-4) var(--space-8);
-  font-size: var(--text-sm);
-  color: var(--muted);
-  min-width: 0;
+/* The title goes under the heading before the actions go under both. */
+.session-strip.is-ended .session-state {
+  flex: 1 1 240px;
 }
 .session-ended-kept {
+  min-width: 0;
   color: var(--ink);
+  font-size: var(--text-sm);
   font-weight: 500;
   overflow-wrap: anywhere;
-}
-.session-ended-kept[tabindex='-1']:focus {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: var(--radius-control);
-}
-.session-open-kept {
-  min-height: 24px;
-  padding: 0 2px;
-  font-size: var(--text-sm);
-  color: var(--accent-ink);
 }
 .session-ended-update {
   display: flex;
@@ -931,7 +917,8 @@ svg {
   align-items: flex-end;
   gap: var(--space-8);
 }
-.session-start-buttons {
+.session-start-buttons,
+.session-start-pair {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -960,7 +947,8 @@ svg {
   .session-start-group {
     align-items: flex-start;
   }
-  .session-start-buttons {
+  .session-start-buttons,
+  .session-start-pair {
     justify-content: flex-start;
   }
 }

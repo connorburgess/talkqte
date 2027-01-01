@@ -18,10 +18,13 @@ import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
  * Shows counts only, never the transcript. */
 export function RecoveryOffer({
   historyRevision = 0,
+  main = true,
   onAnswered,
   onLast,
 }: {
   historyRevision?: number;
+  /** Not after a call: the page's one main button is about that call. */
+  main?: boolean;
   onAnswered?: () => void;
   /** The last offer went with the button pressed on it. */
   onLast?: () => void;
@@ -163,7 +166,7 @@ export function RecoveryOffer({
         <div className="keep-history-actions">
           <button
             type="button"
-            className="primary-button"
+            className={main ? 'primary-button' : 'secondary-button'}
             disabled={busy}
             aria-describedby={`${id}-help ${id}-waiting`}
             onClick={() => answer(true)}

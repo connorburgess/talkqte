@@ -107,6 +107,12 @@ export function settle() {
   window.addEventListener('click', drop, true);
 }
 
+/** The same for the page a session leaves when it ends. The press that started
+ * that session did not end it, so the next Start on the same spot is meant. */
+export function settleAfterSession() {
+  if (!started) settle();
+}
+
 /** For a key held on a control: it repeats, and the repeats would press the
  * control again, or whatever took its focus. Other keys still scroll or move
  * the focus while held. */

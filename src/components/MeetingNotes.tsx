@@ -400,6 +400,8 @@ export function MeetingNotes({
               ? { label: 'Discarded', tone: '' }
               : null;
 
+  // Every button here is a secondary one: the page's one main button opens or
+  // saves the meeting that just ended.
   return (
     <section
       ref={sectionRef}
@@ -429,7 +431,7 @@ export function MeetingNotes({
           <div className="meeting-notes-controls">
             <button
               ref={writeButton}
-              className="primary-button"
+              className="secondary-button"
               disabled={busy || isReading || !!notice}
               aria-describedby={`${id}-cost${notice ? ` ${id}-retired` : ''}`}
               onClick={(event) => {
@@ -544,7 +546,7 @@ export function MeetingNotes({
           )}
           <div className="meeting-notes-actions">
             <button
-              className="primary-button"
+              className="secondary-button"
               disabled={busy || !text.trim()}
               onClick={() => {
                 if (followUp.draft.dirty && pending !== 'keep')
@@ -733,7 +735,7 @@ export function MeetingNotes({
               </p>
               <div className="meeting-notes-actions">
                 <button
-                  className="primary-button"
+                  className="secondary-button"
                   disabled={busy}
                   onClick={() => void confirmRetry()}
                 >

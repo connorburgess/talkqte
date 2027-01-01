@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type Ref } from 'react';
 import {
   defaultTitle,
   failure,
@@ -9,8 +9,22 @@ import {
 import type { Snapshot } from '../lib/types';
 import './meeting-history.css';
 import { thisDevice, usePlatform } from '../lib/platform';
-import { dropHeldPresses } from '../lib/secondPress';
+import { dropHeldPresses, dropSecondPress } from '../lib/secondPress';
 import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
+
+/** Whether the ended session is offered to be saved. `declined` is the session
+ * the person answered Not this one for. */
+export function offersToKeep(
+  status: HistoryStatus | null,
+  declined: number | null,
+): status is HistoryStatus {
+  return (
+    status?.availability === 'on' &&
+    !status.kept &&
+    (!!status.deletedContinuation || status.afterSessionKeep !== 'off') &&
+    declined !== status.session
+  );
+}
 
 /** After a non-empty live session has ended: keeps session history status in
  * sync and offers to keep the meeting when `afterSessionKeep` is `"ask"`.
@@ -18,6 +32,8 @@ import { useFocusAfterBusy } from '../lib/useFocusAfterBusy';
 export function KeepInHistory({
   snapshot,
   historyRevision = 0,
+  declined,
+  keepButton,
   onKept,
   onJustKept,
   onDeclined,
@@ -25,12 +41,17 @@ export function KeepInHistory({
 }: {
   snapshot: Snapshot;
   historyRevision?: number;
+  /** The session the person answered Not this one for. */
+  declined: number | null;
+  /** The button that saves, the page's main one while it is offered. */
+  keepButton?: Ref<HTMLButtonElement>;
   onKept?: () => void;
   /** Called right after the user manually keeps a meeting from Ask mode. */
   onJustKept?: () => void;
   /** Not this one: the offer went with the button pressed on it. */
-  onDeclined?: () => void;
-  onStatus?: (status: HistoryStatus | null) => void;
+  onDeclined?: (session: number) => void;
+  /** `failed`: the session has ended, but its status could not be read. */
+  onStatus?: (status: HistoryStatus | null, failed?: boolean) => void;
 }) {
   const platform = usePlatform();
   const id = useId();
@@ -46,8 +67,6 @@ export function KeepInHistory({
   const [status, setStatus] = useState<HistoryStatus | null>(null);
   const [title, setTitle] = useState('');
   const [includeApplication, setIncludeApplication] = useState(false);
-  // The session the person answered Not this one for.
-  const [declined, setDeclined] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const rememberFocus = useFocusAfterBusy(busy);
   const [error, setError] = useState('');
@@ -81,29 +100,28 @@ export function KeepInHistory({
       .catch(() => {
         if (!live) return;
         setStatus(null);
-        onStatus?.(null);
+        onStatus?.(null, true);
       });
     return () => {
       live = false;
     };
   }, [ended, snapshot.revision, historyRevision]);
 
-  if (!ended || !status || status.availability !== 'on') return null;
-  const kept = status.kept;
-  if (
-    kept ||
-    (!status.deletedContinuation && status.afterSessionKeep === 'off') ||
-    declined === status.session
-  )
-    return null;
+  if (!ended || !offersToKeep(status, declined)) return null;
 
-  const act = async (work: () => Promise<unknown>, fallback: string) => {
+  const act = async (
+    press: MouseEvent,
+    work: () => Promise<unknown>,
+    fallback: string,
+  ) => {
     rememberFocus();
     setBusy(true);
     setError('');
     try {
       await work();
       const next = await historyStatus();
+      // The offer goes, and what is under it moves up to the pointer.
+      dropSecondPress(press);
       setStatus(next);
       onStatus?.(next);
       onKept?.();
@@ -120,7 +138,11 @@ export function KeepInHistory({
 
   if (status.deletedContinuation) {
     return (
-      <section className="keep-history" aria-labelledby={id + '-title'}>
+      <section
+        className="keep-history"
+        aria-labelledby={id + '-title'}
+        onKeyDown={dropHeldPresses}
+      >
         <h2 id={id + '-title'}>The earlier meeting was deleted</h2>
         <p className="keep-history-help">
           {snapshot.transcript.length > 0
@@ -129,11 +151,13 @@ export function KeepInHistory({
         </p>
         {snapshot.transcript.length > 0 && (
           <button
+            ref={keepButton}
             type="button"
             className="primary-button"
             disabled={busy}
-            onClick={() =>
+            onClick={(event) =>
               void act(
+                event.nativeEvent,
                 () => keepMeeting('', false, snapshot.session),
                 'The new transcript could not be saved.',
               )
@@ -183,11 +207,13 @@ export function KeepInHistory({
       )}
       <div className="keep-history-actions">
         <button
+          ref={keepButton}
           className="primary-button"
           disabled={busy || !title.trim()}
           aria-describedby={`${id}-help`}
-          onClick={() => {
+          onClick={(event) => {
             void act(
+              event.nativeEvent,
               () => keepMeeting(title, includeApplication),
               'The meeting could not be saved. Nothing was written.',
             );
@@ -198,9 +224,9 @@ export function KeepInHistory({
         <button
           className="secondary-button"
           disabled={busy}
-          onClick={() => {
-            setDeclined(status.session);
-            onDeclined?.();
+          onClick={(event) => {
+            dropSecondPress(event.nativeEvent);
+            onDeclined?.(status.session);
           }}
         >
           Not this one
