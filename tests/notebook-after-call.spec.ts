@@ -1,7 +1,7 @@
 // The Notebook just before and just after a call: what comes first, where the
 // keyboard goes and what the page says. Fictional stand-in only: no
 // microphone, provider or network.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { doubleClickInPlace } from './fixtures/held-keys';
 import type {} from './fixtures/native-meeting-history';
 import { standIn, startLive } from './fixtures/stand-in';
@@ -146,6 +146,25 @@ test.describe('the call that just ended comes first', () => {
   });
 });
 
+/** Before it in the document, which is the order of reading and of Tab, and
+ * not below it on the screen. */
+async function comesBefore(first: Locator, second: Locator) {
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  expect(
+    await first.evaluate(
+      (a, b) =>
+        !!(
+          a.compareDocumentPosition(b as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+      await second.elementHandle(),
+    ),
+  ).toBe(true);
+  const [a, b] = [(await first.boundingBox())!, (await second.boundingBox())!];
+  expect(a.y).toBeLessThanOrEqual(b.y + 1);
+}
+
 const WAITS =
   'Not saved — a copy stays on this Mac until you save or discard it.';
 const IN_MEMORY =
@@ -265,4 +284,40 @@ test.describe('a recovery copy that waits is saved or discarded', () => {
     await part.getByRole('button', { name: 'Update saved meeting' }).click();
     await expect.poll(() => keeps(page)).toBe(1);
   });
+});
+
+test.describe('what needs an answer comes directly under the session', () => {
+  for (const width of [390, 1320]) {
+    test(`Keep this meeting? comes before the notes card at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 880 });
+      await running(page, 'ask');
+      await endsByItself(page);
+      await comesBefore(page.locator('.session-strip'), offer(page));
+      await comesBefore(offer(page), page.locator('.meeting-notes'));
+    });
+
+    test(`Unsaved meeting found comes before the calendar at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 880 });
+      await page.addInitScript(
+        (meeting) => Object.assign(window, { standInRecovery: meeting }),
+        {
+          title: 'Fictional orchard planning',
+          startedAtMs: Date.UTC(2026, 10, 30, 14, 5),
+          durationMs: 1_260_000,
+          sources: 'microphone',
+          transcript: [line],
+          notes: '',
+          cues: [],
+        },
+      );
+      await standIn(page, '/?live');
+      const found = page.getByRole('region', { name: 'Unsaved meeting found' });
+      await comesBefore(page.locator('.session-strip'), found);
+      await comesBefore(found, page.locator('.calendar-optin-bar'));
+    });
+  }
 });

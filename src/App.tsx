@@ -5718,6 +5718,60 @@ function Notebook() {
               </section>
             )}
 
+            {/* What needs an answer comes first, also for the keyboard and a
+              screen reader: directly under the session, before the notes card
+              and the calendar. */}
+            <div className="ended-outcomes">
+              <KeepInHistory
+                snapshot={state}
+                historyRevision={historyRevision}
+                declined={keepDeclined}
+                keepButton={keepButton}
+                onKept={() => {
+                  setConfirmReturnHome(false);
+                  setHistoryRevision((r) => r + 1);
+                }}
+                onJustKept={() => {
+                  focusEndedMain.current = true;
+                }}
+                onDeclined={(session) => {
+                  setKeepDeclined(session);
+                  sessionHeading.current?.focus();
+                }}
+                onDiscard={(trigger) => {
+                  setConfirmNewSession(false);
+                  returnHomeTrigger.current = trigger;
+                  setConfirmReturnHome(true);
+                }}
+                onStatus={(next, failed) => {
+                  setHistoryRead(!!next || !!failed);
+                  if (
+                    next &&
+                    next.session === sessionHistory?.session &&
+                    sourceId &&
+                    !next.kept
+                  )
+                    removeFollowUp();
+                  setSessionHistory(next);
+                }}
+              />
+              <RecoveryOffer
+                historyRevision={historyRevision}
+                main={!isEnded}
+                onAnswered={() => setHistoryRevision((r) => r + 1)}
+                onLast={() => sessionHeading.current?.focus()}
+              />
+              <MeetingNotes
+                snapshot={state}
+                openPlanTrigger={notesPlanTrigger}
+                followUp={followUp}
+                onCitation={(line, origin) => {
+                  setFindText('');
+                  showCitation(line, origin, 'followUp');
+                }}
+              />
+            </div>
+
             {live && !preparing && !finishing && scheduleGlanceOpen && (
               <LiveScheduleGlance
                 id="live-schedule-glance"
@@ -5786,57 +5840,6 @@ function Notebook() {
                 }
               />
             )}
-
-            <div className="ended-outcomes">
-              <RecoveryOffer
-                historyRevision={historyRevision}
-                main={!isEnded}
-                onAnswered={() => setHistoryRevision((r) => r + 1)}
-                onLast={() => sessionHeading.current?.focus()}
-              />
-              <MeetingNotes
-                snapshot={state}
-                openPlanTrigger={notesPlanTrigger}
-                followUp={followUp}
-                onCitation={(line, origin) => {
-                  setFindText('');
-                  showCitation(line, origin, 'followUp');
-                }}
-              />
-              <KeepInHistory
-                snapshot={state}
-                historyRevision={historyRevision}
-                declined={keepDeclined}
-                keepButton={keepButton}
-                onKept={() => {
-                  setConfirmReturnHome(false);
-                  setHistoryRevision((r) => r + 1);
-                }}
-                onJustKept={() => {
-                  focusEndedMain.current = true;
-                }}
-                onDeclined={(session) => {
-                  setKeepDeclined(session);
-                  sessionHeading.current?.focus();
-                }}
-                onDiscard={(trigger) => {
-                  setConfirmNewSession(false);
-                  returnHomeTrigger.current = trigger;
-                  setConfirmReturnHome(true);
-                }}
-                onStatus={(next, failed) => {
-                  setHistoryRead(!!next || !!failed);
-                  if (
-                    next &&
-                    next.session === sessionHistory?.session &&
-                    sourceId &&
-                    !next.kept
-                  )
-                    removeFollowUp();
-                  setSessionHistory(next);
-                }}
-              />
-            </div>
 
             <div
               className={`notebook-grid${splitContent ? ' is-split' : ''}${isReady ? ' is-ready-grid' : isEnded ? ' is-ended-grid' : ' is-live-grid'}`}

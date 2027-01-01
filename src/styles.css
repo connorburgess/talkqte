@@ -893,11 +893,6 @@ svg {
 .ended-outcomes:empty {
   display: none;
 }
-/* A recovery offer before a session: clear of the calendar above it. Without
-   one this is empty and takes no room. */
-.is-ready .ended-outcomes {
-  margin-top: var(--space-16);
-}
 .ended-outcomes .meeting-notes,
 .ended-outcomes .keep-history {
   margin: 0;
