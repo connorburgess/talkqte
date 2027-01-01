@@ -6,7 +6,7 @@ The idea, from the owner on 30 December 2026: a short "rundown" of how a meeting
 
 ## What it is
 
-A rundown is three to five moments of one kept meeting, in the order they happened. Each moment has:
+A rundown is three to five moments of one saved meeting, in the order they happened. Each moment has:
 
 - a caption of one line, at most 90 characters;
 - who said it and when;
@@ -30,7 +30,7 @@ Marks and commitments are not sent to the provider: [TalkQTE sends them to no pr
 
 ## On the page
 
-The rundown is the first thing under a kept meeting's title, above **Your notes**. See the [sheet](brand/rundown.html) for every state at 390 px and 1320 px.
+The rundown is the first section of a saved meeting, above **Your notes**. Since 1 January 2027 **View transcript**, the actions and the folder stand between the title and **Your notes**; the sheet was drawn before that, so its place among them is still to be drawn. See the [sheet](brand/rundown.html) for every state at 390 px and 1320 px.
 
 - **Heading row.** **Rundown**, the number of moments and the running time, and one button: **Play rundown**, which becomes **Pause** while it plays.
 - **Moments.** One row each: a play control for that moment when there is audio, the time, the speaker, the caption, and the line's own words under it. The words open the line in the transcript. A moment the person chose says **Marked** or **Commitment**.
@@ -43,7 +43,7 @@ The rundown is the first thing under a kept meeting's title, above **Your notes*
 
 ## What it replaces, sits above and reuses
 
-A kept meeting today opens on **Your notes**, then **Focus**, kept **Meeting notes**, **Commitments**, **Cues shown**, **Ask**, **Audio**, **Marks**, shared screens and the transcript.
+Below its [title, details and actions](meeting-history.md#the-top-of-a-saved-meeting), a saved meeting today shows **Your notes**, then **Focus**, kept **Meeting notes**, **Commitments**, **Cues shown**, **Ask**, **Audio**, **Marks**, shared screens and the transcript.
 
 - **Sits above** all of them. It is the only new section.
 - **Is not a summary.** It has no paragraph, no list of decisions or actions and no topics. It claims only that these lines were said. Kept **Meeting notes** stay the one written summary, where they are, and are never used to make a rundown.
@@ -169,7 +169,7 @@ This project counts only blind-judged figures. Proposed bars, to be fixed and ha
 - **Pictures.** Nothing takes pictures of shared screens yet ([**U10**](../ROADMAP.md#first-usable-version)). Until then no meeting has a screen to show.
 - **Audio.** The local audio recording is off by default and macOS only. A meeting without one has no clips.
 
-**First build, with what exists today:** the rundown at the top of a kept meeting, made from marks and commitments with no request, or by **Make rundown**; clips when that meeting was recorded; otherwise captions that open their lines. For a person who changed no setting, that is three to five captioned lines, not something to watch. The thirty-second run with voices needs the recording on, and the screens arrive with **U10**. No hint asks the person to turn recording on: the owner asked for less standing copy, and the setting says what it does.
+**First build, with what exists today:** the rundown at the top of a saved meeting, made from marks and commitments with no request, or by **Make rundown**; clips when that meeting was recorded; otherwise captions that open their lines. For a person who changed no setting, that is three to five captioned lines, not something to watch. The thirty-second run with voices needs the recording on, and the screens arrive with **U10**. No hint asks the person to turn recording on: the owner asked for less standing copy, and the setting says what it does.
 
 **Not built on purpose:** nothing on a phone yet, no sharing, no export.
 

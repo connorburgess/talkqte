@@ -14,7 +14,7 @@ edit the draft if needed, and explicitly **Replace saved notes**, or discard it.
 Edited wording is not citation-validated. Known capture truncation refuses the
 request; legacy absence means unknown completeness, never a complete meeting.
 Local saved-summary editing and Revert remain available as described in
-[kept meetings](meeting-history.md).
+[saved meetings](meeting-history.md).
 
 The first boundary shares one process-local notes allowance between an ended
 notebook and the saved ID created from it. Keep captures the source and account

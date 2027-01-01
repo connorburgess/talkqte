@@ -6,6 +6,28 @@ TalkQTE should help people stay grounded and respond during a conversation throu
 
 The current public objective is to explain the idea with a clearly labeled fictional concept preview and invite people to follow development. Downloads, tester recruitment, and a broad launch are not current calls to action. The pilot and distribution stages below remain preparation for later decisions. Saving and note-taking are secondary use cases; a successful preview or first experience need not end in a saved artifact.
 
+## Saved meetings, Settings and the docs after #1049 — 1 January 2027
+
+Reviewed the diffs and source of #1051 to #1056 (**M1**, **P1**, **P3**, **U6**, **U7**). Nothing here closes a roadmap item.
+
+- **One word (#1051).** The app says "saved meeting" everywhere it said "kept meeting". Buttons that are a choice to keep something, such as **Keep meeting**, and "kept meeting notes", which are generated notes the person pressed Keep on, stay. The docs now follow; dated notes on this page keep the older word.
+- **A saved meeting's page (#1051, #1052).** The [title and details come before the actions](meeting-history.md#the-top-of-a-saved-meeting), and **View transcript** is under the details instead of in Ask. A long word wraps instead of widening the page, a turn's play time is a 44 px target on touch, and a meeting without meeting notes offers **Generate meeting notes**.
+- **Settings says what it could not read (#1054, #1055).** A choice, switch or count whose read failed says so instead of showing a default or disappearing. **Remove key…** asks first, and **Disconnect…** for Fireflies asks beside its button. A paused update names what it waits for. Integrations gives its limits in sentences, without internal codes.
+- **Settings that could not be read at launch (#1056).** With a damaged or unreadable `settings.json`, the notebook says that defaults are in use, with **Check settings**. The first change keeps the old file beside the new one, and **Reset settings** deletes both. If only the meeting window's setting could not be read, **Details** before a session says that the window may be read.
+- **Limit.** The notice doesn't list the defaults in use, and some are on, automatic saving among them. If a change is made before the person has seen the notice, the next launch reads a good file and says nothing; the kept copy remains. The installed build is from before #1056: it gives no notice, and its first change writes over a damaged file without keeping it.
+
+#1053 splits each engine's browser tests into [six parts](repository-setup.md#automated-checks) and describes merging as it is done.
+
+**Evidence.** Fictional Rust tests for the settings file, and Chromium and WebKit tests with a stand-in for the native side (`tests/saved-meeting-page.spec.ts`, `tests/settings-states.spec.ts`, `tests/saved-settings.spec.ts`). Nothing was tried in an installed build, and no real damaged file, real key, screen reader or touch device was used.
+
+**Installed.** On 1 January 2027 at about 10:36 UTC the build from `b8cfe05f` (`main` after #1052, and nothing merged after it) was installed on one Mac, replacing [`7cf6de4a`](#picture-screens-touch-and-the-docs-after-1036--31-december-2026). [Run 53111698378](https://github.com/connorburgess/talkqte/actions/runs/53111698378) made it; there is no release or tag. It was still running a minute later, all 62 saved files were the same before and after, and there was no new crash report. No setting was changed, no session, capture or provider request was started in it, and none of the changed screens was tried. The app changes of #1049, #1051 and #1052 are therefore installed and unused; the others since `7cf6de4a` (#1047, #1048, #1050) change a test and documents. #1053 to #1056 are not in it. This records that install only, not which build is installed now.
+
+**Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with this source. #1056 had already added the kept settings files. Changed: "saved meetings" for "kept meetings", the button **Choose saved meetings**, that **Remove key…** asks first, and **Save notes** beside **Replace saved notes**. Nothing else is stored or sent.
+
+**Capability and documentation review.** README was read against these changes and left as it is: #1051 changed its wording, and it describes none of the rest. Changed: PRIVACY.md, the roadmap's wording and its list of reviews, CONTRIBUTING.md's example of one browser part, [architecture](architecture.md), the [release path](release-path.md#going-back-to-an-older-build), [troubleshooting](troubleshooting.md#saved-settings), the [rundown design](rundown-design.md#on-the-page), the guides' word for saved meetings, and this page (checks 49 and 50). Nothing is checked off.
+
+**Next readiness blocker (P1, U6, U7):** nobody has used these changes in a built app. The first half of check 50 no longer waits for an install: the build of 1 January has the page. Its second half and check 49 wait for a build with #1055 and #1056. **Acceptance check:** checks 49 and 50 [below](#native-mac-checks-still-open) pass, with the build and macOS version recorded.
+
 ## Picture screens, touch and the docs after #1036 — 31 December 2026
 
 Reviewed the diffs and source of #1038 to #1049 (**M1**, **T6**, **U7**, **U10**, **U18**, **U19**, **V4**, **V8**). Three have their own notes below: [touch, second round](#touch-first-second-round--30-december-2026) (#1045), [meetings for AI apps](#meetings-for-ai-apps--30-december-2026) (#1041, #1044) and the [phone cue test page](#phone-cue-test-page--30-december-2026) (#1042). The entries here cover the rest. Nothing here closes a roadmap item.
@@ -23,7 +45,7 @@ Reviewed the diffs and source of #1038 to #1049 (**M1**, **T6**, **U7**, **U10**
 
 **Installed.** On 30 December 2026 the build from `20baf1ab` (#1035, and nothing merged after it) was installed on one Mac. It launched and was still running a minute later, and all its saved files were the same before and after. No session, capture or provider request was started in it, and nothing new in it was tried.
 
-On 31 December 2026 the build from `7cf6de4a` (`main` after #1046, and nothing merged after it) was installed on one Mac, replacing `20baf1ab`. It launched and was still running a minute later, and all 62 saved files were the same before and after. Neither `meetingsForAiAppsOn` nor `sharedWithAiApps` was written. No session, capture or provider request was started in it, and no new feature in it was tried. `talkqte mcp` with its input closed ended with status 0 and printed nothing. The app changes of #1038 to #1046 are therefore installed and unused. The phone cue test page (#1042) is not in the build, and neither is the design pass (#1049). This records these two installs only, not which build is installed now.
+On 31 December 2026 the build from `7cf6de4a` (`main` after #1046, and nothing merged after it) was installed on one Mac, replacing `20baf1ab`. It launched and was still running a minute later, and all 62 saved files were the same before and after. Neither `meetingsForAiAppsOn` nor `sharedWithAiApps` was written. No session, capture or provider request was started in it, and no new feature in it was tried. `talkqte mcp` with its input closed ended with status 0 and printed nothing. The app changes of #1038 to #1046 are therefore installed and unused. The phone cue test page (#1042) is not in the build, and neither is the design pass (#1049), which was installed on [1 January](#saved-meetings-settings-and-the-docs-after-1049--1-january-2027). This records these two installs only, not which build is installed now.
 
 **Privacy review.** Compared [PRIVACY.md](../PRIVACY.md) with the source of these changes. Corrected: it still said that no provider receives marks, while an AI app reads a shared meeting's marks and may send them to its own provider; and the list of saved settings left out the switch for AI apps.
 
@@ -66,7 +88,7 @@ Merged in [#1045](https://github.com/connorburgess/talkqte/pull/1045), after the
 
 **Capability and documentation review.** README has one line for the feature, since a person can now use it and a client read the right meetings; it names no AI app. PRIVACY.md, [the feature's page](meetings-for-ai-apps.md), [architecture](architecture.md#meetings-for-ai-apps-boundary), [meeting history](meeting-history.md), the [release path](release-path.md#going-back-to-an-older-build), the roadmap and the [specimen sheet](brand/meetings-for-ai-apps.html) were changed. PRODUCT.md and the platforms page say nothing of this feature and were left as they are. Remaining gaps are the unchecked items above.
 
-**Next readiness blocker (U18):** the acceptance check on an installed build, by the owner, with made-up meetings. The build installed on 31 December has the feature. **Acceptance check:** [check 46](#native-mac-checks-still-open).
+**Next readiness blocker (U18):** the acceptance check on an installed build, by the owner, with made-up meetings. The builds installed on 31 December and 1 January have the feature. **Acceptance check:** [check 46](#native-mac-checks-still-open).
 
 ## Phone cue test page — 30 December 2026
 
@@ -240,7 +262,7 @@ What changed for the person (P3, U6, U14):
 
 The only list, also for the entries of 21 to 24 December. Use a built app in an isolated macOS profile, with fictional material and separate authorization. Live sessions use real provider keys and can be billed. Record the build, macOS version and result. The most valuable come first, and each should take one person a few minutes.
 
-The build of 31 December 2026 ([`7cf6de4a`](#picture-screens-touch-and-the-docs-after-1036--31-december-2026)) has every feature that checks 1 to 47 name, so none of them waits for a newer one. None has been done on it. Check 47 also needs a touch-screen computer, and check 48 needs phones and no built app.
+The build of 1 January 2027 ([`b8cfe05f`](#saved-meetings-settings-and-the-docs-after-1049--1-january-2027)) has every feature that checks 1 to 47 name, so none of them waits for a newer one. None has been done on it. Check 47 also needs a touch-screen computer, and check 48 needs phones and no built app. In check 21 the card says **Meeting saved** after **Keep meeting** since this build; the one of 31 December said **Kept**. The first half of check 50 can be done on this build. Its second half needs #1055 and check 49 needs #1056; neither is installed.
 
 1. **Crash, then Discard.** With recording on, speak, wait 20 seconds and force TalkQTE to quit. Relaunch and leave **Unsaved meeting found** unanswered. Hold another meeting, quit and relaunch. The offer must return with its audio. Choose **Discard**: no text or audio of that meeting may remain in the data folder. _Shown only for [a prepared folder](#marks-pairs-search-and-selected-lines--25-december-2026). Still open: a recording that crashes, and the meeting held in between._
 2. **Crash, then Keep.** Do the same, but choose **Keep in Meetings**. The meeting must be listed once, play its audio and not be offered again. _Shown only for a prepared folder. Still open: a recording that crashes, and hearing the audio._
@@ -340,6 +362,11 @@ These came with [touch first](#touch-first-second-round--30-december-2026). The 
 
 47. **Touch.** With cues stopped, tap the companion bar's status area: the reason must be read in the bar without the window changing size, and a waiting cue must not move. The word **Hold** must show on a cue without a press. In **Meetings**, move a meeting with **Move up** and the **Folder** menu. Go through Settings and first run with a finger: no control may be missed.
 48. **The phone cue page.** Follow the [next experiment](mobile.md#next-experiment) with the [phone cue test page](mobile.md#the-phone-cue-test-page) on one iPhone and one Android phone, fill in its record for each, and stop the server afterwards. This needs no built app.
+
+These came with [saved meetings and Settings](#saved-meetings-settings-and-the-docs-after-1049--1-january-2027):
+
+49. **Settings that could not be read.** With TalkQTE quit, copy `settings.json` somewhere safe and cut the original off halfway. Launch: under **Ready for a meeting** the notebook must say that the saved settings could not be read, and **Check settings** must open **Saved settings** with the same words. Change one setting: `settings-unreadable-1.json` must hold the cut file exactly. Choose **Reset settings**: both files must be gone. Quit and put the copy back.
+50. **A saved meeting's page and a key.** With VoiceOver on, open a fictional saved meeting: the title must be read before the actions, and **View transcript** must move to the Transcript heading. Then, only in a build with #1055 (before it, one press removes the key): in **Settings → Your API keys**, press **Remove key…** for a made-up key: the focus must be on **Keep key**, and the key must stay until **Remove key** is pressed.
 
 Outside the list: a paid question about selected lines in the app itself needs separate approval for its cost. In a fictional meeting with two budgets, select the second exchange and ask what was settled; the answer must cite only those lines.
 

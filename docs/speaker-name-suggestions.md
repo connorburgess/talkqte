@@ -62,7 +62,7 @@ with at most two conflict sources per offer. Decisions are never silently evicte
 on capacity exhaustion new offers are suppressed. Suggestions and dismissals remain
 in memory only, and pending suggestions are excluded from saved meetings/exports.
 Confirmed names use existing transcript/meeting persistence and export behavior.
-Existing kept meetings still support manual naming; suggestions are live-only and
+Existing saved meetings still support manual naming; suggestions are live-only and
 retire on Stop. No provider call, new permission, sharing scope or identity/profile
 storage is introduced. Confirming does not set the separate **Asked you** identity,
 regenerate meeting notes or change model request fields.

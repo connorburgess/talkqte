@@ -2,7 +2,7 @@
 
 Saving a meeting and selecting prior context are separate actions. Saved meetings can contain a transcript without any written notes or kept meeting notes. Transcripts, cues and application names are not reused as prior context.
 
-Open **Prior context** in the notebook to see why nothing is selected. When the selection is empty, the interface reads the existing kept-meeting listing and history settings as metadata. It does not open a saved meeting, import notes, generate meeting notes or approve processing. The listing's `hasNotes` flag means nonblank written notes or kept model-written meeting notes; `hasMeetingNotes` alone does not establish whether written notes exist.
+Open **Prior context** in the notebook to see why nothing is selected. When the selection is empty, the interface reads the existing saved-meeting listing and history settings as metadata. It does not open a saved meeting, import notes, generate meeting notes or approve processing. The listing's `hasNotes` flag means nonblank written notes or kept model-written meeting notes; `hasMeetingNotes` alone does not establish whether written notes exist.
 
 | State                                                 | Explanation and next step                                                                                                                                                                                                                  |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
