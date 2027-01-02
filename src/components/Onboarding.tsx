@@ -261,7 +261,7 @@ export function Onboarding({
                     From the conversation (fictional)
                   </span>
                   <p className="ob-cue-source-quote">
-                    “Can we commit to Friday?”
+                    “Legal told us review takes two days.”
                   </p>
                 </div>
               </div>
