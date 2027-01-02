@@ -49,6 +49,56 @@ for (const width of [1320, 390])
       };
     };
 
+    test('a cancelled or refused import gives the focus back to what was pressed', async ({
+      page,
+    }) => {
+      const { button } = await open(page);
+      await answer(page, 'pick_context_file', { value: null });
+      const files = button('Add notes from files');
+      await files.press('Enter');
+      await expect(files).toBeDisabled();
+      await expect(files).toBeFocused();
+
+      await answer(page, 'list_kept_meetings_for_context', {
+        refusal: 'Saved meetings could not be read.',
+      });
+      const saved = button('Choose saved meetings');
+      await saved.press('Enter');
+      await expect(saved).toBeDisabled();
+      await expect(saved).toBeFocused();
+
+      const path = button('Use a local file path');
+      await path.press('Enter');
+      await button('Cancel file path').press('Enter');
+      await expect(path).toBeFocused();
+      await answer(page, 'read_context_file_path', {
+        refusal: 'The file could not be read.',
+      });
+      await path.press('Enter');
+      const field = page.getByLabel('Local notes file path');
+      await field.fill('/fictional/garden.md');
+      await field.press('Enter');
+      await expect(path).toBeDisabled();
+      await expect(path).toBeFocused();
+    });
+
+    test('signing in to Granola keeps the focus on the control that is there', async ({
+      page,
+    }) => {
+      const { button } = await open(page);
+      await answer(page, 'connect_granola', {
+        refusal: 'Sign-in was cancelled in the browser.',
+      });
+      await button('Connect Granola').press('Enter');
+      await expect(button('Cancel sign-in')).toBeFocused();
+      await expect(button('Connect Granola')).toBeFocused();
+      await answer(page, 'connect_granola', {
+        value: { connected: true, tools: ['list_meetings', 'get_meetings'] },
+      });
+      await button('Connect Granola').press('Enter');
+      await expect(button('Choose Granola notes')).toBeFocused();
+    });
+
     test('an import that fails says so where it was asked for, until the next try', async ({
       page,
     }) => {
