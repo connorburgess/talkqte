@@ -586,9 +586,10 @@ function FloatingQuestion() {
     cueWordShown || microphoneControl || startedWithCall || !capturing;
   // Where five or six controls leave no room beside the glyphs, one word
   // stands under them, whole, and moves nothing. What is not captured comes
-  // first, then the cue state or "Live", then "Screen". A microphone that is
+  // first, then the cue state, then "Screen", then "Live". A microphone that is
   // not heard while call audio carries on is said there in any bar.
   const cueWordUnder = densePeekBar && cueWordShown && capturing && !callOnly;
+  const screenRead = live && state?.screenReading === 'reading';
   const liveWordUnder =
     densePeekBar && startedWithCall && capturing && !callOnly;
   const statusUnder = callOnly || (densePeekBar && !capturing);
@@ -932,7 +933,7 @@ function FloatingQuestion() {
                 )}
                 {startedWithCall && (
                   <strong
-                    className={`companion-title companion-listening${liveWordUnder ? ' is-under-glyphs' : ''}`}
+                    className={`companion-title companion-listening${liveWordUnder ? (screenRead ? ' visually-hidden' : ' is-under-glyphs') : ''}`}
                     title="Listening: the session started when the call began"
                     {...dragRegion}
                   >
@@ -949,10 +950,10 @@ function FloatingQuestion() {
                 {/* A quiet word under the glyphs: it takes no room from them,
                     and nothing moves when it comes or goes. It gives way to
                     a word there that matters more. */}
-                {live && state.screenReading === 'reading' && (
+                {screenRead && (
                   <span
                     className={
-                      cueWordUnder || liveWordUnder || statusUnder
+                      cueWordUnder || statusUnder
                         ? 'visually-hidden'
                         : 'companion-screen'
                     }

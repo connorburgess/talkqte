@@ -166,18 +166,24 @@ for (const notes of [false, true])
     );
     await publish(page, { ...on, screenReading: 'reading' });
     await expect.poll(async () => (await bar(page)).under).toEqual(['Screen']);
-    // A session that started with the call says so, and "Screen" gives way.
+    // A session that started with the call says so, until the meeting window is
+    // read: that matters more, and assistive technology hears both.
     for (const reading of [false, true]) {
       await publish(page, {
         ...on,
         autoStarted: true,
         screenReading: reading ? 'reading' : undefined,
       });
-      await expect.poll(async () => (await bar(page)).under).toEqual(['Live']);
+      await expect
+        .poll(async () => (await bar(page)).under)
+        .toEqual([reading ? 'Screen' : 'Live']);
       const now = await bar(page);
       expect(now.whole).toBe(true);
       expect(now.places).toEqual(before.places);
       expect(now.scrolls).toBe(false);
+      await expect(page.locator('.companion-status')).toContainText(
+        'Listening: the session started when the call began',
+      );
     }
     // Why no cue comes matters more.
     await publish(page, { ...on, autoStarted: true, cuesPaused: true });
