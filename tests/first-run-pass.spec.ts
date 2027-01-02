@@ -124,6 +124,63 @@ for (const width of [1320, 390])
   });
 
 for (const width of [1320, 390])
+  test(`at ${width}px why a file was refused is whole, and longer results scroll with the keyboard`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await standIn(page, '/?live');
+    await page.locator('.context-disclosure > summary').press('Enter');
+    const notes = ['Orchard gate', 'Spring planting', 'Watering rota'].map(
+      (title, index) => ({
+        sourceId: `note-${index}`,
+        title,
+        sourceDate: '',
+        excerpt: 'A fictional note.',
+        preview: 'A fictional note.',
+      }),
+    );
+    const refused = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        fileName: `fictional-${index}.json`,
+        noteCount: 0,
+        error: 'This file could not be read.',
+      }));
+    const files = page.getByRole('button', { name: 'Add notes from files' });
+    const results = page.getByRole('list', { name: 'Selected file results' });
+    const pick = async (count: number) => {
+      await answer(page, 'pick_context_file', {
+        value: {
+          fileName: `${count} files`,
+          notes,
+          skipped: 0,
+          asksForDates: true,
+          files: refused(count),
+        },
+      });
+      await files.press('Enter');
+      await expect(results).toBeVisible();
+    };
+    await pick(1);
+    const inside = await results.evaluate((list) => {
+      const reason = list.querySelector('p')!.getBoundingClientRect();
+      return list.getBoundingClientRect().bottom - reason.bottom;
+    });
+    expect(inside).toBeGreaterThanOrEqual(-1);
+    await page.keyboard.press('Escape');
+    await expect(files).toBeFocused();
+
+    await pick(12);
+    await page.getByRole('button', { name: 'Close without importing' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(results).toBeFocused();
+    await page.keyboard.press('End');
+    await expect
+      .poll(() => results.evaluate((list) => list.scrollTop))
+      .toBeGreaterThan(0);
+  });
+
+for (const width of [1320, 390])
   test.describe(`picking a calendar meeting at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });
 

@@ -801,6 +801,8 @@ export function ContextNotes({
           <ul
             className="context-file-results"
             aria-label="Selected file results"
+            // Scrolled with the keyboard when it does not fit.
+            tabIndex={0}
           >
             {/* Refused files lead, so a short window never hides them below
                 the ready ones. */}

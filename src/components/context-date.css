@@ -176,8 +176,9 @@
   font-size: var(--text-base);
 }
 
+/* The note list below gives way first, so why a file was refused is not cut. */
 .context-file-results {
-  flex: 0 1 auto;
+  flex: 0 0.1 auto;
   min-height: 3em;
   margin-block: 0 4px;
   padding-left: 20px;
