@@ -174,4 +174,26 @@ for (const width of [1320, 390])
         page.getByRole('heading', { name: 'Ready for a meeting', level: 1 }),
       ).toBeFocused();
     });
+
+    test('the focus ring on the picked meeting covers none of its preparation', async ({
+      page,
+    }) => {
+      const row = await open(page, 'live&keys=set');
+      await row.press('Enter');
+      await expect(page.locator('.calendar-prepared-when')).toBeVisible();
+      await expect(row).toBeFocused();
+      const { ring, line } = await row.evaluate((element) => {
+        const { outlineOffset, outlineWidth } = getComputedStyle(element);
+        return {
+          ring:
+            element.getBoundingClientRect().bottom +
+            parseFloat(outlineOffset) +
+            parseFloat(outlineWidth),
+          line: document
+            .querySelector('.calendar-prepared-when')!
+            .getBoundingClientRect().top,
+        };
+      });
+      expect(ring).toBeLessThanOrEqual(line + 0.5);
+    });
   });
