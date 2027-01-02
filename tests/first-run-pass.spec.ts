@@ -3,7 +3,7 @@
 // are true. Fictional stand-ins only: no file chooser, account, microphone,
 // provider or network request.
 import { expect, test, type Page } from '@playwright/test';
-import { standIn } from './fixtures/stand-in';
+import { standIn, startLive } from './fixtures/stand-in';
 import type {} from './fixtures/native-microphone';
 
 /** Answers one native command: with a value, or with a refusal. */
@@ -219,4 +219,33 @@ for (const width of [1320, 390])
       });
       expect(ring).toBeLessThanOrEqual(line + 0.5);
     });
+  });
+
+for (const width of [1320, 390])
+  test(`at ${width}px a session's header says that it is the microphone that is off`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await standIn(page, '/?live');
+    await startLive(page);
+    await page.evaluate(() =>
+      window.microphoneTest.send({ status: 'off', canStart: true }),
+    );
+    const status = page
+      .getByRole('region', { name: 'Microphone', exact: true })
+      .locator('.microphone-status');
+    await expect(status).toHaveText('Microphone off');
+    await expect(status).toBeInViewport({ ratio: 1 });
+    expect(
+      await status.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return {
+          lines: new Set(
+            [...range.getClientRects()].map((box) => Math.round(box.top)),
+          ).size,
+          page: document.documentElement.scrollWidth - innerWidth,
+        };
+      }),
+    ).toEqual({ lines: 1, page: 0 });
   });
