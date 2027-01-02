@@ -414,6 +414,10 @@
   border: 1px solid transparent;
   background: transparent;
 }
+/* Inside the row: the preparation's first line starts right under it. */
+.calendar-event-row.is-prepared:focus-visible {
+  outline-offset: -2px;
+}
 /* Room for the open preparation without clipping it. */
 .calendar-event-list:has(.calendar-prepared) {
   max-height: 360px;

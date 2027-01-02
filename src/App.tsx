@@ -586,9 +586,12 @@ function FloatingQuestion() {
     cueWordShown || microphoneControl || startedWithCall || !capturing;
   // Where five or six controls leave no room beside the glyphs, one word
   // stands under them, whole, and moves nothing. What is not captured comes
-  // first, then the cue state, then "Screen". A microphone that is not heard
-  // while call audio carries on is said there in any bar.
+  // first, then the cue state, then "Screen", then "Live". A microphone that is
+  // not heard while call audio carries on is said there in any bar.
   const cueWordUnder = densePeekBar && cueWordShown && capturing && !callOnly;
+  const screenRead = live && state?.screenReading === 'reading';
+  const liveWordUnder =
+    densePeekBar && startedWithCall && capturing && !callOnly;
   const statusUnder = callOnly || (densePeekBar && !capturing);
   // The bar's glyphs in words, for a press on the status area: why cues
   // stopped first, then what is captured and where it goes, then the rest.
@@ -930,7 +933,7 @@ function FloatingQuestion() {
                 )}
                 {startedWithCall && (
                   <strong
-                    className="companion-title companion-listening"
+                    className={`companion-title companion-listening${liveWordUnder ? (screenRead ? ' visually-hidden' : ' is-under-glyphs') : ''}`}
                     title="Listening: the session started when the call began"
                     {...dragRegion}
                   >
@@ -947,7 +950,7 @@ function FloatingQuestion() {
                 {/* A quiet word under the glyphs: it takes no room from them,
                     and nothing moves when it comes or goes. It gives way to
                     a word there that matters more. */}
-                {live && state.screenReading === 'reading' && (
+                {screenRead && (
                   <span
                     className={
                       cueWordUnder || statusUnder
@@ -2229,7 +2232,9 @@ function Notebook() {
       () => {
         setPendingTitle(event.title, 'agenda');
         setNotice(
-          'Calendar meeting prepared. Press Start live session when ready.',
+          liveStatus?.available
+            ? 'Calendar meeting prepared. Press Start live session when ready.'
+            : 'Calendar meeting prepared.',
         );
       },
     );
@@ -3676,7 +3681,11 @@ function Notebook() {
   };
   const finishOnboarding = () => {
     setOnboardingMode('finished');
-    setNotice('Setup complete.');
+    setNotice(
+      liveStatus && !liveStatus.available
+        ? 'Setup closed. A session can’t start yet.'
+        : 'Setup complete.',
+    );
     focusSessionHeading();
   };
   const startFromOnboarding = () => {
@@ -5509,7 +5518,15 @@ function Notebook() {
                                 type="button"
                                 className="text-button"
                                 disabled={busy}
-                                onClick={clearPreparedMeeting}
+                                onClick={({ currentTarget }) => {
+                                  // Leaves with the title it stands beside.
+                                  const focused =
+                                    document.activeElement === currentTarget;
+                                  openCalendarMeeting(null, () => {
+                                    setPendingTitle(null, null);
+                                    if (focused) focusSessionHeading();
+                                  });
+                                }}
                               >
                                 Ad-hoc session
                               </button>
@@ -5900,10 +5917,7 @@ function Notebook() {
                   liveStatus?.available && !live && !preparing && !finishing
                     ? {
                         onStart: startLive,
-                        disabled: busy || startPending || micCheckActive,
-                        disabledReason: micCheckActive
-                          ? 'Stop the microphone check first.'
-                          : undefined,
+                        disabled: busy || startPending,
                       }
                     : undefined
                 }
@@ -7397,7 +7411,6 @@ function Notebook() {
                 <ContextNotes
                   items={contextItems}
                   busy={busy}
-                  onError={setError}
                   onNotice={setNotice}
                   onGranola={granolaChanged}
                   onOpenMeetings={openSavedMeetings}

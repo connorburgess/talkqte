@@ -1762,7 +1762,7 @@ fn what_a_failed_draft_says_about_billing_matches_what_left() {
         &["L2"],
     )]));
     for (says, expected) in [
-        (Says::NoKey, "Add the selected provider's key"),
+        (Says::NoKey, "no Anthropic key it can read"),
         (Says::Status(401), "rejected its key"),
         (Says::Status(429), "usage limit"),
         (Says::Status(500), "could not answer"),

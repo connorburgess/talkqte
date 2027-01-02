@@ -46,7 +46,8 @@ export const BEFORE_SENDING = [
   'Ask has reached its request or budget limit.',
   'Ask requires a priced model',
   'Ask a question of 1–1,000 characters.',
-  "Add the selected provider's key in Settings before asking.",
+  // …a provider's key it can read.
+  'TalkQTE has no ',
   'Start a live session and wait for transcript lines before asking.',
 ];
 /** A failure in Rust's words, always saying whether the question went out.

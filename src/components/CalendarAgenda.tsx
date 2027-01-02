@@ -147,7 +147,6 @@ function PreparedMeeting({
             type="button"
             className="primary-button calendar-prepared-start"
             disabled={start.disabled}
-            title={start.disabledReason}
             data-starts
             onClick={(event) => {
               dropSecondPress(event.nativeEvent);
@@ -161,7 +160,15 @@ function PreparedMeeting({
         <button
           type="button"
           className="text-button calendar-settings-link"
-          onClick={onUnselect}
+          onClick={({ currentTarget }) => {
+            // This leaves with the preparation; the meeting's own row stays.
+            if (document.activeElement === currentTarget)
+              currentTarget
+                .closest('li, .calendar-allday-strip')
+                ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+                ?.focus();
+            onUnselect();
+          }}
         >
           Unselect
         </button>
@@ -215,7 +222,6 @@ function PreparedTag({ marker }: { marker?: PreparedMarker }) {
 export interface PreparedStart {
   onStart: () => void;
   disabled: boolean;
-  disabledReason?: string;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

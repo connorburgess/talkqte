@@ -199,9 +199,10 @@
   color: var(--muted);
 }
 /* The note list keeps room for a few choices, and Import stays in view,
-   however many files were refused or however short the window. */
+   however many files were refused or however short the window. It gives way
+   before the file results, so why a file was refused is not cut. */
 .context-dialog .context-choices {
-  flex: 1 1 auto;
+  flex: 1 20 auto;
   min-height: min(8rem, 18vh);
 }
 .context-dialog .context-choose-all,

@@ -246,7 +246,11 @@ pub(crate) fn carry<T>(
         return unsent("Question cancelled.");
     }
     let Some((key, revision)) = key() else {
-        return unsent("Add the selected provider's key in Settings before asking.");
+        // No key, or one the Keychain would not give.
+        return unsent(&format!(
+            "TalkQTE has no {} key it can read. Check your keys in Settings before asking.",
+            request.scope.provider_name
+        ));
     };
     // Reading the key can wait on a system prompt. Look again.
     if !request.leave() {

@@ -12,8 +12,9 @@ export interface PanelSizes {
 export interface SettingsStatus {
   saving: 'on' | 'labRun' | 'unavailable' | 'newer';
   error?: string;
-  /** What of the saved settings could not be read at launch, so that defaults
-   * are in use; absent when all was read, and after a reset. */
+  /** What of the saved settings could not be read at launch and is not in use;
+   * absent when all was read, and after a reset. With `some`, a default is in
+   * use instead, except that a damaged calendar choice reads as none. */
   unread?: 'all' | 'some';
   /** The answer about a series for repeating meetings is among them, and none
    * was given since. */
@@ -22,7 +23,7 @@ export interface SettingsStatus {
 
 export const SETTINGS_UNREAD = {
   all: 'Your saved settings could not be read, so TalkQTE is using its defaults.',
-  some: 'Some of your saved settings could not be read, so TalkQTE is using its defaults for those.',
+  some: 'Some of your saved settings could not be read and are not in use.',
 };
 
 /** Said in place of a setting's controls when it could not be read, so that no

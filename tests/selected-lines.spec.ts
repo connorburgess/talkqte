@@ -1254,8 +1254,8 @@ for (const [name, failure, shown] of [
   ],
   [
     'a missing key',
-    "Add the selected provider's key in Settings before asking.",
-    "Add the selected provider's key in Settings before asking. Nothing was sent.",
+    'TalkQTE has no Anthropic key it can read. Check your keys in Settings before asking.',
+    'TalkQTE has no Anthropic key it can read. Check your keys in Settings before asking. Nothing was sent.',
   ],
   [
     'an unchecked answer',

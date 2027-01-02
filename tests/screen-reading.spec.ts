@@ -575,7 +575,8 @@ for (const [bar, extra] of [
       page.evaluate(() =>
         [
           ...document.querySelectorAll(
-            '.companion-shell, .companion-bar, .companion-bar button, .companion-capture, .companion-status strong',
+            // "Live" under the glyphs gives way to this word.
+            '.companion-shell, .companion-bar, .companion-bar button, .companion-capture, .companion-status strong:not(.companion-listening)',
           ),
         ].map((element) => {
           const { x, y, width, height } = element.getBoundingClientRect();

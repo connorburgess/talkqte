@@ -173,6 +173,11 @@ export function MicrophoneControl({
     // than show live signal beside "Live session ended".
     const closing =
       !!transcription?.stopped && !preparing && state?.status === 'listening';
+    // In a session nothing beside it says what is off: cues can be off too.
+    const inSession =
+      desktop && state?.status === 'off'
+        ? 'Microphone off'
+        : microphoneLabel(state);
     if (unified)
       return (
         <section
@@ -182,7 +187,7 @@ export function MicrophoneControl({
           <div className="microphone-unified-bar">
             <div className="microphone-unified-status">
               <span className="microphone-status" role="status">
-                {closing ? 'Closing' : microphoneLabel(state)}
+                {closing ? 'Closing' : inSession}
               </span>
               {state?.status === 'listening' && !closing && (
                 <>
@@ -246,7 +251,7 @@ export function MicrophoneControl({
                 ·
               </span>
               <span className="microphone-status" role="status">
-                {microphoneLabel(state)}
+                {inSession}
               </span>
               {state?.status === 'listening' && (
                 <>

@@ -79,7 +79,6 @@ function ContextExcerpt({ text, title }: { text: string; title: string }) {
 export function ContextNotes({
   items,
   busy,
-  onError,
   onNotice,
   onGranola,
   onOpenMeetings,
@@ -88,7 +87,6 @@ export function ContextNotes({
 }: {
   items: ContextItem[];
   busy: boolean;
-  onError: (message: string) => void;
   onNotice: (message: string) => void;
   /** Called whenever the Granola connection is known or changes. */
   onGranola?: (status: GranolaStatus) => void;
@@ -160,11 +158,22 @@ export function ContextNotes({
   const [working, setWorking] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pickError, setPickError] = useState('');
+  // Said beside the controls it is about: on a narrow window the top of the
+  // page is out of sight from here.
+  const [problem, setProblem] = useState('');
+  const problemLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    problemLine.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
   const operation = useRef(0);
   const granolaButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const connectButton = useRef<HTMLButtonElement>(null);
+  const cancelSignInButton = useRef<HTMLButtonElement>(null);
+  const pathButton = useRef<HTMLButtonElement>(null);
   const returnConnectFocus = useRef(false);
+  /** The pressed control, which cannot hold the focus while disabled. */
+  const pressed = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   // Adding or removing a note eases the list's height instead of jumping.
   const listFrame = useRef<HTMLDivElement>(null);
@@ -238,20 +247,46 @@ export function ContextNotes({
       returnConnectFocus.current = false;
       connectButton.current?.focus();
     }
+    // Nothing else took the focus: a file chooser was cancelled, or the
+    // request failed.
+    if (!working && pressed.current) {
+      const control = pressed.current;
+      pressed.current = null;
+      if (document.activeElement === document.body) control.focus();
+    }
   }, [picked, working, granola.connected]);
+  // Connect Granola leaves while the browser has the sign-in, and Cancel
+  // sign-in after it. The control in its place takes the focus.
+  const followSignIn = useRef(false);
+  useEffect(() => {
+    if (!followSignIn.current) return;
+    const left = document.activeElement === document.body;
+    if (signingIn) {
+      if (left) cancelSignInButton.current?.focus();
+    } else if (!working) {
+      followSignIn.current = false;
+      if (left) (granolaButton.current ?? connectButton.current)?.focus();
+    }
+  }, [signingIn, working]);
 
-  async function run(work: () => Promise<void>) {
+  async function run(work: () => Promise<void>, opener?: HTMLElement | null) {
     const current = ++operation.current;
+    const focused = document.activeElement;
+    pressed.current =
+      opener ??
+      (focused instanceof HTMLButtonElement && focused.closest('.context-panel')
+        ? focused
+        : null);
     setWorking(true);
     setPickError('');
-    onError('');
+    setProblem('');
     try {
       await work();
     } catch (e) {
       if (current === operation.current) {
         const message = e instanceof Error ? e.message : String(e);
         if (picked) setPickError(message);
-        else onError(message);
+        else setProblem(message);
       }
     } finally {
       if (current === operation.current) {
@@ -281,7 +316,7 @@ export function ContextNotes({
       setDates({});
       setPickedFrom('file');
       setPicked(result);
-    });
+    }, pathButton.current);
   };
   const cancel = () =>
     void run(async () => {
@@ -291,6 +326,7 @@ export function ContextNotes({
   // Sign-in opens the browser and waits for the return; Cancel sign-in
   // ends the wait. Nothing is read until the person lists and ticks notes.
   const connectGranola = () => {
+    followSignIn.current = document.activeElement === connectButton.current;
     setSigningIn(true);
     void run(async () => {
       try {
@@ -462,6 +498,7 @@ export function ContextNotes({
             </div>
             <div className="context-secondary-actions">
               <button
+                ref={pathButton}
                 className="text-button"
                 disabled={busy || working}
                 onClick={() => {
@@ -491,7 +528,11 @@ export function ContextNotes({
                 </button>
               )}
               {bridge.desktop && !granola.connected && signingIn && (
-                <button className="text-button" onClick={cancelSignIn}>
+                <button
+                  ref={cancelSignInButton}
+                  className="text-button"
+                  onClick={cancelSignIn}
+                >
                   Cancel sign-in
                 </button>
               )}
@@ -519,6 +560,11 @@ export function ContextNotes({
             </div>
           </div>
         </div>
+        {problem && (
+          <p ref={problemLine} className="provider-keys-error" role="alert">
+            {problem}
+          </p>
+        )}
         {filePathOpen && (
           <form
             className="context-path-form"
@@ -556,6 +602,7 @@ export function ContextNotes({
                 onClick={() => {
                   setFilePath('');
                   setFilePathOpen(false);
+                  pathButton.current?.focus();
                 }}
               >
                 Cancel file path
@@ -754,6 +801,8 @@ export function ContextNotes({
           <ul
             className="context-file-results"
             aria-label="Selected file results"
+            // Scrolled with the keyboard when it does not fit.
+            tabIndex={0}
           >
             {/* Refused files lead, so a short window never hides them below
                 the ready ones. */}
