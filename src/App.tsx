@@ -586,9 +586,11 @@ function FloatingQuestion() {
     cueWordShown || microphoneControl || startedWithCall || !capturing;
   // Where five or six controls leave no room beside the glyphs, one word
   // stands under them, whole, and moves nothing. What is not captured comes
-  // first, then the cue state, then "Screen". A microphone that is not heard
-  // while call audio carries on is said there in any bar.
+  // first, then the cue state or "Live", then "Screen". A microphone that is
+  // not heard while call audio carries on is said there in any bar.
   const cueWordUnder = densePeekBar && cueWordShown && capturing && !callOnly;
+  const liveWordUnder =
+    densePeekBar && startedWithCall && capturing && !callOnly;
   const statusUnder = callOnly || (densePeekBar && !capturing);
   // The bar's glyphs in words, for a press on the status area: why cues
   // stopped first, then what is captured and where it goes, then the rest.
@@ -930,7 +932,7 @@ function FloatingQuestion() {
                 )}
                 {startedWithCall && (
                   <strong
-                    className="companion-title companion-listening"
+                    className={`companion-title companion-listening${liveWordUnder ? ' is-under-glyphs' : ''}`}
                     title="Listening: the session started when the call began"
                     {...dragRegion}
                   >
@@ -950,7 +952,7 @@ function FloatingQuestion() {
                 {live && state.screenReading === 'reading' && (
                   <span
                     className={
-                      cueWordUnder || statusUnder
+                      cueWordUnder || liveWordUnder || statusUnder
                         ? 'visually-hidden'
                         : 'companion-screen'
                     }
