@@ -233,7 +233,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
                 std::time::Instant::now(),
             );
             // Known-call hangup stops cleanly after CALL_END_AUTO_SAVE unless
-            // call media resumes or Keep recording was pressed; the no-speech
+            // call media resumes or Keep going was pressed; the no-speech
             // backstop waits NO_SPEECH_PROMPT + AUTO_SAVE_AFTER_PROMPT and is
             // withdrawn by a new final transcript line.
             let speech = if live_session.is_some() {

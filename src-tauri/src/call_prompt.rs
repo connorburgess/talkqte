@@ -30,7 +30,7 @@
 //! application or browser was active (mic or camera). When both camera and
 //! non-TalkQTE active mic processes subsequently go inactive for
 //! `CALL_END_GRACE`, TalkQTE surfaces a compact "Call ended" dock prompt with
-//! "Stop & save" and "Keep recording" actions.
+//! "Stop & save" and "Keep going" actions.
 //!
 //! Nothing is read while both prompt and auto-start are off and no live session
 //! is running. What is read is only local metadata: whether the microphone or
@@ -63,7 +63,7 @@ pub const QUIET_FOR: Duration = Duration::from_secs(20 * 60);
 pub const CALL_END_GRACE: Duration = Duration::from_secs(12);
 /// How long an unanswered "Call ended" prompt stays before TalkQTE stops and
 /// requests a local save, unless device activity resumes or the user
-/// chooses "Keep recording".
+/// chooses "Keep going".
 pub const CALL_END_AUTO_SAVE: Duration = Duration::from_secs(45);
 /// The backstop that does not depend on the call detector: a live session in
 /// which no final transcript line has arrived from either source for this long
@@ -520,7 +520,7 @@ struct LiveCallTracker {
     /// recording was pressed). Lines only: never their words.
     lines_heard: Option<u64>,
     last_speech: Option<Instant>,
-    /// Keep recording restarts the quiet count at the next look.
+    /// Keep going restarts the quiet count at the next look.
     restart_quiet: bool,
     /// The applications seen in this session's call that `screen_reader` reads.
     call: Vec<String>,
@@ -586,7 +586,7 @@ impl LiveCallTracker {
     }
 
     /// Withdraw the prompt. After a Call ended prompt the detector re-arms
-    /// only on a fresh call, as after Keep recording.
+    /// only on a fresh call, as after Keep going.
     fn withdraw(&mut self) -> bool {
         self.prompt_at = None;
         let Some(prompt) = self.prompt.take() else {
@@ -2657,7 +2657,7 @@ mod tests {
         let second_id = watcher.call_end_prompt().unwrap().id;
         assert!(second_id > first_id);
 
-        // Keep recording clears the prompt and stays quiet while still inactive
+        // Keep going clears the prompt and stays quiet while still inactive
         // or across a brief (< PREVIEW_SETTLE) blip.
         assert_eq!(
             watcher.answer_call_end(second_id, CallEndAnswer::KeepRecording),
@@ -3080,7 +3080,7 @@ mod tests {
         let prompt = watcher.call_end_prompt().cloned().unwrap();
         assert_eq!(prompt.reason, CallEndReason::CallEnded);
         assert_eq!(prompt.auto_save_minutes, 1);
-        // Pressing Keep recording dismisses Call ended cleanly without saving at 45s.
+        // Pressing Keep going dismisses Call ended cleanly without saving at 45s.
         assert_eq!(
             watcher.answer_call_end(prompt.id, CallEndAnswer::KeepRecording),
             CallEndOutcome {
