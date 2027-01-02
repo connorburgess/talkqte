@@ -119,3 +119,59 @@ for (const width of [1320, 390])
       await expect(page.getByRole('alert')).toHaveCount(0);
     });
   });
+
+for (const width of [1320, 390])
+  test.describe(`picking a calendar meeting at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    const open = async (page: Page, query: string) => {
+      await page.clock.install({ time: new Date(2026, 11, 2, 9, 0, 0) });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.route(/:\d+\/(\?.*)?$/, async (route) => {
+        if (route.request().resourceType() !== 'document')
+          return route.continue();
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          body: (await response.text()).replace(
+            '/src/main.tsx',
+            '/tests/fixtures/native-direct-calendar.ts',
+          ),
+        });
+      });
+      await page.goto(`/?dcMode=connected&${query}`);
+      const row = page.locator('.calendar-event-row', {
+        hasText: 'Northwind Q4 launch readiness',
+      });
+      await expect(row).toBeVisible();
+      return row;
+    };
+
+    test('Unselect and Ad-hoc session leave the focus on something that is there', async ({
+      page,
+    }) => {
+      const row = await open(page, 'live&keys=set');
+      await row.press('Enter');
+      const unselect = page.getByRole('button', { name: 'Unselect' });
+      await unselect.press('Enter');
+      await expect(unselect).toHaveCount(0);
+      await expect(row).toBeFocused();
+
+      const allDay = page.getByRole('button', {
+        name: 'Harbor release freeze',
+      });
+      await allDay.press('Enter');
+      await unselect.press('Enter');
+      await expect(unselect).toHaveCount(0);
+      await expect(allDay).toBeFocused();
+
+      await row.press('Enter');
+      const adHoc = page.getByRole('button', { name: 'Ad-hoc session' });
+      await adHoc.press('Enter');
+      await expect(adHoc).toHaveCount(0);
+      await page.clock.runFor(100);
+      await expect(
+        page.getByRole('heading', { name: 'Ready for a meeting', level: 1 }),
+      ).toBeFocused();
+    });
+  });

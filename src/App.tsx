@@ -5509,7 +5509,15 @@ function Notebook() {
                                 type="button"
                                 className="text-button"
                                 disabled={busy}
-                                onClick={clearPreparedMeeting}
+                                onClick={({ currentTarget }) => {
+                                  // Leaves with the title it stands beside.
+                                  const focused =
+                                    document.activeElement === currentTarget;
+                                  openCalendarMeeting(null, () => {
+                                    setPendingTitle(null, null);
+                                    if (focused) focusSessionHeading();
+                                  });
+                                }}
                               >
                                 Ad-hoc session
                               </button>
