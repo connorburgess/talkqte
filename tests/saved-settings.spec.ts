@@ -157,7 +157,7 @@ test('a failed save is reported', async ({ page }) => {
 
 const UNREAD = {
   all: 'Your saved settings could not be read, so TalkQTE is using its defaults.',
-  some: 'Some of your saved settings could not be read, so TalkQTE is using its defaults for those.',
+  some: 'Some of your saved settings could not be read and are not in use.',
 };
 
 for (const unread of ['all', 'some'] as const)
