@@ -316,7 +316,7 @@ for (const transition of ['scope', 'clear', 'catalog'] as const) {
     await expect(page.getByText('Page 2 of 2')).toHaveCount(0);
     if (transition === 'clear') {
       await expect(
-        page.getByText(/No imported Fireflies or Granola archive is retained/),
+        page.getByText('No meetings have been imported from Fireflies yet.'),
       ).toBeVisible();
       await expect(
         page.getByRole('navigation', { name: 'Imported context pagination' }),
@@ -348,6 +348,114 @@ for (const transition of ['scope', 'clear', 'catalog'] as const) {
   });
 }
 
+test.describe('Imported context with nothing to list', () => {
+  const view = (page: Page) =>
+    page.getByRole('region', { name: 'Imported context archive' });
+  const open = async (page: Page) => {
+    await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Imported context', exact: true })
+      .click();
+  };
+  /** Refuses one native command, or one event subscription. */
+  const refuse = (page: Page, command: string, event = '') =>
+    page.evaluate(
+      ([command, event]) => {
+        const internals = (
+          window as unknown as {
+            __TAURI_INTERNALS__: {
+              invoke: (
+                name: string,
+                args?: { event?: string },
+              ) => Promise<unknown>;
+            };
+          }
+        ).__TAURI_INTERNALS__;
+        const before = internals.invoke;
+        internals.invoke = async (name, args, ...rest) => {
+          if (name === command && (!event || args?.event === event))
+            throw 'Fictional refusal.';
+          return (before as (...all: unknown[]) => Promise<unknown>)(
+            name,
+            args,
+            ...rest,
+          );
+        };
+      },
+      [command, event] as const,
+    );
+  const plain = async (page: Page) => {
+    // The page title is said once, and no sentence is about the app's insides.
+    await expect(
+      page.getByRole('heading', { name: /imported context/i }),
+    ).toHaveCount(1);
+    await expect(page.getByRole('main')).not.toContainText(
+      /\b(host|archive|binding|unactivated|retained)\b/i,
+    );
+    await expect(
+      view(page).getByRole('button', { name: 'Open Settings → Integrations' }),
+    ).toBeVisible();
+  };
+
+  test('says it is checking, then that nothing was imported yet', async ({
+    page,
+  }) => {
+    await openMountedApp(page, 'ffMode=fresh');
+    await page.evaluate(() =>
+      window.firefliesHostTest!.holdNext('fireflies_status'),
+    );
+    await open(page);
+    const said = view(page).getByRole('status');
+    await expect(said).toHaveText('Checking for imported meetings…');
+    await page.waitForFunction(
+      () => window.firefliesHostTest!.heldCount() === 1,
+    );
+    await page.evaluate(() => window.firefliesHostTest!.releaseHeld());
+    await expect(said).toHaveText(
+      'No meetings have been imported from Fireflies yet.',
+    );
+    await plain(page);
+  });
+
+  test('does not call it empty when imported meetings cannot be read', async ({
+    page,
+  }) => {
+    await openMountedApp(page, 'ffMode=restartSaved');
+    await refuse(page, 'fireflies_status');
+    await open(page);
+    await expect(view(page).getByRole('status')).toHaveText(
+      'Imported meetings are unavailable right now.',
+    );
+    await plain(page);
+  });
+
+  test('a failed check is said once', async ({ page }) => {
+    await openMountedApp(page, 'ffMode=restartSaved');
+    await refuse(page, 'plugin:event|listen', 'fireflies:status_changed');
+    await open(page);
+    await expect(page.getByRole('alert')).toHaveText(
+      'Imported context updates are unavailable. Reopen this view to try again.',
+    );
+    await expect(view(page).getByRole('status')).toHaveCount(0);
+    await plain(page);
+  });
+
+  test('a connected account with no stored meetings is not blamed on a search', async ({
+    page,
+  }) => {
+    await openMountedApp(page, 'ffMode=restartSaved&ffTotal=0');
+    await open(page);
+    await expect(
+      page.getByText(
+        'No meetings are stored for this Fireflies account and date range.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('No meetings on this page match')).toHaveCount(
+      0,
+    );
+  });
+});
+
 test('held status cannot reopen the retired scope after a scope event', async ({
   page,
 }) => {
@@ -366,7 +474,7 @@ test('held status cannot reopen the retired scope after a scope event', async ({
     host.releaseHeld();
   });
   await expect(
-    page.getByText(/No imported Fireflies or Granola archive is retained/),
+    page.getByText('No meetings have been imported from Fireflies yet.'),
   ).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(

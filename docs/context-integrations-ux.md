@@ -93,6 +93,10 @@ Aligned with the final backend heads of the shared catalog (`2fc7520`, PR #499),
 - **Wired Fireflies commands only (`src/lib/firefliesHost.ts`):** Wires only the 7 implemented PR #503 (`e8a5a56`) commands (`fireflies_status`, `fireflies_connect`, `fireflies_set_auto_sync`, `fireflies_sync_now`, `fireflies_pause_sync`, `fireflies_disconnect`, metadata-only `fireflies_catalog_list` with snapshot pagination) and main-window events (`fireflies:status_changed`, `fireflies:catalog_changed`).
 - **Preserved unbuilt gates:** Granola continual sync stays explicitly disabled pending verified workspace binding; Fireflies transcript reads, local summary edit/revert IPC, single-meeting deletion, transcript-grounded regeneration, outbound cues, and embedded display remain visibly unavailable / **Designed, not built**; restart stays paused with zero automatic credential reads until explicit reconnect.
 
+### Nothing to list
+
+With no Fireflies account connected, **Meetings → Imported context** says one thing under its title: that it is checking, that no meetings have been imported from Fireflies yet, or that imported meetings are unavailable right now (the desktop part did not answer, as in a lab run or the browser preview). When the check itself fails, only the alert speaks. A connected account with nothing stored says so in the list instead of suggesting a search be cleared. Notes brought in from Granola go to **Prior context**, never here.
+
 ### Metadata read retirement
 
 The production listing subscribes before its first status read. Received status

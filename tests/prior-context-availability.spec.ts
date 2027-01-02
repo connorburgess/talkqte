@@ -24,7 +24,11 @@ test('opening the empty disclosure checks metadata without importing or reading 
   page,
 }) => {
   await open(page, 'none');
-  await expect(panel(page)).toContainText('No saved meetings yet.');
+  // Written notes are saved with a meeting by default, so nobody is told to
+  // save them; the sentence holds for every source of notes.
+  await expect(panel(page).getByRole('status')).toHaveText(
+    'No saved meetings yet.Notes chosen for this session appear here, from saved meetings, files or Granola.',
+  );
   expect(
     await page.evaluate(() =>
       window.priorContextTest.calls().map((call) => call.name),

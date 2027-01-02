@@ -382,23 +382,16 @@ export function ImportedContextView({
 
       {!scope ? (
         <section className="ci-section" aria-label="Imported context archive">
-          <div className="ci-section-head">
-            <div className="ci-heading-row">
-              <h2>Imported Context Library</h2>
-              {!hostStatus.backendActivated && (
-                <span className="ci-chip ci-chip-amber">
-                  <span className="ci-dot" aria-hidden="true" />
-                  Desktop host unavailable
-                </span>
-              )}
-            </div>
-            <p className="ci-copy">
-              No imported Fireflies or Granola archive is retained on this
-              computer yet. Granola continual archive sync remains unactivated
-              pending verified workspace binding; Fireflies setup lives in
-              Settings → Integrations.
+          {/* The alert above says it all when the check itself failed. */}
+          {!error && (
+            <p className="ci-copy" role="status">
+              {loading
+                ? 'Checking for imported meetings…'
+                : hostStatus.backendActivated
+                  ? 'No meetings have been imported from Fireflies yet.'
+                  : 'Imported meetings are unavailable right now.'}
             </p>
-          </div>
+          )}
           {onOpenIntegrations && (
             <div className="ci-actions">
               <button

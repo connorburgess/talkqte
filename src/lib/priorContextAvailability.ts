@@ -105,7 +105,7 @@ export function savedNotesExplanation(state: PriorContextAvailability): {
       : {
           title: 'No saved meetings yet.',
           detail:
-            'Add notes from a file or Granola now. For future meetings, save your written notes or explicitly generate and keep meeting notes after the session.' +
+            'Notes chosen for this session appear here, from saved meetings, files or Granola.' +
             (status.afterSessionKeep === 'off'
               ? ' Automatic meeting saving is off in Settings → Meetings.'
               : ''),

@@ -402,7 +402,13 @@ export function ContextLibrary({
           </div>
         )}
 
-        {filtered.length === 0 ? (
+        {metadataPage && entries.length === 0 ? (
+          <div className="ci-banner" role="status">
+            <p>
+              No meetings are stored for this Fireflies account and date range.
+            </p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="ci-banner" role="status">
             <p className="ci-banner-title">
               {metadataPage

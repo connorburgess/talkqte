@@ -1948,6 +1948,13 @@ svg {
   background: var(--paper);
   color: var(--ink);
 }
+.context-path-form input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.context-path-form .provider-keys-error {
+  margin: 0;
+  scroll-margin-block: 8px;
+}
 .context-path-form .text-button {
   min-height: var(--control-h-sm);
 }

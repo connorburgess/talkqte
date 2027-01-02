@@ -108,6 +108,12 @@ test('onboarding auto-opens when both keys are notSet, moves focus to each step 
   await expect(step1).toBeFocused();
   await expect(page.getByText('Step 1 of 4')).toBeVisible();
   await expect(page.getByText('Context · Fictional example')).toBeVisible();
+  // The line under the cue is the one the cue was made from.
+  const example = page.getByLabel('Fictional example cue');
+  await expect(example.locator('.ob-cue-source')).toContainText(
+    /legal.*review takes two days/i,
+  );
+  await expect(example).not.toContainText('Friday');
   const ways = page.locator('.ob-ways');
   await expect(ways.locator('.ob-way.is-active')).toContainText('Free');
   await expect(ways.locator('.ob-way.is-active')).toContainText(

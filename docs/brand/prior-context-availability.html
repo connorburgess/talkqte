@@ -71,9 +71,8 @@
             ><span class="muted small">0 notes selected</span>
           </summary>
           <p class="context-empty">
-            <strong>No saved meetings yet.</strong><br />Add notes from a file
-            or Granola now. For future meetings, save your written notes or
-            explicitly generate and keep meeting notes after the session.
+            <strong>No saved meetings yet.</strong><br />Notes chosen for
+            this session appear here, from saved meetings, files or Granola.
           </p>
           <div class="context-actions">
             <button class="secondary-button" type="button">
@@ -83,6 +82,36 @@
             </button>
           </div>
         </details>
+      </section>
+      <section aria-label="File path that cannot be read">
+        <h2>File path that cannot be read</h2>
+        <p>
+          The form stays open with the path in it, the reason is under the field
+          and the focus stays in the field. A path that can be read closes the
+          form and opens the chooser.
+        </p>
+        <form class="context-path-form">
+          <p class="muted small">
+            If the system file chooser is unavailable, enter the full local
+            path. This only lists notes for selection; nothing is imported yet.
+          </p>
+          <label>
+            Local notes file path
+            <input
+              value="/fictional/gardn.md"
+              aria-invalid="true"
+              aria-describedby="specimen-path-error"
+            />
+          </label>
+          <p id="specimen-path-error" class="specimen-error" style="margin: 0">
+            The file could not be read.
+          </p>
+          <div class="context-actions">
+            <button class="secondary-button" type="button">
+              Read notes file</button
+            ><button class="text-button" type="button">Cancel file path</button>
+          </div>
+        </form>
       </section>
       <section aria-label="Saved entries without notes">
         <h2>Saved entries without notes</h2>
