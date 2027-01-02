@@ -118,7 +118,6 @@ function Fixture() {
       <ContextNotes
         items={items}
         busy={false}
-        onError={setNotice}
         onNotice={setNotice}
         onOpenMeetings={() => setNotice('Opened Meetings for review.')}
         onOpenSettings={() => setNotice('Opened meeting settings for review.')}

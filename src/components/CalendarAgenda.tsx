@@ -161,7 +161,15 @@ function PreparedMeeting({
         <button
           type="button"
           className="text-button calendar-settings-link"
-          onClick={onUnselect}
+          onClick={({ currentTarget }) => {
+            // This leaves with the preparation; the meeting's own row stays.
+            if (document.activeElement === currentTarget)
+              currentTarget
+                .closest('li, .calendar-allday-strip')
+                ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+                ?.focus();
+            onUnselect();
+          }}
         >
           Unselect
         </button>

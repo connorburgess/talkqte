@@ -79,7 +79,6 @@ function ContextExcerpt({ text, title }: { text: string; title: string }) {
 export function ContextNotes({
   items,
   busy,
-  onError,
   onNotice,
   onGranola,
   onOpenMeetings,
@@ -88,7 +87,6 @@ export function ContextNotes({
 }: {
   items: ContextItem[];
   busy: boolean;
-  onError: (message: string) => void;
   onNotice: (message: string) => void;
   /** Called whenever the Granola connection is known or changes. */
   onGranola?: (status: GranolaStatus) => void;
@@ -160,6 +158,9 @@ export function ContextNotes({
   const [working, setWorking] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pickError, setPickError] = useState('');
+  // Said beside the controls it is about: on a narrow window the top of the
+  // page is out of sight from here.
+  const [problem, setProblem] = useState('');
   const operation = useRef(0);
   const granolaButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
@@ -244,14 +245,14 @@ export function ContextNotes({
     const current = ++operation.current;
     setWorking(true);
     setPickError('');
-    onError('');
+    setProblem('');
     try {
       await work();
     } catch (e) {
       if (current === operation.current) {
         const message = e instanceof Error ? e.message : String(e);
         if (picked) setPickError(message);
-        else onError(message);
+        else setProblem(message);
       }
     } finally {
       if (current === operation.current) {
@@ -519,6 +520,11 @@ export function ContextNotes({
             </div>
           </div>
         </div>
+        {problem && (
+          <p className="provider-keys-error" role="alert">
+            {problem}
+          </p>
+        )}
         {filePathOpen && (
           <form
             className="context-path-form"

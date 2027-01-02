@@ -7397,7 +7397,6 @@ function Notebook() {
                 <ContextNotes
                   items={contextItems}
                   busy={busy}
-                  onError={setError}
                   onNotice={setNotice}
                   onGranola={granolaChanged}
                   onOpenMeetings={openSavedMeetings}
