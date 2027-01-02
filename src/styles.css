@@ -2843,16 +2843,19 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* With five or six controls there is no room beside the glyphs, where
-   "Starting…" was cut to "Star…". It goes under them, where "Screen" goes:
-   the meeting window is not read while the microphone starts, fails or stops. */
-.companion-bar.has-peek-dense
-  .companion-status
-  [role='status']:not(.visually-hidden) {
+/* One word under the glyphs, where "Screen" goes, whole and clear of them: it
+   needs no room in the bar and moves nothing. "No mic" beside call audio in
+   any bar; with five or six controls, where nothing fits beside the glyphs,
+   anything else not captured, or the cue state. Only one of them, and
+   "Screen" gives way to it. */
+.companion-bar .companion-status .is-under-glyphs:not(.visually-hidden) {
   position: absolute;
   top: calc(50% + 10px);
   left: 0;
+  width: auto;
+  height: auto;
   max-width: 100%;
+  clip-path: none;
   font-size: var(--text-micro);
   font-weight: 500;
   line-height: 12px;
@@ -3741,6 +3744,12 @@ svg {
 .live-find .transcript-search {
   flex-basis: 12rem;
   margin-inline: var(--space-4);
+}
+/* Previous and Next wrap together, never one without the other. */
+.live-find-steps {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-12);
 }
 .live-find .text-button {
   font-size: var(--text-sm);

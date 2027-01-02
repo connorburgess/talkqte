@@ -418,6 +418,21 @@ function FloatingQuestion() {
       : audioSent
         ? null
         : 'not transcribing yet';
+  // Why cues are not coming. Stopped on their own comes before a pause: a
+  // person who presses Pause after an error still sees the error. Turned off
+  // is what is left of an approved session without a model connection, which
+  // the app then no longer names.
+  const cuesStopped =
+    live && state?.model === 'stopped' && !!state.modelIssue
+      ? state.modelIssue
+      : null;
+  const cuesPausedHere = live && !!state?.cuesPaused && !cuesStopped;
+  const cuesTurnedOff =
+    live &&
+    !state?.cuesPaused &&
+    !cuesStopped &&
+    (state?.model === 'stopped' ||
+      (!state?.model && !!cloud?.audioApproved && !cloud.stopped));
   const statusText = !state
     ? ''
     : live
@@ -560,43 +575,40 @@ function FloatingQuestion() {
   // off", "Mic only", "Live") or for capture that is not plain listening.
   // The recording dot stays whatever the bar shows; its word "Rec" gives way
   // to these, which the 320px bar has no room to show beside it whole.
+  const cueWordShown = !!cuesStopped || cuesTurnedOff || cuesPausedHere;
+  const startedWithCall =
+    live &&
+    !!state?.autoStarted &&
+    !state.cuesPaused &&
+    !cueWordShown &&
+    mic?.status !== 'error';
   const statusWordShown =
-    (live && state?.model === 'stopped' && !state.cuesPaused) ||
-    microphoneControl ||
-    (live && !!state?.cuesPaused) ||
-    (live &&
-      !!state?.autoStarted &&
-      !state.cuesPaused &&
-      state.model !== 'stopped' &&
-      mic?.status !== 'error') ||
-    !capturing;
+    cueWordShown || microphoneControl || startedWithCall || !capturing;
+  // Where five or six controls leave no room beside the glyphs, one word
+  // stands under them, whole, and moves nothing. What is not captured comes
+  // first, then the cue state, then "Screen". A microphone that is not heard
+  // while call audio carries on is said there in any bar.
+  const cueWordUnder = densePeekBar && cueWordShown && capturing && !callOnly;
+  const statusUnder = callOnly || (densePeekBar && !capturing);
   // The bar's glyphs in words, for a press on the status area: why cues
   // stopped first, then what is captured and where it goes, then the rest.
   // These are the words the tooltips and assistive technology already have.
   const statusWords = !state
     ? []
     : [
-        live && state.model === 'stopped' && !state.cuesPaused
-          ? state.modelIssue
-            ? processingIssueText(
-                state.modelIssue,
-                modelProvider,
-                state.modelLab,
-              )
-            : audioSent
+        cuesStopped
+          ? processingIssueText(cuesStopped, modelProvider, state.modelLab)
+          : cuesTurnedOff
+            ? audioSent
               ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
               : `Cues off: no lines go to ${modelProvider}.`
-          : live && state.cuesPaused
-            ? 'Cues off: you paused them.'
-            : microphoneControl
-              ? `Microphone only, no session: ${statusText}`
-              : '',
+            : cuesPausedHere
+              ? 'Cues off: you paused them.'
+              : microphoneControl
+                ? `Microphone only, no session: ${statusText}`
+                : '',
         microphoneControl ? '' : statusText,
-        live &&
-        !!state.autoStarted &&
-        !state.cuesPaused &&
-        state.model !== 'stopped' &&
-        mic?.status !== 'error'
+        startedWithCall
           ? 'Listening: the session started when the call began'
           : '',
         live && state.recordingAudio
@@ -659,7 +671,7 @@ function FloatingQuestion() {
     )
       focusBar();
   }, [busy, cueId]);
-  // Keep recording leaves with its card in the same way.
+  // Keep going leaves with its card in the same way.
   const callEndId = state?.callEndPrompt?.id;
   useEffect(() => {
     if (!answeredCallEnd.current || busy) return;
@@ -823,44 +835,42 @@ function FloatingQuestion() {
                     glyph says it where the bar has no room for words; the
                     full reason is in the title and the accessible name.
                     Transcription goes on either way. */}
-                {live && state?.model === 'stopped' && !state.cuesPaused && (
+                {(cuesStopped || cuesTurnedOff) && (
                   // The state keeps a glyph, so it is still shown when the
                   // bar has no room for its words.
                   <span
                     className={
-                      state.modelIssue
+                      cuesStopped
                         ? 'companion-capture is-issue'
                         : 'companion-capture'
                     }
                     aria-hidden="true"
                     {...dragRegion}
                   >
-                    {state.modelIssue ? (
+                    {cuesStopped ? (
                       <CloudAlert size={16} />
                     ) : (
                       <CloudOff size={16} />
                     )}
                   </span>
                 )}
-                {live &&
-                  state?.model === 'stopped' &&
-                  !state.cuesPaused &&
-                  (state.modelIssue ? (
+                {(cuesStopped || cuesTurnedOff) &&
+                  (cuesStopped ? (
                     <strong
-                      className="companion-title"
+                      className={`companion-title${cueWordUnder ? ' is-under-glyphs' : ''}`}
                       title={processingIssueText(
-                        state.modelIssue,
+                        cuesStopped,
                         modelProvider,
                         state.modelLab,
                       )}
                       {...dragRegion}
                     >
                       <span aria-hidden="true">
-                        {processingIssueWord(state.modelIssue)}
+                        {processingIssueWord(cuesStopped)}
                       </span>
                       <span className="visually-hidden">
                         {processingIssueText(
-                          state.modelIssue,
+                          cuesStopped,
                           modelProvider,
                           state.modelLab,
                         )}
@@ -868,7 +878,7 @@ function FloatingQuestion() {
                     </strong>
                   ) : (
                     <strong
-                      className="companion-title"
+                      className={`companion-title${cueWordUnder ? ' is-under-glyphs' : ''}`}
                       title={
                         audioSent
                           ? `Cues off: no lines go to ${modelProvider}; transcription continues.`
@@ -910,36 +920,40 @@ function FloatingQuestion() {
                     )}
                   </span>
                 )}
-                {(microphoneControl || (live && state.cuesPaused)) && (
-                  <strong className="companion-title" {...dragRegion}>
+                {(microphoneControl || cuesPausedHere) && (
+                  <strong
+                    className={`companion-title${cueWordUnder ? ' is-under-glyphs' : ''}`}
+                    {...dragRegion}
+                  >
                     {microphoneControl ? 'Mic only' : 'Cues off'}
                   </strong>
                 )}
-                {live &&
-                  !!state.autoStarted &&
-                  !state.cuesPaused &&
-                  state.model !== 'stopped' &&
-                  mic?.status !== 'error' && (
-                    <strong
-                      className="companion-title companion-listening"
-                      title="Listening: the session started when the call began"
-                      {...dragRegion}
-                    >
-                      {/* The microphone and its dot already say capture is
+                {startedWithCall && (
+                  <strong
+                    className="companion-title companion-listening"
+                    title="Listening: the session started when the call began"
+                    {...dragRegion}
+                  >
+                    {/* The microphone and its dot already say capture is
                           on; one short word says the session is live, so it
                           fits beside the cloud on the 320px bar, where
                           "Listening" was cut to "Liste…". */}
-                      <span aria-hidden="true">Live</span>
-                      <span className="visually-hidden">
-                        Listening: the session started when the call began
-                      </span>
-                    </strong>
-                  )}
+                    <span aria-hidden="true">Live</span>
+                    <span className="visually-hidden">
+                      Listening: the session started when the call began
+                    </span>
+                  </strong>
+                )}
                 {/* A quiet word under the glyphs: it takes no room from them,
-                    and nothing moves when it comes or goes. */}
+                    and nothing moves when it comes or goes. It gives way to
+                    a word there that matters more. */}
                 {live && state.screenReading === 'reading' && (
                   <span
-                    className="companion-screen"
+                    className={
+                      cueWordUnder || statusUnder
+                        ? 'visually-hidden'
+                        : 'companion-screen'
+                    }
                     title="Reading the meeting window on this Mac"
                     {...dragRegion}
                   >
@@ -951,15 +965,24 @@ function FloatingQuestion() {
                 )}
                 {/* Always there for assistive technology. While capture is
                     on and well the glyph and its dot say it for the eye;
-                    any other state is spelled out. */}
+                    any other state is spelled out, and so is a microphone
+                    that is not heard beside the call audio. */}
                 <span
                   role="status"
-                  className={capturing ? 'visually-hidden' : undefined}
+                  className={
+                    statusUnder
+                      ? 'is-under-glyphs'
+                      : capturing
+                        ? 'visually-hidden'
+                        : undefined
+                  }
+                  title={callOnly ? statusText : undefined}
                   {...dragRegion}
                 >
-                  {live && densePeekBar && statusText === 'Unavailable' ? (
-                    // Five or six controls leave about 50px: the short words
-                    // fit whole there, and say what is missing.
+                  {callOnly ||
+                  (live && densePeekBar && statusText === 'Unavailable') ? (
+                    // About 50px: the short words fit whole there, and say
+                    // what is missing. Call audio may carry on without it.
                     <>
                       <span aria-hidden="true">No mic</span>
                       <span className="visually-hidden">{statusText}</span>
@@ -4023,6 +4046,15 @@ function Notebook() {
   }, [preview, exportUpdating]);
 
   const live = !!state?.live && state.status === 'running';
+  // The app reports the approval of the session's audio only while it runs;
+  // what was transcribed stays so while the session stops and after it.
+  const audioApprovedIn = useRef<string | null>(null);
+  if (state?.transcription?.audioApproved)
+    audioApprovedIn.current = state.session;
+  const transcription =
+    state?.transcription && audioApprovedIn.current === state.session
+      ? { ...state.transcription, audioApproved: true }
+      : state?.transcription;
   // Turned off, or stopped by an error or a limit: no cue can come.
   const cuesOff = live && !!capture.state?.processor && !capture.state.approved;
   // A request made with nothing to stop is dropped, not kept for the next
@@ -4475,10 +4507,9 @@ function Notebook() {
     if (req === exportCopyReq.current) setExportCopyStatus(status);
   };
 
-  // Said beside the capture source: whether this session's audio is kept.
-  const audioKept = state?.recording?.on
-    ? `audio recorded on ${thisDevice(platform)}`
-    : 'audio not recorded';
+  // Said beside the capture source, unless the heading row already says that
+  // this session's audio is being recorded, and where.
+  const audioKept = state?.recording?.on ? '' : ' · audio not recorded';
   // Resume continues the ended meeting, whether kept or still in memory.
   const canResume =
     isEnded &&
@@ -4937,7 +4968,7 @@ function Notebook() {
                                 className="session-recording-dot"
                                 aria-hidden="true"
                               />
-                              Recording audio
+                              Recording audio on {thisDevice(platform)}
                             </span>
                           )}
                         </div>
@@ -4961,10 +4992,10 @@ function Notebook() {
                                     ? 'App audio and transcript continue. Stop live session when done.'
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
-                                    ? `Audio from ${sourceApp} · ${audioKept}`
+                                    ? `Audio from ${sourceApp}${audioKept}`
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
-                                      : `${heardStatus(state.sources)} · ${audioKept}`}
+                                      : `${heardStatus(state.sources)}${audioKept}`}
                         </p>
                         {state.live && state.meetingTitle && !preparing && (
                           <p className="session-hint">
@@ -5089,7 +5120,7 @@ function Notebook() {
                       }
                       sourceSession={sourceApp}
                       sources={state?.sources}
-                      transcription={state?.transcription}
+                      transcription={transcription}
                       recording={!!state?.recording?.on}
                       history={history}
                       action={liveCaptureAction}
@@ -5112,7 +5143,7 @@ function Notebook() {
                     }
                     sourceSession={sourceApp}
                     sources={state?.sources}
-                    transcription={state?.transcription}
+                    transcription={transcription}
                     recording={!!state?.recording?.on}
                     history={history}
                     action={liveCaptureAction}
@@ -5330,10 +5361,10 @@ function Notebook() {
                                     ? 'App audio and transcript continue. Stop live session when done.'
                                     : 'Microphone and transcript continue. Stop live session when done.'
                                   : sourceApp
-                                    ? `Audio from ${sourceApp} · ${audioKept}`
+                                    ? `Audio from ${sourceApp}${audioKept}`
                                     : callAudioOnly(state.sources)
                                       ? CALL_AUDIO_ONLY_STATUS
-                                      : `${heardStatus(state.sources)} · ${audioKept}`
+                                      : `${heardStatus(state.sources)}${audioKept}`
                                 : sessionHistory?.copyWaits
                                   ? `Not saved — a copy stays on ${thisDevice(platform)} until you save or discard it.`
                                   : 'Not saved — you can lose it if you start another session, return home or quit.'
@@ -6261,24 +6292,26 @@ function Notebook() {
                                 ? `${matchIndex + 1} of ${matches.length}`
                                 : 'No matches'}
                             </span>
-                            <button
-                              type="button"
-                              className="text-button"
-                              data-steps
-                              disabled={matches.length < 2}
-                              onClick={() => moveMatch(-1)}
-                            >
-                              Previous
-                            </button>
-                            <button
-                              type="button"
-                              className="text-button"
-                              data-steps
-                              disabled={matches.length < 2}
-                              onClick={() => moveMatch(1)}
-                            >
-                              Next
-                            </button>
+                            <span className="live-find-steps">
+                              <button
+                                type="button"
+                                className="text-button"
+                                data-steps
+                                disabled={matches.length < 2}
+                                onClick={() => moveMatch(-1)}
+                              >
+                                Previous
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button"
+                                data-steps
+                                disabled={matches.length < 2}
+                                onClick={() => moveMatch(1)}
+                              >
+                                Next
+                              </button>
+                            </span>
                           </>
                         )}
                         {reading && (
@@ -6321,15 +6354,15 @@ function Notebook() {
                             {sessionLive
                               ? (sourcesHeading(
                                   state.sources,
-                                  state.transcription,
+                                  transcription,
                                   state.transcript.some(
                                     (segment) =>
                                       segment.speakerId !== undefined,
                                   ),
                                 ) ??
                                 (sourceApp
-                                  ? `Audio from ${sourceApp} · ${transcribedWhere(state.transcription)}`
-                                  : `Your microphone · ${transcribedWhere(state.transcription)}`))
+                                  ? `Audio from ${sourceApp} · ${transcribedWhere(transcription)}`
+                                  : `Your microphone · ${transcribedWhere(transcription)}`))
                               : 'Fictional replay · not from microphone audio'}
                           </p>
                         )}

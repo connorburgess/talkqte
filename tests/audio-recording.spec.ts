@@ -87,9 +87,9 @@ test('with recording on, idle shows future-tense copy without a live mark, and a
   await expect(page.getByText(/Recording on/)).toHaveCount(0);
   await expect(page.locator('.session-ready-recording-mark')).toHaveCount(0);
   await expect(page.locator('.session-recording-dot')).toHaveCount(0);
-  await expect(page.getByText('Recording audio', { exact: true })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByText('Recording audio on this Mac', { exact: true }),
+  ).toHaveCount(0);
   await summary.click();
   // Said once, under the heading, not repeated in the details.
   await expect(details).toContainText('Start begins capture');
@@ -110,7 +110,7 @@ test('with recording on, idle shows future-tense copy without a live mark, and a
   );
   await expect(line).toHaveCount(0);
   await expect(
-    page.getByText('Recording audio', { exact: true }),
+    page.getByText('Recording audio on this Mac', { exact: true }),
   ).toBeVisible();
   await expect(
     page.locator('.session-recording .session-recording-dot'),
@@ -129,9 +129,9 @@ test('with recording on, idle shows future-tense copy without a live mark, and a
       "Audio recording stopped: the recording could not be written to this Mac's disk. The transcript continues.",
     ),
   ).toBeVisible();
-  await expect(page.getByText('Recording audio', { exact: true })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByText('Recording audio on this Mac', { exact: true }),
+  ).toHaveCount(0);
   await expect(page.locator('.session-strip')).toContainText(
     'Live session in progress',
   );

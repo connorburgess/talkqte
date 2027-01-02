@@ -201,7 +201,7 @@ for (const size of ['standard', 'large'] as const) {
       card.getByRole('button', { name: 'Stop & save' }),
     ).not.toBeFocused();
     await expect(
-      card.getByRole('button', { name: 'Keep recording' }),
+      card.getByRole('button', { name: 'Keep going' }),
     ).not.toBeFocused();
     expect(
       await page.evaluate(
@@ -210,8 +210,8 @@ for (const size of ['standard', 'large'] as const) {
           document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    // Keep recording is one press.
-    await card.getByRole('button', { name: 'Keep recording' }).click();
+    // Keep going is one press.
+    await card.getByRole('button', { name: 'Keep going' }).click();
     await expect(card).toHaveCount(0);
     expect(
       await page.evaluate(() => window.captureTest.callEndPromptAnswers),

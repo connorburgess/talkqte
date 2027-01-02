@@ -367,7 +367,16 @@ const permissionFixture = fictionalPermissions(
   async (value) => {
     await sendProcessing(value);
     if (session?.live)
-      await publish({ cuesPaused: value.phase === 'paused', cue: null });
+      await publish({
+        cuesPaused: value.phase === 'paused',
+        cue: null,
+        // The audio's approval outlives the cues': turning cues off keeps it.
+        ...(value.approved && session.transcription
+          ? {
+              transcription: { ...session.transcription, audioApproved: true },
+            }
+          : {}),
+      });
   },
 );
 if (new URLSearchParams(location.search).has('processor'))
@@ -777,7 +786,13 @@ async function publish(value: Partial<Snapshot>, forceSave = false) {
     session: String(historySession),
   };
   // As in Rust: absent from Stop on.
-  if (next.status !== 'running') delete next.screenReading;
+  if (next.status !== 'running') {
+    delete next.screenReading;
+    if (next.transcription?.audioApproved) {
+      next.transcription = { ...next.transcription };
+      delete next.transcription.audioApproved;
+    }
+  }
   if (session && next.session !== session.session) delete next.markedLines;
   if (wasRunning && next.status !== 'running' && session.markedLines?.length)
     historyFixture.setEndedMarks(liveMarks(session));
@@ -862,7 +877,11 @@ async function startLive(
     meetingTitle: cleanTitle,
     description: "Transcript lines from this session's transcription.",
     elapsedMs: 0,
-    transcription: { provider: 'Deepgram' },
+    // As Rust: approving the review also approves the session's audio.
+    transcription: {
+      provider: 'Deepgram',
+      ...(autoApprove ? { audioApproved: true } : {}),
+    },
     model: autoApprove ? 'on' : undefined,
     // Rust sends u64::MAX for a live session, which has no end.
     durationMs: 18_446_744_073_709_552_000,
