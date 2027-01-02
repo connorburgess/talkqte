@@ -2231,7 +2231,9 @@ function Notebook() {
       () => {
         setPendingTitle(event.title, 'agenda');
         setNotice(
-          'Calendar meeting prepared. Press Start live session when ready.',
+          liveStatus?.available
+            ? 'Calendar meeting prepared. Press Start live session when ready.'
+            : 'Calendar meeting prepared.',
         );
       },
     );
@@ -3678,7 +3680,11 @@ function Notebook() {
   };
   const finishOnboarding = () => {
     setOnboardingMode('finished');
-    setNotice('Setup complete.');
+    setNotice(
+      liveStatus && !liveStatus.available
+        ? 'Setup closed. A session can’t start yet.'
+        : 'Setup complete.',
+    );
     focusSessionHeading();
   };
   const startFromOnboarding = () => {

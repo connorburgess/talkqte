@@ -178,6 +178,19 @@ for (const width of [1320, 390])
       ).toBeFocused();
     });
 
+    test('without keys a picked meeting does not point at a Start that is not there', async ({
+      page,
+    }) => {
+      const row = await open(page, 'keys=set');
+      await row.click();
+      await expect(
+        page.getByText('Calendar meeting prepared.', { exact: true }),
+      ).toBeAttached();
+      await expect(
+        page.getByRole('button', { name: /^Start live session/ }),
+      ).toHaveCount(0);
+    });
+
     test('the agenda and its Start are away during a microphone check', async ({
       page,
     }) => {
@@ -278,6 +291,20 @@ for (const width of [1320, 390])
         ).toBeLessThanOrEqual(0);
         await press(page, 'Add keys in Step 2');
       }
+    });
+
+    test('leaving setup without keys does not say it is complete', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live-from-keys&keys=none');
+      await press(page, 'Next: Your keys');
+      await press(page, 'Next: Permissions');
+      await press(page, 'Next: First session');
+      await press(page, 'Go to the notebook');
+      await expect(
+        page.getByText('Setup closed. A session can’t start yet.'),
+      ).toBeAttached();
+      await expect(page.getByText('Setup complete.')).toHaveCount(0);
     });
   });
 
