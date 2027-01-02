@@ -222,6 +222,66 @@ for (const width of [1320, 390])
   });
 
 for (const width of [1320, 390])
+  test.describe(`setup at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    const press = async (page: Page, name: string) => {
+      // A step ignores a second press that comes at once.
+      await page.waitForTimeout(650);
+      await page.getByRole('button', { name, exact: true }).click();
+    };
+    const emit = (
+      page: Page,
+      deepgram: 'notSet' | 'rejected',
+      anthropic: 'notSet' | 'rejected',
+    ) =>
+      page.evaluate(
+        ([deepgram, anthropic]) =>
+          window.providerKeysTest.emitStatus({
+            deepgram: { state: deepgram, verified: false },
+            anthropic: { state: anthropic, verified: false },
+            anyMissing: true,
+          }),
+        [deepgram, anthropic] as const,
+      );
+
+    test('a refused key is counted among the keys still needed', async ({
+      page,
+    }) => {
+      await standIn(page, '/?live-from-keys&keys=none');
+      await press(page, 'Next: Your keys');
+      const needed = page.locator('.ob-missing-keys');
+      const reason = page.locator('.ob-start-blocked').getByRole('status');
+      for (const [deepgram, anthropic, still, start] of [
+        [
+          'rejected',
+          'notSet',
+          'Still needed: Anthropic (cues), and a new key for Deepgram (transcription).',
+          'Add your Anthropic (cues) API key and replace the rejected Deepgram (transcription) key to start a live session.',
+        ],
+        [
+          'rejected',
+          'rejected',
+          'Still needed: new keys for Deepgram (transcription) and Anthropic (cues).',
+          'Replace the rejected Deepgram (transcription) and Anthropic (cues) keys to start a live session.',
+        ],
+      ] as const) {
+        await emit(page, deepgram, anthropic);
+        await expect(needed).toHaveText(still);
+        await press(page, 'Next: Permissions');
+        await press(page, 'Next: First session');
+        await expect(reason).toHaveText(start);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+        await press(page, 'Add keys in Step 2');
+      }
+    });
+  });
+
+for (const width of [1320, 390])
   test(`at ${width}px a session's header says that it is the microphone that is off`, async ({
     page,
   }) => {
