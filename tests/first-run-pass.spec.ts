@@ -178,6 +178,26 @@ for (const width of [1320, 390])
       ).toBeFocused();
     });
 
+    test('the agenda and its Start are away during a microphone check', async ({
+      page,
+    }) => {
+      const row = await open(page, 'live&keys=set');
+      await row.click();
+      const start = page
+        .locator('.calendar-agenda-panel')
+        .getByRole('button', { name: /^Start/ });
+      await expect(start).toBeVisible();
+      await page.evaluate(() =>
+        window.microphoneTest.send({ status: 'listening', activity: 'quiet' }),
+      );
+      await expect(row).toHaveCount(0);
+      await expect(start).toHaveCount(0);
+      await page.evaluate(() =>
+        window.microphoneTest.send({ status: 'off', canStart: true }),
+      );
+      await expect(start).toBeEnabled();
+    });
+
     test('the focus ring on the picked meeting covers none of its preparation', async ({
       page,
     }) => {

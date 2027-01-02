@@ -5908,10 +5908,7 @@ function Notebook() {
                   liveStatus?.available && !live && !preparing && !finishing
                     ? {
                         onStart: startLive,
-                        disabled: busy || startPending || micCheckActive,
-                        disabledReason: micCheckActive
-                          ? 'Stop the microphone check first.'
-                          : undefined,
+                        disabled: busy || startPending,
                       }
                     : undefined
                 }
