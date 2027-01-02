@@ -161,6 +161,10 @@ export function ContextNotes({
   // Said beside the controls it is about: on a narrow window the top of the
   // page is out of sight from here.
   const [problem, setProblem] = useState('');
+  const problemLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    problemLine.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
   const operation = useRef(0);
   const granolaButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
@@ -557,7 +561,7 @@ export function ContextNotes({
           </div>
         </div>
         {problem && (
-          <p className="provider-keys-error" role="alert">
+          <p ref={problemLine} className="provider-keys-error" role="alert">
             {problem}
           </p>
         )}

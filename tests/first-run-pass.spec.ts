@@ -57,6 +57,7 @@ for (const width of [1320, 390])
       const files = button('Add notes from files');
       await files.press('Enter');
       await expect(files).toBeDisabled();
+      await expect(files).toBeEnabled();
       await expect(files).toBeFocused();
 
       await answer(page, 'list_kept_meetings_for_context', {
@@ -65,6 +66,7 @@ for (const width of [1320, 390])
       const saved = button('Choose saved meetings');
       await saved.press('Enter');
       await expect(saved).toBeDisabled();
+      await expect(saved).toBeEnabled();
       await expect(saved).toBeFocused();
 
       const path = button('Use a local file path');
@@ -79,6 +81,7 @@ for (const width of [1320, 390])
       await field.fill('/fictional/garden.md');
       await field.press('Enter');
       await expect(path).toBeDisabled();
+      await expect(path).toBeEnabled();
       await expect(path).toBeFocused();
     });
 
