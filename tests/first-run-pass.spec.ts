@@ -73,16 +73,88 @@ for (const width of [1320, 390])
       await path.press('Enter');
       await button('Cancel file path').press('Enter');
       await expect(path).toBeFocused();
+    });
+
+    test('a file path that cannot be read stays in its form with the reason beside it', async ({
+      page,
+    }) => {
+      const { panel, button } = await open(page);
+      const path = button('Use a local file path');
+      const read = button('Read notes file');
+      const field = panel.getByLabel('Local notes file path');
+      const alert = panel.getByRole('alert');
       await answer(page, 'read_context_file_path', {
         refusal: 'The file could not be read.',
       });
       await path.press('Enter');
-      const field = page.getByLabel('Local notes file path');
+      await field.fill('/fictional/gardn.md');
+      // From the field, then from the button, which cannot hold the focus.
+      for (const control of [field, read]) {
+        await control.press('Enter');
+        await expect(read).toBeDisabled();
+        await expect(read).toBeEnabled();
+        await expect(field).toHaveValue('/fictional/gardn.md');
+        await expect(field).toBeFocused();
+        await expect(field).toHaveAccessibleDescription(
+          'The file could not be read.',
+        );
+        await expect(alert).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('alert')).toHaveCount(1);
+      }
+      const fieldBox = (await field.boundingBox())!;
+      const alertBox = (await alert.boundingBox())!;
+      const readBox = (await read.boundingBox())!;
+      expect(alertBox.y).toBeGreaterThanOrEqual(
+        fieldBox.y + fieldBox.height - 1,
+      );
+      expect(alertBox.y + alertBox.height).toBeLessThanOrEqual(readBox.y + 1);
+      // Asking for the form again does not empty it.
+      await path.press('Enter');
+      await expect(field).toHaveValue('/fictional/gardn.md');
+      await expect(field).toBeFocused();
+
+      // Corrected, it lists the notes and the form is gone.
+      await answer(page, 'read_context_file_path', {
+        value: {
+          fileName: 'garden.md',
+          notes: [
+            {
+              sourceId: 'note-0',
+              title: 'Orchard gate',
+              sourceDate: '',
+              excerpt: 'A fictional note.',
+              preview: 'A fictional note.',
+            },
+          ],
+          skipped: 0,
+          asksForDates: true,
+          files: [],
+        },
+      });
       await field.fill('/fictional/garden.md');
       await field.press('Enter');
-      await expect(path).toBeDisabled();
-      await expect(path).toBeEnabled();
+      await expect(
+        page.getByRole('dialog', { name: 'Choose notes from garden.md' }),
+      ).toBeVisible();
+      await expect(field).toHaveCount(0);
+      await expect(alert).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(button('Add notes from files')).toBeFocused();
+
+      // Cancel drops the path and the reason.
+      await answer(page, 'read_context_file_path', {
+        refusal: 'The file could not be read.',
+      });
+      await path.press('Enter');
+      await expect(field).toHaveValue('');
+      await field.fill('/fictional/gardn.md');
+      await field.press('Enter');
+      await expect(alert).toHaveCount(1);
+      await button('Cancel file path').press('Enter');
+      await expect(alert).toHaveCount(0);
       await expect(path).toBeFocused();
+      await path.press('Enter');
+      await expect(field).toHaveValue('');
     });
 
     test('signing in to Granola keeps the focus on the control that is there', async ({

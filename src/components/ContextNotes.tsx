@@ -155,6 +155,15 @@ export function ContextNotes({
   const [dates, setDates] = useState<Record<string, string>>({});
   const [filePathOpen, setFilePathOpen] = useState(false);
   const [filePath, setFilePath] = useState('');
+  const [readingPath, setReadingPath] = useState(false);
+  // Why that path could not be read, said beside it.
+  const [pathProblem, setPathProblem] = useState('');
+  const pathField = useRef<HTMLInputElement>(null);
+  const pathProblemLine = useRef<HTMLParagraphElement>(null);
+  const pathProblemId = useId();
+  useEffect(() => {
+    pathProblemLine.current?.scrollIntoView({ block: 'nearest' });
+  }, [pathProblem]);
   const [working, setWorking] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pickError, setPickError] = useState('');
@@ -280,6 +289,7 @@ export function ContextNotes({
     setWorking(true);
     setPickError('');
     setProblem('');
+    setPathProblem('');
     try {
       await work();
     } catch (e) {
@@ -305,18 +315,31 @@ export function ContextNotes({
       setPickedFrom('file');
       setPicked(result);
     });
-  const readPath = () => {
-    const path = filePath;
+  const closePath = () => {
     setFilePath('');
+    setPathProblem('');
     setFilePathOpen(false);
+  };
+  const readPath = () => {
+    // Before the pressed button is disabled and lets the focus go.
+    pathField.current?.focus();
+    setReadingPath(true);
     void run(async () => {
-      const result = await bridge.readContextFilePath(path);
-      returnFocus.current = true;
-      setChosen([]);
-      setDates({});
-      setPickedFrom('file');
-      setPicked(result);
-    }, pathButton.current);
+      try {
+        const result = await bridge.readContextFilePath(filePath);
+        closePath();
+        returnFocus.current = true;
+        setChosen([]);
+        setDates({});
+        setPickedFrom('file');
+        setPicked(result);
+      } catch (e) {
+        // The form stays open with the path in it, to be corrected.
+        setPathProblem(e instanceof Error ? e.message : String(e));
+      } finally {
+        setReadingPath(false);
+      }
+    }, pathField.current);
   };
   const cancel = () =>
     void run(async () => {
@@ -502,8 +525,8 @@ export function ContextNotes({
                 className="text-button"
                 disabled={busy || working}
                 onClick={() => {
-                  setFilePath('');
                   setFilePathOpen(true);
+                  pathField.current?.focus();
                 }}
               >
                 Use a local file path
@@ -581,13 +604,27 @@ export function ContextNotes({
             <label>
               Local notes file path
               <input
+                ref={pathField}
                 value={filePath}
+                readOnly={readingPath}
+                aria-invalid={!!pathProblem || undefined}
+                aria-describedby={pathProblem ? pathProblemId : undefined}
                 autoFocus
                 autoComplete="off"
                 spellCheck={false}
                 onChange={(event) => setFilePath(event.target.value)}
               />
             </label>
+            {pathProblem && (
+              <p
+                ref={pathProblemLine}
+                id={pathProblemId}
+                className="provider-keys-error"
+                role="alert"
+              >
+                {pathProblem}
+              </p>
+            )}
             <div className="context-actions">
               <button
                 type="submit"
@@ -599,9 +636,9 @@ export function ContextNotes({
               <button
                 type="button"
                 className="text-button"
+                disabled={readingPath}
                 onClick={() => {
-                  setFilePath('');
-                  setFilePathOpen(false);
+                  closePath();
                   pathButton.current?.focus();
                 }}
               >
